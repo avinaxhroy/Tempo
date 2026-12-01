@@ -176,6 +176,8 @@ class DynamicSpotlightStoryTest {
             "getArtistLoyalty" -> emptyList<me.avinas.tempo.data.stats.ArtistLoyalty>()
             "getArtistPlayCountsBatch" -> emptyMap<String, Int>()
             "getArtistImageUrlsBatch" -> emptyMap<String, String?>()
+            "getDailyListening" -> emptyList<me.avinas.tempo.data.stats.DailyListening>()
+            "getHistory" -> PaginatedResult(emptyList<me.avinas.tempo.data.local.dao.HistoryItem>(), 0, 0, 0, false)
             else -> null
         }
     }

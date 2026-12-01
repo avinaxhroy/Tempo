@@ -774,7 +774,8 @@ class InsightCardGenerator @Inject constructor(
             catch (_: Exception) { null }
         }
         val dailyListeningDeferred = async {
-            try { repository.getDailyListening(timeRange, limit = 2000) }
+            @Suppress("UNCHECKED_CAST", "USELESS_CAST")
+            try { (repository.getDailyListening(timeRange, limit = 2000) as List<me.avinas.tempo.data.stats.DailyListening>?).orEmpty() }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { emptyList() }
         }
@@ -790,8 +791,9 @@ class InsightCardGenerator @Inject constructor(
             catch (_: Exception) { null }
         }
         val bingeHistoryDeferred = async {
+            @Suppress("UNCHECKED_CAST", "USELESS_CAST")
             try {
-                repository.getHistory(timeRange = timeRange, includeSkips = false, page = 0, pageSize = 500).items
+                (repository.getHistory(timeRange = timeRange, includeSkips = false, page = 0, pageSize = 500) as PaginatedResult<me.avinas.tempo.data.local.dao.HistoryItem>?)?.items.orEmpty()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
