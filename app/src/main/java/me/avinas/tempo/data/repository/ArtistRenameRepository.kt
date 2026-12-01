@@ -1,11 +1,13 @@
 package me.avinas.tempo.data.repository
 
 import android.util.Log
+import androidx.room.withTransaction
 import me.avinas.tempo.data.local.AppDatabase
 import me.avinas.tempo.data.local.dao.ArtistDao
 import me.avinas.tempo.data.local.dao.TrackDao
 import me.avinas.tempo.data.local.dao.UserKnownArtistDao
 import me.avinas.tempo.data.local.entities.Artist
+import me.avinas.tempo.data.local.entities.ArtistAlias
 import me.avinas.tempo.data.local.entities.UserKnownArtist
 import me.avinas.tempo.utils.ArtistNameReplacer
 import me.avinas.tempo.utils.ArtistParser
@@ -42,11 +44,10 @@ class ArtistRenameRepository @Inject constructor(
      */
     suspend fun detectSplitArtists(newName: String, currentArtistId: Long): List<Artist> {
         val currentArtist = artistDao.getArtistById(currentArtistId) ?: return emptyList()
-        val currentNameLower = currentArtist.name.trim().lowercase()
-
-        // Parse the new name to see what fragments it would produce
-        val parsed = ArtistParser.parse(newName)
-        val allParts = parsed.allArtists.map { it.trim().lowercase() }
+        // Split mechanically. ArtistParser.parse() consults user-known bands,
+        // which would collapse this user-entered correction back to one part and
+        // hide the very fragments we need to offer for merging.
+        val allParts = ArtistParser.splitMechanicallyForRenameDetection(newName)
 
         Log.d(TAG, "detectSplitArtists: newName='$newName', currentArtist='${currentArtist.name}', parts=$allParts")
 
@@ -56,9 +57,15 @@ class ArtistRenameRepository @Inject constructor(
             return emptyList()
         }
 
-        // Find the fragments that are NOT the current artist
+        val currentKey = Artist.normalizeName(currentArtist.name)
+        val targetKey = Artist.normalizeName(newName)
+
+        // Find the fragments that are NOT the current artist. Use exact normalized
+        // identity here: fuzzy matching can consume a real fragment merely because
+        // its words overlap with the current malformed/repeated name.
         val otherFragments = allParts.filter { part ->
-            !ArtistParser.isSameArtist(part, currentNameLower)
+            val key = Artist.normalizeName(part)
+            key.isNotBlank() && key != currentKey && key != targetKey
         }
 
         Log.d(TAG, "detectSplitArtists: otherFragments=$otherFragments")
@@ -68,12 +75,13 @@ class ArtistRenameRepository @Inject constructor(
         for (fragment in otherFragments) {
             // Look for exact or close matches in the artist table
             val candidates = artistDao.searchSync(fragment)
+            val fragmentKey = Artist.normalizeName(fragment)
             for (candidate in candidates) {
                 if (candidate.id != currentArtistId &&
-                    ArtistParser.isSameArtist(candidate.name, fragment)
+                    Artist.normalizeName(candidate.name) == fragmentKey
                 ) {
                     matchedArtists.add(candidate)
-                    Log.d(TAG, "detectSplitArtists: found match '${candidate.name}' (ID=${candidate.id}) for fragment '$fragment'")
+                    Log.d(TAG, "detectSplitArtists: found exact match '${candidate.name}' (ID=${candidate.id}) for fragment '$fragment'")
                 }
             }
         }
@@ -114,102 +122,168 @@ class ArtistRenameRepository @Inject constructor(
         }
 
         val trimmedName = newName.trim()
+        if (trimmedName.isBlank()) {
+            Log.w(TAG, "renameAndMerge: blank target name for artist ID=$artistId")
+            return null
+        }
         val normalizedName = Artist.normalizeName(trimmedName)
+        val mergeTargetIds = mergeArtistIds.distinct().filter { it > 0 && it != artistId }
 
-        Log.i(TAG, "renameAndMerge: '${artist.name}' → '$trimmedName', merging ${mergeArtistIds.size} artists")
+        Log.i(TAG, "renameAndMerge: '${artist.name}' → '$trimmedName', merging ${mergeTargetIds.size} artists")
 
         return try {
-            val existingArtist = artistDao.getArtistByNormalizedName(normalizedName)
-            val targetArtistId: Long
+            val resultArtistId = database.withTransaction {
+                val existingArtist = artistDao.getArtistByNormalizedName(normalizedName)
+                val staleTargetAlias = artistMergeRepository.findAlias(normalizedName)
+                val targetArtistId: Long
 
-            if (existingArtist != null && existingArtist.id != artistId) {
-                // Target name already exists — merge current artist into existing one
-                Log.i(TAG, "Target name '$trimmedName' already exists as artist ID=${existingArtist.id}, merging instead of renaming")
-                targetArtistId = existingArtist.id
+                if (existingArtist != null && existingArtist.id != artistId) {
+                    // Target name already exists — merge current artist into existing one
+                    Log.i(TAG, "Target name '$trimmedName' already exists as artist ID=${existingArtist.id}, merging instead of renaming")
+                    targetArtistId = existingArtist.id
 
-                // Update the existing artist's display name to the user's typed name
-                val updatedExisting = existingArtist.copy(
-                    name = trimmedName,
-                    normalizedName = normalizedName
-                )
-                artistDao.update(updatedExisting)
+                    if (staleTargetAlias != null && staleTargetAlias.targetArtistId != existingArtist.id) {
+                        artistMergeRepository.deleteAlias(staleTargetAlias.id)
+                    }
 
-                // Merge any split fragment artists into the existing artist
-                for (mergeId in mergeArtistIds) {
-                    if (mergeId != existingArtist.id) {
-                        artistMergeRepository.mergeArtists(
-                            sourceArtistId = mergeId,
-                            targetArtistId = existingArtist.id
+                    // Update the existing artist's display name to the user's typed name
+                    val updatedExisting = existingArtist.copy(
+                        name = trimmedName,
+                        normalizedName = normalizedName
+                    )
+                    artistDao.update(updatedExisting)
+
+                    if (existingArtist.name != trimmedName) {
+                        rewriteTrackAndArchiveArtistCredits(
+                            oldArtistName = existingArtist.name,
+                            newArtistName = trimmedName
                         )
                     }
-                }
-                artistMergeRepository.mergeArtists(
-                    sourceArtistId = artistId,
-                    targetArtistId = existingArtist.id
-                )
-            } else {
-                // No conflict — rename the artist
-                targetArtistId = artistId
 
-                val updatedArtist = artist.copy(
-                    name = trimmedName,
-                    normalizedName = normalizedName
-                )
-                artistDao.update(updatedArtist)
-                Log.d(TAG, "Renamed artist to '$trimmedName'")
-
-                // CRITICAL: keep the denormalized tracks.artist strings in sync.
-                // The artist view reads the Artist entity, but track views and
-                // stats aggregation use tracks.artist — without this the track
-                // view keeps showing the OLD name after a rename.
-                // Exact replace runs always (also fixes casing-only renames);
-                // multi-artist strings go through the wildcard-safe Kotlin-side
-                // segment replacer (same as artist merge).
-                val exactReplaced = trackDao.replaceArtistName(artist.name, trimmedName)
-                var multiReplaced = 0
-                if (!artist.name.equals(trimmedName, ignoreCase = true)) {
-                    val candidates = trackDao.getTracksContainingArtistName(artist.name)
-                    for (track in candidates) {
-                        if (track.artist.equals(artist.name, ignoreCase = true)) continue
-                        val updated = ArtistNameReplacer.replaceSegment(
-                            track.artist, artist.name, trimmedName
-                        ) ?: continue
-                        trackDao.updateArtistString(track.id, updated)
-                        multiReplaced++
+                    // Merge any split fragment artists into the existing artist
+                    for (mergeId in mergeTargetIds) {
+                        if (mergeId != existingArtist.id) {
+                            artistMergeRepository.mergeArtistsOrThrow(
+                                sourceArtistId = mergeId,
+                                targetArtistId = existingArtist.id
+                            )
+                        }
                     }
-                }
-                Log.d(TAG, "Updated track artist strings: $exactReplaced exact, $multiReplaced multi-artist")
-
-                // Invalidate stats cache so all views pick up the new name
-                // (a pure rename without merges does not invalidate otherwise)
-                statsRepository.invalidateCache()
-
-                // Merge any split fragment artists into the renamed artist
-                for (mergeId in mergeArtistIds) {
-                    val success = artistMergeRepository.mergeArtists(
-                        sourceArtistId = mergeId,
-                        targetArtistId = artistId
+                    artistMergeRepository.mergeArtistsOrThrow(
+                        sourceArtistId = artistId,
+                        targetArtistId = existingArtist.id
                     )
-                    if (success) {
+                } else {
+                    // No conflict — rename the artist
+                    targetArtistId = artistId
+
+                    // Clear any stale alias pointing elsewhere for the chosen target name
+                    if (staleTargetAlias != null) {
+                        artistMergeRepository.deleteAlias(staleTargetAlias.id)
+                    }
+
+                    val updatedArtist = artist.copy(
+                        name = trimmedName,
+                        normalizedName = normalizedName
+                    )
+                    artistDao.update(updatedArtist)
+                    Log.d(TAG, "Renamed artist to '$trimmedName'")
+
+                    rewriteTrackAndArchiveArtistCredits(
+                        oldArtistName = artist.name,
+                        newArtistName = trimmedName
+                    )
+
+                    // Remember the old artist name as an alias when it is safe and distinct,
+                    // so incoming scrobbles under the old name resolve to this renamed artist.
+                    val oldKey = Artist.normalizeName(artist.name)
+                    if (!artist.name.equals(trimmedName, ignoreCase = true) &&
+                        !ArtistParser.isUnsafeArtistAliasName(artist.name) &&
+                        oldKey != normalizedName
+                    ) {
+                        val artistAliasDao = database.artistAliasDao()
+                        val existingOldAlias = artistAliasDao.findAlias(oldKey)
+                        if (existingOldAlias != null) {
+                            artistAliasDao.updateTargetArtist(existingOldAlias.id, artistId)
+                        } else {
+                            artistAliasDao.insertAlias(ArtistAlias.create(artist.name, artistId))
+                        }
+                    }
+
+                    // Merge any split fragment artists into the renamed artist
+                    for (mergeId in mergeTargetIds) {
+                        artistMergeRepository.mergeArtistsOrThrow(
+                            sourceArtistId = mergeId,
+                            targetArtistId = artistId
+                        )
                         Log.d(TAG, "Merged artist ID=$mergeId into ID=$artistId")
-                    } else {
-                        Log.w(TAG, "Failed to merge artist ID=$mergeId")
                     }
                 }
+
+                // Only persist multi-part band names (excluding featuring collaborations and
+                // generic/placeholder names) so ArtistParser never splits them again.
+                if (ArtistParser.shouldPersistAsUserKnownBand(trimmedName)) {
+                    val knownArtist = UserKnownArtist.create(trimmedName)
+                    userKnownArtistDao.insert(knownArtist)
+                    Log.d(TAG, "Saved user known artist: '$trimmedName'")
+                }
+
+                targetArtistId
             }
 
-            // Persist the name and seed the in-memory parser set, so neither this
-            // launch nor the next one splits it again.
-            val knownArtist = UserKnownArtist.create(trimmedName)
-            userKnownArtistDao.insert(knownArtist)
-            Log.d(TAG, "Saved user known artist: '$trimmedName'")
+            // These side effects intentionally happen only after the database
+            // transaction commits. Otherwise a rolled-back rename could leave the
+            // parser/cache believing in a name that was never persisted.
+            statsRepository.invalidateCache()
+            if (ArtistParser.shouldPersistAsUserKnownBand(trimmedName)) {
+                ArtistParser.addUserKnownBand(trimmedName)
+            }
 
-            ArtistParser.addUserKnownBand(trimmedName)
-
-            targetArtistId
+            resultArtistId
         } catch (e: Exception) {
             Log.e(TAG, "Error in renameAndMerge: ${e.message}", e)
             null
+        }
+    }
+
+    private suspend fun rewriteTrackAndArchiveArtistCredits(
+        oldArtistName: String,
+        newArtistName: String
+    ) {
+        // CRITICAL: keep the denormalized tracks.artist strings in sync.
+        // Exact replace runs always (also fixes casing-only renames);
+        // multi-artist strings go through the wildcard-safe Kotlin-side
+        // segment replacer (same as artist merge).
+        val exactReplaced = trackDao.replaceArtistName(oldArtistName, newArtistName)
+        var multiReplaced = 0
+        if (!oldArtistName.equals(newArtistName, ignoreCase = true)) {
+            val candidates = trackDao.getTracksContainingArtistName(oldArtistName)
+            for (track in candidates) {
+                if (track.artist.equals(oldArtistName, ignoreCase = true)) continue
+                val updated = ArtistNameReplacer.replaceSegment(
+                    track.artist, oldArtistName, newArtistName
+                ) ?: continue
+                trackDao.updateArtistString(track.id, updated)
+                multiReplaced++
+            }
+        }
+        Log.d(TAG, "Updated track artist strings: $exactReplaced exact, $multiReplaced multi-artist")
+
+        val archiveRewritten = artistMergeRepository.rewriteArchivedArtistCredits(
+            oldArtistName = oldArtistName,
+            newArtistName = newArtistName
+        )
+        if (archiveRewritten > 0) {
+            Log.d(TAG, "Rewrote $archiveRewritten scrobble archive rows after rename")
+        }
+
+        if (!oldArtistName.equals(newArtistName, ignoreCase = true) &&
+            !ArtistParser.isUnsafeArtistAliasName(newArtistName)
+        ) {
+            database.trackAliasDao().duplicateAliasesForRenamedArtist(
+                oldArtistName = oldArtistName.trim(),
+                newArtistName = newArtistName.trim()
+            )
         }
     }
 

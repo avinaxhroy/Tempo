@@ -10,9 +10,11 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import me.avinas.tempo.BuildConfig
@@ -26,12 +28,17 @@ import me.avinas.tempo.data.importexport.ImportExportResult
 import me.avinas.tempo.data.local.AppDatabase
 import me.avinas.tempo.data.local.entities.AlbumArtSource
 import me.avinas.tempo.data.local.entities.EnrichmentStatus
+import me.avinas.tempo.data.local.entities.ManualContentMark
 import me.avinas.tempo.data.enrichment.CoverArtSourcePreference
+import me.avinas.tempo.data.preferences.TrackingRulesPreferences.ContentOverrideType
 import me.avinas.tempo.data.profile.ProfileIdentityManager
+import me.avinas.tempo.data.repository.ContentOverrideManager
 import me.avinas.tempo.ui.onboarding.dataStore
 import me.avinas.tempo.worker.ChallengeWorker
 import me.avinas.tempo.worker.EnrichmentWorker
 import me.avinas.tempo.worker.GamificationWorker
+import me.avinas.tempo.data.remote.listenbrainz.ListenBrainzTokenStorage
+import me.avinas.tempo.worker.ListenBrainzImportWorker
 import me.avinas.tempo.worker.NotificationWorker
 import me.avinas.tempo.worker.SpotifyPollingWorker
 import javax.inject.Inject
@@ -50,6 +57,8 @@ class SettingsViewModel
         private val analyticsDailyLedger: me.avinas.tempo.data.analytics.AnalyticsDailyLedger,
         private val analyticsFeatureLedger: me.avinas.tempo.data.analytics.AnalyticsFeatureLedger,
         private val coverArtSourcePreference: CoverArtSourcePreference,
+        private val contentOverrideManager: ContentOverrideManager,
+        private val listenBrainzTokenStorage: ListenBrainzTokenStorage,
     ) : ViewModel() {
         private val _uiState = MutableStateFlow(
             SettingsUiState(
@@ -64,6 +73,13 @@ class SettingsViewModel
 
         // Import/Export states
         val importExportProgress: StateFlow<ImportExportProgress?> = importExportManager.progress
+
+        val contentOverrides: StateFlow<List<ManualContentMark>> =
+            contentOverrideManager.observeOverrides().stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000L),
+                initialValue = emptyList(),
+            )
 
         private val _importExportResult = MutableStateFlow<ImportExportResult?>(null)
         val importExportResult: StateFlow<ImportExportResult?> = _importExportResult.asStateFlow()
@@ -109,6 +125,9 @@ class SettingsViewModel
                         isLastFmConnected = prefs.lastfmConnected,
                         lastFmUsername = prefs.lastfmUsername,
                         lastFmSyncFrequency = prefs.lastfmSyncFrequency,
+                        isListenBrainzConnected = prefs.listenbrainzConnected,
+                        listenBrainzUsername = prefs.listenbrainzUsername,
+                        listenBrainzSyncFrequency = prefs.listenbrainzSyncFrequency,
                         isGamificationEnabled = prefs.isGamificationEnabled,
                         hideStreaks = prefs.hideStreaks,
                         pauseTrackingOnLowBattery = prefs.pauseTrackingOnLowBattery,
@@ -383,6 +402,8 @@ class SettingsViewModel
                 context.dataStore.edit { it.clear() }
                 NotificationWorker.cancelDaily(context)
                 NotificationWorker.cancelWeekly(context)
+                listenBrainzTokenStorage.clearToken()
+                ListenBrainzImportWorker.cancelAll(context)
             }
         }
 
@@ -445,6 +466,22 @@ class SettingsViewModel
         fun clearProfileImageMessage() {
             _profileImageMessage.value = null
         }
+
+        fun addContentOverride(
+            title: String,
+            artist: String,
+            type: ContentOverrideType,
+        ) {
+            viewModelScope.launch {
+                contentOverrideManager.addOverride(title, artist, type)
+            }
+        }
+
+        fun removeContentOverride(mark: ManualContentMark) {
+            viewModelScope.launch {
+                contentOverrideManager.removeOverride(mark)
+            }
+        }
     }
 
 @Immutable
@@ -467,6 +504,10 @@ data class SettingsUiState(
     val isLastFmConnected: Boolean = false,
     val lastFmUsername: String? = null,
     val lastFmSyncFrequency: String = "NONE",
+    // ListenBrainz connection state
+    val isListenBrainzConnected: Boolean = false,
+    val listenBrainzUsername: String? = null,
+    val listenBrainzSyncFrequency: String = "NONE",
     // Gamification state
     val isGamificationEnabled: Boolean = true,
     // Listening streaks hidden from the interface at the user's request

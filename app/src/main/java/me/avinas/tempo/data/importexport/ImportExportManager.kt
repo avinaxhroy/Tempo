@@ -11,9 +11,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import androidx.room.withTransaction
 import me.avinas.tempo.BuildConfig
 import me.avinas.tempo.data.local.AppDatabase
+import me.avinas.tempo.data.local.DeviceTimeZone
+import me.avinas.tempo.data.local.LocalTimeSql
 import me.avinas.tempo.data.local.dao.isLocalBackupArtwork
 import me.avinas.tempo.data.local.entities.*
 import me.avinas.tempo.data.profile.ProfileIdentityManager
+import me.avinas.tempo.data.repository.GamificationRepository
 import me.avinas.tempo.utils.ImageUrlHostAllowlist
 import com.squareup.moshi.JsonReader
 import com.squareup.moshi.JsonWriter
@@ -40,7 +43,8 @@ class ImportExportManager @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val database: AppDatabase,
     private val profileIdentityManager: ProfileIdentityManager,
-    private val statsRepository: me.avinas.tempo.data.repository.StatsRepository
+    private val statsRepository: me.avinas.tempo.data.repository.StatsRepository,
+    private val gamificationRepository: GamificationRepository
 ) {
     companion object {
         private const val TAG = "ImportExportManager"
@@ -175,7 +179,14 @@ class ImportExportManager @Inject constructor(
             val manualContentMarks = database.manualContentMarkDao().getAllSync()
             val appPreferences = database.appPreferenceDao().getAllSync()
             val lastFmImportMetadata = database.lastFmImportMetadataDao().getAll()
+            val listenBrainzImportMetadata = database.listenBrainzImportMetadataDao().getAll()
             
+            // Refresh gamification before snapshotting so exported UserLevel carries the
+            // latest streak, longestStreak watermark, and XP even if background workers
+            // have not run yet.
+            runCatching { gamificationRepository.fullRefresh() }
+                .onFailure { Log.w(TAG, "Gamification refresh before export failed", it) }
+
             // v6: Collect gamification data
             val userLevel = database.gamificationDao().getUserLevel()
             val badges = database.gamificationDao().getAllBadges()
@@ -261,6 +272,7 @@ class ImportExportManager @Inject constructor(
                         appPreferences = appPreferences,
                         scrobbleArchive = emptyList(),
                         lastFmImportMetadata = lastFmImportMetadata,
+                        listenBrainzImportMetadata = listenBrainzImportMetadata,
                         localImageManifest = localImageManifest,
                         hotlinkedUrls = hotlinkUrls
                     )
@@ -679,10 +691,12 @@ class ImportExportManager @Inject constructor(
                 }
             }
 
-            // v6: Import UserLevel (gamification data)
+            // v6: Import UserLevel (gamification data), preserving high-watermarks
             data.userLevel?.let { level ->
-                database.gamificationDao().upsertUserLevel(level)
-                Log.i(TAG, "Imported user level: ${level.currentLevel} (${level.totalXp} XP)")
+                val existingLevel = database.gamificationDao().getUserLevel()
+                val mergedLevel = mergeUserLevelForImport(existingLevel, level, conflictStrategy)
+                database.gamificationDao().upsertUserLevel(mergedLevel)
+                Log.i(TAG, "Imported user level: ${mergedLevel.currentLevel} (${mergedLevel.totalXp} XP, longestStreak=${mergedLevel.longestStreak})")
             }
             
             // v6: Import Badges
@@ -794,6 +808,21 @@ class ImportExportManager @Inject constructor(
                 }
                 Log.i(TAG, "Imported ${data.lastFmImportMetadata.size} Last.fm import metadata records")
             }
+
+            if (data.listenBrainzImportMetadata.isNotEmpty()) {
+                for (metadata in data.listenBrainzImportMetadata) {
+                    val incoming = metadata.copy(id = 0)
+                    val existing =
+                        database.listenBrainzImportMetadataDao()
+                            .getLatestForUsername(incoming.listenbrainzUsername)
+                    if (existing == null) {
+                        database.listenBrainzImportMetadataDao().insert(incoming)
+                    } else if (conflictStrategy == ImportConflictStrategy.REPLACE) {
+                        database.listenBrainzImportMetadataDao().update(incoming.copy(id = existing.id))
+                    }
+                }
+                Log.i(TAG, "Imported ${data.listenBrainzImportMetadata.size} ListenBrainz import metadata records")
+            }
             
             } // end database.withTransaction
             
@@ -824,6 +853,12 @@ class ImportExportManager @Inject constructor(
                 PostRestoreCacheWorker.schedule(context, cacheableHotlinks)
             }
             
+            // Recompute gamification (streak, longestStreak watermark, XP, badges) from the
+            // restored listening history before clearing caches so the UI immediately sees
+            // accurate streaks even for pre-v6 backups or backups with stale UserLevel.
+            runCatching { gamificationRepository.fullRefresh() }
+                .onFailure { Log.w(TAG, "Post-restore gamification refresh failed", it) }
+
             // Invalidate stats cache to force UI refresh (fixes "New User" state persisting)
             statsRepository.invalidateCache()
             
@@ -880,7 +915,8 @@ class ImportExportManager @Inject constructor(
                     null
                 } ?: continue
                 val newTrackId = trackIdMap[event.track_id] ?: continue
-                chunk.add(event.copy(id = 0, track_id = newTrackId))
+                val normalizedEvent = normalizeRestoredEventOffset(event)
+                chunk.add(normalizedEvent.copy(id = 0, track_id = newTrackId))
                 if (chunk.size >= EVENT_IMPORT_CHUNK) {
                     flush()
                 }
@@ -1188,4 +1224,38 @@ internal fun resolveRestoredProfileImagePath(
     // instead of being persisted as-is.
     if (!exportedProfileImagePath.startsWith("file://")) return null
     return pathMapping[exportedProfileImagePath]
+}
+
+internal fun mergeUserLevelForImport(
+    existing: UserLevel?,
+    imported: UserLevel,
+    strategy: ImportConflictStrategy,
+): UserLevel {
+    val maxLongestStreak = maxOf(0, existing?.longestStreak ?: 0, imported.longestStreak)
+    val maxBankedXp = maxOf(0L, existing?.bankedChallengeXp ?: 0L, imported.bankedChallengeXp)
+
+    val base = when {
+        existing != null && strategy == ImportConflictStrategy.SKIP && existing.totalXp >= imported.totalXp -> existing
+        else -> imported
+    }
+
+    return base.copy(
+        id = 1,
+        totalXp = base.totalXp.coerceAtLeast(0L),
+        currentLevel = base.currentLevel.coerceAtLeast(0),
+        xpForCurrentLevel = base.xpForCurrentLevel.coerceAtLeast(0L),
+        xpForNextLevel = base.xpForNextLevel.coerceAtLeast(0L),
+        lastXpAwardedAt = base.lastXpAwardedAt.coerceAtLeast(0L),
+        currentStreak = base.currentStreak.coerceAtLeast(0),
+        longestStreak = maxLongestStreak,
+        bankedChallengeXp = maxBankedXp,
+    )
+}
+
+internal fun normalizeRestoredEventOffset(event: ListeningEvent): ListeningEvent {
+    val offset = event.tzOffsetMinutes
+    if (offset != null && offset in LocalTimeSql.MIN_VALID_OFFSET_MINUTES..LocalTimeSql.MAX_VALID_OFFSET_MINUTES) {
+        return event
+    }
+    return event.copy(tzOffsetMinutes = DeviceTimeZone.offsetMinutesAt(event.timestamp))
 }

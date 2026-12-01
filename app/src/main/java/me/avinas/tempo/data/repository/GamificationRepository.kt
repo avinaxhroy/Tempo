@@ -40,7 +40,11 @@ class GamificationRepository
          * device's own zone should be used (no history yet). One indexed single-row read.
          */
         suspend fun getStreakAnchorZone(): java.time.ZoneId? =
-            DeviceTimeZone.zoneOffsetOf(gamificationDao.getLatestListeningOffsetMinutes())
+            DeviceTimeZone.zoneOffsetOf(
+                gamificationDao.getLatestValidListeningOffsetMinutes(
+                    System.currentTimeMillis() + GamificationEngine.LATEST_OFFSET_FUTURE_TOLERANCE_MS,
+                ),
+            )
 
         /**
          * Permanently delete challenges older than [cutoffDate] (YYYY-MM-DD) while preserving XP.
@@ -55,12 +59,14 @@ class GamificationRepository
             try {
                 var deleted = 0
                 appDatabase.withTransaction {
-                    val banked = gamificationDao.sumCompletedXpBefore(cutoffDate)
+                    val banked =
+                        gamificationDao.sumCompletedXpBefore(cutoffDate) +
+                            gamificationDao.getCompletedSweepDayCountBefore(cutoffDate) * GamificationEngine.DAILY_SWEEP_BONUS_XP
                     if (banked > 0) gamificationDao.addBankedChallengeXp(banked)
-                    // Recompute AFTER banking so total_xp includes the banked offset before the
-                    // source rows are removed.
-                    recomputeXpAndLevel()
+                    // Delete source rows BEFORE recomputing so live + banked XP are never
+                    // double-counted, all atomically inside the transaction.
                     deleted = gamificationDao.deleteChallengesOlderThan(cutoffDate)
+                    recomputeXpAndLevel()
                 }
                 if (deleted > 0) Log.i(TAG, "Pruned $deleted challenges older than $cutoffDate (XP banked & preserved)")
                 deleted
@@ -89,7 +95,8 @@ class GamificationRepository
             // counting completed challenges in daily_challenges is sufficient.
             val completedChallenges = gamificationDao.getAllCompletedChallenges()
             val challengeBonusXp = completedChallenges.sumOf { it.xpReward.toLong() }
-            totalXp += challengeBonusXp
+            val sweepBonusXp = gamificationDao.getCompletedSweepDayCount() * GamificationEngine.DAILY_SWEEP_BONUS_XP
+            totalXp += challengeBonusXp + sweepBonusXp
 
             // Add XP banked from pruned challenges. Pruning deletes old challenge rows, so their
             // XP would otherwise vanish on this recompute; the bank keeps total XP invariant.
@@ -111,11 +118,15 @@ class GamificationRepository
             // Compute streak. Every day is bucketed in the zone that play was recorded in, so
             // "today" must be the current date in the most recent play's zone too -- the phone's
             // own date would drop the newest day after flying west, or skip one after flying east.
-            val dates = gamificationDao.getDistinctListeningDates()
-            val streakInfo =
-                GamificationEngine.calculateStreak(
-                    dates,
-                    DeviceTimeZone.todayIn(gamificationDao.getLatestListeningOffsetMinutes()),
+            val records = gamificationDao.getStreakDayRecords()
+            val latestOffset =
+                gamificationDao.getLatestValidListeningOffsetMinutes(
+                    System.currentTimeMillis() + GamificationEngine.LATEST_OFFSET_FUTURE_TOLERANCE_MS,
+                )
+            val streakDetails =
+                GamificationEngine.calculateStreakFromRecords(
+                    records,
+                    DeviceTimeZone.todayIn(latestOffset),
                 )
 
             val updatedLevel =
@@ -126,9 +137,9 @@ class GamificationRepository
                     xpForCurrentLevel = levelState.xpForCurrentLevel,
                     xpForNextLevel = levelState.xpForNextLevel,
                     lastXpAwardedAt = System.currentTimeMillis(),
-                    currentStreak = streakInfo.currentStreak,
-                    longestStreak = maxOf(streakInfo.longestStreak, previousLevel?.longestStreak ?: 0),
-                    lastStreakDate = dates.firstOrNull() ?: "",
+                    currentStreak = streakDetails.currentStreak,
+                    longestStreak = maxOf(streakDetails.longestStreak, previousLevel?.longestStreak ?: 0),
+                    lastStreakDate = streakDetails.lastStreakDate?.toString() ?: "",
                     bankedChallengeXp = bankedChallengeXp,
                 )
 
@@ -138,7 +149,7 @@ class GamificationRepository
                 TAG,
                 "XP recomputed: $totalXp XP, Level ${levelState.level} " +
                     "(full=$fullPlays, partial=$partialPlays, challenges=$challengeBonusXp, " +
-                    "badges=$badgeBonusXp, streak=${streakInfo.currentStreak})",
+                    "sweeps=$sweepBonusXp, badges=$badgeBonusXp, streak=${streakDetails.currentStreak})",
             )
 
             return LevelUpResult(
@@ -179,7 +190,9 @@ class GamificationRepository
          * Evaluates badge completion criteria across all star tiers (★1 to ★5).
          * Returns newly earned badge IDs.
          */
-        suspend fun evaluateAllBadges(): List<String> {
+        suspend fun evaluateAllBadges(): List<String> = evaluateAllBadgesInternal().newlyEarned
+
+        private suspend fun evaluateAllBadgesInternal(): BadgeEvaluationResult {
             val userLevel = gamificationDao.getUserLevel() ?: UserLevel()
             val totalPlays = gamificationDao.getTotalPlayCount()
             val totalTimeMs = gamificationDao.getTotalListeningTimeMs()
@@ -193,6 +206,7 @@ class GamificationRepository
             val existingBadgesMap = gamificationDao.getAllBadges().associateBy { it.badgeId }
             val updatedBadges = ArrayList<Badge>(GamificationEngine.ALL_BADGE_DEFINITIONS.size)
             val newlyEarned = mutableListOf<String>()
+            var anyStarChanged = false
 
             for (def in GamificationEngine.ALL_BADGE_DEFINITIONS) {
                 val existing = existingBadgesMap[def.badgeId]
@@ -266,6 +280,10 @@ class GamificationRepository
 
                 updatedBadges.add(badge)
 
+                if (currentStars != previousStars) {
+                    anyStarChanged = true
+                }
+
                 if (isNowEarned && !wasAlreadyEarned) {
                     newlyEarned.add(def.badgeId)
                     Log.i(TAG, "🏆 Badge earned: ${def.name} (★$currentStars)")
@@ -279,21 +297,49 @@ class GamificationRepository
             }
 
             Log.d(TAG, "Badge evaluation complete: ${newlyEarned.size} new badges earned")
-            return newlyEarned
+            return BadgeEvaluationResult(newlyEarned = newlyEarned, anyStarChanged = anyStarChanged)
         }
 
         /**
-         * Full refresh: recompute XP + evaluate all badges.
+         * Full refresh: converge XP, level, and badge star upgrades (bounded fixed-point loop
+         * so LEVEL badges and badge star XP stay in sync in a single refresh).
          */
         suspend fun fullRefresh(): GamificationRefreshResult =
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val levelUpResult = recomputeXpAndLevel()
-                val newBadges = evaluateAllBadges()
+                val initialLevel = gamificationDao.getUserLevel()?.currentLevel ?: 0
+                val allNewlyEarned = LinkedHashSet<String>()
+                var latestLevelResult = recomputeXpAndLevel()
+                var needsFinalRecompute = false
+
+                for (iteration in 0 until 3) {
+                    if (iteration > 0) {
+                        latestLevelResult = recomputeXpAndLevel()
+                    }
+                    val eval = evaluateAllBadgesInternal()
+                    allNewlyEarned.addAll(eval.newlyEarned)
+                    needsFinalRecompute = eval.anyStarChanged
+                    if (!eval.anyStarChanged) {
+                        break
+                    }
+                }
+                if (needsFinalRecompute) {
+                    latestLevelResult = recomputeXpAndLevel()
+                }
+
                 GamificationRefreshResult(
-                    levelUpResult = levelUpResult,
-                    newlyEarnedBadgeIds = newBadges,
+                    levelUpResult =
+                        latestLevelResult.copy(
+                            previousLevel = initialLevel,
+                            didLevelUp = latestLevelResult.newLevel > initialLevel,
+                        ),
+                    newlyEarnedBadgeIds = allNewlyEarned.toList(),
                 )
             }
+
+        private data class BadgeEvaluationResult(
+            val newlyEarned: List<String>,
+            val anyStarChanged: Boolean,
+        )
     }
 
 data class LevelUpResult(

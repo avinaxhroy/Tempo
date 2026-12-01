@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import me.avinas.tempo.data.repository.StatsRepository
 import me.avinas.tempo.data.stats.AlbumDetails
+import me.avinas.tempo.data.stats.TimeRange
 import me.avinas.tempo.data.stats.TrackWithStats
 import me.avinas.tempo.data.local.entities.Track
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -32,15 +33,18 @@ class AlbumDetailsViewModel @Inject constructor(
     // in state, so a plain Job is the smallest thing that debounces without a Flow pipeline.
     private var searchJob: Job? = null
 
+    private var loadJob: Job? = null
+
     init {
         loadAlbumDetails()
     }
 
-    private fun loadAlbumDetails() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
+    private fun loadAlbumDetails(quiet: Boolean = false) {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            if (!quiet) _uiState.update { it.copy(isLoading = true) }
             try {
-                val details = statsRepository.getAlbumDetails(albumId)
+                val details = statsRepository.getAlbumDetails(albumId, _uiState.value.selectedTimeRange)
                 // Deduplicate tracks once in ViewModel instead of on every recomposition
                 val deduplicatedDetails = details.copy(
                     tracks = details.tracks.distinctBy { it.track.id }
@@ -49,13 +53,17 @@ class AlbumDetailsViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isLoading = false,
+                        isRangeLoading = false,
                         albumDetails = deduplicatedDetails
                     )
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
                         isLoading = false,
+                        isRangeLoading = false,
                         error = e.message ?: "Failed to load album details"
                     )
                 }
@@ -65,6 +73,13 @@ class AlbumDetailsViewModel @Inject constructor(
 
     fun refresh() {
         loadAlbumDetails()
+    }
+
+    /** Switch the time filter; the page stays on screen while the new range loads. */
+    fun onTimeRangeSelected(range: TimeRange) {
+        if (_uiState.value.selectedTimeRange == range) return
+        _uiState.update { it.copy(selectedTimeRange = range, isRangeLoading = true) }
+        loadAlbumDetails(quiet = true)
     }
 
     fun toggleEditMode() {
@@ -147,6 +162,8 @@ class AlbumDetailsViewModel @Inject constructor(
 data class AlbumDetailsUiState(
     val isLoading: Boolean = true,
     val albumDetails: AlbumDetails? = null,
+    val selectedTimeRange: TimeRange = TimeRange.ALL_TIME,
+    val isRangeLoading: Boolean = false,
     val error: String? = null,
     val isEditMode: Boolean = false,
     val addDialogVisible: Boolean = false,

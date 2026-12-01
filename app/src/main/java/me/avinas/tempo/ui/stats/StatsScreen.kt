@@ -40,17 +40,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.rounded.Album
@@ -70,7 +63,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -82,6 +74,8 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import me.avinas.tempo.ui.components.CachedAsyncImage
 import me.avinas.tempo.ui.components.MusicNotePlaceholder
+import me.avinas.tempo.ui.components.NeoSearchBar
+import me.avinas.tempo.ui.components.NeoSearchEmptyState
 import me.avinas.tempo.data.repository.SortBy
 import me.avinas.tempo.data.stats.TimeRange
 import me.avinas.tempo.data.stats.TopAlbum
@@ -227,7 +221,10 @@ fun StatsScreen(
                                 modifier = Modifier.fillParentMaxHeight(0.7f)
                             )
                         } else if (uiState.searchQuery.isNotBlank()) {
-                            SearchEmptyState(query = uiState.searchQuery)
+                            SearchEmptyState(
+                                query = uiState.searchQuery,
+                                onClear = { viewModel.onSearchQueryChanged("") },
+                            )
                         } else {
                             me.avinas.tempo.ui.components.EmptyState(
                                  modifier = Modifier
@@ -723,110 +720,26 @@ private fun StatsSearchField(
     focusRequester: FocusRequester? = null,
     onClose: (() -> Unit)? = null
 ) {
-    GlassCard(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(46.dp),
-        shape = RoundedCornerShape(23.dp),
-        contentPadding = PaddingValues(horizontal = 14.dp),
-        variant = me.avinas.tempo.ui.components.GlassCardVariant.Obsidian,
-        shadowElevation = 8.dp
-    ) {
-        val focusManager = LocalFocusManager.current
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxSize()
-        ) {
-            if (onClose != null) {
-                // Drawer mode: leading close affordance.
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onClose),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = stringResource(R.string.stats_search_close),
-                        tint = TextSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(6.dp))
-            }
-            Icon(
-                imageVector = Icons.Default.Search,
-                contentDescription = null,
-                tint = TextSecondary
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Box(modifier = Modifier.weight(1f)) {
-                if (query.isEmpty()) {
-                    Text(
-                        text = placeholder,
-                        color = TextSecondary,
-                        style = MaterialTheme.typography.bodyLarge
-                    )
-                }
-                BasicTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = TextPrimary),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                    cursorBrush = SolidColor(TempoPrimary),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
-                )
-            }
-            if (query.isNotEmpty()) {
-                // 48dp touch target for clear button
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .clickable { onQueryChange("") },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = stringResource(R.string.stats_search_clear),
-                        tint = TextSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-        }
-    }
+    NeoSearchBar(
+        query = query,
+        onQueryChange = onQueryChange,
+        placeholder = placeholder,
+        modifier = modifier,
+        focusRequester = focusRequester,
+        onBack = onClose,
+        backContentDescription = stringResource(R.string.stats_search_close),
+        clearContentDescription = stringResource(R.string.stats_search_clear),
+    )
 }
 
 @Composable
-private fun SearchEmptyState(query: String) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 64.dp, horizontal = 32.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(
-                imageVector = Icons.Default.Search,
-                contentDescription = null,
-                modifier = Modifier.size(40.dp),
-                tint = TextTertiary
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = stringResource(R.string.stats_search_no_results, query),
-                style = MaterialTheme.typography.bodyLarge,
-                color = TextSecondary,
-                textAlign = TextAlign.Center
-            )
-        }
-    }
+private fun SearchEmptyState(query: String, onClear: () -> Unit) {
+    NeoSearchEmptyState(
+        title = stringResource(R.string.stats_search_no_results, query),
+        actionLabel = stringResource(R.string.stats_search_clear),
+        onAction = onClear,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 32.dp),
+    )
 }
 
 /** Error state view with retry action. */

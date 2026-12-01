@@ -4,7 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.font.FontWeight
+import me.avinas.tempo.ui.components.ShareCardLayoutStyle
 import me.avinas.tempo.ui.components.ShareTheme
 import me.avinas.tempo.ui.components.ShareThemePalette
 
@@ -39,12 +41,18 @@ val DefaultShareThemeId: ShareThemeId = ShareThemeId.Still(DefaultShareTheme)
  * @param artwork palette of the sheet's subject artwork, when there is any. A
  *   scene takes its colours from it; a card with a procedural backdrop (badge,
  *   milestone) has none and seeds from the theme alone.
+ * @param background a photo the user picked, printed full bleed in place of the
+ *   theme's own backdrop. It rides on the card, like everything else the page
+ *   needs, because the capture source lives in its own ComposeView and a
+ *   CompositionLocal would not cross into it. A card with a photo is a still:
+ *   the surface drops [id]'s scene.
  */
 @Immutable
 data class ShareCardTheme(
     val id: ShareThemeId = DefaultShareThemeId,
     val motionTime: MotionTime = MotionTime.Still,
     val artwork: ArtworkPalette? = null,
+    val background: ImageBitmap? = null,
 ) {
     /** The scene, or null when the card is a still theme. */
     val motion: ShareMotion? get() = id.motion
@@ -68,7 +76,8 @@ data class ShareCardTheme(
 fun ShareThemeId.at(
     time: MotionTime = MotionTime.Still,
     artwork: ArtworkPalette? = null,
-): ShareCardTheme = ShareCardTheme(id = this, motionTime = time, artwork = artwork)
+    background: ImageBitmap? = null,
+): ShareCardTheme = ShareCardTheme(id = this, motionTime = time, artwork = artwork, background = background)
 
 /**
  * The colours one card is printed with, worked out once for the whole sheet.
@@ -128,10 +137,11 @@ private fun legibleWeight(weight: FontWeight?, floor: FontWeight): FontWeight? =
 fun rememberShareCardPalettes(card: ShareCardTheme): ShareCardPalettes {
     val theme = card.theme
     val motion = card.motion
-    val themePalette = theme.palette
+    val inkTheme = motion?.inkTheme ?: theme
+    val themePalette = inkTheme.palette
     val scene =
         remember(motion, theme, card.artwork) {
-            paletteFor(motion?.seedTheme ?: theme, card.artwork)
+            paletteFor(inkTheme, card.artwork)
         }
     val ink =
         remember(themePalette, scene, motion) {
@@ -140,24 +150,33 @@ fun rememberShareCardPalettes(card: ShareCardTheme): ShareCardPalettes {
             } else {
                 val accent =
                     if (themePalette.isDark) {
-                        mixColors(scene.primary, scene.crest, 0.45f)
+                        val crestWeight = if (motion == ShareMotion.GRADIENT_ASCII) 0.22f else 0.45f
+                        mixColors(scene.primary, scene.crest, crestWeight)
                     } else {
                         mixColors(scene.primary, scene.deep, 0.35f)
                     }
+                val resolvedLayout = motion.layoutStyle ?: themePalette.layoutStyle
+                val isIndex = resolvedLayout == ShareCardLayoutStyle.INDEX
                 themePalette.copy(
                     accent = accent,
                     rank1Tint = accent,
                     overScene = true,
                     // A scene that is printed as a ruled page says so itself;
                     // the rest keep the page their seed theme was drawn on.
-                    layoutStyle = motion.layoutStyle ?: themePalette.layoutStyle,
+                    layoutStyle = resolvedLayout,
                     // A scene is busier than any paper the still palettes were
                     // set for: the thin register that reads as print on stock
-                    // reads as a smudge over a dot field. Lift only what the
-                    // theme itself declared, so themes on the card's bold
-                    // defaults keep them.
-                    headlineWeight = legibleWeight(themePalette.headlineWeight, FontWeight.Bold),
-                    labelWeight = legibleWeight(themePalette.labelWeight, FontWeight.Bold),
+                    // reads as a smudge over a dot field. Lift INDEX defaults too
+                    // so scenes without declared weights still gain authority.
+                    headlineWeight = legibleWeight(
+                        themePalette.headlineWeight ?: if (isIndex) FontWeight.Light else null,
+                        FontWeight.Bold,
+                    ),
+                    labelWeight = legibleWeight(
+                        themePalette.labelWeight ?: if (isIndex) FontWeight.Normal else null,
+                        FontWeight.SemiBold,
+                    ),
+                    monoMeta = motion == ShareMotion.GRADIENT_ASCII,
                 )
             }
         }

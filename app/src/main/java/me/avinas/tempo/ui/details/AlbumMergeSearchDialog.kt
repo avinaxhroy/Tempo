@@ -10,7 +10,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,6 +27,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import me.avinas.tempo.R
 import me.avinas.tempo.data.local.dao.AlbumSearchResult
 import me.avinas.tempo.ui.components.CachedAsyncImage
+import me.avinas.tempo.ui.components.NeoSearchBar
+import me.avinas.tempo.ui.components.NeoSearchEmptyState
 import me.avinas.tempo.ui.components.TempoDialogButtonRow
 import me.avinas.tempo.ui.components.TempoDialogShape
 import me.avinas.tempo.ui.theme.*
@@ -117,40 +118,10 @@ fun AlbumMergeSearchDialog(
             Spacer(modifier = Modifier.height(14.dp))
 
             // Search Input
-            OutlinedTextField(
-                value = uiState.query,
-                onValueChange = viewModel::onQueryChange,
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = {
-                    Text(
-                        text = stringResource(R.string.merge_album_search_placeholder),
-                        color = TextTertiary
-                    )
-                },
-                leadingIcon = {
-                    Icon(Icons.Default.Search, contentDescription = null, tint = TextTertiary)
-                },
-                trailingIcon = {
-                    if (uiState.query.isNotEmpty()) {
-                        IconButton(onClick = { viewModel.onQueryChange("") }) {
-                            Icon(
-                                Icons.Default.Close,
-                                contentDescription = null,
-                                tint = TextTertiary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary,
-                    cursorColor = TempoPrimary,
-                    focusedBorderColor = TempoPrimary,
-                    unfocusedBorderColor = TextQuaternary
-                )
+            NeoSearchBar(
+                query = uiState.query,
+                onQueryChange = viewModel::onQueryChange,
+                placeholder = stringResource(R.string.merge_album_search_placeholder),
             )
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -172,16 +143,11 @@ fun AlbumMergeSearchDialog(
 
                 uiState.query.trim().length >= 2 -> {
                     if (uiState.searchResults.isEmpty()) {
-                        Box(
+                        NeoSearchEmptyState(
+                            title = stringResource(R.string.merge_album_no_results),
+                            compact = true,
                             modifier = Modifier.fillMaxWidth().weight(1f),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = stringResource(R.string.merge_album_no_results),
-                                color = TextTertiary,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
+                        )
                     } else {
                         LazyColumn(
                             modifier = Modifier.weight(1f),

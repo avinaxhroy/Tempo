@@ -146,18 +146,11 @@ class MergeArtistViewModel @Inject constructor(
                 pendingMergeTarget = null
             )
             try {
-                val success = artistMergeRepository.mergeArtists(
+                artistMergeRepository.mergeArtistsOrThrow(
                     sourceArtistId = sourceArtistId,
                     targetArtistId = targetArtist.id
                 )
-
-                if (success) {
-                    _uiState.value = _uiState.value.copy(mergeStatus = ArtistMergeStatus.Success)
-                } else {
-                    _uiState.value = _uiState.value.copy(
-                        mergeStatus = ArtistMergeStatus.Error("Merge failed")
-                    )
-                }
+                _uiState.value = _uiState.value.copy(mergeStatus = ArtistMergeStatus.Success)
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
                     mergeStatus = ArtistMergeStatus.Error(e.message ?: "Merge failed")

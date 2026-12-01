@@ -103,13 +103,38 @@ class DesktopSatelliteServer @Inject constructor(
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
-            if (intent?.action != Intent.ACTION_BATTERY_CHANGED) return
-            val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-            if (level < 0 || scale <= 0) return
-            val pct = (level * 100) / scale
+            val action = intent?.action ?: return
+            val isCritical: Boolean =
+                when (action) {
+                    Intent.ACTION_BATTERY_LOW -> {
+                        BatteryUtils.invalidateCache()
+                        !BatteryUtils.isCharging(context) &&
+                            BatteryUtils.getBatteryLevel(context) <= getBatteryThreshold()
+                    }
+                    Intent.ACTION_BATTERY_OKAY,
+                    Intent.ACTION_POWER_CONNECTED,
+                    -> {
+                        BatteryUtils.invalidateCache()
+                        false
+                    }
+                    Intent.ACTION_POWER_DISCONNECTED -> {
+                        BatteryUtils.invalidateCache()
+                        BatteryUtils.getBatteryLevel(context, forceRefresh = true) <= getBatteryThreshold()
+                    }
+                    Intent.ACTION_BATTERY_CHANGED -> {
+                        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+                        if (level < 0 || scale <= 0) return
+                        val pct = (level * 100) / scale
+                        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                        val charging =
+                            status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                                status == BatteryManager.BATTERY_STATUS_FULL
+                        !charging && pct <= getBatteryThreshold()
+                    }
+                    else -> return
+                }
             val wasCritical = cachedBatteryCritical
-            val isCritical = pct <= getBatteryThreshold()
             cachedBatteryCritical = isCritical
             batteryCacheTime = System.currentTimeMillis()
             // Dispatch the (un)registration of the server off the broadcast main thread.
@@ -141,10 +166,16 @@ class DesktopSatelliteServer @Inject constructor(
     @Volatile
     private var httpd: InternalHttpd? = null
 
+    private var batteryWatchdogJob: kotlinx.coroutines.Job? = null
+
     val isRunning: Boolean get() = httpd?.isAlive == true
 
     init {
-        startBatteryWatchdog()
+        scope.launch {
+            if (pairingManager.getActiveSession() != null) {
+                ensureBatteryWatchdogRunning()
+            }
+        }
     }
 
     fun start(port: Int = DesktopPairingManager.SERVER_PORT) {
@@ -156,18 +187,26 @@ class DesktopSatelliteServer @Inject constructor(
             val server = InternalHttpd(port)
             server.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
             httpd = server
+            ensureBatteryWatchdogRunning()
             try {
+                // Transition-only battery broadcasts avoid waking the process on every 1% change.
+                val filter = IntentFilter().apply {
+                    addAction(Intent.ACTION_BATTERY_LOW)
+                    addAction(Intent.ACTION_BATTERY_OKAY)
+                    addAction(Intent.ACTION_POWER_CONNECTED)
+                    addAction(Intent.ACTION_POWER_DISCONNECTED)
+                }
                 // RECEIVER_NOT_EXPORTED is required on Android 14+ (API 34+) for dynamic
                 // receivers that aren't exported; omitting it throws SecurityException
                 // during registration and leaves the foreground service path broken.
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     context.registerReceiver(
                         batteryReceiver,
-                        IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+                        filter,
                         Context.RECEIVER_NOT_EXPORTED
                     )
                 } else {
-                    context.registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                    context.registerReceiver(batteryReceiver, filter)
                 }
             } catch (_: Exception) { /* already registered */ }
             Log.i(TAG, "Desktop satellite server started on port $port")
@@ -200,18 +239,16 @@ class DesktopSatelliteServer @Inject constructor(
         staleNonces.forEach { nonceCache.remove(it) }
     }
 
-    private fun isCharging(): Boolean {
-        val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-        return status == BatteryManager.BATTERY_STATUS_CHARGING ||
-            status == BatteryManager.BATTERY_STATUS_FULL
-    }
-
-    private fun startBatteryWatchdog() {
-        scope.launch {
+    private fun ensureBatteryWatchdogRunning() {
+        if (batteryWatchdogJob?.isActive == true) return
+        batteryWatchdogJob = scope.launch {
             while (true) {
+                if (!isRunning && pairingManager.getActiveSession() == null) {
+                    batteryWatchdogJob = null
+                    break
+                }
                 try {
-                    val isCritical = BatteryUtils.isCriticalBattery(context, forceRefresh = true)
+                    val isCritical = BatteryUtils.isCriticalUnplugged(context)
                     cachedBatteryCritical = isCritical
                     batteryCacheTime = System.currentTimeMillis()
                     if (isCritical && isRunning) {
@@ -227,8 +264,7 @@ class DesktopSatelliteServer @Inject constructor(
                 } catch (e: Exception) {
                     Log.w(TAG, "Battery watchdog error", e)
                 }
-                val pollInterval = if (isCharging()) 60_000L else 15_000L
-                delay(pollInterval)
+                delay(120_000L)
             }
         }
     }

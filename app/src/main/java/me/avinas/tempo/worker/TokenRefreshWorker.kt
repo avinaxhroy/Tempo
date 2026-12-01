@@ -33,16 +33,20 @@ class TokenRefreshWorker @AssistedInject constructor(
         fun schedulePeriodic(context: Context) {
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
+                .setRequiresBatteryNotLow(true)
                 .build()
 
-            // Refresh every 45 minutes (token expires in 60 mins)
-            val request = PeriodicWorkRequestBuilder<TokenRefreshWorker>(45, TimeUnit.MINUTES)
+            // Refresh every 45 minutes with 10-minute flex (token expires in 60 mins)
+            val request = PeriodicWorkRequestBuilder<TokenRefreshWorker>(
+                45, TimeUnit.MINUTES,
+                10, TimeUnit.MINUTES
+            )
                 .setConstraints(constraints)
                 .build()
 
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 WORK_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
+                ExistingPeriodicWorkPolicy.UPDATE,
                 request
             )
         }
@@ -50,6 +54,7 @@ class TokenRefreshWorker @AssistedInject constructor(
 
     override suspend fun doWork(): Result {
         if (!authManager.isConnected()) {
+            WorkManager.getInstance(applicationContext).cancelUniqueWork(WORK_NAME)
             return Result.success()
         }
 

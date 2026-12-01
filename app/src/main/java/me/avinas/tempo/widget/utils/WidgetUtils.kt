@@ -1,11 +1,16 @@
 package me.avinas.tempo.widget.utils
 
 import android.appwidget.AppWidgetManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
+import android.os.PowerManager
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
@@ -25,7 +30,6 @@ import androidx.work.OneTimeWorkRequest
 import androidx.work.PeriodicWorkRequest
 import androidx.work.WorkManager
 import me.avinas.tempo.MainActivity
-import me.avinas.tempo.widget.RhythmRefreshWorker
 import me.avinas.tempo.widget.TempoArtistWidgetReceiver
 import me.avinas.tempo.widget.TempoDashboardWidgetReceiver
 import me.avinas.tempo.widget.TempoDiscoveryWidgetReceiver
@@ -35,7 +39,10 @@ import me.avinas.tempo.widget.TempoMilestoneWidgetReceiver
 import me.avinas.tempo.widget.TempoMixWidgetReceiver
 import me.avinas.tempo.widget.TempoTodayTotalWidgetReceiver
 import me.avinas.tempo.widget.TempoWidgetReceiver
+import me.avinas.tempo.widget.TodayRefreshWorker
 import me.avinas.tempo.widget.WidgetWorker
+import me.avinas.tempo.widget.millisUntilNextMidnightRefresh
+import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
 
 object WidgetHub {
@@ -95,6 +102,7 @@ object WidgetHub {
     const val PREF_YESTERDAY_TOTAL_MS = "yesterday_total_ms"
     const val PREF_TODAY_GROWTH_PERCENT = "today_growth_percent" // raw, for the trend arrow
     const val PREF_TODAY_HOURLY_PLAYS = "today_hourly_plays" // 24 comma-separated ints
+    const val PREF_TODAY_DATE = "today_date" // ISO date the today figures were computed for
 }
 
 fun GlanceModifier.appWidgetBackground(): GlanceModifier {
@@ -116,8 +124,34 @@ private const val PERIODIC_WORK_NAME = "TempoWidgetPeriodicWork"
  */
 private const val IMMEDIATE_WORK_NAME = "TempoWidgetImmediateWork"
 
-/** Unique name of the rhythm card's one-query refresh; see [scheduleRhythmRefresh]. */
-private const val RHYTHM_WORK_NAME = "TempoRhythmRefreshWork"
+/** Unique name of the today cards' cheap refresh; see [scheduleTodayRefresh]. */
+private const val TODAY_WORK_NAME = "TempoTodayRefreshWork"
+
+/** Unique name of the delayed all-widget refresh that follows a data change; see [onWidgetDataChanged]. */
+private const val DATA_WORK_NAME = "TempoWidgetDataRefreshWork"
+
+/**
+ * Wait after a data change (import, edit, artwork arriving) before rebuilding every widget. A
+ * rebuild runs the full aggregate set, so this folds a burst of changes into one run.
+ */
+private const val DATA_REFRESH_DELAY_SECONDS = 90L
+
+/** Prefix of the per-day unique name for the midnight refresh; see [scheduleMidnightWidgetRefresh]. */
+private const val MIDNIGHT_WORK_PREFIX = "TempoMidnightRefreshWork_"
+
+/**
+ * Wait after a saved listening event before repainting. Events arrive every few minutes while
+ * music plays; the delay folds a burst (skips, a queue flush) into one refresh.
+ */
+private const val EVENT_REFRESH_DELAY_SECONDS = 20L
+
+/** A screen wake repaints today's cards when the last refresh is older than this. */
+private const val WAKE_REFRESH_MAX_AGE_MS = 30 * 60 * 1000L
+
+private const val REFRESH_STATE_PREFS = "widget_refresh_state"
+private const val KEY_TODAY_DIRTY = "today_dirty"
+private const val KEY_FULL_DIRTY = "full_dirty"
+private const val KEY_TODAY_LAST_REFRESH = "today_last_refresh"
 
 /**
  * Ceiling for a widget bitmap edge. The app-wide MAX_SAFE_BITMAP_EDGE_PX (4096) allows a 64 MB
@@ -177,19 +211,175 @@ fun scheduleImmediateWidgetUpdate(context: Context) {
     )
 }
 
+private val TODAY_PROVIDERS =
+    listOf(
+        TempoTodayTotalWidgetReceiver::class.java,
+        TempoListeningRhythmWidgetReceiver::class.java,
+    )
+
+private fun hasTodayWidgetPlaced(context: Context): Boolean {
+    val manager = AppWidgetManager.getInstance(context) ?: return false
+    return TODAY_PROVIDERS.any { manager.getAppWidgetIds(ComponentName(context, it)).isNotEmpty() }
+}
+
+private fun refreshState(context: Context) = context.getSharedPreferences(REFRESH_STATE_PREFS, Context.MODE_PRIVATE)
+
 /**
- * Refresh for the rhythm card's 30-minute tick.
+ * Cheap refresh of the two today cards; [TodayRefreshWorker] runs three small queries, where
+ * [scheduleImmediateWidgetUpdate] would rebuild all nine widgets and run the full aggregate set.
  *
- * [RhythmRefreshWorker] runs one hourly query and rewrites one pref; [scheduleImmediateWidgetUpdate]
- * would rebuild all nine widgets and run the full aggregate set for a single bar.
+ * KEEP: a refresh already queued reads current data when it runs, so a second request adds nothing.
  */
-fun scheduleRhythmRefresh(context: Context) {
-    val workRequest = OneTimeWorkRequest.Builder(RhythmRefreshWorker::class.java).build()
+fun scheduleTodayRefresh(
+    context: Context,
+    delaySeconds: Long = 0L,
+) {
+    val workRequest =
+        OneTimeWorkRequest
+            .Builder(TodayRefreshWorker::class.java)
+            .setInitialDelay(delaySeconds, TimeUnit.SECONDS)
+            .build()
+    WorkManager.getInstance(context).enqueueUniqueWork(TODAY_WORK_NAME, ExistingWorkPolicy.KEEP, workRequest)
+}
+
+/**
+ * Repaints the day rollover, since nothing else would: the today cards have no update period, so
+ * after midnight they kept showing the previous day until the next listening event or the
+ * 3-hourly work. The work is inexact and WorkManager-batched (no alarm, no wakelock held), and
+ * each run queues the next under that date's own name, so a running job never blocks its successor.
+ */
+fun scheduleMidnightWidgetRefresh(
+    context: Context,
+    now: ZonedDateTime = ZonedDateTime.now(),
+    replace: Boolean = false,
+) {
+    val workRequest =
+        OneTimeWorkRequest
+            .Builder(TodayRefreshWorker::class.java)
+            .setInitialDelay(millisUntilNextMidnightRefresh(now), TimeUnit.MILLISECONDS)
+            .build()
     WorkManager.getInstance(context).enqueueUniqueWork(
-        RHYTHM_WORK_NAME,
-        ExistingWorkPolicy.KEEP,
+        MIDNIGHT_WORK_PREFIX + now.toLocalDate().plusDays(1),
+        if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
         workRequest,
     )
+}
+
+private fun isInteractive(context: Context): Boolean =
+    context.getSystemService(PowerManager::class.java)?.isInteractive ?: true
+
+/**
+ * Called after a listening event reaches the database.
+ *
+ * With the screen off nobody can see the widget, so painting it is wasted battery: the change is
+ * only noted, and [flushRefreshOnWake] paints it when the screen comes back. With no today
+ * widget placed this costs two binder calls and nothing else.
+ */
+fun onListeningEventPersisted(context: Context) {
+    if (!hasTodayWidgetPlaced(context)) return
+    if (isInteractive(context)) {
+        scheduleTodayRefresh(context, EVENT_REFRESH_DELAY_SECONDS)
+    } else {
+        refreshState(context).edit().putBoolean(KEY_TODAY_DIRTY, true).apply()
+    }
+}
+
+/**
+ * Called when stats change without a new listening event: an import, a delete or merge, a content
+ * filter change, artwork resolving. Every widget can be affected, so this rebuilds all of them,
+ * deferred and (with the screen off) postponed until the next wake like [onListeningEventPersisted].
+ */
+fun onWidgetDataChanged(context: Context) {
+    if (!hasAnyWidgetPlaced(context)) return
+    if (isInteractive(context)) {
+        val workRequest =
+            OneTimeWorkRequest
+                .Builder(WidgetWorker::class.java)
+                .setInitialDelay(DATA_REFRESH_DELAY_SECONDS, TimeUnit.SECONDS)
+                .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(DATA_WORK_NAME, ExistingWorkPolicy.KEEP, workRequest)
+    } else {
+        refreshState(context).edit().putBoolean(KEY_FULL_DIRTY, true).apply()
+    }
+}
+
+internal fun markTodayRefreshed(context: Context) {
+    refreshState(context)
+        .edit()
+        .putBoolean(KEY_TODAY_DIRTY, false)
+        .putLong(KEY_TODAY_LAST_REFRESH, System.currentTimeMillis())
+        .apply()
+}
+
+/** A full rebuild also repaints today's cards, so it clears both pending flags. */
+internal fun markFullRefreshed(context: Context) {
+    refreshState(context).edit().putBoolean(KEY_FULL_DIRTY, false).apply()
+    markTodayRefreshed(context)
+}
+
+/**
+ * Screen wake: rebuild everything if a data change was postponed, else repaint today's cards when
+ * events arrived while the screen was off or the card is old enough that its current-hour bar is
+ * probably on the wrong hour. A wake with nothing to do costs one SharedPreferences read.
+ */
+fun flushRefreshOnWake(context: Context) {
+    val state = refreshState(context)
+    val fullDirty = state.getBoolean(KEY_FULL_DIRTY, false)
+    val todayDirty = state.getBoolean(KEY_TODAY_DIRTY, false)
+    val stale = System.currentTimeMillis() - state.getLong(KEY_TODAY_LAST_REFRESH, 0L) >= WAKE_REFRESH_MAX_AGE_MS
+    when {
+        fullDirty -> if (hasAnyWidgetPlaced(context)) scheduleImmediateWidgetUpdate(context)
+        todayDirty || stale -> if (hasTodayWidgetPlaced(context)) scheduleTodayRefresh(context)
+    }
+}
+
+/**
+ * The clock moved: midnight passed, or the time or time zone was changed. The queued midnight
+ * work was timed against the old clock, so it is replaced, and today's cards repaint now.
+ */
+private fun onClockChanged(context: Context) {
+    if (!hasTodayWidgetPlaced(context)) return
+    scheduleMidnightWidgetRefresh(context, replace = true)
+    scheduleTodayRefresh(context)
+}
+
+/**
+ * Registers the screen-wake and clock triggers for the life of the process. None of these actions
+ * can be declared in the manifest, so this only works while the process is alive; the periodic
+ * work covers the rest. Call once, from `Application.onCreate`.
+ */
+fun registerWidgetRefreshTriggers(app: Context) {
+    val appContext = app.applicationContext
+    val receiver =
+        object : BroadcastReceiver() {
+            override fun onReceive(
+                context: Context,
+                intent: Intent,
+            ) = when (intent.action) {
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> flushRefreshOnWake(context)
+                else -> onClockChanged(context)
+            }
+        }
+    val filter =
+        IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }
+    ContextCompat.registerReceiver(appContext, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+}
+
+/**
+ * Re-establishes the periodic and midnight work if a widget is placed. Both survive normally, but
+ * an app update that changes the schedule, or cleared WorkManager state, would otherwise leave
+ * existing widgets without refresh until a new widget was placed.
+ */
+fun ensureWidgetWorkScheduled(context: Context) {
+    if (!hasAnyWidgetPlaced(context)) return
+    schedulePeriodicWidgetUpdate(context)
+    scheduleMidnightWidgetRefresh(context)
 }
 
 fun schedulePeriodicWidgetUpdate(context: Context) {
@@ -199,14 +389,15 @@ fun schedulePeriodicWidgetUpdate(context: Context) {
 
     val periodicWork = PeriodicWorkRequest.Builder(
         WidgetWorker::class.java,
-        3, TimeUnit.HOURS
+        3, TimeUnit.HOURS,
+        30, TimeUnit.MINUTES
     )
         .setConstraints(constraints)
         .build()
 
     WorkManager.getInstance(context).enqueueUniquePeriodicWork(
         PERIODIC_WORK_NAME,
-        ExistingPeriodicWorkPolicy.KEEP,
+        ExistingPeriodicWorkPolicy.UPDATE,
         periodicWork
     )
 }
@@ -248,8 +439,8 @@ fun cancelPeriodicWidgetUpdateIfUnused(context: Context) {
  */
 abstract class TempoGlanceReceiver : GlanceAppWidgetReceiver() {
     /**
-     * Work enqueued on each system update tick. The rhythm card overrides it: its tick only needs
-     * its own hourly counts, not a full nine-widget rebuild.
+     * Work enqueued on each system update tick. The today cards override it: they only need
+     * today's figures, not a full nine-widget rebuild.
      */
     protected open fun refreshOnUpdate(context: Context) = scheduleImmediateWidgetUpdate(context)
 
@@ -259,12 +450,17 @@ abstract class TempoGlanceReceiver : GlanceAppWidgetReceiver() {
         appWidgetIds: IntArray,
     ) {
         super.onUpdate(context, appWidgetManager, appWidgetIds)
+        // onUpdate also arrives after a reboot and after the app is updated, which makes it the
+        // place to re-establish background work that may have been lost or rescheduled.
+        schedulePeriodicWidgetUpdate(context)
+        scheduleMidnightWidgetRefresh(context)
         refreshOnUpdate(context)
     }
 
     override fun onEnabled(context: Context) {
         super.onEnabled(context)
         schedulePeriodicWidgetUpdate(context)
+        scheduleMidnightWidgetRefresh(context)
     }
 
     override fun onDisabled(context: Context) {

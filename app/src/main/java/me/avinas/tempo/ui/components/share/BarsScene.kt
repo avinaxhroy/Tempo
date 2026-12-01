@@ -52,6 +52,9 @@ internal class BarsScene {
          */
         const val STORY_CLOCK = 5f
 
+        /** Rule spacing in design pixels; the reference's 11 was too dense on a card. */
+        const val RULE_PITCH = 24f
+
         /** Dash pitch in design pixels. */
         const val PITCH = 8f
 
@@ -80,6 +83,15 @@ internal class BarsScene {
     private var rulesHeight = -1f
     private var numLines = 0
     private var spacing = 0f
+    private var rowY = FloatArray(0)
+    private var sinY01 = FloatArray(0)
+    private var cosY01 = FloatArray(0)
+    private var sinY005 = FloatArray(0)
+    private var cosY005 = FloatArray(0)
+    private var sinY0375 = FloatArray(0)
+    private var cosY0375 = FloatArray(0)
+    private var boundPalette: MotionPalette? = null
+    private var bgArgb = 0
     private val rulesPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1f
@@ -97,18 +109,46 @@ internal class BarsScene {
         val sinT = sin(t)
         val cosT = cos(t)
 
-        canvas.drawColor(palette.background.toArgb())
+        if (palette !== boundPalette) {
+            boundPalette = palette
+            bgArgb = palette.background.toArgb()
+            // Both inks are the scene's, not the reference's fixed #444/#000: the
+            // rules take the artwork's ink with a cast of its vivid, the dashes the
+            // vivid itself. On the paper page DAYLIGHT resolves, `crest` is the dark
+            // end of the cover and `primary` its saturated colour, so the meter
+            // prints in the record's own two colours.
+            rulesPaint.color = mixColors(palette.crest, palette.primary, 0.35f).toArgb()
+            rulesPaint.alpha = (0.30f * 255f).toInt()
+            dashesPaint.color = mixColors(palette.primary, palette.crest, 0.55f).toArgb()
+            dashesPaint.alpha = (0.66f * 255f).toInt()
+        }
 
-        // Rules: a full-width hairline per row, 0.3 alpha in the reference. The
-        // crest is that line's role in a palette — near-white on a dark page,
-        // ink on a light one. The path only depends on the size, so it survives
+        canvas.drawColor(bgArgb)
+
+        // Rules and per-row trig tables depend only on the size, so they survive
         // every frame after the first.
         if (w != rulesWidth || h != rulesHeight) {
             rules.rewind()
-            numLines = floor(h / 11f).toInt().coerceAtLeast(1)
+            numLines = floor(h / RULE_PITCH).toInt().coerceAtLeast(1)
             spacing = h / numLines
+            if (rowY.size < numLines) {
+                rowY = FloatArray(numLines)
+                sinY01 = FloatArray(numLines)
+                cosY01 = FloatArray(numLines)
+                sinY005 = FloatArray(numLines)
+                cosY005 = FloatArray(numLines)
+                sinY0375 = FloatArray(numLines)
+                cosY0375 = FloatArray(numLines)
+            }
             for (i in 0 until numLines) {
                 val y = i * spacing + spacing / 2f
+                rowY[i] = y
+                sinY01[i] = sin(y * 0.01f)
+                cosY01[i] = cos(y * 0.01f)
+                sinY005[i] = sin(y * 0.005f)
+                cosY005[i] = cos(y * 0.005f)
+                sinY0375[i] = sin(y * 0.0375f)
+                cosY0375[i] = cos(y * 0.0375f)
                 rules.moveTo(0f, y)
                 rules.lineTo(w, y)
             }
@@ -116,47 +156,29 @@ internal class BarsScene {
             rulesHeight = h
         }
 
-        // Both inks are the scene's, not the reference's fixed #444/#000: the
-        // rules take the artwork's ink with a cast of its vivid, the dashes the
-        // vivid itself. On the paper page DAYLIGHT resolves, `crest` is the dark
-        // end of the cover and `primary` its saturated colour, so the meter
-        // prints in the record's own two colours.
-        rulesPaint.color = mixColors(palette.crest, palette.primary, 0.35f).toArgb()
-        rulesPaint.alpha = (0.30f * 255f).toInt()
-        dashesPaint.color = mixColors(palette.primary, palette.crest, 0.55f).toArgb()
-        dashesPaint.alpha = (0.66f * 255f).toInt()
-
         canvas.save()
         canvas.scale(scale, scale)
         canvas.drawPath(rules, rulesPaint)
 
         // Dashes: the noise field's above-threshold runs, each slid along its
         // rule by its own noise value. All of them go into one path and one
-        // drawPath. The old code issued ~10,000 drawRect calls per frame, which
-        // was the dominant cost of this scene on both preview and export; a
-        // single path keeps the beading (the gaps between dashes) and loses only
-        // the 0.92-alpha overlap darkening, which is not visible at this size.
-        //
-        // The sine terms are expanded around t: sin(x·k + t) is precomputed for
-        // every column and rotated by sin(t)/cos(t); the slide term is rotated
-        // per rule. A frame does 4 trig calls per rule plus 2, not 8 per dash.
+        // drawPath. Both x- and y-terms are expanded around t via precomputed
+        // tables, so a frame performs just 2 trig calls total (sinT, cosT).
         dashes.rewind()
         for (i in 0 until numLines) {
-            val y = i * spacing + spacing / 2f
-            val cosY01 = cos(y * 0.01f + t)
-            val cosY005 = cos(y * 0.005f + t)
-            val sinY = sin(y * 0.0375f)
-            val cosY = cos(y * 0.0375f)
-            val slide = sinT * cosY + cosT * sinY
+            val y = rowY[i]
+            val cosY01T = cosY01[i] * cosT - sinY01[i] * sinT
+            val cosY005T = cosY005[i] * cosT - sinY005[i] * sinT
+            val slide = sinT * cosY0375[i] + cosT * sinY0375[i]
             var x = 0f
             var col = 0
             while (x < w && col < MAX_COLUMNS) {
-                val a = (sinX16[col] * cosT + cosX16[col] * sinT) * cosY01
-                val b = (sinX11[col] * cosT - cosX11[col] * sinT) * cosY005
+                val a = (sinX16[col] * cosT + cosX16[col] * sinT) * cosY01T
+                val b = (sinX11[col] * cosT - cosX11[col] * sinT) * cosY005T
                 val n = (a + b + 1f) / 2f
                 if (n > 0.46f) {
                     val barWidth = 3f + n * 6.5f
-                    val barHeight = 1.6f + n * 2.8f
+                    val barHeight = 2.2f + n * 3.6f
                     val animatedX = x + slide * 20f * n
                     dashes.addRect(
                         animatedX - barWidth / 2f,

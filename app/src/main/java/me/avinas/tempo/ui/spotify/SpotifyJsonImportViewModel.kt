@@ -1,22 +1,18 @@
 package me.avinas.tempo.ui.spotify
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import me.avinas.tempo.data.analytics.AnalyticsTracker
-import me.avinas.tempo.data.analytics.FailureClass
-import me.avinas.tempo.data.analytics.FailureClassifier
-import me.avinas.tempo.data.analytics.RunPhase
-import me.avinas.tempo.data.analytics.ImportProvider
-import me.avinas.tempo.data.analytics.ImportRun
-import me.avinas.tempo.data.analytics.TempoFeature
+import kotlinx.coroutines.withContext
 import me.avinas.tempo.data.spotify.SpotifyJsonImportService
 import me.avinas.tempo.worker.SpotifyJsonImportWorker
 import javax.inject.Inject
@@ -24,13 +20,44 @@ import javax.inject.Inject
 @HiltViewModel
 class SpotifyJsonImportViewModel @Inject constructor(
     private val spotifyJsonImportService: SpotifyJsonImportService,
-    private val tracker: AnalyticsTracker
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<SpotifyJsonImportUiState>(SpotifyJsonImportUiState.Idle)
     val uiState: StateFlow<SpotifyJsonImportUiState> = _uiState.asStateFlow()
 
     val importState = spotifyJsonImportService.importState
+
+    init {
+        viewModelScope.launch {
+            spotifyJsonImportService.importState.collect { state ->
+                when (state) {
+                    is SpotifyJsonImportService.ImportState.Parsing,
+                    is SpotifyJsonImportService.ImportState.Importing,
+                    -> {
+                        _uiState.value = SpotifyJsonImportUiState.Importing
+                    }
+                    is SpotifyJsonImportService.ImportState.Completed -> {
+                        if (_uiState.value is SpotifyJsonImportUiState.Importing) {
+                            _uiState.value = if (state.result.isSuccess) {
+                                SpotifyJsonImportUiState.Completed(state.result)
+                            } else {
+                                SpotifyJsonImportUiState.Error(
+                                    state.result.errors.take(5).joinToString("; ")
+                                        .ifBlank { "Import failed" },
+                                )
+                            }
+                        }
+                    }
+                    is SpotifyJsonImportService.ImportState.Error -> {
+                        if (_uiState.value is SpotifyJsonImportUiState.Importing) {
+                            _uiState.value = SpotifyJsonImportUiState.Error(state.message)
+                        }
+                    }
+                    is SpotifyJsonImportService.ImportState.Idle -> Unit
+                }
+            }
+        }
+    }
 
     fun importFiles(context: Context, uris: List<Uri>) {
         if (uris.isEmpty()) {
@@ -40,44 +67,39 @@ class SpotifyJsonImportViewModel @Inject constructor(
 
         _uiState.value = SpotifyJsonImportUiState.Importing
 
-        viewModelScope.launch {
-            // Reported from here rather than the worker because this is the in-app import
-            // path; the worker's path is reported by the worker itself, so they never
-            // double-count.
-            val startedAt = System.currentTimeMillis()
+        val appContext = context.applicationContext
+        uris.forEach { uri ->
             try {
-                // ponytail: app context — the Activity may be gone long before a big import ends.
-                val result = spotifyJsonImportService.importFromUris(context.applicationContext, uris)
-                tracker.track(
-                    ImportRun(
-                        provider = ImportProvider.SPOTIFY_JSON,
-                        phase = if (result.isSuccess) RunPhase.COMPLETED else RunPhase.FAILED,
-                        records = result.tracksImported,
-                        // The service reports failures as strings, so the category cannot be
-                        // recovered without parsing free text — which the schema forbids.
-                        failure = if (result.isSuccess) null else FailureClass.UNKNOWN,
-                        durationMillis = System.currentTimeMillis() - startedAt
-                    )
+                appContext.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
                 )
-                _uiState.value = if (result.isSuccess) {
-                    SpotifyJsonImportUiState.Completed(result)
-                } else {
-                    SpotifyJsonImportUiState.Error(result.errors.joinToString("; "))
-                }
-            } catch (e: Exception) {
-                Log.e("SpotifyJsonImportVM", "Import failed", e)
-                tracker.track(
-                    ImportRun(
-                        provider = ImportProvider.SPOTIFY_JSON,
-                        phase = RunPhase.FAILED,
-                        records = 0,
-                        failure = FailureClassifier.of(e),
-                        durationMillis = System.currentTimeMillis() - startedAt
-                    )
-                )
-                _uiState.value = SpotifyJsonImportUiState.Error(e.message ?: "Import failed")
+            } catch (_: SecurityException) {
+                // Grant not persistable — fine; the worker stages the files immediately.
             }
         }
+
+        viewModelScope.launch {
+            try {
+                val manifest = withContext(Dispatchers.IO) {
+                    spotifyJsonImportService.writeImportManifest(appContext, uris)
+                }
+                val accepted = SpotifyJsonImportWorker.enqueueImportManifest(appContext, manifest.absolutePath)
+                if (!accepted) {
+                    withContext(Dispatchers.IO) {
+                        spotifyJsonImportService.cleanupImportManifest(appContext, manifest.absolutePath)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("SpotifyJsonImportVM", "Could not start Spotify import", e)
+                _uiState.value = SpotifyJsonImportUiState.Error("Could not start Spotify import")
+            }
+        }
+    }
+
+    fun cancelImport(context: Context) {
+        SpotifyJsonImportWorker.cancel(context.applicationContext)
+        resetState()
     }
 
     fun resetState() {

@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import kotlin.math.max
 import kotlin.math.min
@@ -27,6 +28,14 @@ data class StoryInk(
     val border: Color,
     /** True when the underlying canvas is dark (playback or dark share theme). */
     val isDark: Boolean = ink.luminance() >= 0.5f,
+    /** Actual light paper stock color used for WCAG contrast calculation when [isDark] is false. */
+    val paperReference: Color = Color(0xFFF2EDE4),
+    /** Optional headline weight override supplied by minimal print share themes. */
+    val headlineWeight: FontWeight? = null,
+    /** Optional corner scale override supplied by sharp-cornered print themes. */
+    val cornerRadiusScale: Float = 1f,
+    /** True when monochrome grid / ASCII share themes want tabular metadata. */
+    val useMonoMeta: Boolean = false,
 ) {
     /**
      * Adjusts a bright playback [darkAccent] so it maintains >= 4.5:1 contrast
@@ -34,12 +43,11 @@ data class StoryInk(
      */
     fun adaptiveAccent(darkAccent: Color): Color {
         if (isDark) return darkAccent
-        val paperReference = Color(0xFFF2EDE4)
         var candidate = darkAccent
-        // Darken & enrich in small steps toward warm deep charcoal until contrast >= 4.5:1
-        val deepAnchor = lerp(darkAccent, Color(0xFF1C1917), 0.72f)
-        for (step in 0..10) {
-            val t = step / 10f
+        // Darken & enrich in small steps toward deep charcoal until contrast >= 4.55:1 against paperReference
+        val deepAnchor = lerp(darkAccent, Color(0xFF171412), 0.78f)
+        for (step in 0..12) {
+            val t = step / 12f
             candidate = lerp(darkAccent, deepAnchor, t)
             val l1 = max(candidate.luminance(), paperReference.luminance()) + 0.05f
             val l2 = min(candidate.luminance(), paperReference.luminance()) + 0.05f
@@ -97,15 +105,15 @@ data class StoryInk(
 
     /** Clean opaque matte card fill without uniform glassmorphism fog. */
     val matteSurface: Color
-        get() = if (isDark) Color(0xFF141720).copy(alpha = 0.86f) else Color.White.copy(alpha = 0.96f)
+        get() = if (isDark) Color(0xFF141720).copy(alpha = 0.90f) else Color.White.copy(alpha = 0.96f)
 
     /** Crisp hairline rule border for matte/outlined editorial blocks. */
     val matteBorder: Color
-        get() = if (isDark) Color.White.copy(alpha = 0.16f) else Color(0xFF1C1917).copy(alpha = 0.14f)
+        get() = if (isDark) Color.White.copy(alpha = 0.18f) else ink.copy(alpha = 0.15f)
 
     /** Fine typographic rule / hairline divider ink. */
     val hairline: Color
-        get() = if (isDark) Color.White.copy(alpha = 0.18f) else Color(0xFF1C1917).copy(alpha = 0.15f)
+        get() = if (isDark) Color.White.copy(alpha = 0.18f) else ink.copy(alpha = 0.16f)
 
     companion object {
         val Dark = StoryInk(

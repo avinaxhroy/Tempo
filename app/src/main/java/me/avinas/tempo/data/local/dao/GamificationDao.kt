@@ -7,6 +7,25 @@ import me.avinas.tempo.data.local.entities.Badge
 import me.avinas.tempo.data.local.entities.DailyChallenge
 import me.avinas.tempo.data.local.entities.UserLevel
 
+data class TodayPlaySnapshot(
+    val timestamp: Long,
+    val playDuration: Long,
+    val completionPercentage: Int,
+    @ColumnInfo(name = "was_skipped") val wasSkipped: Boolean,
+    @ColumnInfo(name = "session_id") val sessionId: String?,
+)
+
+data class DailyAudibleTotal(
+    @ColumnInfo(name = "listen_date") val listenDate: String,
+    @ColumnInfo(name = "play_count") val playCount: Int,
+    @ColumnInfo(name = "total_time_ms") val totalTimeMs: Long,
+)
+
+data class DailyArtistCount(
+    @ColumnInfo(name = "listen_date") val listenDate: String,
+    @ColumnInfo(name = "unique_artists") val uniqueArtists: Int,
+)
+
 @Dao
 interface GamificationDao {
     // UserLevel
@@ -99,12 +118,12 @@ interface GamificationDao {
     )
     suspend fun getPartialPlayCount(): Int
 
-    /** Total listening time in milliseconds */
-    @Query("SELECT COALESCE(SUM(playDuration), 0) FROM listening_events")
+    /** Total listening time in milliseconds (excluding muted plays). */
+    @Query("SELECT COALESCE(SUM(playDuration), 0) FROM listening_events WHERE (volume_level IS NULL OR volume_level > 0)")
     suspend fun getTotalListeningTimeMs(): Long
 
-    /** Total play count */
-    @Query("SELECT COUNT(*) FROM listening_events")
+    /** Total audible play count */
+    @Query("SELECT COUNT(*) FROM listening_events WHERE (volume_level IS NULL OR volume_level > 0)")
     suspend fun getTotalPlayCount(): Int
 
     /**
@@ -128,23 +147,50 @@ interface GamificationDao {
     )
     suspend fun getUniqueArtistCount(): Int
 
-    /** Count unique genres listened to */
+    /** Count unique individual genres listened to (expanding '|||'-delimited combos and tags). */
     @Query(
         """
-        SELECT COUNT(DISTINCT em.genres) 
-        FROM listening_events le 
-        JOIN tracks t ON le.track_id = t.id
+        SELECT COUNT(DISTINCT LOWER(TRIM(seg.value)))
+        FROM listening_events le
+        INNER JOIN tracks t ON le.track_id = t.id
         LEFT JOIN enriched_metadata em ON em.track_id = t.id
-        WHERE em.genres IS NOT NULL AND em.genres != ''
+        JOIN json_each(
+            '["' || REPLACE(
+                REPLACE(
+                    REPLACE(
+                        REPLACE(
+                            REPLACE(
+                                REPLACE(
+                                    REPLACE(
+                                        COALESCE(NULLIF(NULLIF(em.genres, ''), '[]'), NULLIF(NULLIF(em.tags, ''), '[]')),
+                                        '\', ''
+                                    ),
+                                    '"', ''
+                                ),
+                                char(10), ' '
+                            ),
+                            char(13), ' '
+                        ),
+                        char(9), ' '
+                    ),
+                    ' |||', '|||'
+                ),
+                '|||', '","'
+            ) || '"]'
+        ) AS seg
+        WHERE (le.volume_level IS NULL OR le.volume_level > 0)
+          AND COALESCE(NULLIF(NULLIF(em.genres, ''), '[]'), NULLIF(NULLIF(em.tags, ''), '[]')) IS NOT NULL
+          AND TRIM(seg.value) != ''
     """,
     )
     suspend fun getUniqueGenreCount(): Int
 
-    /** Count plays between specific hours (for Night Owl / Early Bird) using local time */
+    /** Count audible plays between specific hours (for Night Owl / Early Bird) using local time */
     @Query(
         """
         SELECT COUNT(*) FROM listening_events 
-        WHERE ${LocalTimeSql.LOCAL_HOUR} >= :startHour 
+        WHERE (volume_level IS NULL OR volume_level > 0)
+        AND ${LocalTimeSql.LOCAL_HOUR} >= :startHour 
         AND ${LocalTimeSql.LOCAL_HOUR} < :endHour
     """,
     )
@@ -173,6 +219,12 @@ interface GamificationDao {
     @Query("SELECT tz_offset_minutes FROM listening_events ORDER BY timestamp DESC LIMIT 1")
     suspend fun getLatestListeningOffsetMinutes(): Int?
 
+    @Query(LocalTimeSql.STREAK_DAYS_QUERY)
+    suspend fun getStreakDayRecords(): List<StreakDayRecord>
+
+    @Query(LocalTimeSql.LATEST_VALID_OFFSET_QUERY)
+    suspend fun getLatestValidListeningOffsetMinutes(maxTimestampMs: Long): Int?
+
     /** Get longest listening session duration in milliseconds */
     @Query(
         """
@@ -187,7 +239,7 @@ interface GamificationDao {
     suspend fun getLongestSessionMs(): Long
 
     /**
-     * Count distinct listening sessions that lasted 3+ hours (a "marathon").
+     * Count distinct audible listening sessions that lasted 3+ hours (a "marathon").
      * A session is grouped by session_id; its total play duration must reach
      * 10,800,000 ms (3 hours). Used by the Marathon badge.
      */
@@ -197,6 +249,7 @@ interface GamificationDao {
             SELECT session_id
             FROM listening_events
             WHERE session_id IS NOT NULL
+              AND (volume_level IS NULL OR volume_level > 0)
             GROUP BY session_id
             HAVING SUM(playDuration) >= 10800000
         )
@@ -246,6 +299,34 @@ interface GamificationDao {
 
     @Query("SELECT * FROM daily_challenges WHERE is_completed = 1")
     suspend fun getAllCompletedChallenges(): List<DailyChallenge>
+
+    @Query("SELECT * FROM daily_challenges WHERE date >= :sinceDate ORDER BY date DESC, difficulty ASC")
+    suspend fun getChallengesSince(sinceDate: String): List<DailyChallenge>
+
+    /** Count days where all >=4 daily challenges were completed (full-sweep bonus). */
+    @Query(
+        """
+        SELECT COUNT(*) FROM (
+            SELECT date FROM daily_challenges
+            GROUP BY date
+            HAVING COUNT(*) >= 4 AND SUM(CASE WHEN is_completed = 1 THEN 1 ELSE 0 END) = COUNT(*)
+        )
+    """,
+    )
+    suspend fun getCompletedSweepDayCount(): Int
+
+    /** Count full-sweep days older than [cutoffDate] so sweep bonus XP is preserved on prune. */
+    @Query(
+        """
+        SELECT COUNT(*) FROM (
+            SELECT date FROM daily_challenges
+            WHERE date < :cutoffDate
+            GROUP BY date
+            HAVING COUNT(*) >= 4 AND SUM(CASE WHEN is_completed = 1 THEN 1 ELSE 0 END) = COUNT(*)
+        )
+    """,
+    )
+    suspend fun getCompletedSweepDayCountBefore(cutoffDate: String): Int
 
     // Challenge Progress Trackers (since start of day)
 
@@ -304,9 +385,20 @@ interface GamificationDao {
             '["' || REPLACE(
                 REPLACE(
                     REPLACE(
-                        COALESCE(NULLIF(em.genres, ''), NULLIF(em.tags, '')),
-                        '"
-', ''
+                        REPLACE(
+                            REPLACE(
+                                REPLACE(
+                                    REPLACE(
+                                        COALESCE(NULLIF(NULLIF(em.genres, ''), '[]'), NULLIF(NULLIF(em.tags, ''), '[]')),
+                                        '\', ''
+                                    ),
+                                    '"', ''
+                                ),
+                                char(10), ' '
+                            ),
+                            char(13), ' '
+                        ),
+                        char(9), ' '
                     ),
                     ' |||', '|||'
                 ),
@@ -315,8 +407,7 @@ interface GamificationDao {
         ) AS seg
         WHERE le.timestamp >= :startOfDayMs
           AND (le.volume_level IS NULL OR le.volume_level > 0)
-          AND COALESCE(NULLIF(em.genres, ''), NULLIF(em.tags, '')) IS NOT NULL
-          AND COALESCE(NULLIF(em.genres, ''), NULLIF(em.tags, '')) != ''
+          AND COALESCE(NULLIF(NULLIF(em.genres, ''), '[]'), NULLIF(NULLIF(em.tags, ''), '[]')) IS NOT NULL
           AND TRIM(seg.value) != ''
     """,
     )
@@ -327,8 +418,8 @@ interface GamificationDao {
      * ("Sound Explorer" / discovery_genres challenge) - the genre analogue of getTodayNewArtists.
      *
      * A genre counts only if every track tagged with it (in genres or tags) has no listening
-     * event before today, so replaying familiar genres never completes the challenge. Quotes
-     * are stripped on both sides so a stored `"pop"` matches a historical `"pop"`.
+     * event before today, so replaying familiar genres never completes the challenge. Quotes,
+     * backslashes, and control whitespace are stripped on both sides so json_each never fails.
      */
     @Query(
         """
@@ -340,9 +431,20 @@ interface GamificationDao {
                 '["' || REPLACE(
                     REPLACE(
                         REPLACE(
-                            COALESCE(NULLIF(em.genres, ''), NULLIF(em.tags, '')),
-                            '"
-', ''
+                            REPLACE(
+                                REPLACE(
+                                    REPLACE(
+                                        REPLACE(
+                                            COALESCE(NULLIF(NULLIF(em.genres, ''), '[]'), NULLIF(NULLIF(em.tags, ''), '[]')),
+                                            '\', ''
+                                        ),
+                                        '"', ''
+                                    ),
+                                    char(10), ' '
+                                ),
+                                char(13), ' '
+                            ),
+                            char(9), ' '
                         ),
                         ' |||', '|||'
                     ),
@@ -351,6 +453,7 @@ interface GamificationDao {
             ) AS seg
             WHERE le.timestamp >= :startOfDayMs
               AND (le.volume_level IS NULL OR le.volume_level > 0)
+              AND COALESCE(NULLIF(NULLIF(em.genres, ''), '[]'), NULLIF(NULLIF(em.tags, ''), '[]')) IS NOT NULL
               AND TRIM(seg.value) != ''
         ) AS g
         WHERE g.genre NOT IN (
@@ -361,9 +464,20 @@ interface GamificationDao {
                 '["' || REPLACE(
                     REPLACE(
                         REPLACE(
-                            COALESCE(NULLIF(em2.genres, ''), NULLIF(em2.tags, '')),
-                            '"
-', ''
+                            REPLACE(
+                                REPLACE(
+                                    REPLACE(
+                                        REPLACE(
+                                            COALESCE(NULLIF(NULLIF(em2.genres, ''), '[]'), NULLIF(NULLIF(em2.tags, ''), '[]')),
+                                            '\', ''
+                                        ),
+                                        '"', ''
+                                    ),
+                                    char(10), ' '
+                                ),
+                                char(13), ' '
+                            ),
+                            char(9), ' '
                         ),
                         ' |||', '|||'
                     ),
@@ -371,6 +485,7 @@ interface GamificationDao {
                 ) || '"]'
             ) AS seg2
             WHERE le2.timestamp < :startOfDayMs
+              AND COALESCE(NULLIF(NULLIF(em2.genres, ''), '[]'), NULLIF(NULLIF(em2.tags, ''), '[]')) IS NOT NULL
               AND TRIM(seg2.value) != ''
         )
     """,
@@ -478,4 +593,230 @@ interface GamificationDao {
         startHour: Int,
         endHour: Int,
     ): Int
+
+    // Calibration & Candidate Pool Queries
+
+    @Query(
+        """
+        SELECT
+            ${LocalTimeSql.LOCAL_DAY} AS listen_date,
+            COUNT(*) AS play_count,
+            COALESCE(SUM(playDuration), 0) AS total_time_ms
+        FROM listening_events
+        WHERE timestamp >= :startMs AND timestamp <= :endMs
+          AND (volume_level IS NULL OR volume_level > 0)
+        GROUP BY listen_date
+        ORDER BY listen_date DESC
+    """,
+    )
+    suspend fun getDailyAudibleTotals(
+        startMs: Long,
+        endMs: Long,
+    ): List<DailyAudibleTotal>
+
+    @Query(
+        """
+        SELECT
+            date(${LocalTimeSql.LOCAL_EPOCH_LE}, 'unixepoch') AS listen_date,
+            COUNT(DISTINCT ta.artist_id) AS unique_artists
+        FROM listening_events le
+        INNER JOIN track_artists ta ON ta.track_id = le.track_id
+        WHERE le.timestamp >= :startMs AND le.timestamp <= :endMs
+          AND (le.volume_level IS NULL OR le.volume_level > 0)
+        GROUP BY listen_date
+        ORDER BY listen_date DESC
+    """,
+    )
+    suspend fun getDailyUniqueArtistCounts(
+        startMs: Long,
+        endMs: Long,
+    ): List<DailyArtistCount>
+
+    @Query(
+        """
+        SELECT a.name
+        FROM listening_events le
+        INNER JOIN track_artists ta ON ta.track_id = le.track_id
+        INNER JOIN artists a ON a.id = ta.artist_id
+        WHERE le.timestamp < :dormantCutoffMs
+          AND (le.volume_level IS NULL OR le.volume_level > 0)
+          AND ta.artist_id NOT IN (
+              SELECT DISTINCT ta2.artist_id
+              FROM listening_events le2
+              INNER JOIN track_artists ta2 ON ta2.track_id = le2.track_id
+              WHERE le2.timestamp >= :dormantCutoffMs
+          )
+        GROUP BY ta.artist_id, a.name
+        HAVING COUNT(DISTINCT le.id) >= 5
+        ORDER BY COUNT(DISTINCT le.id) DESC
+        LIMIT :limit
+    """,
+    )
+    suspend fun getDormantFavoriteArtists(
+        dormantCutoffMs: Long,
+        limit: Int,
+    ): List<String>
+
+    @Query(
+        """
+        SELECT COUNT(DISTINCT le.track_id)
+        FROM listening_events le
+        WHERE le.timestamp < :dormantCutoffMs
+          AND (le.volume_level IS NULL OR le.volume_level > 0)
+          AND le.track_id NOT IN (
+              SELECT DISTINCT le2.track_id
+              FROM listening_events le2
+              WHERE le2.timestamp >= :dormantCutoffMs
+          )
+    """,
+    )
+    suspend fun getDormantTrackCount(dormantCutoffMs: Long): Int
+
+    @Query(
+        """
+        SELECT COUNT(DISTINCT (em.release_year / 10) * 10)
+        FROM listening_events le
+        INNER JOIN enriched_metadata em ON em.track_id = le.track_id
+        WHERE (le.volume_level IS NULL OR le.volume_level > 0)
+          AND em.release_year BETWEEN 1900 AND 2100
+    """,
+    )
+    suspend fun getAvailableDecadesCount(): Int
+
+    // Expanded Challenge Progress Trackers
+
+    @Query(
+        """
+        SELECT COUNT(DISTINCT track_id) FROM listening_events
+        WHERE timestamp >= :startOfDayMs
+          AND (volume_level IS NULL OR volume_level > 0)
+    """,
+    )
+    suspend fun getTodayUniqueTrackCount(startOfDayMs: Long): Int
+
+    @Query(
+        """
+        SELECT COUNT(*) FROM listening_events
+        WHERE timestamp >= :startOfDayMs
+          AND (volume_level IS NULL OR volume_level > 0)
+          AND completionPercentage >= 80
+          AND was_skipped = 0
+    """,
+    )
+    suspend fun getTodayFullPlayCount(startOfDayMs: Long): Int
+
+    @Query(
+        """
+        SELECT timestamp, playDuration, completionPercentage, was_skipped, session_id
+        FROM listening_events
+        WHERE timestamp >= :startOfDayMs
+          AND (volume_level IS NULL OR volume_level > 0)
+        ORDER BY timestamp ASC
+    """,
+    )
+    suspend fun getTodayEventTimeline(startOfDayMs: Long): List<TodayPlaySnapshot>
+
+    @Query(
+        """
+        SELECT COALESCE(MAX(track_cnt), 0) FROM (
+            SELECT COUNT(DISTINCT le.track_id) AS track_cnt
+            FROM listening_events le
+            INNER JOIN tracks t ON t.id = le.track_id
+            LEFT JOIN enriched_metadata em ON em.track_id = le.track_id
+            WHERE le.timestamp >= :startOfDayMs
+              AND (le.volume_level IS NULL OR le.volume_level > 0)
+              AND COALESCE(NULLIF(TRIM(t.album), ''), NULLIF(TRIM(em.album_title), '')) IS NOT NULL
+            GROUP BY LOWER(COALESCE(NULLIF(TRIM(t.album), ''), NULLIF(TRIM(em.album_title), '')))
+        )
+    """,
+    )
+    suspend fun getTodayMaxTracksFromSameAlbum(startOfDayMs: Long): Int
+
+    @Query(
+        """
+        SELECT COUNT(DISTINCT le.track_id)
+        FROM listening_events le
+        INNER JOIN tracks t ON t.id = le.track_id
+        LEFT JOIN enriched_metadata em ON em.track_id = le.track_id
+        WHERE le.timestamp >= :startOfDayMs
+          AND (le.volume_level IS NULL OR le.volume_level > 0)
+          AND (
+              LOWER(TRIM(COALESCE(t.album, ''))) = LOWER(TRIM(:albumTitle))
+              OR LOWER(TRIM(COALESCE(em.album_title, ''))) = LOWER(TRIM(:albumTitle))
+          )
+    """,
+    )
+    suspend fun getTodayPlayCountForAlbum(
+        startOfDayMs: Long,
+        albumTitle: String,
+    ): Int
+
+    @Query(
+        """
+        SELECT COUNT(DISTINCT (em.release_year / 10) * 10)
+        FROM listening_events le
+        INNER JOIN enriched_metadata em ON em.track_id = le.track_id
+        WHERE le.timestamp >= :startOfDayMs
+          AND (le.volume_level IS NULL OR le.volume_level > 0)
+          AND em.release_year BETWEEN 1900 AND 2100
+    """,
+    )
+    suspend fun getTodayUniqueDecades(startOfDayMs: Long): Int
+
+    @Query(
+        """
+        SELECT COUNT(DISTINCT le.track_id)
+        FROM listening_events le
+        WHERE le.timestamp >= :startOfDayMs
+          AND (le.volume_level IS NULL OR le.volume_level > 0)
+          AND le.track_id NOT IN (
+              SELECT DISTINCT le2.track_id
+              FROM listening_events le2
+              WHERE le2.timestamp < :startOfDayMs
+          )
+    """,
+    )
+    suspend fun getTodayNewTracks(startOfDayMs: Long): Int
+
+    @Query(
+        """
+        SELECT COUNT(DISTINCT le.track_id)
+        FROM listening_events le
+        WHERE le.timestamp >= :startOfDayMs
+          AND (le.volume_level IS NULL OR le.volume_level > 0)
+          AND le.track_id IN (
+              SELECT DISTINCT le_old.track_id
+              FROM listening_events le_old
+              WHERE le_old.timestamp < :dormantCutoffMs
+                AND (le_old.volume_level IS NULL OR le_old.volume_level > 0)
+          )
+          AND le.track_id NOT IN (
+              SELECT DISTINCT le_recent.track_id
+              FROM listening_events le_recent
+              WHERE le_recent.timestamp >= :dormantCutoffMs
+                AND le_recent.timestamp < :startOfDayMs
+          )
+    """,
+    )
+    suspend fun getTodayVaultRevisitTracks(
+        startOfDayMs: Long,
+        dormantCutoffMs: Long,
+    ): Int
+
+    @Query(
+        """
+        SELECT COUNT(DISTINCT
+            CASE
+                WHEN ${LocalTimeSql.LOCAL_HOUR} BETWEEN 5 AND 11 THEN 'MORNING'
+                WHEN ${LocalTimeSql.LOCAL_HOUR} BETWEEN 12 AND 16 THEN 'AFTERNOON'
+                WHEN ${LocalTimeSql.LOCAL_HOUR} BETWEEN 17 AND 21 THEN 'EVENING'
+                ELSE 'LATE_NIGHT'
+            END
+        )
+        FROM listening_events
+        WHERE timestamp >= :startOfDayMs
+          AND (volume_level IS NULL OR volume_level > 0)
+    """,
+    )
+    suspend fun getTodayDistinctDayparts(startOfDayMs: Long): Int
 }

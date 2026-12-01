@@ -367,6 +367,27 @@
     <string name="spotlight_view_story">View Story</string>
     <string name="spotlight_view_story_for">View the story for %1$s</string>
     <string name="spotlight_your_music">Your Music %1$s</string>
+    <string name="spotlight_story_locked">Story Locked</string>
+    <string name="spotlight_unlocks_end_of_period">Unlocks at the end of the period</string>
+    <string name="spotlight_composing_story">Composing your story…</string>
+    <string name="spotlight_tap_to_play_story">Tap to play your interactive story</string>
+    <string name="spotlight_story_preview_cd">Story preview</string>
+    <string name="spotlight_analyzing_period">Analyzing %1$s…</string>
+    <string name="spotlight_building_cards_subtitle">Building your personalized music cards and story</string>
+    <string name="spotlight_no_insights_for">No Insights for %1$s</string>
+    <string name="spotlight_no_insights_subtitle">Keep listening to your favorite tracks or switch time periods below to see your music visualized.</string>
+    <string name="spotlight_lock_monthly">Your %1$s Wrapped arrives on %2$s %3$d</string>
+    <string name="spotlight_lock_yearly">Your %1$d Wrapped arrives on Dec 1st</string>
+    <string name="spotlight_lock_all_time_unlocks">Needs 6 months of data. Unlocks on %1$s</string>
+    <string name="spotlight_lock_all_time_empty">Start listening to unlock your All Time story</string>
+    <string name="spotlight_lock_weekly">Your Weekly Wrapped arrives on Sunday</string>
+    <string name="spotlight_story_mute">Mute</string>
+    <string name="spotlight_story_unmute">Unmute</string>
+    <string name="spotlight_story_slide_progress">Story slide %1$d of %2$d</string>
+    <string name="spotlight_story_action_next">Next slide</string>
+    <string name="spotlight_story_action_previous">Previous slide</string>
+    <string name="spotlight_story_action_pause">Pause story</string>
+    <string name="spotlight_story_action_resume">Resume story</string>
 
     <!-- Spotlight recap prompt -->
     <string name="spotlight_recap_headline_weekly">Your week, on repeat.</string>
@@ -805,8 +826,9 @@
     <string name="settings_import_deezer_desc">Import listening history from your Deezer personal-data XLSX file</string>
     <string name="deezer_import_intro_title">Import from Deezer Data Export</string>
     <string name="deezer_import_intro_desc">Select the Deezer personal-data XLSX file. Tempo reads only the listening-history sheet; account, IP and device data are ignored.</string>
-    <string name="deezer_import_select_file">Select Deezer XLSX</string>
+    <string name="deezer_import_select_file">Select Deezer XLSX or ZIP</string>
     <string name="deezer_import_file_selected">Deezer export selected</string>
+    <string name="deezer_import_files_selected">%1$d Deezer export files selected</string>
     <string name="deezer_import_clear">Clear</string>
     <string name="deezer_import_start">Start Import</string>
     <string name="deezer_import_how_to_title">How to get your Deezer data</string>
@@ -814,12 +836,14 @@
     <string name="deezer_import_step_2">2. Open Settings → My data / My personal data</string>
     <string name="deezer_import_step_3">3. Choose Request my data</string>
     <string name="deezer_import_step_4">4. Download the personal-data export when Deezer emails you</string>
-    <string name="deezer_import_step_5">5. Select the deezer-data_*.xlsx file here</string>
+    <string name="deezer_import_step_5">5. Select the deezer-data_*.xlsx file (or ZIP) here</string>
     <string name="deezer_import_short_plays_note">Tempo\'s minimum play-duration rule is respected. Plays under 30 seconds that meet that minimum are imported as skips and can be shown with the history Skip filter.</string>
     <string name="deezer_import_importing">Importing Deezer history…</string>
     <string name="deezer_import_reading">Reading %1$s…</string>
     <string name="deezer_import_progress">Importing %1$d/%2$d entries\n%3$d tracks, %4$d events</string>
+    <string name="deezer_import_progress_streaming">Importing %1$d entries\n%2$d tracks, %3$d events</string>
     <string name="deezer_import_preparing">Preparing…</string>
+    <string name="deezer_import_staging_hint">Preparing your Deezer export… Please keep this screen open for a moment.</string>
     <string name="deezer_import_complete">Deezer Import Complete</string>
     <string name="deezer_import_events_imported">%1$d listening events imported</string>
     <string name="deezer_import_new_tracks">%1$d new tracks</string>
@@ -853,6 +877,7 @@
     <string name="deezer_import_notification_channel_desc">Progress notifications for Deezer data export import</string>
     <string name="deezer_import_notification_title">Importing Deezer Data</string>
     <string name="deezer_import_notification_progress">Importing %1$d/%2$d entries</string>
+    <string name="deezer_import_notification_progress_streaming">Importing %1$d entries</string>
     <string name="settings_import_youtube_music">Import YouTube Music Data</string>
     <string name="settings_import_youtube_music_desc">Import listening history from a YouTube Takeout ZIP (JSON or HTML)</string>
     <string name="settings_import_musicolet">Import Musicolet Data</string>
@@ -890,6 +915,7 @@
     <string name="spotlight_this_year_title">Your %1$d Spotlight</string>
     <string name="spotlight_this_month_title">This Month</string>
     <string name="spotlight_all_time_title">All-Time Stats</string>
+    <string name="spotlight_period_all_time">All Time</string>
     <string name="spotlight_default_title">Your Spotlight</string>
     <string name="spotlight_listened_minutes">minutes</string>
     <string name="spotlight_days_nonstop">That\'s over %1$d days non-stop!</string>
@@ -897,6 +923,7 @@
     <string name="spotlight_top_song_label">Your Top Song</string>
     <string name="spotlight_top_genres_label">Your Top Genres</string>
     <string name="spotlight_listening_personality">Your Listening Personality</string>
+    <string name="spotlight_personality_tag">Personality</string>
     <string name="spotlight_conclusion_listening_time">Listening Time</string>
     <string name="spotlight_conclusion_min">min</string>
     <string name="spotlight_conclusion_top_artists">Top Artists</string>
@@ -907,10 +934,17 @@
     <string name="spotlight_conclusion_closing_month">This was your month in music.</string>
     <string name="spotlight_conclusion_closing_all_time">This was your journey in music.</string>
     
-    <!-- Comparative surprise callouts -->
+    <!-- Comparative callouts grounded in the user\'s actual listening data -->
     <string name="spotlight_compare_top_percent">More than %1$d%% of listeners</string>
     <string name="spotlight_compare_streak_percent">Longer streak than %1$d%% of users</string>
     <string name="spotlight_compare_discovery_percent">More diverse than %1$d%% of listeners</string>
+    <string name="spotlight_minutes_up_vs_prev">+%1$d%% vs. previous period</string>
+    <string name="spotlight_minutes_steady_vs_prev">Matching your previous pace</string>
+    <string name="spotlight_minutes_daily_pace">~%1$d min per active day</string>
+    <string name="spotlight_streak_of_best">%1$d%% of your %2$d-day record</string>
+    <string name="spotlight_streak_active_rate">%1$d active listening days</string>
+    <string name="spotlight_discovery_new_share">%1$d%% of your artists were new</string>
+    <string name="spotlight_discovery_tracks_per_artist">~%1$d tracks per artist</string>
     <string name="spotlight_listening_streak_label">Your Listening Streak</string>
     <string name="spotlight_day_in_a_row">day in a row</string>
     <string name="spotlight_days_in_a_row">days in a row</string>
@@ -958,14 +992,18 @@
     <string name="spotlight_mood_acoustic">Acoustic</string>
     <string name="spotlight_badges_earned">Badges Earned</string>
     <string name="spotlight_badges_count">%1$d / %2$d badges</string>
-    <string name="spotlight_level_up">LEVEL UP</string>
+    <string name="spotlight_level_up">Level Up</string>
     <string name="spotlight_level_label">LEVEL</string>
     <string name="spotlight_earned_this_period">earned this period</string>
     <string name="spotlight_lv_format">Lv %1$d</string>
     <string name="spotlight_xp_format_k">+%.1fK XP</string>
     <string name="spotlight_xp_format">+%1$d XP</string>
-    <string name="spotlight_new_title">NEW TITLE</string>
+    <string name="spotlight_xp_remaining_k">%1$.1fK XP to Lv %2$d</string>
+    <string name="spotlight_xp_remaining">%1$d XP to Lv %2$d</string>
+    <string name="spotlight_total_xp_format">%1$s total XP</string>
+    <string name="spotlight_new_title">New Title</string>
     <string name="spotlight_level">Level</string>
+    <string name="spotlight_milestone_tier">Milestone reached</string>
     <string name="spotlight_artists_discovered">Artists discovered</string>
     <string name="spotlight_playtime_hours">%1$dh %2$dm total playtime</string>
     <string name="spotlight_playtime_minutes">%1$dm total playtime</string>
@@ -983,6 +1021,7 @@
     <string name="spotlight_conclusion_items_spoken">Highlights: %1$d</string>
     <string name="spotlight_share_title">Share Story</string>
     <string name="spotlight_top_track_setup_label">Your Top Track</string>
+    <string name="spotlight_setup_badge">Track #1</string>
 
     <!-- Stats Screen -->
     <string name="stats_screen_title">Stats</string>
@@ -1088,6 +1127,12 @@
     <string name="stats_share_saved">Saved to your gallery</string>
     <string name="stats_share_save_failed">Couldn\'t save to your gallery. Check your storage.</string>
     <string name="stats_share_save_denied">Saving needs storage access. You can allow it in Settings.</string>
+    <string name="share_photo_label">Your photo</string>
+    <string name="share_photo_caption">Any image from your gallery</string>
+    <string name="share_background_add">Add your photo</string>
+    <string name="share_background_change">Change photo</string>
+    <string name="share_background_remove">Remove photo</string>
+    <string name="share_background_failed">Couldn\'t open that image. Try another one.</string>
     <string name="stats_share_capture_failed">Couldn\'t draw the card. Try another theme.</string>
 
     <!-- History Screen -->
@@ -1112,6 +1157,32 @@
     <string name="history_lastfm_history">Last.fm History</string>
     <string name="history_lastfm_subtitle">Imported listening history</string>
     <string name="history_search_hint">Search songs...</string>
+    <string name="history_view_mode_unified">Timeline</string>
+    <string name="history_view_mode_separated">Split</string>
+    <string name="history_filter_skipped_desc">Include tracks skipped early</string>
+    <string name="history_filter_completed_only">Completed only</string>
+    <string name="history_reset_filters">Reset filters</string>
+    <string name="history_more_options">More options</string>
+    <string name="history_tag_podcast">Podcast</string>
+    <string name="history_tag_audiobook">Audiobook</string>
+    <string name="history_tag_desktop">Desktop</string>
+    <string name="history_tag_skipped">Skipped</string>
+    <string name="history_archive_showing_count">%1$d of %2$d tracks</string>
+    <string name="history_archive_summary">%1$s plays · %2$d archived tracks</string>
+    <string name="history_load_more_lastfm">Load more imported plays</string>
+    <string name="history_search_empty_title">No scrobbles found</string>
+    <string name="history_search_empty_subtitle">No matches for \"%s\"</string>
+    <string name="history_filter_empty_title">No plays match these filters</string>
+    <string name="history_filter_empty_subtitle">Try widening the time range or showing skipped songs.</string>
+    <string name="history_error_title">Couldn\'t load history</string>
+    <plurals name="history_day_plays">
+        <item quantity="one">%d play</item>
+        <item quantity="other">%d plays</item>
+    </plurals>
+    <plurals name="history_archive_track_plays">
+        <item quantity="one">%d play</item>
+        <item quantity="other">%d plays</item>
+    </plurals>
 
     <!-- Song Details Screen -->
     <string name="song_details_title">Song Details</string>
@@ -1229,6 +1300,7 @@
     <string name="fan_status_listener_desc">Keep listening to level up!</string>
     <string name="home_user_default">User</string>
     <!-- Spotlight Poetry -->
+    <string name="poetry_this_week">Seven days in motion</string>
     <string name="poetry_year_unfolds">%1$d unfolds in sound</string>
     <string name="poetry_all_time">A sound that stays</string>
     <string name="poetry_time_forward">Time moves forward</string>
@@ -1741,10 +1813,11 @@
     <string name="apple_music_import_how_to_title">How to get your export</string>
     <string name="apple_music_import_multipart_note">Apple may split the export into several parts. Import the one that contains the music activity — the others hold App Store data and are skipped.</string>
     <string name="apple_music_import_backup_notice">Back up your data first, in Settings → Backup &amp; Restore. Apple Music import has not been tested with a real export yet.</string>
-    <string name="apple_music_import_short_plays_note">Apple does not record an artist on each play, so Tempo matches plays against your library and play-history files. Unmatched tracks are filled in later by enrichment. Short plays are imported as skips.</string>
+    <string name="apple_music_import_short_plays_note">Apple does not record an artist on each play, so Tempo matches plays against your library, play-history files, and existing Tempo library. Plays shorter than your minimum play duration are skipped.</string>
     <string name="apple_music_import_importing">Importing Apple Music history</string>
     <string name="apple_music_import_reading">Reading %1$s…</string>
     <string name="apple_music_import_progress">%1$d of %2$d plays — %3$d tracks, %4$d events</string>
+    <string name="apple_music_import_progress_streaming">%1$d plays — %2$d tracks, %3$d events</string>
     <string name="apple_music_import_preparing">Preparing import…</string>
     <string name="apple_music_import_background_hint">You can leave this screen. The import keeps running and notifies you when it finishes.</string>
     <string name="apple_music_import_cancel">Cancel import</string>
@@ -1752,7 +1825,7 @@
     <string name="apple_music_import_events_imported">%1$d listening events added</string>
     <string name="apple_music_import_new_tracks">%1$d new tracks discovered</string>
     <string name="apple_music_import_duplicates_skipped">%1$d plays already in your history</string>
-    <string name="apple_music_import_short_skipped">%1$d short plays imported as skips</string>
+    <string name="apple_music_import_short_skipped">%1$d short plays skipped</string>
     <string name="apple_music_import_malformed_skipped">%1$d rows could not be read</string>
     <string name="apple_music_import_artist_recovered">%1$d plays matched to an artist</string>
     <string name="apple_music_import_warnings">%1$d warnings</string>
@@ -1779,6 +1852,7 @@
     <string name="apple_music_import_notification_channel_desc">Progress notifications for Apple Music data export import</string>
     <string name="apple_music_import_notification_title">Importing Apple Music Data</string>
     <string name="apple_music_import_notification_progress">Importing %1$d/%2$d plays</string>
+    <string name="apple_music_import_notification_progress_streaming">Importing %1$d plays</string>
 
     <!-- Preferred album artwork source -->
     <string name="settings_cover_source_title">Preferred cover source</string>
@@ -1803,6 +1877,7 @@
     <string name="settings_hub_tracking_active">Active</string>
     <string name="settings_hub_tracking_permission_needed">Notification access needed</string>
     <string name="settings_hub_tracking_xiaomi_needed">Background setup needed</string>
+    <string name="settings_hub_tracking_bg_needed">Background setup needed</string>
     <string name="settings_hub_tracking_filters_on">Filters on</string>
     <string name="settings_hub_tracking_filters_off">All media</string>
 
@@ -1828,11 +1903,14 @@
     <string name="settings_banner_permission_action">Fix</string>
     <string name="settings_banner_xiaomi_title">Background protection needed</string>
     <string name="settings_banner_xiaomi_desc">Allow autostart so MIUI does not stop music tracking in the background.</string>
+    <string name="settings_banner_bg_title">Background protection needed</string>
+    <string name="settings_banner_bg_desc">Allow unrestricted background activity so your phone does not pause music tracking.</string>
     <string name="settings_banner_xiaomi_action">Configure</string>
 
     <string name="settings_status_enabled">Enabled</string>
     <string name="settings_status_required">Required</string>
     <string name="settings_status_action_needed">Action needed</string>
+    <string name="settings_status_protected">Protected</string>
     <string name="settings_status_connected">Connected</string>
     <string name="settings_status_low_battery">Low (%1$d%%)</string>
     <string name="settings_status_critical_battery">Paused (%1$d%%)</string>
@@ -1855,4 +1933,85 @@
     <string name="settings_gamification_disabled_action">Open Experience</string>
     <string name="settings_clear_all_desc">Permanently delete your listening history and preferences</string>
     <string name="settings_version_footer">Tempo v%1$s</string>
+    <string name="settings_edit">Edit</string>
+
+    <!-- Supported apps & tracking rules -->
+    <string name="tracking_track_unrecognized_apps">Track unrecognized apps</string>
+    <string name="tracking_track_unrecognized_apps_desc">Off by default. Track only recognized players and list others for review.</string>
+    <string name="supported_apps_search_placeholder">Search apps on this device…</string>
+    <string name="supported_apps_filter_all">All</string>
+    <string name="supported_apps_filter_active">Active</string>
+    <string name="supported_apps_filter_blocked">Blocked</string>
+    <string name="supported_apps_detected_header">Detected — not tracked</string>
+    <string name="supported_apps_detected_desc">These apps played media Tempo did not recognize as music. Allow one to track it, or block it to stop prompts.</string>
+    <string name="supported_apps_music_header">Music Apps</string>
+    <string name="supported_apps_your_header">Your Apps</string>
+    <string name="supported_apps_other_header">Other installed apps</string>
+    <string name="supported_apps_other_desc">Not tracked yet. Allow an app to start tracking its playback, or block it.</string>
+    <string name="supported_apps_blocked_header">Blocked Apps</string>
+    <string name="supported_apps_never_tracked_header">Not supported</string>
+    <string name="supported_apps_never_tracked_desc">Voice notes, calls, and recorders are never music, so Tempo never tracks them.</string>
+    <string name="supported_apps_never_tracked_badge">Never tracked</string>
+    <string name="supported_apps_installed_badge">Installed</string>
+    <string name="supported_apps_allow">Allow</string>
+    <string name="supported_apps_block">Block</string>
+    <string name="supported_apps_unblock">Unblock</string>
+    <string name="supported_apps_remove">Remove</string>
+    <string name="supported_apps_add_title">Add App</string>
+    <string name="supported_apps_add_desc">Choose an installed app to allow music tracking.</string>
+    <string name="supported_apps_add_search_placeholder">Search installed apps…</string>
+    <string name="supported_apps_empty_title">No apps found</string>
+    <string name="supported_apps_empty_desc">Try a different search query or switch filters.</string>
+
+    <!-- ListenBrainz Import -->
+    <string name="settings_import_listenbrainz">Import from ListenBrainz</string>
+    <string name="settings_import_listenbrainz_desc">Sync via username or import an offline ZIP/JSONL export</string>
+    <string name="settings_listenbrainz_connected">ListenBrainz: %1$s</string>
+    <string name="settings_listenbrainz_sync_daily">Syncing daily</string>
+    <string name="settings_listenbrainz_sync_weekly">Syncing weekly</string>
+    <string name="settings_listenbrainz_import_complete">Connected • Tap to manage</string>
+    <string name="listenbrainz_title">ListenBrainz Import</string>
+    <string name="listenbrainz_discovering">Connecting to ListenBrainz…</string>
+    <string name="listenbrainz_connect_title">Connect ListenBrainz Account</string>
+    <string name="listenbrainz_connect_desc">Enter your ListenBrainz username to import your listening history and enable automatic catch-up sync.</string>
+    <string name="listenbrainz_username_label">ListenBrainz username</string>
+    <string name="listenbrainz_token_toggle">Add optional user token</string>
+    <string name="listenbrainz_token_label">User token (optional)</string>
+    <string name="listenbrainz_token_security_note">Stored encrypted in Android Keystore. Never required for public profiles.</string>
+    <string name="listenbrainz_continue">Continue</string>
+    <string name="listenbrainz_export_title">Import Export File (Recommended for 10+ years)</string>
+    <string name="listenbrainz_export_desc">Stream your full ListenBrainz export (.zip, .jsonl, .json) locally with no API rate limits.</string>
+    <string name="listenbrainz_export_steps">1. Open listenbrainz.org/settings/export\n2. Request and download your data export (.zip)\n3. Select the downloaded file below</string>
+    <string name="listenbrainz_staging_file">Preparing export file…</string>
+    <string name="listenbrainz_select_export_file">Select ListenBrainz Export</string>
+    <string name="listenbrainz_start_file_import">Start Export Import</string>
+    <string name="listenbrainz_back_to_account">Back to ListenBrainz Account</string>
+    <string name="listenbrainz_account_found">Account: %1$s</string>
+    <string name="listenbrainz_total_listens">%1$d total listens</string>
+    <string name="listenbrainz_token_verified">User token verified</string>
+    <string name="listenbrainz_large_history_tip">Tip: Large histories (100K+ listens) import much faster from a downloaded ListenBrainz export ZIP without API rate limits.</string>
+    <string name="listenbrainz_switch_to_file">Import from Export File Instead</string>
+    <string name="listenbrainz_all_active_title">Full Active History</string>
+    <string name="listenbrainz_all_active_desc">Your full history will be imported directly into your active library for instant stats.</string>
+    <string name="listenbrainz_start_import">Start Import</string>
+    <string name="listenbrainz_tier_archive_note">~%1$d%% coverage in active stats; older long-tail plays compressed in archive.</string>
+    <string name="listenbrainz_rate_limited">Rate limited by ListenBrainz. Resuming in %1$ds…</string>
+    <string name="listenbrainz_preparing">Preparing ListenBrainz import…</string>
+    <string name="listenbrainz_already_imported_title">History Already Up to Date</string>
+    <string name="listenbrainz_skipped_pages_warning">%1$d pages could not be fetched; run re-import to fill gaps.</string>
+    <string name="listenbrainz_token_stored">Encrypted user token saved</string>
+    <string name="listenbrainz_remove_token">Remove</string>
+    <string name="listenbrainz_sync_now">Sync New Listens</string>
+    <string name="listenbrainz_sync_frequency">Automatic Sync</string>
+    <string name="listenbrainz_reimport_api">Re-import via API</string>
+    <string name="listenbrainz_import_export_file">Import Export File (.zip / .jsonl)</string>
+    <string name="listenbrainz_disconnect_title">Disconnect ListenBrainz?</string>
+    <string name="listenbrainz_disconnect_desc">Stops automatic sync and removes any saved token. Your imported listening history stays on your device.</string>
+    <string name="listenbrainz_disconnect_confirm">Disconnect</string>
+    <string name="listenbrainz_empty_account_title">No Listens Found</string>
+    <string name="listenbrainz_empty_account_desc">This ListenBrainz account has 0 recorded listens yet. You can still import an offline export file below.</string>
+    <string name="listenbrainz_resume_title">Resume Import for %1$s</string>
+    <string name="listenbrainz_resume_desc">Interrupted at %1$d of %2$d listens. Resume from where it left off without re-downloading earlier pages.</string>
+    <string name="listenbrainz_resume_action">Resume</string>
+    <string name="listenbrainz_discard_resume">Discard</string>
 </resources>

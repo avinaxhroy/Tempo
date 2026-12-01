@@ -4,6 +4,23 @@
     <string name="story_replay">Replay</string>
     <string name="story_audio_preview_cd">Playing preview: %1$s</string>
     <string name="story_segment_cd">Jump to slide %1$d of %2$d</string>
+    <string name="story_close_cd">Close story</string>
+    <string name="story_play_cd">Play story</string>
+    <string name="story_pause_cd">Pause story</string>
+    <string name="story_mute_toggle_cd">Audio preview %1$s. Tap to mute or unmute</string>
+    <string name="story_paused_pill">Paused</string>
+    <string name="story_percent_format">%1$d%%</string>
+    <string name="story_rank_hash">#%1$d</string>
+    <string name="story_error_title">Couldn\'t prepare this story</string>
+    <string name="story_error_subtitle">We couldn\'t gather listening highlights for this period right now.</string>
+    <string name="story_retry">Try Again</string>
+    <string name="story_badges_tap_hint">Tap a badge to view how to earn it</string>
+    <string name="story_badge_rarity_stars">%1$s • %2$d ★</string>
+    <string name="story_conclusion_toggle_cd">Switch highlight count between 3, 5, and 10</string>
+    <string name="story_new_artists_all_time">so far</string>
+    <string name="personality_melophile_title">The Melophile</string>
+    <string name="personality_melophile_desc">You simply love music in all its forms.</string>
+    <string name="personality_melophile_text">Good music is good music, period.</string>
 
     <!-- Listening Minutes equivalences -->
     <plurals name="story_hours_of_music">
@@ -85,7 +102,7 @@
     <string name="story_period_listener_format">%1$s listener</string>
     <string name="story_vibe_text_morning">You start the day with a soundtrack.</string>
     <string name="story_vibe_text_afternoon">The midday slump doesn\'t stand a chance.</string>
-    <string name="story_vibe_text_evening">Your best music moments happen as the sun sets.</string>
+    <string name="story_vibe_text_evening">Your best music moments happen as the\u00A0sun\u00A0sets.</string>
     <string name="story_vibe_text_night">The night is yours — and so is the music.</string>
 
     <!-- Audio Mood -->
@@ -134,7 +151,7 @@
     <string name="story_title_text_audiophile">Only the most devoted reach this. You\'ve arrived.</string>
     <string name="story_title_text_music_legend">Legends aren\'t born. They\'re made, track by track.</string>
     <string name="story_title_text_music_connoisseur">Your ears have developed a taste few can match.</string>
-    <string name="story_title_text_dedicated_listener">Music isn\'t just entertainment for you — it\'s a ritual.</string>
+    <string name="story_title_text_dedicated_listener">Music isn\'t just entertainment for you — it\'s\u00A0a\u00A0ritual.</string>
     <string name="story_title_text_music_enthusiast">You\'re more than a fan. Music is part of how you live.</string>
     <string name="story_title_text_music_fan">Your library speaks for itself.</string>
     <string name="story_title_text_default">You\'ve earned your place in the listener\'s hall.</string>

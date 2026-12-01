@@ -20,7 +20,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FileOpen
-import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,22 +35,19 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.delay
 import me.avinas.tempo.R
 import me.avinas.tempo.data.musicolet.MusicoletImportService
 import me.avinas.tempo.ui.components.DeepOceanBackground
@@ -62,6 +58,11 @@ import me.avinas.tempo.ui.theme.TempoWarningBright
 import me.avinas.tempo.ui.theme.TextPrimary
 import me.avinas.tempo.ui.theme.TextSecondary
 import me.avinas.tempo.ui.theme.TextTertiary
+import java.text.NumberFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** Musicolet's own accent, so the screen reads as its importer rather than a generic one. */
 private val MusicoletAccent = Color(0xFF6E56CF)
@@ -77,20 +78,12 @@ fun MusicoletImportScreen(
     val includeUndated by viewModel.includeUndatedPlays.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    LaunchedEffect(uiState) {
-        if (uiState is MusicoletImportUiState.Completed) {
-            delay(2500)
-            viewModel.resetState()
-            onNavigateBack()
-        }
-    }
-
     val filePickerLauncher =
         rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.OpenDocument(),
-        ) { uri ->
-            if (uri != null) {
-                viewModel.importFile(context, uri)
+            contract = ActivityResultContracts.OpenMultipleDocuments(),
+        ) { uris ->
+            if (uris.isNotEmpty()) {
+                viewModel.importFiles(context, uris)
             }
         }
 
@@ -101,7 +94,7 @@ fun MusicoletImportScreen(
                     title = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Default.LibraryMusic,
+                                imageVector = ImageVector.vectorResource(id = R.drawable.ic_import_musicolet),
                                 contentDescription = null,
                                 tint = MusicoletAccent,
                                 modifier = Modifier.size(24.dp),
@@ -152,11 +145,21 @@ fun MusicoletImportScreen(
                     }
 
                     is MusicoletImportUiState.Importing -> {
-                        ImportingContent(importState = importState)
+                        ImportingContent(
+                            importState = importState,
+                            onCancel = { viewModel.cancelImport(context) },
+                        )
                     }
 
                     is MusicoletImportUiState.Completed -> {
-                        CompletedContent(result = state.result)
+                        CompletedContent(
+                            result = state.result,
+                            onDone = {
+                                viewModel.resetState()
+                                onNavigateBack()
+                            },
+                            onImportAnother = { viewModel.resetState() },
+                        )
                     }
 
                     is MusicoletImportUiState.Error -> {
@@ -293,7 +296,10 @@ private fun IdleContent(
 }
 
 @Composable
-private fun ImportingContent(importState: MusicoletImportService.ImportState) {
+private fun ImportingContent(
+    importState: MusicoletImportService.ImportState,
+    onCancel: () -> Unit,
+) {
     GlassCard(contentPadding = PaddingValues(24.dp)) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -314,14 +320,26 @@ private fun ImportingContent(importState: MusicoletImportService.ImportState) {
 
             val (message, progress) =
                 when (importState) {
-                    is MusicoletImportService.ImportState.Parsing ->
-                        "Reading ${importState.fileName.ifBlank { "backup" }}..." to
-                            (importState.filesProcessed.toFloat() / importState.totalFiles.coerceAtLeast(1))
+                    is MusicoletImportService.ImportState.Parsing -> {
+                        val label =
+                            importState.detail
+                                ?: "Reading ${importState.fileName.ifBlank { "backup" }}..."
+                        val frac =
+                            importState.progressFraction
+                                ?: (importState.filesProcessed.toFloat() / importState.totalFiles.coerceAtLeast(1))
+                        label to frac
+                    }
 
-                    is MusicoletImportService.ImportState.Importing ->
-                        "Importing ${importState.current} of ${importState.total} plays\n" +
-                            "${importState.tracksImported} tracks, ${importState.eventsCreated} events" to
-                            (importState.current.toFloat() / importState.total.coerceAtLeast(1))
+                    is MusicoletImportService.ImportState.Importing -> {
+                        val label =
+                            "Importing ${formatCount(importState.current)} of ${formatCount(importState.total)} plays\n" +
+                                "${formatCount(importState.tracksImported.toLong())} tracks, " +
+                                "${formatCount(importState.eventsCreated.toLong())} events"
+                        val frac =
+                            importState.progressFraction
+                                ?: (importState.current.toFloat() / importState.total.coerceAtLeast(1))
+                        label to frac
+                    }
 
                     else -> "Preparing..." to 0f
                 }
@@ -341,12 +359,25 @@ private fun ImportingContent(importState: MusicoletImportService.ImportState) {
                 color = MusicoletAccent,
                 trackColor = GlassFrostSoft,
             )
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            OutlinedButton(
+                onClick = onCancel,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Cancel import")
+            }
         }
     }
 }
 
 @Composable
-private fun CompletedContent(result: MusicoletImportService.ImportResult) {
+private fun CompletedContent(
+    result: MusicoletImportService.ImportResult,
+    onDone: () -> Unit,
+    onImportAnother: () -> Unit,
+) {
     GlassCard(contentPadding = PaddingValues(24.dp)) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -370,15 +401,15 @@ private fun CompletedContent(result: MusicoletImportService.ImportResult) {
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            StatRow("Songs with plays", result.songsImported)
-            StatRow("Listening events", result.eventsCreated)
-            StatRow("New tracks", result.tracksImported)
-            StatRow("Already in Tempo", result.duplicatesSkipped)
+            StatRow("Songs with plays", result.songsImported.toLong())
+            StatRow("Listening events", result.eventsCreated.toLong())
+            StatRow("New tracks", result.tracksImported.toLong())
+            StatRow("Already in Tempo", result.duplicatesSkipped.toLong())
             if (result.periodFilesRead > 0) {
-                StatRow("Monthly files read", result.periodFilesRead)
+                StatRow("Period files read", result.periodFilesRead.toLong())
             }
             if (result.lastPlayedAnchors > 0) {
-                StatRow("Exact last-played times", result.lastPlayedAnchors.toInt())
+                StatRow("Exact last-played times", result.lastPlayedAnchors)
             }
 
             val period = formatPeriod(result.earliestPlayMs, result.latestPlayMs)
@@ -396,10 +427,10 @@ private fun CompletedContent(result: MusicoletImportService.ImportResult) {
                 Text(
                     text =
                         if (result.anchoredUndatedPlays > 0) {
-                            "${result.anchoredUndatedPlays} plays had no date in Musicolet and were " +
+                            "${formatCount(result.anchoredUndatedPlays)} plays had no date in Musicolet and were " +
                                 "placed at the start of their song's history."
                         } else {
-                            "${result.undatedPlays} plays had no date in Musicolet and were left out. " +
+                            "${formatCount(result.undatedPlays)} plays had no date in Musicolet and were left out. " +
                                 "Import again with \"Include undated plays\" to keep them."
                         },
                     style = MaterialTheme.typography.bodySmall,
@@ -412,7 +443,7 @@ private fun CompletedContent(result: MusicoletImportService.ImportResult) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text =
-                        "${result.unmatchedPeriodPlays} plays belong to songs that are no longer " +
+                        "${formatCount(result.unmatchedPeriodPlays)} plays belong to songs that are no longer " +
                             "in the backup's song list, so they had no title to import.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextTertiary,
@@ -420,12 +451,22 @@ private fun CompletedContent(result: MusicoletImportService.ImportResult) {
                 )
             }
 
-            if (result.droppedPlays > 0 || result.truncated) {
+            if (result.droppedPlays > 0) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text =
                         "Some plays could not be given a distinct time and were skipped " +
-                            "(${result.droppedPlays}).",
+                            "(${formatCount(result.droppedPlays)}).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TempoWarningBright,
+                    textAlign = TextAlign.Center,
+                )
+            }
+
+            if (result.truncated) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Reached the maximum event limit for a single import; later songs were left out.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TempoWarningBright,
                     textAlign = TextAlign.Center,
@@ -442,13 +483,26 @@ private fun CompletedContent(result: MusicoletImportService.ImportResult) {
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
-            Text(
-                text = "Continuing automatically...",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextTertiary,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onImportAnother,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Import more")
+                }
+                Button(
+                    onClick = onDone,
+                    colors = ButtonDefaults.buttonColors(containerColor = MusicoletAccent),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Done")
+                }
+            }
         }
     }
 }
@@ -456,7 +510,7 @@ private fun CompletedContent(result: MusicoletImportService.ImportResult) {
 @Composable
 private fun StatRow(
     label: String,
-    value: Int,
+    value: Long,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -464,7 +518,7 @@ private fun StatRow(
     ) {
         Text(text = label, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
         Text(
-            text = value.toString(),
+            text = formatCount(value),
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Bold,
             color = TextPrimary,
@@ -529,14 +583,18 @@ private fun ErrorContent(
     }
 }
 
+private fun formatCount(value: Long): String =
+    NumberFormat.getIntegerInstance(Locale.getDefault()).format(value)
+
 /** `Mar 2019 – Oct 2026`, or null when the import placed no dated plays. */
 private fun formatPeriod(
     earliestMs: Long?,
     latestMs: Long?,
 ): String? {
     if (earliestMs == null || latestMs == null) return null
-    val format = java.text.SimpleDateFormat("MMM yyyy", java.util.Locale.getDefault())
-    val start = format.format(java.util.Date(earliestMs))
-    val end = format.format(java.util.Date(latestMs))
+    val formatter = DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault())
+    val zone = ZoneId.systemDefault()
+    val start = Instant.ofEpochMilli(earliestMs).atZone(zone).format(formatter)
+    val end = Instant.ofEpochMilli(latestMs).atZone(zone).format(formatter)
     return if (start == end) start else "$start – $end"
 }

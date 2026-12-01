@@ -659,6 +659,7 @@
     <string name="deezer_import_intro_desc">Válaszd ki a Deezer személyes adatait tartalmazó XLSX-fájlt. A Tempo csak a hallgatási előzmények munkalapját olvassa; a fiók-, IP- és eszközadatokat figyelmen kívül hagyja.</string>
     <string name="deezer_import_select_file">Deezer XLSX kiválasztása</string>
     <string name="deezer_import_file_selected">Deezer-export kiválasztva</string>
+    <string name="deezer_import_files_selected">%1$d Deezer-exportfájl kiválasztva</string>
     <string name="deezer_import_clear">Törlés</string>
     <string name="deezer_import_start">Importálás indítása</string>
     <string name="deezer_import_how_to_title">A Deezer-adatok letöltése</string>
@@ -671,7 +672,9 @@
     <string name="deezer_import_importing">Deezer-előzmények importálása…</string>
     <string name="deezer_import_reading">%1$s olvasása…</string>
     <string name="deezer_import_progress">%1$d/%2$d bejegyzés importálása\n%3$d szám, %4$d esemény</string>
+    <string name="deezer_import_progress_streaming">%1$d bejegyzés importálása\n%2$d szám, %3$d esemény</string>
     <string name="deezer_import_preparing">Előkészítés…</string>
+    <string name="deezer_import_staging_hint">A Deezer-export előkészítése… Kérjük, maradj egy pillanatig ezen a képernyőn.</string>
     <string name="deezer_import_complete">A Deezer-importálás befejeződött</string>
     <string name="deezer_import_events_imported">%1$d hallgatási esemény importálva</string>
     <string name="deezer_import_new_tracks">%1$d új szám</string>
@@ -705,6 +708,7 @@
     <string name="deezer_import_notification_channel_desc">Folyamatértesítések a Deezer-adatexport importálásához</string>
     <string name="deezer_import_notification_title">Deezer-adatok importálása</string>
     <string name="deezer_import_notification_progress">%1$d/%2$d bejegyzés importálása</string>
+    <string name="deezer_import_notification_progress_streaming">%1$d bejegyzés importálása</string>
 
     <string name="details_change_cover">Borító módosítása</string>
     <string name="details_change_cover_title">Borító kiválasztása</string>

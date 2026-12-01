@@ -54,7 +54,7 @@ class TempoDashboardWidget : GlanceAppWidget() {
 
                 WidgetCard(
                     bitmap = generatedArt,
-                    description = "Dashboard Pulse",
+                    description = "This week: $weeklyHours hours, $weeklyGrowth. $weeklyInsight. Top artist $topArtistName",
                 )
             }
         }

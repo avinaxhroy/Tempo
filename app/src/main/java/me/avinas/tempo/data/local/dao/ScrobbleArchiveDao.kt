@@ -33,11 +33,17 @@ interface ScrobbleArchiveDao {
     @Update
     suspend fun update(archive: ScrobbleArchive)
 
+    @Update
+    suspend fun updateAll(archives: List<ScrobbleArchive>)
+
     @Delete
     suspend fun delete(archive: ScrobbleArchive)
 
     @Query("DELETE FROM scrobbles_archive WHERE id = :id")
     suspend fun deleteById(id: Long): Int
+
+    @Query("DELETE FROM scrobbles_archive WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Long>): Int
 
     @Query("DELETE FROM scrobbles_archive WHERE import_id = :importId")
     suspend fun deleteByImportId(importId: Long): Int
@@ -48,6 +54,9 @@ interface ScrobbleArchiveDao {
 
     @Query("SELECT * FROM scrobbles_archive WHERE track_hash = :trackHash LIMIT 1")
     suspend fun getByTrackHash(trackHash: String): ScrobbleArchive?
+
+    @Query("SELECT * FROM scrobbles_archive WHERE track_hash IN (:trackHashes)")
+    suspend fun getByTrackHashes(trackHashes: List<String>): List<ScrobbleArchive>
 
     @Query("SELECT * FROM scrobbles_archive ORDER BY play_count DESC")
     suspend fun getAll(): List<ScrobbleArchive>
@@ -143,6 +152,13 @@ interface ScrobbleArchiveDao {
     @Query("SELECT * FROM scrobbles_archive WHERE artist_name_normalized = :artistNormalized")
     suspend fun getByArtistNormalized(artistNormalized: String): List<ScrobbleArchive>
 
+    /**
+     * Archive rows whose artist credit contains the name anywhere. Boundary-aware
+     * replacement happens in Kotlin; this query only narrows the candidate set.
+     */
+    @Query("SELECT * FROM scrobbles_archive WHERE INSTR(LOWER(artist_name), LOWER(:artistName)) > 0")
+    suspend fun getByArtistNameContaining(artistName: String): List<ScrobbleArchive>
+
     // Date Range Queries
     @Query(
         """
@@ -156,6 +172,35 @@ interface ScrobbleArchiveDao {
         startTime: Long,
         endTime: Long,
         limit: Int = 100,
+    ): List<ScrobbleArchive>
+
+    @Query(
+        """
+        SELECT * FROM scrobbles_archive 
+        WHERE first_scrobble <= :endTime AND last_scrobble >= :startTime
+        ORDER BY last_scrobble DESC
+        LIMIT :limit
+    """,
+    )
+    suspend fun getInDateRangeByRecency(
+        startTime: Long,
+        endTime: Long,
+        limit: Int = 500,
+    ): List<ScrobbleArchive>
+
+    @Query(
+        """
+        SELECT * FROM scrobbles_archive 
+        WHERE id > :afterId AND first_scrobble <= :endTime AND last_scrobble >= :startTime
+        ORDER BY id ASC
+        LIMIT :limit
+    """,
+    )
+    suspend fun getInDateRangePage(
+        startTime: Long,
+        endTime: Long,
+        afterId: Long,
+        limit: Int = 1000,
     ): List<ScrobbleArchive>
 
     @Query(
@@ -357,19 +402,19 @@ interface ScrobbleArchiveDao {
             Pair(existing.id, newCount)
         } else {
             val id = insert(archive)
-            val newTimestamps = decompressTimestamps(archive.timestampsBlob)
-            Pair(id, newTimestamps.size)
+            val count =
+                if (archive.playCount > 0) {
+                    archive.playCount
+                } else {
+                    decompressTimestamps(archive.timestampsBlob).size
+                }
+            Pair(id, count)
         }
     }
 
     /**
-     * Upsert many archives with timestamp merge inside a single transaction.
-     *
-     * The import flushes ~500 archives per batch; calling [upsertWithMerge] once
-     * per archive costs one transaction (one fsync) each. Wrapping the loop in a
-     * single transaction makes the whole batch one fsync.
-     *
-     * @return Number of archives processed (callers do not use per-archive counts).
+     * Upsert many archives with timestamp merge inside a single transaction using batched
+     * `WHERE track_hash IN (...)` lookups and bulk `insertAll` / `updateAll` writes.
      */
     @Transaction
     suspend fun upsertAllWithMerge(
@@ -377,9 +422,101 @@ interface ScrobbleArchiveDao {
         decompressTimestamps: (ByteArray) -> List<Long>,
         compressTimestamps: (List<Long>) -> ByteArray,
     ): Int {
-        archives.forEach { archive ->
-            upsertWithMerge(archive, decompressTimestamps, compressTimestamps)
-        }
+        if (archives.isEmpty()) return 0
+        upsertAllWithMergeStats(archives, decompressTimestamps, compressTimestamps)
         return archives.size
+    }
+
+    data class ArchiveMergeStats(
+        val newTimestamps: Int,
+        val duplicateTimestamps: Int,
+    )
+
+    /**
+     * Batched transactional merge returning exact counts of newly added timestamps vs duplicate
+     * timestamps. Eliminates N+1 per-row SELECT/INSERT/UPDATE round-trips on large multi-year
+     * archive imports (50K+ unique tracks).
+     */
+    @Transaction
+    suspend fun upsertAllWithMergeStats(
+        archives: List<ScrobbleArchive>,
+        decompressTimestamps: (ByteArray) -> List<Long>,
+        compressTimestamps: (List<Long>) -> ByteArray,
+    ): ArchiveMergeStats {
+        if (archives.isEmpty()) return ArchiveMergeStats(0, 0)
+
+        // Batch-fetch all existing rows matching incoming track hashes (chunked under SQLite's 999 bind limit)
+        val existingByHash = HashMap<String, ScrobbleArchive>(archives.size)
+        val allHashes = archives.map { it.trackHash }.distinct()
+        allHashes.chunked(900).forEach { hashChunk ->
+            for (row in getByTrackHashes(hashChunk)) {
+                existingByHash[row.trackHash] = row
+            }
+        }
+
+        val toInsert = ArrayList<ScrobbleArchive>(archives.size)
+        val toUpdate = ArrayList<ScrobbleArchive>()
+        val insertedByHash = HashMap<String, ScrobbleArchive>()
+        var newCount = 0
+        var duplicateCount = 0
+        val now = System.currentTimeMillis()
+
+        for (archive in archives) {
+            val incomingCount = archive.playCount.coerceAtLeast(0)
+            val existing = existingByHash[archive.trackHash] ?: insertedByHash[archive.trackHash]
+
+            if (existing != null) {
+                val existingTimestamps = decompressTimestamps(existing.timestampsBlob).toMutableSet()
+                val incomingTimestamps = decompressTimestamps(archive.timestampsBlob)
+                val sizeBefore = existingTimestamps.size
+                existingTimestamps.addAll(incomingTimestamps)
+                val added = existingTimestamps.size - sizeBefore
+                newCount += added
+                duplicateCount += (incomingCount - added).coerceAtLeast(0)
+
+                if (added > 0) {
+                    val sortedTimestamps = existingTimestamps.sorted()
+                    if (sortedTimestamps.isNotEmpty()) {
+                        val merged =
+                            existing.copy(
+                                timestampsBlob = compressTimestamps(sortedTimestamps),
+                                playCount = sortedTimestamps.size,
+                                firstScrobble = sortedTimestamps.first(),
+                                lastScrobble = sortedTimestamps.last(),
+                                updatedAt = now,
+                            )
+                        if (existing.id > 0L) {
+                            existingByHash[archive.trackHash] = merged
+                            toUpdate.add(merged)
+                        } else {
+                            // Duplicate track hash within the same incoming list before insert
+                            insertedByHash[archive.trackHash] = merged
+                        }
+                    }
+                }
+            } else {
+                insertedByHash[archive.trackHash] = archive
+                toInsert.add(archive)
+                newCount += incomingCount
+            }
+        }
+
+        if (toInsert.isNotEmpty()) {
+            // Reconcile any in-batch duplicates that updated `insertedByHash`
+            val finalInserts = toInsert.map { insertedByHash[it.trackHash] ?: it }
+            finalInserts.chunked(BATCH_SIZE).forEach { chunk ->
+                insertAll(chunk)
+            }
+        }
+        if (toUpdate.isNotEmpty()) {
+            // Deduplicate if the same existing row was merged multiple times in one batch
+            val dedupedUpdates = LinkedHashMap<Long, ScrobbleArchive>(toUpdate.size)
+            for (u in toUpdate) dedupedUpdates[u.id] = u
+            dedupedUpdates.values.toList().chunked(BATCH_SIZE).forEach { chunk ->
+                updateAll(chunk)
+            }
+        }
+
+        return ArchiveMergeStats(newTimestamps = newCount, duplicateTimestamps = duplicateCount)
     }
 }

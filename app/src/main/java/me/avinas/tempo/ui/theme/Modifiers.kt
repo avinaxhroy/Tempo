@@ -17,21 +17,40 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.composed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
 /** True when the user has disabled system animations (reduced motion). */
 @Composable
 fun rememberReducedMotion(): Boolean {
     val view = LocalView.current
-    return remember {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    fun readScale(): Boolean = runCatching {
         android.provider.Settings.Global.getFloat(
             view.context.contentResolver,
             android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
             1f,
         ) == 0f
+    }.getOrDefault(false)
+
+    var reduced by remember(view) { mutableStateOf(readScale()) }
+    DisposableEffect(lifecycleOwner, view) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME || event == Lifecycle.Event.ON_START) {
+                reduced = readScale()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    return reduced
 }
 
 fun Modifier.innerShadow(

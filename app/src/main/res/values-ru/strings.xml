@@ -1403,6 +1403,7 @@
     <string name="deezer_import_intro_desc">Выберите XLSX-файл с личными данными Deezer. Tempo читает только лист с историей прослушивания; данные аккаунта, IP-адреса и устройства игнорируются.</string>
     <string name="deezer_import_select_file">Выбрать XLSX Deezer</string>
     <string name="deezer_import_file_selected">Экспорт Deezer выбран</string>
+    <string name="deezer_import_files_selected">Выбрано файлов экспорта Deezer: %1$d</string>
     <string name="deezer_import_clear">Очистить</string>
     <string name="deezer_import_start">Начать импорт</string>
     <string name="deezer_import_how_to_title">Как получить данные Deezer</string>
@@ -1415,7 +1416,9 @@
     <string name="deezer_import_importing">Импорт истории Deezer…</string>
     <string name="deezer_import_reading">Чтение %1$s…</string>
     <string name="deezer_import_progress">Импорт %1$d/%2$d записей\n%3$d треков, %4$d событий</string>
+    <string name="deezer_import_progress_streaming">Импорт %1$d записей\n%2$d треков, %3$d событий</string>
     <string name="deezer_import_preparing">Подготовка…</string>
+    <string name="deezer_import_staging_hint">Подготовка экспорта Deezer… Пожалуйста, оставайтесь на этом экране несколько секунд.</string>
     <string name="deezer_import_complete">Импорт Deezer завершён</string>
     <string name="deezer_import_events_imported">Импортировано событий прослушивания: %1$d</string>
     <string name="deezer_import_new_tracks">Новых треков: %1$d</string>
@@ -1449,6 +1452,7 @@
     <string name="deezer_import_notification_channel_desc">Уведомления о ходе импорта экспорта данных Deezer</string>
     <string name="deezer_import_notification_title">Импорт данных Deezer</string>
     <string name="deezer_import_notification_progress">Импорт %1$d/%2$d записей</string>
+    <string name="deezer_import_notification_progress_streaming">Импорт %1$d записей</string>
 
     <string name="details_change_cover">Изменить обложку</string>
     <string name="details_change_cover_title">Выбрать обложку</string>

@@ -470,6 +470,8 @@ class ShippedSchemaUpgradeTest(private val startVersion: Int) {
         mapOf(
             "user_preferences.pauseTrackingOnLowBattery" to 1L,
             "user_preferences.hideStreaks" to 0L,
+            "user_preferences.listenbrainzConnected" to 0L,
+            "user_preferences.listenbrainzSyncFrequency" to "NONE",
             "user_level.banked_challenge_xp" to 0L,
             "desktop_pairing_sessions.token_version" to 0L,
             "artists.image_art_source" to "NONE",

@@ -3,10 +3,14 @@ package me.avinas.tempo.data.deezer
 import java.io.File
 import java.io.FileOutputStream
 import java.time.Instant
+import java.util.Locale
 import java.util.concurrent.CancellationException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -307,6 +311,387 @@ class DeezerXlsxParserTest {
             val result = DeezerXlsxParser.parse(file)
             assertEquals(0, result.entries.size)
             assertEquals(1, result.malformedRows)
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun ignoresPhoneticRubyRunsInSharedAndInlineStrings() {
+        val file = kotlin.io.path.createTempFile("deezer-rph-", ".xlsx").toFile()
+        try {
+            ZipOutputStream(FileOutputStream(file)).use { zip ->
+                writeEntry(
+                    zip,
+                    "xl/workbook.xml",
+                    """
+                    <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+                        xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+                        <sheets><sheet name="10_listeningHistory" sheetId="1" r:id="rId1"/></sheets>
+                    </workbook>
+                    """.trimIndent(),
+                )
+                writeEntry(
+                    zip,
+                    "xl/_rels/workbook.xml.rels",
+                    """
+                    <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+                        <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="./worksheets/sheet1.xml"/>
+                        <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="./SharedStrings.xml"/>
+                    </Relationships>
+                    """.trimIndent(),
+                )
+                writeEntry(
+                    zip,
+                    "xl/SharedStrings.xml",
+                    """
+                    <sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+                        <si><t>Song Title</t></si>
+                        <si><t>Artist</t></si>
+                        <si><t>Album Title</t></si>
+                        <si><t>Listening Time</t></si>
+                        <si><t>Date</t></si>
+                        <si><r><t>東京</t></r><rPh sb="0" eb="2"><t>トウキョウ</t></rPh></si>
+                    </sst>
+                    """.trimIndent(),
+                )
+                writeEntry(
+                    zip,
+                    "xl/worksheets/sheet1.xml",
+                    """
+                    <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+                      <sheetData>
+                        <row>
+                          <c t="s"><v>0</v></c>
+                          <c t="s"><v>1</v></c>
+                          <c t="s"><v>2</v></c>
+                          <c t="s"><v>3</v></c>
+                          <c t="s"><v>4</v></c>
+                        </row>
+                        <row>
+                          <c t="s"><v>5</v></c>
+                          <c t="inlineStr"><is><r><t>星野源</t></r><rPh sb="0" eb="3"><t>ホシノゲン</t></rPh></is></c>
+                          <c t="e"><v>#N/A</v></c>
+                          <c><v>180</v></c>
+                          <c t="inlineStr"><is><t>2024-10-24T23:00:00</t></is></c>
+                        </row>
+                      </sheetData>
+                    </worksheet>
+                    """.trimIndent(),
+                )
+            }
+
+            val result = DeezerXlsxParser.parse(file)
+            assertEquals(1, result.entries.size)
+            assertEquals(0, result.malformedRows)
+            val entry = result.entries.single()
+            assertEquals("東京", entry.trackName)
+            assertEquals("星野源", entry.artistName)
+            assertNull(entry.albumName)
+            assertEquals(180_000L, entry.msPlayed)
+            assertEquals(Instant.parse("2024-10-24T23:00:00Z").toEpochMilli(), entry.listenedAtMillis)
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun normalizesIsrcSafelyUnderTurkishLocale() {
+        val original = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"))
+            assertEquals("GBAYI8800243", DeezerXlsxParser.normalizeIsrc("gb-ayi-88-00243"))
+            assertEquals("song title", DeezerXlsxParser.normalizeHeader("SONG TITLE"))
+            assertEquals("isrc", DeezerXlsxParser.normalizeHeader("ISRC"))
+        } finally {
+            Locale.setDefault(original)
+        }
+    }
+
+    @Test
+    fun acceptsBlankWebPlayerListeningTimeWithoutMarkingMalformed() {
+        val file = createWorkbook(
+            includeHistory = true,
+            inlineStrings = true,
+            listeningTime = "",
+        )
+        try {
+            val result = DeezerXlsxParser.parse(file)
+            assertEquals(1, result.entries.size)
+            assertEquals(0, result.malformedRows)
+            assertEquals(0L, result.entries.single().msPlayed)
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun parsesAdditionalDateFormatsAndRejectsPreDeezerAndNegativeDurations() {
+        val expected = Instant.parse("2024-10-24T23:00:00Z").toEpochMilli()
+        assertEquals(expected, DeezerXlsxParser.parseDate("2024-10-24T23:00:00"))
+        assertEquals(expected, DeezerXlsxParser.parseDate("2024-10-24 23:00"))
+        assertEquals(expected, DeezerXlsxParser.parseDate("2024/10/24 23:00:00"))
+        assertEquals(
+            Instant.parse("2024-10-24T23:00:00.500Z").toEpochMilli(),
+            DeezerXlsxParser.parseDate("2024-10-24 23:00:00.500"),
+        )
+        assertEquals(0L, DeezerXlsxParser.parseDate("1999-01-01 00:00:00"))
+        assertEquals(0L, DeezerXlsxParser.parseDate("1"))
+        assertNull(DeezerXlsxParser.parseListeningSeconds("01:-30"))
+        assertEquals(213.0, DeezerXlsxParser.parseListeningSeconds("213s")!!, 0.001)
+    }
+
+    @Test
+    fun normalizesRelativeAndPercentEncodedTargetsAndRejectsTraversal() {
+        assertEquals("xl/worksheets/sheet10.xml", DeezerXlsxParser.normalizeZipTarget("./worksheets/sheet10.xml"))
+        assertEquals("xl/worksheets/sheet 10.xml", DeezerXlsxParser.normalizeZipTarget("/xl/worksheets/sheet%2010.xml"))
+        val err = runCatching { DeezerXlsxParser.normalizeZipTarget("../secret.xml") }.exceptionOrNull()
+        assertTrue(err is IllegalArgumentException)
+    }
+
+    @Test
+    fun readsMultiSheetHistoryAndSupportsStreamingResumeAndSpilledSharedStrings() = runTest {
+        val file = kotlin.io.path.createTempFile("deezer-multi-stream-", ".xlsx").toFile()
+        val spillDir = kotlin.io.path.createTempDirectory("deezer-spill-").toFile()
+        try {
+            ZipOutputStream(FileOutputStream(file)).use { zip ->
+                writeEntry(
+                    zip,
+                    "xl/workbook.xml",
+                    """
+                    <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+                        xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+                        <sheets>
+                            <sheet name="10_listeningHistory" sheetId="1" r:id="rId1"/>
+                            <sheet name="10_listeningHistory_2" sheetId="2" r:id="rId2"/>
+                        </sheets>
+                    </workbook>
+                    """.trimIndent(),
+                )
+                writeEntry(
+                    zip,
+                    "xl/_rels/workbook.xml.rels",
+                    """
+                    <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+                        <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+                        <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>
+                    </Relationships>
+                    """.trimIndent(),
+                )
+                val sst = buildString {
+                    append("<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">")
+                    listOf("Song Title", "Artist", "ISRC", "Listening Time", "Date").forEach {
+                        append("<si><t>$it</t></si>")
+                    }
+                    for (i in 1..6) {
+                        append("<si><t>Track $i</t></si>")
+                        append("<si><t>Artist $i</t></si>")
+                        append("<si><t>USABC260000$i</t></si>")
+                        append("<si><t>2024-10-24 23:00:0$i</t></si>")
+                    }
+                    append("</sst>")
+                }
+                writeEntry(zip, "xl/sharedStrings.xml", sst)
+
+                fun sheetXml(range: IntRange): String = buildString {
+                    append("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>")
+                    append("<row><c t=\"s\"><v>0</v></c><c t=\"s\"><v>1</v></c><c t=\"s\"><v>2</v></c><c t=\"s\"><v>3</v></c><c t=\"s\"><v>4</v></c></row>")
+                    for (i in range) {
+                        val base = 5 + (i - 1) * 4
+                        append("<row>")
+                        append("<c t=\"s\"><v>$base</v></c>")
+                        append("<c t=\"s\"><v>${base + 1}</v></c>")
+                        append("<c t=\"s\"><v>${base + 2}</v></c>")
+                        append("<c><v>120</v></c>")
+                        append("<c t=\"s\"><v>${base + 3}</v></c>")
+                        append("</row>")
+                    }
+                    append("</sheetData></worksheet>")
+                }
+                writeEntry(zip, "xl/worksheets/sheet1.xml", sheetXml(1..3))
+                writeEntry(zip, "xl/worksheets/sheet2.xml", sheetXml(4..6))
+            }
+
+            // Force disk spill with tiny 128-byte in-memory sharedStrings limit.
+            val streamed = mutableListOf<DeezerXlsxParser.Entry>()
+            val summary =
+                DeezerXlsxParser.parseStreamingSuspend(
+                    file = file,
+                    spillDir = spillDir,
+                    batchSize = 2,
+                    startRowIndex = 0,
+                    sstInMemoryLimitBytes = 128L,
+                ) { batch ->
+                    streamed.addAll(batch.entries)
+                }
+            assertEquals(6, summary.entriesEmitted)
+            assertEquals(6, streamed.size)
+            assertEquals((1..6).map { "Track $it" }, streamed.map { it.trackName })
+            // Spill temp file must be cleaned up automatically.
+            assertTrue(spillDir.listFiles().orEmpty().isEmpty())
+
+            // Verify checkpoint resume skips the first 4 valid rows across sheets.
+            val resumed = mutableListOf<DeezerXlsxParser.Entry>()
+            val resumeSummary =
+                DeezerXlsxParser.parseStreamingSuspend(
+                    file = file,
+                    spillDir = spillDir,
+                    batchSize = 2,
+                    startRowIndex = 4,
+                    sstInMemoryLimitBytes = 128L,
+                ) { batch ->
+                    resumed.addAll(batch.entries)
+                }
+            assertEquals(2, resumeSummary.entriesEmitted)
+            assertEquals(listOf("Track 5", "Track 6"), resumed.map { it.trackName })
+
+            // Verify Pass-1 lightweight ISRC scanner sees all 6 rows.
+            val isrcs = mutableListOf<String>()
+            DeezerXlsxParser.streamIsrcRows(file = file, spillDir = spillDir, sstInMemoryLimitBytes = 128L) { _, _, isrc, _ ->
+                isrcs.add(isrc)
+            }
+            assertEquals(6, isrcs.size)
+            assertFalse(isrcs.isEmpty())
+
+            // Verify reusable WorkbookHandle shares spilled SharedStringStore across Pass 1 & Pass 2.
+            DeezerXlsxParser.openWorkbook(file = file, spillDir = spillDir, sstInMemoryLimitBytes = 128L).use { handle ->
+                assertTrue(handle.sharedStringsSpilled)
+                var pass1Count = 0
+                handle.streamIsrcRows { _, _, _, _ -> pass1Count++ }
+                assertEquals(6, pass1Count)
+
+                var pass2Count = 0
+                handle.parseStreamingSuspend(batchSize = 2) { batch ->
+                    pass2Count += batch.entries.size
+                }
+                assertEquals(6, pass2Count)
+            }
+            assertTrue(spillDir.listFiles().orEmpty().isEmpty())
+        } finally {
+            file.delete()
+            spillDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun fastPathDateDurationAndIsrcHandleLeapYearsOffsetsAndInvalidDates() {
+        assertEquals(
+            Instant.parse("2024-02-29T12:34:56Z").toEpochMilli(),
+            DeezerXlsxParser.parseDate("2024-02-29 12:34:56"),
+        )
+        assertEquals(
+            Instant.parse("2024-02-29T12:34:56.789Z").toEpochMilli(),
+            DeezerXlsxParser.parseDate("2024-02-29T12:34:56.789123Z"),
+        )
+        assertEquals(
+            Instant.parse("2024-10-24T21:00:00Z").toEpochMilli(),
+            DeezerXlsxParser.parseDate("2024-10-24T23:00:00+02:00"),
+        )
+        // Invalid calendar dates must be rejected by fast path.
+        assertEquals(0L, DeezerXlsxParser.parseDate("2024-02-30 12:00:00"))
+        assertEquals(0L, DeezerXlsxParser.parseDate("2023-02-29 12:00:00"))
+        assertEquals(0L, DeezerXlsxParser.parseDate("2024-13-01 12:00:00"))
+
+        assertEquals(-1.0, DeezerXlsxParser.parseListeningSeconds("-1")!!, 0.0001)
+        assertEquals(0.0, DeezerXlsxParser.parseListeningSeconds("0")!!, 0.0001)
+        assertEquals(213.5, DeezerXlsxParser.parseListeningSeconds("213,5")!!, 0.0001)
+        assertEquals(3723.0, DeezerXlsxParser.parseListeningSeconds("01:02:03")!!, 0.0001)
+
+        val cleanIsrc = "GBAYE8800243"
+        assertTrue(DeezerXlsxParser.normalizeIsrc(cleanIsrc) === cleanIsrc)
+    }
+
+    @Test
+    fun streamsLarge20kRowInlineWorkbookInConstantRowMemory() = runTest {
+        val rowCount = 20_000
+        val file = kotlin.io.path.createTempFile("deezer-20k-", ".xlsx").toFile()
+        try {
+            ZipOutputStream(FileOutputStream(file)).use { zip ->
+                writeEntry(
+                    zip,
+                    "xl/workbook.xml",
+                    """
+                    <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+                        xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+                        <sheets><sheet name="10_listeningHistory" sheetId="1" r:id="rId1"/></sheets>
+                    </workbook>
+                    """.trimIndent(),
+                )
+                writeEntry(
+                    zip,
+                    "xl/_rels/workbook.xml.rels",
+                    """
+                    <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+                        <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+                    </Relationships>
+                    """.trimIndent(),
+                )
+                zip.putNextEntry(ZipEntry("xl/worksheets/sheet1.xml"))
+                val writer = zip.bufferedWriter(Charsets.UTF_8)
+                writer.write("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>")
+                writer.write(
+                    "<row r=\"1\">" +
+                        "<c r=\"A1\" t=\"inlineStr\"><is><t>Song Title</t></is></c>" +
+                        "<c r=\"B1\" t=\"inlineStr\"><is><t>Artist</t></is></c>" +
+                        "<c r=\"C1\" t=\"inlineStr\"><is><t>ISRC</t></is></c>" +
+                        "<c r=\"D1\" t=\"inlineStr\"><is><t>Album Title</t></is></c>" +
+                        "<c r=\"E1\" t=\"inlineStr\"><is><t>IP Address</t></is></c>" +
+                        "<c r=\"F1\" t=\"inlineStr\"><is><t>Listening Time</t></is></c>" +
+                        "<c r=\"G1\" t=\"inlineStr\"><is><t>Platform Name</t></is></c>" +
+                        "<c r=\"H1\" t=\"inlineStr\"><is><t>Platform Model</t></is></c>" +
+                        "<c r=\"I1\" t=\"inlineStr\"><is><t>Date</t></is></c>" +
+                        "</row>",
+                )
+                for (i in 1..rowCount) {
+                    val trackNum = i % 500
+                    val sec = i % 60
+                    val min = (i / 60) % 60
+                    val hr = (i / 3600) % 24
+                    val secStr = sec.toString().padStart(2, '0')
+                    val minStr = min.toString().padStart(2, '0')
+                    val hrStr = hr.toString().padStart(2, '0')
+                    val isrcSuffix = trackNum.toString().padStart(5, '0')
+                    writer.write(
+                        "<row r=\"${i + 1}\">" +
+                            "<c r=\"A${i + 1}\" t=\"inlineStr\"><is><t>Track $trackNum</t></is></c>" +
+                            "<c r=\"B${i + 1}\" t=\"inlineStr\"><is><t>Artist $trackNum</t></is></c>" +
+                            "<c r=\"C${i + 1}\" t=\"inlineStr\"><is><t>USABC26$isrcSuffix</t></is></c>" +
+                            "<c r=\"D${i + 1}\" t=\"inlineStr\"><is><t>Album $trackNum</t></is></c>" +
+                            "<c r=\"E${i + 1}\" t=\"inlineStr\"><is><t>192.0.2.${i % 255}</t></is></c>" +
+                            "<c r=\"F${i + 1}\" t=\"inlineStr\"><is><t>180</t></is></c>" +
+                            "<c r=\"G${i + 1}\" t=\"inlineStr\"><is><t>android</t></is></c>" +
+                            "<c r=\"H${i + 1}\" t=\"inlineStr\"><is><t>Pixel 9</t></is></c>" +
+                            "<c r=\"I${i + 1}\" t=\"inlineStr\"><is><t>2024-10-24 $hrStr:$minStr:$secStr</t></is></c>" +
+                            "</row>",
+                    )
+                }
+                writer.write("</sheetData></worksheet>")
+                writer.flush()
+                zip.closeEntry()
+            }
+
+            DeezerXlsxParser.openWorkbook(file).use { handle ->
+                val detector = DeezerDataImportService.AmbiguousIsrcDetector()
+                var pass1Rows = 0
+                handle.streamIsrcRows { title, artist, isrc, ms ->
+                    pass1Rows++
+                    detector.observe(title, artist, isrc, ms)
+                }
+                assertEquals(rowCount, pass1Rows)
+                assertTrue(detector.build().isEmpty())
+
+                var maxBatchSeen = 0
+                var totalStreamed = 0
+                val summary =
+                    handle.parseStreamingSuspend(batchSize = 1_000) { batch ->
+                        if (batch.entries.size > maxBatchSeen) maxBatchSeen = batch.entries.size
+                        totalStreamed += batch.entries.size
+                    }
+                assertEquals(rowCount, summary.entriesEmitted)
+                assertEquals(0, summary.malformedRows)
+                assertEquals(rowCount, totalStreamed)
+                assertEquals(1_000, maxBatchSeen)
+            }
         } finally {
             file.delete()
         }

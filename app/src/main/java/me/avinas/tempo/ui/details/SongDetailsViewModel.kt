@@ -120,6 +120,10 @@ class SongDetailsViewModel @Inject constructor(
      */
     private fun loadTrackDetails(quiet: Boolean = false) {
         val currentGeneration = ++trackDetailsLoadGeneration
+        val range = _uiState.value.selectedTimeRange
+        val (rangeStart, rangeEnd) =
+            if (range == TimeRange.ALL_TIME) 0L to Long.MAX_VALUE
+            else range.getStartTimestamp() to range.getEndTimestamp()
         viewModelScope.launch {
             if (!quiet) _uiState.update { it.copy(isLoading = true) }
             try {
@@ -131,18 +135,18 @@ class SongDetailsViewModel @Inject constructor(
                 var engagement: TrackEngagement? = null
                 lateinit var events: List<ListeningEvent>
                 coroutineScope {
-                    val detailsDeferred = async { statsRepository.getTrackDetails(trackId) }
-                    val historyDeferred = async { statsRepository.getTrackListeningHistory(trackId, TimeRange.ALL_TIME) }
+                    val detailsDeferred = async { statsRepository.getTrackDetails(trackId, range) }
+                    val historyDeferred = async { statsRepository.getTrackListeningHistory(trackId, range) }
                     val enrichedDeferred = async { enrichedMetadataRepository.forTrackSync(trackId) }
                     val featuresDeferred = async { statsRepository.getTrackAudioFeatures(trackId) }
-                    val engagementDeferred = async { statsRepository.getTrackEngagement(trackId) }
+                    val engagementDeferred = async { statsRepository.getTrackEngagement(trackId, range) }
                     val eventsDeferred = async { listeningEventDao.getEventsForTrack(trackId) }
                     details = detailsDeferred.await()
                     history = historyDeferred.await()
                     enrichedMetadata = enrichedDeferred.await()
                     audioFeatures = featuresDeferred.await()
                     engagement = engagementDeferred.await()
-                    events = eventsDeferred.await()
+                    events = eventsDeferred.await().filter { it.timestamp in rangeStart..rangeEnd }
                 }
 
                 // Derive mood from MusicBrainz tags if available
@@ -207,6 +211,7 @@ class SongDetailsViewModel @Inject constructor(
                 _uiState.update { 
                     it.copy(
                         isLoading = false,
+                        isRangeLoading = false,
                         trackDetails = details,
                         listeningHistory = history,
                         moodSummary = moodSummary,
@@ -240,6 +245,7 @@ class SongDetailsViewModel @Inject constructor(
                 _uiState.update { 
                     it.copy(
                         isLoading = false,
+                        isRangeLoading = false,
                         error = e.message ?: "Failed to load track details"
                     ) 
                 }
@@ -249,6 +255,16 @@ class SongDetailsViewModel @Inject constructor(
 
     fun refresh() {
         loadTrackDetails()
+    }
+
+    /**
+     * Switch the time filter. Reloads quietly so the page, its scroll position and
+     * the filter bar stay put; the newest request wins via the load generation.
+     */
+    fun onTimeRangeSelected(range: TimeRange) {
+        if (_uiState.value.selectedTimeRange == range) return
+        _uiState.update { it.copy(selectedTimeRange = range, isRangeLoading = true) }
+        loadTrackDetails(quiet = true)
     }
 
     fun setSelectedCoverProvider(provider: CoverArtProvider?) {
@@ -917,6 +933,8 @@ data class SongDetailsUiState(
     val isLoading: Boolean = true,
     val trackDetails: TrackDetails? = null,
     val listeningHistory: List<DailyListening> = emptyList(),
+    val selectedTimeRange: TimeRange = TimeRange.ALL_TIME,
+    val isRangeLoading: Boolean = false,
     val moodSummary: TagBasedMoodAnalyzer.MoodSummary? = null,
     val audioFeatures: TrackAudioFeatures? = null,
     val engagement: TrackEngagement? = null,

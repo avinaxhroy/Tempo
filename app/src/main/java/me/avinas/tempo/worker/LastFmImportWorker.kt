@@ -15,6 +15,8 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import me.avinas.tempo.MainActivity
@@ -25,17 +27,20 @@ import me.avinas.tempo.data.local.dao.ListeningEventDao
 import me.avinas.tempo.data.local.dao.UserPreferencesDao
 import me.avinas.tempo.data.local.entities.LastFmImportMetadata
 import me.avinas.tempo.utils.ForegroundNotificationGuard
+import java.text.NumberFormat
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * Background worker for Last.fm history imports.
+ * Background worker for Last.fm history imports (API pagination and offline CSV/JSON/ZIP exports).
  *
- * 1. INITIAL IMPORT (one-time): large enough to take 20+ minutes, runs in the foreground with a
- *    notification, and resumes from the page it reached if interrupted.
+ * 1. INITIAL IMPORT (one-time): runs in the foreground with live progress updates, survives
+ *    process death and Android 15/16 `dataSync` foreground time limits by resuming from the
+ *    persisted timestamp cursor (`earliest_scrobble`).
  * 2. INCREMENTAL SYNC (periodic, [LastFmSyncWorker]): new scrobbles since the last sync, every
- *    24 hours by default, usually finishing in under a minute.
+ *    24 hours by default.
  */
 @HiltWorker
 class LastFmImportWorker
@@ -60,20 +65,27 @@ class LastFmImportWorker
             private const val INCREMENTAL_SYNC_WORK = "lastfm_incremental_sync"
 
             /**
-             * How many times WorkManager may re-run an import that threw before we give up.
-             *
-             * An import that fails for a *permanent* reason used to return `Result.retry()`
-             * forever. Because the work request is persisted, every app launch re-ran it, so a
-             * deterministic failure (bad notification channel, unmarshalled response, corrupt
-             * import row) presented as "the app crashes whenever I open it". Bounding the
-             * attempts turns that into a visible failed import the user can act on.
+             * Retry ceiling when the import has made zero progress (stops crash loops fast).
              */
-            private const val MAX_IMPORT_ATTEMPTS = 3
+            private const val MAX_ZERO_PROGRESS_ATTEMPTS = 3
+
+            /**
+             * Higher retry ceiling when the import has persisted real forward progress
+             * (lets 10+ year / 300K+ scrobble imports survive network switches and Android 15/16
+             * foreground service timeouts without abandoning the run).
+             */
+            private const val MAX_PROGRESSING_ATTEMPTS = 15
 
             // Input keys
+            const val KEY_MODE = "mode"
+            const val MODE_API = "API"
+            const val MODE_FILE = "FILE"
+
             const val KEY_USERNAME = "username"
             const val KEY_TIER = "tier"
             const val KEY_TOTAL_SCROBBLES = "total_scrobbles"
+            const val KEY_STAGED_FILE_PATH = "staged_file_path"
+            const val KEY_DISPLAY_NAME = "display_name"
 
             // Output keys
             const val KEY_SUCCESS = "success"
@@ -82,18 +94,6 @@ class LastFmImportWorker
             const val KEY_SKIPPED_PAGES = "skipped_pages"
             const val KEY_ERROR_MESSAGE = "error_message"
 
-            /**
-             * Create the notification channel for Last.fm imports and report whether it is usable.
-             *
-             * Posting a foreground notification on a channel that does not exist makes the system
-             * kill the process asynchronously with
-             * `RemoteServiceException$CannotPostForegroundServiceNotificationException` - the throw
-             * happens on the system's main thread, *not* around our `setForeground()` call, so it
-             * cannot be caught here. WorkManager only calls `getForegroundInfo()` for expedited
-             * work, so for a normal one-time worker this method is the only thing standing between
-             * `setForeground()` and an invalid notification. Callers must therefore not promote to
-             * the foreground when this returns false.
-             */
             fun ensureNotificationChannel(context: Context): Boolean {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
 
@@ -122,7 +122,7 @@ class LastFmImportWorker
                 }
             }
 
-            /** Enqueues the one-time import, which promotes itself to the foreground while it runs. */
+            /** Enqueues the one-time API import, which promotes itself to the foreground while it runs. */
             fun enqueueInitialImport(
                 context: Context,
                 username: String,
@@ -137,6 +137,7 @@ class LastFmImportWorker
 
                 val inputData =
                     workDataOf(
+                        KEY_MODE to MODE_API,
                         KEY_USERNAME to username,
                         KEY_TIER to tier,
                         KEY_TOTAL_SCROBBLES to totalScrobbles,
@@ -155,30 +156,54 @@ class LastFmImportWorker
 
                 WorkManager.getInstance(context).enqueueUniqueWork(
                     INITIAL_IMPORT_WORK,
-                    ExistingWorkPolicy.KEEP, // Don't interrupt existing import
+                    ExistingWorkPolicy.KEEP,
                     workRequest,
                 )
 
-                Log.i(TAG, "Enqueued initial Last.fm import for $username (tier=$tier)")
+                Log.i(TAG, "Enqueued initial Last.fm API import for $username (tier=$tier)")
                 return workRequest.id
             }
 
-            /**
-             * Schedule periodic incremental sync. `frequency` is "DAILY" or "WEEKLY"; anything
-             * else (including "NONE") schedules nothing.
-             */
+            /** Enqueues an offline CSV/JSON/ZIP Last.fm export file import (no network needed). */
+            fun enqueueFileImport(
+                context: Context,
+                stagedFilePath: String,
+                displayName: String,
+                tier: String,
+            ): java.util.UUID {
+                val inputData =
+                    workDataOf(
+                        KEY_MODE to MODE_FILE,
+                        KEY_STAGED_FILE_PATH to stagedFilePath,
+                        KEY_DISPLAY_NAME to displayName,
+                        KEY_TIER to tier,
+                    )
+
+                val workRequest =
+                    OneTimeWorkRequestBuilder<LastFmImportWorker>()
+                        .setInputData(inputData)
+                        .addTag("lastfm_import")
+                        .build()
+
+                WorkManager.getInstance(context).enqueueUniqueWork(
+                    INITIAL_IMPORT_WORK,
+                    ExistingWorkPolicy.KEEP,
+                    workRequest,
+                )
+
+                Log.i(TAG, "Enqueued offline Last.fm file import: $displayName (tier=$tier)")
+                return workRequest.id
+            }
+
             fun scheduleIncrementalSync(
                 context: Context,
                 frequency: String,
             ) {
                 val intervalHours =
-                    when (frequency.uppercase()) {
+                    when (frequency.uppercase(Locale.ROOT)) {
                         "DAILY" -> 24L
-
                         "WEEKLY" -> 168L
-
-                        // 7 days
-                        else -> return // "NONE" or invalid - don't schedule
+                        else -> return
                     }
 
                 val constraints =
@@ -193,7 +218,7 @@ class LastFmImportWorker
                         intervalHours,
                         TimeUnit.HOURS,
                         1,
-                        TimeUnit.HOURS, // Flex interval
+                        TimeUnit.HOURS,
                     ).setConstraints(constraints)
                         .setBackoffCriteria(
                             BackoffPolicy.EXPONENTIAL,
@@ -232,7 +257,7 @@ class LastFmImportWorker
                         workInfos.any { it.state == WorkInfo.State.RUNNING }
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (e: Exception) {
+                    } catch (_: Exception) {
                         false
                     }
                 }
@@ -243,23 +268,17 @@ class LastFmImportWorker
             return createForegroundInfo("Importing Last.fm history...", 0)
         }
 
-        /**
-         * Promote this worker to the foreground without ever taking the app down with us.
-         *
-         * The channel is verified first: an invalid channel makes the *system* kill the process
-         * when it posts the notification on our behalf, which no `try/catch` around
-         * `setForeground()` can intercept. If the channel cannot be created (or the OS refuses the
-         * promotion, e.g. the foreground-start window has lapsed) the import continues in the
-         * background instead of crashing.
-         */
-        private suspend fun promoteToForegroundSafely(message: String) {
+        private suspend fun promoteToForegroundSafely(
+            message: String,
+            progress: Int = 0,
+        ) {
             if (!ensureNotificationChannel(applicationContext)) {
                 Log.e(TAG, "No usable notification channel; running the import without a foreground promotion")
                 return
             }
 
             try {
-                setForeground(createForegroundInfo(message, 0))
+                setForeground(createForegroundInfo(message, progress))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -271,12 +290,8 @@ class LastFmImportWorker
             message: String,
             progress: Int,
         ): ForegroundInfo {
-            // The channel must exist *here*, not only in getForegroundInfo(): WorkManager never
-            // calls getForegroundInfo() for a non-expedited worker, and this builder is what
-            // doWork() hands straight to setForeground().
             ensureNotificationChannel(applicationContext)
 
-            // Create intent to open app when notification is clicked
             val intent =
                 Intent(applicationContext, MainActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -298,16 +313,13 @@ class LastFmImportWorker
                     .setContentIntent(pendingIntent)
                     .setPriority(NotificationCompat.PRIORITY_LOW)
                     .setOngoing(true)
-                    // Show the update immediately instead of letting the system defer the post
-                    // while the app is in the background; the deferred re-post path is the one
-                    // that surfaces as a Bad notification for startForeground.
                     .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                     .setOnlyAlertOnce(true)
 
-            if (progress > 0) {
+            if (progress in 1..100) {
                 notificationBuilder.setProgress(100, progress, false)
             } else {
-                notificationBuilder.setProgress(0, 0, true) // Indeterminate
+                notificationBuilder.setProgress(0, 0, true)
             }
 
             val notification = notificationBuilder.build()
@@ -322,6 +334,7 @@ class LastFmImportWorker
 
         private fun showCompletionNotification(
             eventsImported: Long,
+            archived: Long,
             tracksCreated: Long,
         ) {
             if (!ensureNotificationChannel(applicationContext)) {
@@ -341,12 +354,20 @@ class LastFmImportWorker
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
 
+            val nf = NumberFormat.getNumberInstance(Locale.getDefault())
+            val summaryText =
+                if (archived > 0L) {
+                    "Imported ${nf.format(eventsImported)} active and ${nf.format(archived)} archived scrobbles"
+                } else {
+                    "Imported ${nf.format(eventsImported)} scrobbles across ${nf.format(tracksCreated)} tracks"
+                }
+
             val notification =
                 NotificationCompat
                     .Builder(applicationContext, NOTIFICATION_CHANNEL_ID)
                     .setSmallIcon(R.drawable.ic_notification)
                     .setContentTitle("Last.fm Import Complete!")
-                    .setContentText("Imported $eventsImported events from $tracksCreated tracks")
+                    .setContentText(summaryText)
                     .setContentIntent(pendingIntent)
                     .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                     .setAutoCancel(true)
@@ -356,18 +377,30 @@ class LastFmImportWorker
             notificationManager.notify(NOTIFICATION_COMPLETION_ID, notification)
         }
 
+        private suspend fun maxAttemptsForCurrentRun(): Int {
+            val mode = inputData.getString(KEY_MODE) ?: MODE_API
+            if (mode == MODE_FILE) return MAX_ZERO_PROGRESS_ATTEMPTS
+            val username = inputData.getString(KEY_USERNAME)
+            val row =
+                runCatching {
+                    (username?.let { importMetadataDao.getLatestForUsername(it) })
+                        ?: importMetadataDao.getActiveImport()
+                }.getOrNull()
+            val hasRealProgress =
+                row != null &&
+                    row.isResumable &&
+                    (row.earliestScrobble != null || row.scrobblesProcessed > 0L || row.currentPage > 1)
+            return if (hasRealProgress) MAX_PROGRESSING_ATTEMPTS else MAX_ZERO_PROGRESS_ATTEMPTS
+        }
+
         override suspend fun doWork(): Result {
-            // Enforce the attempt bound *before* doing any work. A worker whose process is killed
-            // never reaches the catch block in startNewImport(), so without this check WorkManager
-            // - which persists the request - would re-run and re-kill it on every app launch,
-            // which is what "the app crashes every time I open it" looks like from the outside.
-            if (runAttemptCount >= MAX_IMPORT_ATTEMPTS) {
-                val reason = "Last.fm import stopped after $runAttemptCount failed attempts"
+            val maxAttempts = maxAttemptsForCurrentRun()
+            if (runAttemptCount >= maxAttempts) {
+                val reason = "Last.fm import stopped after $runAttemptCount interrupted attempts"
                 Log.e(TAG, reason)
                 closeAbandonedImport(reason)
-                // The service never got far enough to emit a terminal state, so tell the UI
-                // directly - otherwise the progress card waits on a run that is already over.
                 lastFmImportService.reportFailed(reason)
+                lastFmImportService.deleteStagedImportFile(inputData.getString(KEY_STAGED_FILE_PATH))
                 return Result.failure(
                     workDataOf(
                         KEY_SUCCESS to false,
@@ -376,20 +409,64 @@ class LastFmImportWorker
                 )
             }
 
-            // Promote to the foreground before the first (slow) API call so Android does not
-            // consider the import an idle background service. A refused promotion is not fatal.
-            promoteToForegroundSafely("Preparing import...")
-            return startNewImport()
+            promoteToForegroundSafely("Preparing Last.fm import...")
+
+            val mode = inputData.getString(KEY_MODE) ?: MODE_API
+            val tier = LastFmImportService.Companion.Tiers.fromName(inputData.getString(KEY_TIER))
+
+            return coroutineScope {
+                val progressJob =
+                    launch {
+                        var lastNotifyMs = 0L
+                        val nf = NumberFormat.getNumberInstance(Locale.getDefault())
+                        lastFmImportService.progress.collect { state ->
+                            val now = System.currentTimeMillis()
+                            if (now - lastNotifyMs < 2_500L) return@collect
+                            when (state) {
+                                is LastFmImportService.ImportProgress.Discovering -> {
+                                    lastNotifyMs = now
+                                    promoteToForegroundSafely(state.message, 0)
+                                }
+                                is LastFmImportService.ImportProgress.ScanningFile -> {
+                                    lastNotifyMs = now
+                                    promoteToForegroundSafely(state.message, 0)
+                                }
+                                is LastFmImportService.ImportProgress.Importing -> {
+                                    lastNotifyMs = now
+                                    val pct =
+                                        if (state.total > 0L) {
+                                            ((state.current * 100L) / state.total).toInt().coerceIn(0, 100)
+                                        } else {
+                                            0
+                                        }
+                                    val msg =
+                                        if (state.total > 0L) {
+                                            "${nf.format(state.current)} / ${nf.format(state.total)} scrobbles ($pct%)"
+                                        } else {
+                                            "Imported ${nf.format(state.current)} scrobbles..."
+                                        }
+                                    promoteToForegroundSafely(msg, pct)
+                                }
+                                is LastFmImportService.ImportProgress.RateLimited -> {
+                                    lastNotifyMs = now
+                                    promoteToForegroundSafely("Last.fm rate limit — pausing briefly...", 0)
+                                }
+                                else -> Unit
+                            }
+                        }
+                    }
+
+                try {
+                    when (mode) {
+                        MODE_FILE -> runFileImport(tier)
+                        else -> runApiImport(tier)
+                    }
+                } finally {
+                    progressJob.cancel()
+                }
+            }
         }
 
-        /**
-         * Close out an import row that never got anywhere, so it cannot masquerade as resumable.
-         *
-         * A row with real progress is left IN_PROGRESS: the next attempt resumes it
-         * from the page it reached and carries its recorded counters into the report, which beats
-         * re-walking the whole history from the newest page. Only a row with no pages and no
-         * imported data has nothing worth resuming.
-         */
         private suspend fun closeAbandonedImport(reason: String) {
             try {
                 val username = inputData.getString(KEY_USERNAME)
@@ -398,6 +475,7 @@ class LastFmImportWorker
                         ?: importMetadataDao.getActiveImport()
                 val neverProgressed =
                     row != null &&
+                        row.earliestScrobble == null &&
                         row.currentPage <= 1 &&
                         row.eventsImported == 0L &&
                         row.scrobblesArchived == 0L
@@ -415,45 +493,72 @@ class LastFmImportWorker
             }
         }
 
-        private suspend fun startNewImport(): Result {
+        private suspend fun runFileImport(tier: LastFmImportService.TierConfig): Result {
+            val stagedPath =
+                inputData.getString(KEY_STAGED_FILE_PATH)
+                    ?: return Result.failure(workDataOf(KEY_ERROR_MESSAGE to "No export file provided"))
+            val displayName = inputData.getString(KEY_DISPLAY_NAME) ?: "lastfm-export"
+
+            return try {
+                val result = lastFmImportService.startFileImport(stagedPath, displayName, tier)
+                result.fold(
+                    onSuccess = { importResult ->
+                        if (!importResult.success) {
+                            return Result.failure(
+                                workDataOf(
+                                    KEY_SUCCESS to false,
+                                    KEY_ERROR_MESSAGE to (importResult.errorMessage ?: "Export import failed"),
+                                ),
+                            )
+                        }
+                        if (importResult.totalImported > 0L) {
+                            showCompletionNotification(
+                                eventsImported = importResult.eventsImported,
+                                archived = importResult.scrobblesArchived,
+                                tracksCreated = importResult.tracksCreated,
+                            )
+                        }
+                        Result.success(
+                            workDataOf(
+                                KEY_SUCCESS to true,
+                                KEY_EVENTS_IMPORTED to importResult.eventsImported,
+                                KEY_TRACKS_CREATED to importResult.tracksCreated,
+                                KEY_SKIPPED_PAGES to importResult.skippedPages,
+                            ),
+                        )
+                    },
+                    onFailure = { error ->
+                        Result.failure(
+                            workDataOf(
+                                KEY_SUCCESS to false,
+                                KEY_ERROR_MESSAGE to (error.message ?: "Export import failed"),
+                            ),
+                        )
+                    },
+                )
+            } catch (e: CancellationException) {
+                lastFmImportService.deleteStagedImportFile(stagedPath)
+                throw e
+            } catch (e: Exception) {
+                lastFmImportService.deleteStagedImportFile(stagedPath)
+                val msg = e.message ?: "Export import failed"
+                lastFmImportService.reportFailed(msg)
+                Result.failure(workDataOf(KEY_SUCCESS to false, KEY_ERROR_MESSAGE to msg))
+            }
+        }
+
+        private suspend fun runApiImport(tier: LastFmImportService.TierConfig): Result {
             val username =
                 inputData.getString(KEY_USERNAME)
                     ?: return Result.failure(workDataOf(KEY_ERROR_MESSAGE to "No username provided"))
+            val totalScrobbles = inputData.getLong(KEY_TOTAL_SCROBBLES, 0L)
 
-            val tierName = inputData.getString(KEY_TIER) ?: "BALANCED"
-            val totalScrobbles = inputData.getLong(KEY_TOTAL_SCROBBLES, 0)
+            Log.i(TAG, "Starting Last.fm import: username=$username, tier=${tier.name}, scrobbles=$totalScrobbles")
 
-            val tier =
-                when (tierName.uppercase()) {
-                    // New tier names
-                    "QUICK" -> LastFmImportService.Companion.Tiers.QUICK
-
-                    "STANDARD" -> LastFmImportService.Companion.Tiers.STANDARD
-
-                    "DEEP" -> LastFmImportService.Companion.Tiers.DEEP
-
-                    // Backward compatibility with old tier names stored in database
-                    "LIGHTWEIGHT" -> LastFmImportService.Companion.Tiers.QUICK
-
-                    "BALANCED" -> LastFmImportService.Companion.Tiers.STANDARD
-
-                    "COMPREHENSIVE" -> LastFmImportService.Companion.Tiers.DEEP
-
-                    "EVERYTHING" -> LastFmImportService.Companion.Tiers.DEEP
-
-                    else -> LastFmImportService.Companion.Tiers.STANDARD
-                }
-
-            Log.i(TAG, "Starting Last.fm import: username=$username, tier=$tierName, scrobbles=$totalScrobbles")
-
-            // Resume an interrupted import for this user instead of silently starting over from
-            // page 1. Only when the tier matches: resuming a QUICK run under DEEP (or vice versa)
-            // would apply the wrong active set and recent-cutoff. A stale IN_PROGRESS row with a
-            // different tier is closed out so it stops shadowing this import.
             val latest = importMetadataDao.getLatestForUsername(username)
             val resumeFrom = latest?.takeIf { it.isResumable && it.importTier == tier.name }
-            if (latest != null && resumeFrom == null && latest.status == LastFmImportMetadata.STATUS_IN_PROGRESS) {
-                Log.i(TAG, "Closing out stale import ${latest.id} (tier=${latest.importTier}, wanted $tierName)")
+            if (latest != null && resumeFrom == null && latest.isResumable) {
+                Log.i(TAG, "Closing out stale import ${latest.id} (tier=${latest.importTier}, wanted ${tier.name})")
                 importMetadataDao.markFailed(
                     id = latest.id,
                     failedAt = System.currentTimeMillis(),
@@ -461,29 +566,35 @@ class LastFmImportWorker
                 )
             }
             if (resumeFrom != null) {
-                Log.i(TAG, "Resuming import ${resumeFrom.id} from page ${resumeFrom.currentPage}")
+                Log.i(TAG, "Resuming import ${resumeFrom.id} (earliest=${resumeFrom.earliestScrobble}, page=${resumeFrom.currentPage})")
             }
-
-            promoteToForegroundSafely("Importing from Last.fm...")
 
             return try {
                 val result = lastFmImportService.startImport(username, tier, totalScrobbles, resumeFrom)
 
                 result.fold(
                     onSuccess = { importResult ->
+                        if (!importResult.success) {
+                            return Result.failure(
+                                workDataOf(
+                                    KEY_SUCCESS to false,
+                                    KEY_ERROR_MESSAGE to (importResult.errorMessage ?: "Import failed"),
+                                ),
+                            )
+                        }
+
                         Log.i(
                             TAG,
-                            "Import completed: ${importResult.eventsImported} events, " +
-                                "${importResult.tracksCreated} tracks, ${importResult.skippedPages} skipped pages",
+                            "Import completed: ${importResult.eventsImported} active, " +
+                                "${importResult.scrobblesArchived} archived, ${importResult.tracksCreated} tracks, ${importResult.skippedPages} skipped pages",
                         )
 
-                        // Show completion notification. A run that found nothing new (everything
-                        // was already in the library) must not announce "Imported 0 events".
-                        val imported = importResult.eventsImported + importResult.scrobblesArchived
-                        if (imported > 0) {
-                            showCompletionNotification(importResult.eventsImported, importResult.tracksCreated)
-                        } else {
-                            Log.i(TAG, "Import finished with nothing new to write; skipping the completion notification")
+                        if (importResult.totalImported > 0L) {
+                            showCompletionNotification(
+                                eventsImported = importResult.eventsImported,
+                                archived = importResult.scrobblesArchived,
+                                tracksCreated = importResult.tracksCreated,
+                            )
                         }
 
                         val prefs = userPreferencesDao.getSync()
@@ -502,29 +613,32 @@ class LastFmImportWorker
                     },
                     onFailure = { error ->
                         Log.e(TAG, "Import failed", error)
-                        Result.failure(
-                            workDataOf(
-                                KEY_SUCCESS to false,
-                                KEY_ERROR_MESSAGE to (error.message ?: "Import failed"),
-                            ),
-                        )
+                        val isTransient =
+                            error is LastFmImportService.LastFmApiError && error.isTransient
+                        val attempts = runAttemptCount + 1
+                        val maxAttempts = maxAttemptsForCurrentRun()
+                        if (isTransient && attempts < maxAttempts) {
+                            Log.i(TAG, "Transient failure (attempt $attempts/$maxAttempts); scheduling WorkManager retry")
+                            Result.retry()
+                        } else {
+                            Result.failure(
+                                workDataOf(
+                                    KEY_SUCCESS to false,
+                                    KEY_ERROR_MESSAGE to (error.message ?: "Import failed"),
+                                ),
+                            )
+                        }
                     },
                 )
             } catch (e: CancellationException) {
-                // A cancelled worker must not be retried - Result.retry() here would resurrect
-                // the import the user just cancelled.
                 throw e
             } catch (e: Exception) {
-                // Bounded retry: the work request survives process death, so an unbounded
-                // Result.retry() on a deterministic failure re-runs - and re-crashes - on every
-                // app launch. After a few attempts, report a failure the user can see and act on.
                 val attempts = runAttemptCount + 1
-                Log.e(TAG, "Import threw exception (attempt $attempts/$MAX_IMPORT_ATTEMPTS)", e)
-                if (attempts >= MAX_IMPORT_ATTEMPTS) {
+                val maxAttempts = maxAttemptsForCurrentRun()
+                Log.e(TAG, "Import threw exception (attempt $attempts/$maxAttempts)", e)
+                if (attempts >= maxAttempts) {
                     val message = e.message ?: "Import failed"
                     closeAbandonedImport(message)
-                    // An exception thrown outside startImport() leaves no terminal progress
-                    // state behind; publish one so the UI does not wait forever.
                     lastFmImportService.reportFailed(message)
                     Result.failure(
                         workDataOf(
@@ -570,34 +684,10 @@ class LastFmSyncWorker
     ) : CoroutineWorker(appContext, workerParams) {
         companion object {
             private const val TAG = "LastFmSyncWorker"
-
-            /**
-             * Unique-work name for a foreground catch-up run. Keep it different from the periodic
-             * chain's name: enqueueing unique work under that name would replace the user's
-             * schedule instead of adding a run.
-             */
             private const val CATCH_UP_WORK = "lastfm_catchup_on_open"
-
-            /** Input flag marking a run that the app foregrounding asked for. */
             private const val KEY_FOREGROUND_CATCH_UP = "foreground_catch_up"
-
-            /**
-             * How stale the newest local event must be before a foreground run believes something
-             * was missed. A typical track is 3–4 minutes, so an event inside this window means the
-             * listener was working; there is nothing to recover, and skipping also avoids flashing
-             * the import UI at someone who is just using the app.
-             */
             private const val CATCH_UP_GAP_MS = 30 * 60_000L
 
-            /**
-             * Sync now because the app is in the foreground.
-             *
-             * This is the only recovery path for a phone that killed the process: the notification
-             * listener cannot record what it never saw, so missed plays only come back from
-             * Last.fm. The app being visible is the cheapest trigger: no wakeup, alarm,
-             * foreground service or extra permission. [ExistingWorkPolicy.KEEP] stops rapid
-             * app switching from stacking work, and an idle catch-up costs one request.
-             */
             fun enqueueCatchUp(context: Context) {
                 val request =
                     OneTimeWorkRequestBuilder<LastFmSyncWorker>()
@@ -631,9 +721,6 @@ class LastFmSyncWorker
                 return Result.success()
             }
 
-            // Foreground runs are speculative, so only the sighting of a gap justifies them. The
-            // periodic run keeps syncing unconditionally: it also covers plays scrobbled from
-            // another device while this phone was recording something else.
             if (inputData.getBoolean(KEY_FOREGROUND_CATCH_UP, false)) {
                 val newestEvent = listeningEventDao.getLatestEventTimestamp()
                 val gap = newestEvent?.let { System.currentTimeMillis() - it }
@@ -655,17 +742,12 @@ class LastFmSyncWorker
                     },
                     onFailure = { error ->
                         Log.e(TAG, "Incremental sync failed: ${error.message}")
-                        // Don't fail the worker - just log and retry next period
                         Result.success()
                     },
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // Sync is periodic: there is no reason to retry an unexpected throw *now* - the
-                // next period will pick it up anyway. Retrying here only produced tight retry
-                // loops on permanent failures, and this worker has no foreground notification to
-                // justify them.
                 Log.e(TAG, "Incremental sync threw exception; deferring to the next period", e)
                 Result.success()
             }

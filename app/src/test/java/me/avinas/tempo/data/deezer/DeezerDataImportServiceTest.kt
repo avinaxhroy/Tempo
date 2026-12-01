@@ -474,4 +474,63 @@ class DeezerDataImportServiceTest {
         )
     }
 
+    @Test
+    fun computesConsistentCompletionPercentageForUnknownDurationSkips() {
+        val skipPct = DeezerDataImportService.computeDeezerCompletionPercentage(27_000L, knownDurationMs = null)
+        assertTrue("Expected <30% for unknown-duration skip, got $skipPct", skipPct in 1..29)
+        assertTrue(DeezerDataImportService.isDeezerSkip(27_000L, skipPct))
+
+        val normalPct = DeezerDataImportService.computeDeezerCompletionPercentage(45_000L, knownDurationMs = null)
+        assertEquals(80, normalPct)
+        assertTrue(!DeezerDataImportService.isDeezerSkip(45_000L, normalPct))
+
+        assertEquals(50, DeezerDataImportService.computeDeezerCompletionPercentage(90_000L, knownDurationMs = 180_000L))
+    }
+
+    @Test
+    fun preservesZipExtensionForStagedZipContainers() {
+        assertEquals(".zip", DeezerDataImportService.stagedExtensionFor("deezer-export.zip"))
+        assertEquals(".zip", DeezerDataImportService.stagedExtensionFor("DEEZER.ZIP"))
+        assertEquals(".xlsx", DeezerDataImportService.stagedExtensionFor("deezer-data_12345.xlsx"))
+        assertEquals(".xlsx", DeezerDataImportService.stagedExtensionFor(null))
+    }
+
+    @Test
+    fun streamingAmbiguousIsrcDetectorMatchesBatchScanner() {
+        val entries =
+            listOf(
+                entry("USABC2600001", "Primary Artist", trackName = "Song One"),
+                entry("USABC2600001", "Primary Artist, Guest", trackName = "Song One"),
+                entry("GBXYZ2600002", "Artist Alpha", trackName = "Song Two"),
+                entry("GBXYZ2600002", "Artist Beta", trackName = "Song Two"),
+                entry("FRABC2600003", "Artist Gamma", trackName = "Title A"),
+                entry("FRABC2600003", "Artist Gamma", trackName = "Title B"),
+            )
+        val detector = DeezerDataImportService.AmbiguousIsrcDetector()
+        entries.forEach { e -> detector.observe(e.trackName, e.artistName, e.isrc, e.msPlayed) }
+        assertEquals(
+            DeezerDataImportService.findIncomingAmbiguousIsrcs(entries),
+            detector.build(),
+        )
+    }
+
+    @Test
+    fun ambiguousIsrcDetectorHandlesLeadingUnknownArtistBeforeRealAndConflictingCredits() {
+        val stableWithLeadingUnknown = "USABC2600010"
+        val conflictingAfterUnknown = "USABC2600011"
+        val entries =
+            listOf(
+                entry(stableWithLeadingUnknown, "Unknown Artist"),
+                entry(stableWithLeadingUnknown, "Real Artist"),
+                entry(stableWithLeadingUnknown, "Real Artist"),
+                entry(conflictingAfterUnknown, "Unknown Artist"),
+                entry(conflictingAfterUnknown, "First Real Artist"),
+                entry(conflictingAfterUnknown, "Different Artist"),
+            )
+        assertEquals(
+            setOf(conflictingAfterUnknown),
+            DeezerDataImportService.findIncomingAmbiguousIsrcs(entries),
+        )
+    }
+
 }

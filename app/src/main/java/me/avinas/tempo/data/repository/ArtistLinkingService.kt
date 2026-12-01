@@ -16,6 +16,23 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
+ * Canonical merge targets win over the textual fragments that produced them.
+ * Primary credits take precedence over featured credits for the same artist,
+ * matching the track_artists primary-key constraint (track_id, artist_id).
+ */
+internal fun dedupeResolvedArtistCredits(
+    primaryArtists: List<Artist>,
+    featuredArtists: List<Artist>
+): Pair<List<Artist>, List<Artist>> {
+    val dedupedPrimary = primaryArtists.distinctBy { it.id }
+    val primaryIds = dedupedPrimary.mapTo(mutableSetOf()) { it.id }
+    val dedupedFeatured = featuredArtists
+        .distinctBy { it.id }
+        .filterNot { it.id in primaryIds }
+    return dedupedPrimary to dedupedFeatured
+}
+
+/**
  * Extracts artist names from raw track strings, persists [Artist] records,
  * and maintains [TrackArtist] junction relationships and primary artist IDs.
  */
@@ -40,32 +57,31 @@ class ArtistLinkingService @Inject constructor(
         // Parse the artist string
         val parsedArtists = ArtistParser.parse(track.artist)
         
-        // Get or create primary artists
-        val primaryArtists = parsedArtists.primaryArtists.mapNotNull { artistName ->
+        // Get or create primary artists. Several source fragments can resolve to
+        // the same canonical row after a merge (for example "Echo" and
+        // "The Bunnymen" both alias to "Echo & The Bunnymen"); they must not be
+        // written back as repeated copies of that target name.
+        val resolvedPrimaryArtists = parsedArtists.primaryArtists.mapNotNull { artistName ->
             if (artistName.isBlank() || ArtistParser.isUnknownArtist(artistName)) null
             else getOrCreateArtist(artistName)
         }
-        
-        // Get or create featured artists
-        val featuredArtists = parsedArtists.featuredArtists.mapNotNull { artistName ->
+        val resolvedFeaturedArtists = parsedArtists.featuredArtists.mapNotNull { artistName ->
             if (artistName.isBlank() || ArtistParser.isUnknownArtist(artistName)) null
             else getOrCreateArtist(artistName)
         }
+        val (primaryArtists, featuredArtists) = dedupeResolvedArtistCredits(
+            resolvedPrimaryArtists,
+            resolvedFeaturedArtists
+        )
         
         // Determine the primary artist (first one)
         val primaryArtist = primaryArtists.firstOrNull()
         
         // Reconstruct the artist string based on resolved canonical artists
-        val primaryNames = primaryArtists.map { it.name }
-        val featuredNames = featuredArtists.map { it.name }
         var updatedArtistString = track.artist
         var artistStringChanged = false
-        if (primaryNames.isNotEmpty()) {
-            val reconstructed = if (featuredNames.isNotEmpty()) {
-                "${primaryNames.joinToString(", ")} feat. ${featuredNames.joinToString(", ")}"
-            } else {
-                primaryNames.joinToString(", ")
-            }
+        if (primaryArtists.isNotEmpty()) {
+            val reconstructed = formatArtistCredit(primaryArtists.map { it.name }, featuredArtists.map { it.name })
             if (reconstructed != track.artist) {
                 updatedArtistString = reconstructed
                 artistStringChanged = true
@@ -123,7 +139,217 @@ class ArtistLinkingService @Inject constructor(
         
         updatedTrack
     }
+
+    /**
+     * Preloaded artist + alias lookup table for bulk imports.
+     *
+     * When [isComplete] is true, every existing artist and alias row is already present in
+     * [byNormalizedName], so a cache miss can go straight to `artistDao.insert()` without
+     * running 3 redundant SELECT queries per brand-new artist.
+     */
+    class BulkArtistCache(
+        val byNormalizedName: HashMap<String, Artist> = HashMap(1024),
+        val isComplete: Boolean = false,
+        private val maxEntries: Int = 50_000,
+    ) {
+        fun putIfRoom(
+            normalizedName: String,
+            artist: Artist,
+        ) {
+            if (byNormalizedName.size < maxEntries) {
+                byNormalizedName[normalizedName] = artist
+            }
+        }
+
+        fun clear() {
+            byNormalizedName.clear()
+        }
+    }
+
+    suspend fun preloadBulkArtistCache(maxEntries: Int = 50_000): BulkArtistCache =
+        withContext(Dispatchers.IO) {
+            try {
+                val artists = artistDao.getAllArtistsSync()
+                val byId = HashMap<Long, Artist>(artists.size)
+                val byNormalized = HashMap<String, Artist>(artists.size + 64)
+                for (artist in artists) {
+                    byId[artist.id] = artist
+                    if (byNormalized.size < maxEntries) {
+                        byNormalized[artist.normalizedName] = artist
+                    }
+                }
+                val aliases = artistAliasDao.getAllSync()
+                for (alias in aliases) {
+                    val target = byId[alias.targetArtistId] ?: continue
+                    if (byNormalized.size < maxEntries) {
+                        byNormalized[alias.originalNameNormalized] = target
+                    }
+                }
+                BulkArtistCache(
+                    byNormalizedName = byNormalized,
+                    isComplete = artists.size < maxEntries && byNormalized.size < maxEntries,
+                    maxEntries = maxEntries,
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to preload bulk artist cache; falling back to incremental lookups", e)
+                BulkArtistCache(isComplete = false, maxEntries = maxEntries)
+            }
+        }
+
+    /**
+     * Bulk-import variant of [linkArtistsForTrack] for freshly inserted tracks.
+     *
+     * Caches resolved [Artist] rows in [artistCache] across the import run so repeated
+     * artists don't re-query aliases/artists tables thousands of times, and writes directly
+     * to primary_artist_id / artist without the 4-query manual-artwork preservation dance
+     * (newly inserted tracks never carry manual artwork or pre-existing junction rows).
+     */
+    suspend fun linkArtistsForNewTrackBulk(
+        track: Track,
+        artistCache: BulkArtistCache,
+    ): Track {
+        if (track.artist.isBlank()) return track
+
+        val parsedArtists = ArtistParser.parse(track.artist)
+        val resolvedPrimary =
+            parsedArtists.primaryArtists.mapNotNull { artistName ->
+                if (artistName.isBlank() || ArtistParser.isUnknownArtist(artistName)) {
+                    null
+                } else {
+                    getOrCreateArtistCached(artistName, artistCache)
+                }
+            }
+        val resolvedFeatured =
+            parsedArtists.featuredArtists.mapNotNull { artistName ->
+                if (artistName.isBlank() || ArtistParser.isUnknownArtist(artistName)) {
+                    null
+                } else {
+                    getOrCreateArtistCached(artistName, artistCache)
+                }
+            }
+        val (primaryArtists, featuredArtists) = dedupeResolvedArtistCredits(resolvedPrimary, resolvedFeatured)
+
+        val primaryArtist = primaryArtists.firstOrNull()
+        var updatedArtistString = track.artist
+        var artistStringChanged = false
+        if (primaryArtists.isNotEmpty()) {
+            val reconstructed = formatArtistCredit(primaryArtists.map { it.name }, featuredArtists.map { it.name })
+            if (reconstructed != track.artist) {
+                updatedArtistString = reconstructed
+                artistStringChanged = true
+            }
+        }
+
+        val resolvedPrimaryId = primaryArtist?.id ?: getOrCreateUnknownArtist().id
+        if (track.primaryArtistId != resolvedPrimaryId) {
+            trackDao.updatePrimaryArtistId(track.id, resolvedPrimaryId)
+        }
+        if (artistStringChanged) {
+            trackDao.updateArtistString(track.id, updatedArtistString)
+        }
+
+        val junctions = ArrayList<TrackArtist>(primaryArtists.size + featuredArtists.size)
+        var creditOrder = 0
+        primaryArtists.forEach { artist ->
+            junctions.add(
+                TrackArtist(
+                    trackId = track.id,
+                    artistId = artist.id,
+                    role = ArtistRole.PRIMARY,
+                    creditOrder = creditOrder++,
+                ),
+            )
+        }
+        featuredArtists.forEach { artist ->
+            junctions.add(
+                TrackArtist(
+                    trackId = track.id,
+                    artistId = artist.id,
+                    role = ArtistRole.FEATURED,
+                    creditOrder = creditOrder++,
+                ),
+            )
+        }
+        if (junctions.isNotEmpty()) {
+            trackArtistDao.insertAll(junctions)
+        }
+
+        return track.copy(
+            primaryArtistId = resolvedPrimaryId,
+            artist = updatedArtistString,
+        )
+    }
+
+    suspend fun getOrCreateArtistCached(
+        name: String,
+        artistCache: BulkArtistCache,
+    ): Artist {
+        val normalizedName = Artist.normalizeName(name)
+        artistCache.byNormalizedName[normalizedName]?.let { return it }
+
+        if (artistCache.isComplete) {
+            val trimmed = name.trim()
+            val newArtist =
+                Artist(
+                    name = trimmed,
+                    normalizedName = normalizedName,
+                    imageUrl = null,
+                    genres = emptyList(),
+                    musicbrainzId = null,
+                    spotifyId = null,
+                )
+            val id = artistDao.insert(newArtist)
+            if (id > 0) {
+                val created = newArtist.copy(id = id)
+                artistCache.putIfRoom(normalizedName, created)
+                return created
+            }
+        }
+
+        val resolved = getOrCreateArtist(name)
+        artistCache.putIfRoom(normalizedName, resolved)
+        return resolved
+    }
     
+    /**
+     * The artist string [linkArtistsForTrack] will store for a track inserted with [rawArtist],
+     * computed without creating any rows.
+     *
+     * Linking rewrites `tracks.artist` right after insert: merge aliases are followed, names are
+     * re-spelled to the existing artist row, and separators are normalised. Live tracking looks
+     * tracks up by the artist string the player sent, so without this a play whose artist is
+     * aliased or re-spelled never finds the row it created last time and inserts a duplicate on
+     * every play.
+     */
+    suspend fun canonicalArtistString(rawArtist: String): String = withContext(Dispatchers.IO) {
+        if (rawArtist.isBlank()) return@withContext rawArtist
+        val parsed = ArtistParser.parse(rawArtist)
+        val primary = resolveExistingNames(parsed.primaryArtists)
+        if (primary.isEmpty()) return@withContext rawArtist
+        val featured = resolveExistingNames(parsed.featuredArtists).filterNot { it in primary }
+        formatArtistCredit(primary, featured)
+    }
+
+    /** Mirrors [getOrCreateArtist]'s lookup order but returns the stored display name only. */
+    private suspend fun resolveExistingNames(names: List<String>): List<String> =
+        names
+            .filter { it.isNotBlank() && !ArtistParser.isUnknownArtist(it) }
+            .map { name ->
+                val normalized = Artist.normalizeName(name)
+                artistAliasDao.findAlias(normalized)?.let { artistDao.getArtistById(it.targetArtistId) }?.name
+                    ?: artistDao.getArtistByNormalizedName(normalized)?.name
+                    ?: artistDao.getArtistByName(name)?.name
+                    ?: name.trim()
+            }
+            .distinct()
+
+    private fun formatArtistCredit(primaryNames: List<String>, featuredNames: List<String>): String =
+        if (featuredNames.isNotEmpty()) {
+            "${primaryNames.joinToString(", ")} feat. ${featuredNames.joinToString(", ")}"
+        } else {
+            primaryNames.joinToString(", ")
+        }
+
     /**
      * Get or create an artist by name.
      * 

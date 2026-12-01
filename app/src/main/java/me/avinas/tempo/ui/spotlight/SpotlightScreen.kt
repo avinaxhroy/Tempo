@@ -2,6 +2,8 @@ package me.avinas.tempo.ui.spotlight
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -84,18 +86,16 @@ fun SpotlightScreen(
     }
     val awaitingInitialRange = !initialRangeReached && uiState.selectedTimeRange != initialTimeRange
 
-    // Fallback: if the open story can't be played (locked or no data), dismiss the overlay
-    // instead of leaving the user on a spinner or a flash of an empty story.
+    // Fallback: dismiss the overlay only if the period itself is locked.
     LaunchedEffect(
         showStory,
         awaitingInitialRange,
         uiState.storyLoading,
         uiState.isStoryLocked,
-        uiState.storyPages.isEmpty(),
     ) {
         if (!showStory) return@LaunchedEffect
         if (awaitingInitialRange || uiState.storyLoading) return@LaunchedEffect
-        if (uiState.isStoryLocked || uiState.storyPages.isEmpty()) {
+        if (uiState.isStoryLocked) {
             showStory = false
         }
     }
@@ -104,8 +104,8 @@ fun SpotlightScreen(
         navController.navigate(Screen.ShareCanvas.createRoute(card.id))
     }
 
-    val periodLabel = remember(uiState.selectedTimeRange) {
-        SpotlightPeriodFormatter.periodLabel(uiState.selectedTimeRange)
+    val periodLabel = remember(uiState.selectedTimeRange, context) {
+        SpotlightPeriodFormatter.periodLabel(context, uiState.selectedTimeRange)
     }
 
     val storyButtonText = remember(uiState.selectedTimeRange) {
@@ -270,64 +270,125 @@ fun SpotlightScreen(
             LaunchedEffect(storyPlaying) {
                 if (storyPlaying) viewModel.trackStoryOpened()
             }
+            val reducedMotion = rememberReducedMotion()
             AnimatedVisibility(
                 visible = showStory,
-                enter = fadeIn(animationSpec = tween(300)),
-                exit = fadeOut(animationSpec = tween(250))
+                enter = if (reducedMotion) EnterTransition.None else fadeIn(animationSpec = tween(260)),
+                exit = if (reducedMotion) ExitTransition.None else fadeOut(animationSpec = tween(200)),
             ) {
-                if (awaitingInitialRange || uiState.storyLoading) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.94f))
-                            .pointerInput(Unit) {},
-                        contentAlignment = Alignment.Center
-                    ) {
+                val storyPages = filterVisibleStoryPages(
+                    pages = uiState.storyPages,
+                    hideStreaks = me.avinas.tempo.ui.components.LocalHideStreaks.current,
+                    isGamificationEnabled = uiState.isGamificationEnabled,
+                )
+                when {
+                    awaitingInitialRange || uiState.storyLoading -> {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .statusBarsPadding()
-                                .padding(16.dp),
-                            contentAlignment = Alignment.TopEnd
+                                .background(Color.Black.copy(alpha = 0.94f))
+                                .pointerInput(Unit) {},
+                            contentAlignment = Alignment.Center
                         ) {
-                            FrostedIconButton(
-                                icon = Icons.Default.Close,
-                                contentDescription = stringResource(R.string.spotlight_recap_close),
-                                onClick = { showStory = false }
-                            )
-                        }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .statusBarsPadding()
+                                    .padding(16.dp),
+                                contentAlignment = Alignment.TopEnd
+                            ) {
+                                FrostedIconButton(
+                                    icon = Icons.Default.Close,
+                                    contentDescription = stringResource(R.string.spotlight_recap_close),
+                                    onClick = { showStory = false }
+                                )
+                            }
 
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.padding(horizontal = 32.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                color = TempoPrimary,
-                                strokeWidth = 3.dp,
-                                modifier = Modifier.size(40.dp)
-                            )
-                            Spacer(modifier = Modifier.height(20.dp))
-                            Text(
-                                text = stringResource(R.string.spotlight_preparing),
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.SemiBold
-                                ),
-                                color = TextPrimary
-                            )
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(horizontal = 32.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    color = TempoPrimary,
+                                    strokeWidth = 3.dp,
+                                    modifier = Modifier.size(40.dp)
+                                )
+                                Spacer(modifier = Modifier.height(20.dp))
+                                Text(
+                                    text = stringResource(R.string.spotlight_preparing),
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = TextPrimary
+                                )
+                            }
                         }
                     }
-                } else {
-                    // The streak page is generated with the rest of the story; it is dropped here
-                    // rather than at generation so turning the setting off needs no regeneration.
-                    val storyPages = filterVisibleStoryPages(
-                        pages = uiState.storyPages,
-                        hideStreaks = me.avinas.tempo.ui.components.LocalHideStreaks.current,
-                        isGamificationEnabled = uiState.isGamificationEnabled,
-                    )
-                    SpotlightStoryScreen(
-                        storyPages = storyPages,
-                        onClose = { showStory = false }
-                    )
+
+                    uiState.storyError || storyPages.isEmpty() -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.94f))
+                                .pointerInput(Unit) {},
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .statusBarsPadding()
+                                    .padding(16.dp),
+                                contentAlignment = Alignment.TopEnd
+                            ) {
+                                FrostedIconButton(
+                                    icon = Icons.Default.Close,
+                                    contentDescription = stringResource(R.string.spotlight_recap_close),
+                                    onClick = { showStory = false }
+                                )
+                            }
+
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(horizontal = 32.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.story_error_title),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimary,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Text(
+                                    text = stringResource(R.string.story_error_subtitle),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextPrimary.copy(alpha = 0.72f),
+                                    textAlign = TextAlign.Center,
+                                )
+                                Spacer(modifier = Modifier.height(24.dp))
+                                Button(
+                                    onClick = { viewModel.retryStory() },
+                                    shape = RoundedCornerShape(50),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFFFAF7F2),
+                                        contentColor = Color(0xFF161412),
+                                    ),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.story_retry),
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    else -> {
+                        SpotlightStoryScreen(
+                            storyPages = storyPages,
+                            onClose = { showStory = false }
+                        )
+                    }
                 }
             }
         }

@@ -211,6 +211,9 @@ object DatabaseModule {
     
     @Provides
     fun provideLastFmImportMetadataDao(db: AppDatabase) = db.lastFmImportMetadataDao()
+
+    @Provides
+    fun provideListenBrainzImportMetadataDao(db: AppDatabase) = db.listenBrainzImportMetadataDao()
     
     @Provides
     fun provideScrobbleArchiveDao(db: AppDatabase) = db.scrobbleArchiveDao()
@@ -226,4 +229,7 @@ object DatabaseModule {
 
     @Provides
     fun provideDetectedAppDao(db: AppDatabase) = db.detectedAppDao()
+
+    @Provides
+    fun provideTrackSegmentReplayDao(db: AppDatabase) = db.trackSegmentReplayDao()
 }

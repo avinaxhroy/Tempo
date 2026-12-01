@@ -40,6 +40,7 @@ import me.avinas.tempo.ui.permissions.PermissionScreen
 import me.avinas.tempo.ui.theme.TempoTheme
 import me.avinas.tempo.utils.OemBackgroundHelper
 import me.avinas.tempo.worker.LastFmSyncWorker
+import me.avinas.tempo.worker.ListenBrainzSyncWorker
 import me.avinas.tempo.worker.ServiceHealthWorker
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
@@ -58,6 +59,13 @@ class MainActivity : AppCompatActivity() {
     lateinit var analyticsDailyReporter: me.avinas.tempo.data.analytics.AnalyticsDailyReporter
     
     private val navigationTrigger = mutableStateOf<String?>(null)
+
+    private companion object {
+        private const val FOREGROUND_REFRESH_COOLDOWN_MS = 10 * 60 * 1000L
+
+        @Volatile
+        private var lastForegroundRefreshAt = 0L
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -124,8 +132,17 @@ class MainActivity : AppCompatActivity() {
         // The periodic health check only bounds the dead window to 30 minutes; while the user is
         // in the app that wait is pointless. Same check, run once now: it rebinds a listener the
         // OEM killed, or does nothing at all when the heartbeat is healthy.
+        me.avinas.tempo.service.MusicTrackingService.ensureForegroundIfRunning()
         ServiceHealthWorker.enqueueCheckNow(this)
         LastFmSyncWorker.enqueueCatchUp(this)
+        ListenBrainzSyncWorker.enqueueCatchUp(this)
+
+        val now = System.currentTimeMillis()
+        if (now - lastForegroundRefreshAt >= FOREGROUND_REFRESH_COOLDOWN_MS) {
+            lastForegroundRefreshAt = now
+            me.avinas.tempo.worker.EnrichmentWorker.enqueueBackgroundPending(this)
+            me.avinas.tempo.worker.GamificationWorker.enqueueImmediateRefresh(this)
+        }
         lifecycleScope.launch {
             analyticsDailyReporter.markUiOpened()
             analyticsDailyReporter.reportPresenceIfDue()

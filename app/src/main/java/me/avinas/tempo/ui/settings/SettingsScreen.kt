@@ -44,6 +44,8 @@ import me.avinas.tempo.R
 import me.avinas.tempo.data.importexport.ImportConflictStrategy
 import me.avinas.tempo.data.importexport.ImportExportResult
 import me.avinas.tempo.data.local.entities.AlbumArtSource
+import me.avinas.tempo.data.preferences.TrackingRulesPreferences
+import me.avinas.tempo.service.TrackingServiceHeartbeat
 import me.avinas.tempo.ui.components.DeepOceanBackground
 import me.avinas.tempo.ui.components.TempoSnackbar
 import me.avinas.tempo.ui.theme.GlassBorderSoft
@@ -72,6 +74,7 @@ fun SettingsScreen(
     onNavigateToSupportedApps: (() -> Unit)? = null,
     onNavigateToBackgroundProtection: (() -> Unit)? = null,
     onNavigateToLastFmImport: (() -> Unit)? = null,
+    onNavigateToListenBrainzImport: (() -> Unit)? = null,
     onNavigateToSpotifyJsonImport: (() -> Unit)? = null,
     onNavigateToDeezerImport: (() -> Unit)? = null,
     onNavigateToAppleMusicImport: (() -> Unit)? = null,
@@ -102,6 +105,16 @@ fun SettingsScreen(
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showCoverSourceDialog by remember { mutableStateOf(false) }
     var showClearDataDialog by remember { mutableStateOf(false) }
+    var showMinPlayDialog by remember { mutableStateOf(false) }
+    var showDefaultMaxDialog by remember { mutableStateOf(false) }
+    var showContentOverridesDialog by remember { mutableStateOf(false) }
+
+    val trackingRules = remember(context) { TrackingRulesPreferences(context.applicationContext) }
+    var rulesRevision by remember { mutableIntStateOf(0) }
+    val minimumPlayDurationMs = remember(rulesRevision) { trackingRules.minimumPlayDurationMs }
+    val defaultMaxMusicDurationMs = remember(rulesRevision) { trackingRules.defaultMaxMusicDurationMs }
+    val trackUnrecognizedApps = remember(rulesRevision) { trackingRules.trackUnrecognizedApps }
+    val contentOverrides by viewModel.contentOverrides.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val importExportProgress by viewModel.importExportProgress.collectAsStateWithLifecycle()
@@ -115,6 +128,23 @@ fun SettingsScreen(
     var notificationListenerEnabled by remember {
         mutableStateOf(PermissionUtils.isNotificationListenerEnabled(context))
     }
+    var batteryOptimizationExempt by remember {
+        mutableStateOf(OemBackgroundHelper.isBatteryOptimizationExempt(context))
+    }
+    var backgroundRestricted by remember {
+        mutableStateOf(OemBackgroundHelper.isBackgroundRestricted(context))
+    }
+    var listenerConnected by remember {
+        mutableStateOf(
+            TrackingServiceHeartbeat.isListenerConnectedInProcess ||
+                TrackingServiceHeartbeat.snapshot(context).listenerConnected
+        )
+    }
+    val needsBackgroundProtection =
+        !batteryOptimizationExempt ||
+            backgroundRestricted ||
+            (isXiaomiDevice && autostartState == OemBackgroundHelper.AutostartState.DISABLED) ||
+            (notificationListenerEnabled && !listenerConnected)
 
     val automaticCoverLabel = stringResource(R.string.settings_cover_source_automatic)
     val coverSourceOptions: List<Pair<AlbumArtSource?, String>> = remember(automaticCoverLabel) {
@@ -168,6 +198,11 @@ fun SettingsScreen(
             if (event == Lifecycle.Event.ON_RESUME) {
                 autostartState = OemBackgroundHelper.getAutostartState(context)
                 notificationListenerEnabled = PermissionUtils.isNotificationListenerEnabled(context)
+                batteryOptimizationExempt = OemBackgroundHelper.isBatteryOptimizationExempt(context)
+                backgroundRestricted = OemBackgroundHelper.isBackgroundRestricted(context)
+                listenerConnected =
+                    TrackingServiceHeartbeat.isListenerConnectedInProcess ||
+                    TrackingServiceHeartbeat.snapshot(context).listenerConnected
                 batteryLevel = BatteryUtils.getBatteryLevel(context, forceRefresh = true)
             }
         }
@@ -318,22 +353,35 @@ fun SettingsScreen(
                                 notificationListenerEnabled = notificationListenerEnabled,
                                 isXiaomiDevice = isXiaomiDevice,
                                 autostartState = autostartState,
+                                needsBackgroundProtection = needsBackgroundProtection,
                                 batteryLevel = batteryLevel,
                                 isLowBattery = isLowBattery,
                                 isBatteryCritical = isBatteryCritical,
                                 currentLanguageName = currentLanguageName,
                                 selectedCoverSourceName = selectedCoverSourceName,
                                 versionName = versionName,
+                                minimumPlayDurationMs = minimumPlayDurationMs,
+                                defaultMaxMusicDurationMs = defaultMaxMusicDurationMs,
+                                overrideCount = contentOverrides.size,
+                                trackUnrecognizedApps = trackUnrecognizedApps,
                                 onOpenPage = { currentPage = it },
                                 onOpenProfileDialog = { showProfileDialog = true },
                                 onPickProfilePhoto = { profileImageLauncher.launch("image/*") },
                                 onOpenNotificationListenerSettings = { openNotificationAccess(context) },
                                 onOpenSupportedApps = { onNavigateToSupportedApps?.invoke() },
                                 onOpenBackgroundProtection = { onNavigateToBackgroundProtection?.invoke() },
+                                onMinimumPlayClick = { showMinPlayDialog = true },
+                                onDefaultMaxClick = { showDefaultMaxDialog = true },
+                                onOverridesClick = { showContentOverridesDialog = true },
+                                onTrackUnrecognizedChange = { enabled ->
+                                    trackingRules.trackUnrecognizedApps = enabled
+                                    rulesRevision++
+                                },
                                 onOpenLanguageDialog = { showLanguageDialog = true },
                                 onOpenCoverSourceDialog = { showCoverSourceDialog = true },
                                 onOpenDesktop = onNavigateToDesktop,
                                 onOpenLastFmImport = { onNavigateToLastFmImport?.invoke() },
+                                onOpenListenBrainzImport = { onNavigateToListenBrainzImport?.invoke() },
                                 onOpenSpotifyJsonImport = { onNavigateToSpotifyJsonImport?.invoke() },
                                 onOpenDeezerImport = { onNavigateToDeezerImport?.invoke() },
                                 onOpenAppleMusicImport = { onNavigateToAppleMusicImport?.invoke() },
@@ -368,11 +416,23 @@ fun SettingsScreen(
                                 notificationListenerEnabled = notificationListenerEnabled,
                                 isXiaomiDevice = isXiaomiDevice,
                                 autostartState = autostartState,
+                                needsBackgroundProtection = needsBackgroundProtection,
                                 batteryLevel = batteryLevel,
                                 selectedCoverSourceName = selectedCoverSourceName,
+                                minimumPlayDurationMs = minimumPlayDurationMs,
+                                defaultMaxMusicDurationMs = defaultMaxMusicDurationMs,
+                                overrideCount = contentOverrides.size,
+                                trackUnrecognizedApps = trackUnrecognizedApps,
                                 onOpenNotificationListenerSettings = { openNotificationAccess(context) },
                                 onOpenSupportedApps = { onNavigateToSupportedApps?.invoke() },
                                 onOpenBackgroundProtection = { onNavigateToBackgroundProtection?.invoke() },
+                                onMinimumPlayClick = { showMinPlayDialog = true },
+                                onDefaultMaxClick = { showDefaultMaxDialog = true },
+                                onOverridesClick = { showContentOverridesDialog = true },
+                                onTrackUnrecognizedChange = { enabled ->
+                                    trackingRules.trackUnrecognizedApps = enabled
+                                    rulesRevision++
+                                },
                                 onTogglePauseLowBattery = viewModel::togglePauseTrackingOnLowBattery,
                                 onOpenCoverSourceDialog = { showCoverSourceDialog = true },
                                 onToggleFilterPodcasts = viewModel::toggleFilterPodcasts,
@@ -406,6 +466,7 @@ fun SettingsScreen(
                             ImportHistorySettingsPage(
                                 uiState = uiState,
                                 onOpenLastFmImport = { onNavigateToLastFmImport?.invoke() },
+                                onOpenListenBrainzImport = { onNavigateToListenBrainzImport?.invoke() },
                                 onOpenSpotifyJsonImport = { onNavigateToSpotifyJsonImport?.invoke() },
                                 onOpenAppleMusicImport = { onNavigateToAppleMusicImport?.invoke() },
                                 onOpenYouTubeMusicImport = { onNavigateToYouTubeMusicImport?.invoke() },
@@ -501,6 +562,39 @@ fun SettingsScreen(
                 onNavigateToOnboarding?.invoke()
             },
             onDismiss = { showClearDataDialog = false },
+        )
+    }
+
+    if (showMinPlayDialog) {
+        MinimumPlayDurationDialog(
+            initialMs = minimumPlayDurationMs,
+            onDismiss = { showMinPlayDialog = false },
+            onSave = { value ->
+                trackingRules.minimumPlayDurationMs = value
+                rulesRevision++
+                showMinPlayDialog = false
+            },
+        )
+    }
+
+    if (showDefaultMaxDialog) {
+        DefaultMaxDurationDialog(
+            initialMs = defaultMaxMusicDurationMs,
+            onDismiss = { showDefaultMaxDialog = false },
+            onSave = { value ->
+                trackingRules.defaultMaxMusicDurationMs = value
+                rulesRevision++
+                showDefaultMaxDialog = false
+            },
+        )
+    }
+
+    if (showContentOverridesDialog) {
+        ContentOverridesDialog(
+            rules = contentOverrides,
+            onAdd = viewModel::addContentOverride,
+            onDelete = viewModel::removeContentOverride,
+            onDismiss = { showContentOverridesDialog = false },
         )
     }
 }

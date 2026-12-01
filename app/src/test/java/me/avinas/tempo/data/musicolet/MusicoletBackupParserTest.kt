@@ -202,4 +202,73 @@ class MusicoletBackupParserTest {
         assertTrue(parsed.songs.isEmpty())
         assertTrue(parsed.warnings.single().contains("Backup and restore"))
     }
+
+    @Test
+    fun `sd card storage uuid paths and case-insensitive paths join cleanly`() {
+        val songs = temp.newFile("songs-sd.db")
+        MusicoletFixtures.writeSongDatabase(
+            songs,
+            listOf(
+                MusicoletFixtures.SongRow(
+                    title = "SD Track",
+                    artist = "AC/DC",
+                    totalPlays = 6,
+                    logPath = "Storage/6537-6262/Music/Rock/Thunder.mp3",
+                ),
+            ),
+        )
+        val month = temp.newFile("pcs-sd.db")
+        MusicoletFixtures.writePeriodDatabase(
+            month,
+            listOf("/storage/6537-6262/music/rock/thunder.mp3" to 6L),
+        )
+
+        val parsed = parser.parse(backup(songs, MusicoletPeriodKind.MONTH to month))
+
+        assertEquals(1, parsed.songs.size)
+        assertEquals("AC/DC", parsed.songs.single().artist)
+        assertEquals(1, parsed.periodPlays.size)
+        assertEquals(6L, parsed.periodPlays.single().plays)
+        assertEquals(0L, parsed.unmatchedPeriodPlays)
+    }
+
+    @Test
+    fun `android_metadata table does not shadow lowercase period table or song table`() {
+        val songs = temp.newFile("songs-meta.db")
+        java.sql.DriverManager.getConnection("jdbc:sqlite:${songs.absolutePath}").use { conn ->
+            conn.createStatement().use { st ->
+                st.execute("CREATE TABLE android_metadata (locale TEXT)")
+                st.execute("INSERT INTO android_metadata VALUES ('en_US')")
+                st.execute("CREATE TABLE a_unrelated (id INTEGER)")
+                st.execute(MusicoletFixtures.SONG_TABLE_DDL)
+            }
+            conn.prepareStatement(MusicoletFixtures.SONG_INSERT).use { ps ->
+                MusicoletFixtures.SongRow(
+                    title = "Real Song",
+                    artist = "Artist",
+                    totalPlays = 3,
+                    logPath = "/storage/emulated/0/real.mp3",
+                ).asValues().forEachIndexed { i, v -> ps.setObject(i + 1, v) }
+                ps.executeUpdate()
+            }
+        }
+
+        val period = temp.newFile("period-meta.db")
+        java.sql.DriverManager.getConnection("jdbc:sqlite:${period.absolutePath}").use { conn ->
+            conn.createStatement().use { st ->
+                // Lowercase table sorts AFTER android_metadata alphabetically.
+                st.execute("CREATE TABLE android_metadata (locale TEXT)")
+                st.execute("INSERT INTO android_metadata VALUES ('en_US')")
+                st.execute("CREATE TABLE play_counts (COL_LOGPATH TEXT, COL_NUM_PLAYED INTEGER)")
+                st.execute("INSERT INTO play_counts VALUES ('Storage/primary/real.mp3', 3)")
+            }
+        }
+
+        val parsed = parser.parse(backup(songs, MusicoletPeriodKind.MONTH to period))
+
+        assertEquals(1, parsed.songs.size)
+        assertEquals("Real Song", parsed.songs.single().title)
+        assertEquals(1, parsed.periodFilesRead)
+        assertEquals(3L, parsed.periodPlays.single().plays)
+    }
 }

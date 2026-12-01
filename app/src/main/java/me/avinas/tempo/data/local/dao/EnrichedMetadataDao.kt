@@ -35,6 +35,9 @@ interface EnrichedMetadataDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIfAbsent(metadata: EnrichedMetadata): Long
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAllIfAbsent(metadata: List<EnrichedMetadata>): List<Long>
+
     /**
      * Persist metadata produced by automatic enrichment without allowing a stale
      * in-flight request to overwrite or resurrect a user's explicit artwork choice.
@@ -173,6 +176,10 @@ interface EnrichedMetadataDao {
         // Keep Track mirrors aligned for batch imports too, without discarding a
         // local file:// fallback that is stored outside metadata.
         for (resolved in merged) {
+            // Fast path: neither USER_RESET nor a non-blank artwork URL can update Track.album_art_url.
+            if (resolved.albumArtSource != AlbumArtSource.USER_RESET && resolved.albumArtUrl.isNullOrBlank()) {
+                continue
+            }
             val currentTrackArtwork = getTrackAlbumArtUrlForArtwork(resolved.trackId)
             when {
                 resolved.albumArtSource == AlbumArtSource.USER_RESET ->
@@ -420,6 +427,20 @@ interface EnrichedMetadataDao {
         """,
     )
     suspend fun getTrackIsrcRefs(): List<TrackIsrcRef>
+
+    @Query(
+        """
+        SELECT track_id, isrc
+        FROM enriched_metadata
+        WHERE track_id > :afterTrackId AND isrc IS NOT NULL AND TRIM(isrc) != ''
+        ORDER BY track_id ASC
+        LIMIT :limit
+        """,
+    )
+    suspend fun getTrackIsrcRefsAfter(
+        afterTrackId: Long,
+        limit: Int,
+    ): List<TrackIsrcRef>
     
     /** Backfills `tracks.album_art_url` from rows enriched but still missing art. */
     @Query("""
@@ -584,7 +605,10 @@ interface EnrichedMetadataDao {
     @Query("""
         SELECT t.id FROM tracks t
         WHERE t.id IN (:trackIds)
-        AND t.id NOT IN (SELECT track_id FROM enriched_metadata)
+        AND NOT EXISTS (
+            SELECT 1 FROM enriched_metadata em
+            WHERE em.track_id = t.id
+        )
     """)
     suspend fun findTrackIdsWithoutEnrichedMetadata(trackIds: List<Long>): List<Long>
 

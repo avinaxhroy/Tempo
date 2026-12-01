@@ -21,7 +21,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FileOpen
-import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -45,8 +44,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -77,7 +78,8 @@ fun YouTubeMusicImportScreen(
     var selectedUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
 
     LaunchedEffect(uiState) {
-        if (uiState is YouTubeMusicImportUiState.Completed) {
+        val completed = uiState as? YouTubeMusicImportUiState.Completed
+        if (completed != null && completed.result.errors.isEmpty()) {
             delay(2000)
             viewModel.resetState()
             selectedUris = emptyList()
@@ -104,7 +106,7 @@ fun YouTubeMusicImportScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
-                                imageVector = Icons.Default.VideoLibrary,
+                                imageVector = ImageVector.vectorResource(id = R.drawable.ic_ytmusic_mark),
                                 contentDescription = null,
                                 tint = YouTubeRed,
                                 modifier = Modifier.size(24.dp),
@@ -158,12 +160,20 @@ fun YouTubeMusicImportScreen(
                     }
 
                     is YouTubeMusicImportUiState.Importing -> {
-                        ImportingContent(importState = importState)
+                        ImportingContent(
+                            importState = importState,
+                            onCancel = { viewModel.cancelImport(context) },
+                        )
                     }
 
                     is YouTubeMusicImportUiState.Completed -> {
                         CompletedContent(
                             result = (uiState as YouTubeMusicImportUiState.Completed).result,
+                            onDone = {
+                                viewModel.resetState()
+                                selectedUris = emptyList()
+                                onNavigateBack()
+                            },
                         )
                     }
 
@@ -301,7 +311,10 @@ private fun IdleContent(onSelectFiles: () -> Unit) {
 }
 
 @Composable
-private fun ImportingContent(importState: YouTubeMusicImportService.ImportState) {
+private fun ImportingContent(
+    importState: YouTubeMusicImportService.ImportState,
+    onCancel: () -> Unit,
+) {
     GlassCard(
         contentPadding = PaddingValues(24.dp),
     ) {
@@ -328,14 +341,20 @@ private fun ImportingContent(importState: YouTubeMusicImportService.ImportState)
             val (message, progress) =
                 when (importState) {
                     is YouTubeMusicImportService.ImportState.Parsing -> {
-                        "Parsing ${importState.fileName}..." to
-                            (importState.filesProcessed.toFloat() / importState.totalFiles.coerceAtLeast(1))
+                        (importState.detail ?: "Parsing ${importState.fileName}...") to
+                            (
+                                importState.progressFraction
+                                    ?: (importState.filesProcessed.toFloat() / importState.totalFiles.coerceAtLeast(1))
+                            )
                     }
 
                     is YouTubeMusicImportService.ImportState.Importing -> {
-                        "Importing ${importState.current}/${importState.total} entries\n" +
+                        "Importing ${importState.current} entries\n" +
                             "${importState.tracksImported} tracks, ${importState.eventsCreated} events" to
-                            (importState.current.toFloat() / importState.total.coerceAtLeast(1))
+                            (
+                                importState.progressFraction
+                                    ?: (importState.current.toFloat() / importState.total.coerceAtLeast(1))
+                            )
                     }
 
                     else -> {
@@ -358,12 +377,24 @@ private fun ImportingContent(importState: YouTubeMusicImportService.ImportState)
                 color = YouTubeRed,
                 trackColor = GlassFrostSoft,
             )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            OutlinedButton(
+                onClick = onCancel,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Cancel")
+            }
         }
     }
 }
 
 @Composable
-private fun CompletedContent(result: YouTubeMusicImportService.ImportResult) {
+private fun CompletedContent(
+    result: YouTubeMusicImportService.ImportResult,
+    onDone: () -> Unit,
+) {
     GlassCard(
         contentPadding = PaddingValues(24.dp),
     ) {
@@ -392,27 +423,61 @@ private fun CompletedContent(result: YouTubeMusicImportService.ImportResult) {
             StatRow("Tracks imported", result.tracksImported)
             StatRow("Listening events", result.eventsCreated)
             StatRow("Duplicates skipped", result.duplicatesSkipped)
+            if (result.tracksRepaired > 0) {
+                StatRow("Tracks repaired", result.tracksRepaired)
+            }
             if (result.podcastsSkipped > 0) {
                 StatRow("Podcasts skipped", result.podcastsSkipped)
+            }
+            if (result.nonMusicSkipped > 0) {
+                StatRow("Non-music skipped", result.nonMusicSkipped)
             }
             StatRow("Files processed", result.filesProcessed)
 
             if (result.errors.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = "${result.errors.size} warnings",
+                    text = "${result.errors.size} warning(s)",
                     style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
                     color = TempoWarningBright,
                 )
+                Spacer(modifier = Modifier.height(6.dp))
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    result.errors.take(5).forEach { warning ->
+                        Text(
+                            text = "• $warning",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                            modifier = Modifier.padding(vertical = 2.dp),
+                        )
+                    }
+                    if (result.errors.size > 5) {
+                        Text(
+                            text = "...and ${result.errors.size - 5} more",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextTertiary,
+                            modifier = Modifier.padding(vertical = 2.dp),
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                Button(
+                    onClick = onDone,
+                    colors = ButtonDefaults.buttonColors(containerColor = YouTubeRed),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Done")
+                }
+            } else {
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Text(
+                    text = "Continuing automatically...",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextTertiary,
+                )
             }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                text = "Continuing automatically...",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextTertiary,
-            )
         }
     }
 }

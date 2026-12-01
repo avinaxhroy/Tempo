@@ -15,7 +15,7 @@ import me.avinas.tempo.widget.utils.TempoGlanceReceiver
 import me.avinas.tempo.widget.utils.WidgetCard
 import me.avinas.tempo.widget.utils.WidgetHub
 import me.avinas.tempo.widget.utils.getPixelSize
-import me.avinas.tempo.widget.utils.scheduleRhythmRefresh
+import me.avinas.tempo.widget.utils.scheduleTodayRefresh
 import java.time.LocalTime
 
 /**
@@ -32,7 +32,9 @@ class TempoListeningRhythmWidget : GlanceAppWidget() {
         provideContent {
             TempoWidgetTheme {
                 val prefs = currentState<Preferences>()
+                // Yesterday's counts under today's bars are worse than an empty card.
                 val hourlyPlays = prefs[stringPreferencesKey(WidgetHub.PREF_TODAY_HOURLY_PLAYS)]
+                    ?.takeUnless { isStaleDay(prefs[stringPreferencesKey(WidgetHub.PREF_TODAY_DATE)]) }
                     ?.split(",")
                     ?.mapNotNull { it.trim().toIntOrNull() }
                     .orEmpty()
@@ -51,7 +53,7 @@ class TempoListeningRhythmWidget : GlanceAppWidget() {
 
                 WidgetCard(
                     bitmap = card,
-                    description = "Today's listening rhythm",
+                    description = "Today's listening rhythm: ${hourlyPlays.sum()} plays",
                 )
             }
         }
@@ -61,6 +63,6 @@ class TempoListeningRhythmWidget : GlanceAppWidget() {
 class TempoListeningRhythmWidgetReceiver : TempoGlanceReceiver() {
     override val glanceAppWidget: GlanceAppWidget = TempoListeningRhythmWidget()
 
-    /** This is the only widget still on a 30-minute tick; keep its refresh to one query. */
-    override fun refreshOnUpdate(context: Context) = scheduleRhythmRefresh(context)
+    /** Reads only today's figures, so a tick needs the cheap refresh rather than a full rebuild. */
+    override fun refreshOnUpdate(context: Context) = scheduleTodayRefresh(context)
 }

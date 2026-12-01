@@ -26,8 +26,8 @@ interface TrackAliasDao {
     @Query(
         """
         SELECT * FROM track_aliases
-        WHERE original_title = :title COLLATE NOCASE
-        AND original_artist = :artist COLLATE NOCASE
+        WHERE TRIM(original_title) = TRIM(:title) COLLATE NOCASE
+        AND TRIM(original_artist) = TRIM(:artist) COLLATE NOCASE
         ORDER BY id DESC
         LIMIT 1
     """,
@@ -48,8 +48,8 @@ interface TrackAliasDao {
         """
         SELECT t.* FROM tracks t
         INNER JOIN track_aliases a ON a.target_track_id = t.id
-        WHERE a.original_title = :title COLLATE NOCASE
-        AND a.original_artist = :artist COLLATE NOCASE
+        WHERE TRIM(a.original_title) = TRIM(:title) COLLATE NOCASE
+        AND TRIM(a.original_artist) = TRIM(:artist) COLLATE NOCASE
         ORDER BY a.id DESC
         LIMIT 1
     """,
@@ -61,6 +61,26 @@ interface TrackAliasDao {
     
     @Query("SELECT * FROM track_aliases WHERE target_track_id = :trackId")
     suspend fun getAliasesForTrack(trackId: Long): List<TrackAlias>
+
+    @Query(
+        """
+        DELETE FROM track_aliases
+        WHERE target_track_id = :trackId
+        AND TRIM(original_title) = TRIM(:title) COLLATE NOCASE
+        AND TRIM(original_artist) = TRIM(:artist) COLLATE NOCASE
+        """
+    )
+    suspend fun deleteAliasForTrack(trackId: Long, title: String, artist: String): Int
+
+    @Query(
+        """
+        INSERT OR IGNORE INTO track_aliases (target_track_id, original_title, original_artist, created_at)
+        SELECT target_track_id, original_title, :newArtistName, created_at
+        FROM track_aliases
+        WHERE TRIM(original_artist) = TRIM(:oldArtistName) COLLATE NOCASE
+        """
+    )
+    suspend fun duplicateAliasesForRenamedArtist(oldArtistName: String, newArtistName: String)
     
     @Query("DELETE FROM track_aliases WHERE target_track_id = :trackId")
     suspend fun clearAliasesForTrack(trackId: Long)

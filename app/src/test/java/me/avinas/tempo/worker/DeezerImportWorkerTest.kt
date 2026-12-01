@@ -11,10 +11,20 @@ class DeezerImportWorkerTest {
     fun workerInputAndOutputKeysAreConsistent() {
         val inputData = workDataOf(
             DeezerImportWorker.KEY_FILE_URI to "file:///data/user/0/me.avinas.tempo/files/deezer_imports/deezer-import-1234.xlsx",
+            DeezerImportWorker.KEY_DISPLAY_NAME to "deezer-data_1234.xlsx",
+            DeezerImportWorker.KEY_MANIFEST_PATH to "/data/user/0/me.avinas.tempo/files/deezer_imports/deezer-manifest-1.txt",
         )
         assertEquals(
             "file:///data/user/0/me.avinas.tempo/files/deezer_imports/deezer-import-1234.xlsx",
             inputData.getString(DeezerImportWorker.KEY_FILE_URI),
+        )
+        assertEquals(
+            "deezer-data_1234.xlsx",
+            inputData.getString(DeezerImportWorker.KEY_DISPLAY_NAME),
+        )
+        assertEquals(
+            "/data/user/0/me.avinas.tempo/files/deezer_imports/deezer-manifest-1.txt",
+            inputData.getString(DeezerImportWorker.KEY_MANIFEST_PATH),
         )
 
         val enqueueResult =

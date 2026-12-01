@@ -82,11 +82,14 @@ import coil3.imageLoader
 import coil3.request.ImageRequest
 import me.avinas.tempo.R
 import me.avinas.tempo.data.stats.ArtistDetails
+import me.avinas.tempo.data.stats.TimeRange
 import me.avinas.tempo.data.stats.TopAlbum
 import me.avinas.tempo.data.stats.TopTrack
 import me.avinas.tempo.ui.components.ArtAtmosphereLayer
 import me.avinas.tempo.ui.components.CachedAsyncImage
 import me.avinas.tempo.ui.components.DeepOceanBackground
+import me.avinas.tempo.ui.components.DetailTimeFilterBar
+import me.avinas.tempo.ui.components.DetailTimeFilterContentPadding
 import me.avinas.tempo.ui.components.GlassCard
 import me.avinas.tempo.ui.components.GlassCardVariant
 import me.avinas.tempo.ui.components.LocalHideStreaks
@@ -130,6 +133,7 @@ fun ArtistDetailsScreen(
                 onShowRenameDialog = { viewModel.showRenameDialog() },
                 onShowSplitDialog = { viewModel.showSplitDialog() },
                 onEditCover = { viewModel.showCoverPicker() },
+                onTimeRangeSelected = viewModel::onTimeRangeSelected,
                 coverPickerSheet = {
                     if (uiState.showCoverPicker) {
                         CoverArtPickerSheet(
@@ -258,6 +262,7 @@ fun ArtistDetailsContent(
     onShowRenameDialog: () -> Unit = {},
     onShowSplitDialog: () -> Unit = {},
     onEditCover: () -> Unit = {},
+    onTimeRangeSelected: (TimeRange) -> Unit = {},
     coverPickerSheet: @Composable () -> Unit = {},
 ) {
     var showMenu by remember { mutableStateOf(false) }
@@ -287,13 +292,21 @@ fun ArtistDetailsContent(
             tint = accent,
         )
 
+        val contentAlpha by animateFloatAsState(
+            targetValue = if (uiState.isRangeLoading) 0.5f else 1f,
+            animationSpec = tween(180),
+            label = "rangeContentAlpha",
+        )
+
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = contentAlpha },
             horizontalAlignment = Alignment.CenterHorizontally,
             contentPadding = PaddingValues(
                 top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 60.dp,
-                bottom = 64.dp
+                bottom = DetailTimeFilterContentPadding
             ),
         ) {
             // 1. Hero Stage
@@ -395,6 +408,11 @@ fun ArtistDetailsContent(
                 }
             }
         }
+
+        DetailTimeFilterBar(
+            selectedRange = uiState.selectedTimeRange,
+            onRangeSelected = onTimeRangeSelected,
+        )
 
         // Gradient scrim so scrolled content never collides with the
         // collapsed title; fades in with the title itself.

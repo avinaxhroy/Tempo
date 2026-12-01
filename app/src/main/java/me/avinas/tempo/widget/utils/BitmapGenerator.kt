@@ -17,8 +17,19 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.text.Layout
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
+import android.text.style.TypefaceSpan
 import androidx.core.graphics.ColorUtils
 import me.avinas.tempo.R
+import me.avinas.tempo.widget.Trend
+import me.avinas.tempo.widget.trendOf
+import kotlin.math.ceil
 import java.util.Locale
 
 /**
@@ -201,7 +212,7 @@ object BitmapGenerator {
             setShadowLayer(8f, 0f, 2f, Color.BLACK)
         }
         val nameY = height * 0.73f
-        canvas.drawText(artistName, width / 2f, nameY, namePaint)
+        canvas.drawText(fitText(artistName, namePaint, width - pad * 2f), width / 2f, nameY, namePaint)
 
         // 8. Clock icon + "Xh listened" (green, centered)
         val hoursTextPaint = Paint().apply {
@@ -683,54 +694,43 @@ object BitmapGenerator {
             Color.parseColor("#D0BCFF"),
         )
 
-        // 5. Insight text centered
-        val insightPaint = Paint().apply {
+        // 5. Insight text, wrapped and shrunk to fit between the pill row and the divider. It
+        // used to be one unwrapped line, so "You've explored <artist>'s entire catalog." ran off
+        // both edges of the card. The artist name is highlighted at its first occurrence.
+        val insightPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             textSize = (width * 0.055f).coerceIn(24f, 60f)
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-            textAlign = Paint.Align.CENTER
-            isAntiAlias = true
             letterSpacing = -0.01f
         }
-        
-        // Calculate center Y area
-        val centerY = height * 0.45f
-        
-        // Text wrapping/handling logic could go here, but for now we trust the text is short-ish
-        // We will "highlight" the artist name manually
-        if (discoveryText.contains(artistName) && artistName.isNotEmpty()) {
-            val parts = discoveryText.split(artistName)
-            val fullWidth = insightPaint.measureText(discoveryText)
-            val artistWidth = Paint(insightPaint).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }.measureText(artistName)
-            // Re-measure full width with bold artist
-             val totalW = insightPaint.measureText(parts[0]) + artistWidth + (if (parts.size > 1) insightPaint.measureText(parts[1]) else 0f)
-             
-            var currentX = width / 2f - totalW / 2f
-            
-            // Part 1
-            if (parts.isNotEmpty()) {
-                canvas.drawText(parts[0], currentX, centerY, insightPaint.apply { textAlign = Paint.Align.LEFT })
-                currentX += insightPaint.measureText(parts[0])
-            }
-            
-            // Artist (Gradient Text)
-            val artistPaint = Paint().apply {
-                textSize = insightPaint.textSize
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                isAntiAlias = true
-                shader = LinearGradient(0f, 0f, width.toFloat(), 0f,
-                   Color.parseColor("#D0BCFF"), Color.parseColor("#B39DDB"), Shader.TileMode.CLAMP)
-            }
-            canvas.drawText(artistName, currentX, centerY, artistPaint)
-             currentX += artistPaint.measureText(artistName)
-             
-             // Part 2
-             if (parts.size > 1) {
-                canvas.drawText(parts[1], currentX, centerY, insightPaint.apply { shader = null; color = Color.WHITE })
-             }
-        } else {
-            canvas.drawText(discoveryText, width / 2f, centerY, insightPaint)
+        val insight = SpannableStringBuilder(discoveryText)
+        val artistAt = if (artistName.isNotEmpty()) discoveryText.indexOf(artistName) else -1
+        if (artistAt >= 0) {
+            val artistEnd = artistAt + artistName.length
+            insight.setSpan(ForegroundColorSpan(Color.parseColor("#D0BCFF")), artistAt, artistEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            insight.setSpan(TypefaceSpan("sans-serif-medium"), artistAt, artistEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
+        val insightTop = pad + pillH + pad * 0.5f
+        val insightBottom = height * 0.65f - pad * 0.5f
+        val insightMaxH = (insightBottom - insightTop).coerceAtLeast(1f)
+        val insightW = (width - pad * 2f).toInt().coerceAtLeast(1)
+        fun buildInsightLayout() = StaticLayout.Builder
+            .obtain(insight, 0, insight.length, insightPaint, insightW)
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setMaxLines(3)
+            .setEllipsize(TextUtils.TruncateAt.END)
+            .build()
+        var insightLayout = buildInsightLayout()
+        var insightGuard = 0
+        while (insightLayout.height > insightMaxH && insightPaint.textSize > 14f && insightGuard < 30) {
+            insightPaint.textSize *= 0.92f
+            insightLayout = buildInsightLayout()
+            insightGuard++
+        }
+        canvas.save()
+        canvas.translate(pad, insightTop + (insightMaxH - insightLayout.height).coerceAtLeast(0f) / 2f)
+        insightLayout.draw(canvas)
+        canvas.restore()
 
         // 6. Divider line 
         val dividerY = height * 0.65f
@@ -771,7 +771,7 @@ object BitmapGenerator {
         }
 
         drawStat(0, tracksCount, "TRACKS")
-        drawStat(1, hoursListened, "HOURS")
+        drawStat(1, hoursListened, "LISTENED")
         drawStat(2, percentile, "PERCENTILE", Color.parseColor("#EFB8C8")) // Pink for percentile
 
         return bitmap
@@ -949,8 +949,8 @@ object BitmapGenerator {
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
         }
         val trackY = artTop + artSize + width * 0.1f
-        canvas.drawText(trackName, width / 2f, trackY, trackPaint)
-        canvas.drawText(artistName, width / 2f, trackY + width * 0.06f, artistPaint)
+        canvas.drawText(fitText(trackName, trackPaint, width - pad * 2f), width / 2f, trackY, trackPaint)
+        canvas.drawText(fitText(artistName, artistPaint, width - pad * 2f), width / 2f, trackY + width * 0.06f, artistPaint)
 
         // 5. Badge pill at bottom
         val isSpecialMilestone = badge.contains("Stream!")
@@ -1129,7 +1129,10 @@ object BitmapGenerator {
             isAntiAlias = true
         }
         val hw = hoursPaint.measureText(weeklyHours)
-        canvas.drawText("h", pad + hw + width*0.01f, hoursY, unitPaint)
+        // "--" (no data yet) has no unit.
+        if (weeklyHours.firstOrNull()?.isDigit() == true) {
+            canvas.drawText("h", pad + hw + width*0.01f, hoursY, unitPaint)
+        }
 
         // Growth Pill (Below Hours)
         val pillY = hoursY + width * 0.04f
@@ -1161,21 +1164,30 @@ object BitmapGenerator {
         // Let's do: [^] +12%  •  Most active on Fridays
         val arrowIconSize = width * 0.04f
         val aw = arrowIconSize
-        
-        drawIcon(
-            canvas, context,
-            if (mainGrowth.startsWith("+")) R.drawable.ic_widget_trending_up else R.drawable.ic_widget_trending_down,
-            pad, pillY + pillH / 2 - arrowIconSize / 2, arrowIconSize, TEAL_PRIMARY,
-        )
-        canvas.drawText(mainGrowth, pad + aw + width*0.01f, pillY + pillH/2 + pillTextPaint.textSize/3, pillTextPaint)
-        
+
+        // The icon follows the sign. It was "up" for anything not starting with "+", so a drop
+        // showed an up arrow whenever the label was "0%", "New" or "--".
+        val growthIcon = when (trendOf(mainGrowth)) {
+            Trend.UP -> R.drawable.ic_widget_trending_up
+            Trend.DOWN -> R.drawable.ic_widget_trending_down
+            Trend.FLAT -> null
+        }
+        val growthIconW = if (growthIcon != null) aw + width * 0.01f else 0f
+        if (growthIcon != null) {
+            drawIcon(canvas, context, growthIcon, pad, pillY + pillH / 2 - arrowIconSize / 2, arrowIconSize, TEAL_PRIMARY)
+        }
+        canvas.drawText(mainGrowth, pad + growthIconW, pillY + pillH/2 + pillTextPaint.textSize/3, pillTextPaint)
+
         if (contextText.isNotEmpty()) {
-             val startCtx = pad + aw + width*0.01f + gpW + width*0.03f
-             
+             val startCtx = pad + growthIconW + gpW + width*0.03f
+
              // Draw bullet separator
              canvas.drawText("•", startCtx - width*0.02f, pillY + pillH/2 + ctxTextPaint.textSize/3, ctxTextPaint)
-             
-             canvas.drawText(contextText, startCtx, pillY + pillH/2 + ctxTextPaint.textSize/3, ctxTextPaint)
+
+             canvas.drawText(
+                 ellipsize(contextText, ctxTextPaint, width - pad - startCtx),
+                 startCtx, pillY + pillH/2 + ctxTextPaint.textSize/3, ctxTextPaint
+             )
         }
 
         // 4. Top Artist Floating Pill (Top Right)
@@ -1217,28 +1229,24 @@ object BitmapGenerator {
         val avCy = pillRect.centerY()
         val avRadius = avatarSize/2
         
-         if (artistImagePath != null) {
-            try {
-                val artBitmap = decodeBitmapSafe(artistImagePath, (avatarSize * 2).toInt().coerceAtLeast(256))
-                if (artBitmap != null) {
-                    val cropped = cropBitmap(artBitmap, avatarSize.toInt(), avatarSize.toInt())
-                     val layerId = canvas.save()
-                    val clipPath = Path().apply {
-                        addCircle(avCx, avCy, avRadius, Path.Direction.CW)
-                    }
-                    canvas.clipPath(clipPath)
-                    canvas.drawBitmap(cropped, avCx - avRadius, avCy - avRadius, null)
-                    canvas.restoreToCount(layerId)
-                    
-                    // Border
-                    canvas.drawCircle(avCx, avCy, avRadius, pillBorder)
-                }
-            } catch (_: Exception) {}
-        } else {
-            val placePaint = Paint().apply { color = ColorUtils.setAlphaComponent(Color.WHITE, 50); isAntiAlias = true }
-             canvas.drawCircle(avCx, avCy, avRadius, placePaint)
+        val avatarBitmap = artistImagePath?.let {
+            runCatching {
+                decodeBitmapSafe(it, (avatarSize * 2).toInt().coerceAtLeast(256))
+                    ?.let { decoded -> cropBitmap(decoded, avatarSize.toInt(), avatarSize.toInt()) }
+            }.getOrNull()
         }
-        
+        if (avatarBitmap != null) {
+            val layerId = canvas.save()
+            canvas.clipPath(Path().apply { addCircle(avCx, avCy, avRadius, Path.Direction.CW) })
+            canvas.drawBitmap(avatarBitmap, avCx - avRadius, avCy - avRadius, null)
+            canvas.restoreToCount(layerId)
+            canvas.drawCircle(avCx, avCy, avRadius, pillBorder)
+        } else {
+            // No image, or one that failed to decode: the placeholder, not an empty hole.
+            val placePaint = Paint().apply { color = ColorUtils.setAlphaComponent(Color.WHITE, 50); isAntiAlias = true }
+            canvas.drawCircle(avCx, avCy, avRadius, placePaint)
+        }
+
         // Name (truncated with gradient fade if needed, but here just clip)
         val textLayoutX = avCx + avRadius + artistPillPad
         val maxTextW = pillRect.right - textLayoutX - artistPillPad
@@ -1898,9 +1906,10 @@ object BitmapGenerator {
             "12 PM", hourCenterX(12), axisBaseline,
             cardTextPaint(ColorUtils.setAlphaComponent(ON_SURFACE, 95), axisSize, "sans-serif-medium", Typeface.BOLD, 0.10f, Paint.Align.CENTER)
         )
+        // Hour 18 like the other ticks; it used to sit at the right edge, which is hour 23.
         canvas.drawText(
-            "6 PM", width - pad, axisBaseline,
-            cardTextPaint(ColorUtils.setAlphaComponent(ON_SURFACE, 95), axisSize, "sans-serif-medium", Typeface.BOLD, 0.10f, Paint.Align.RIGHT)
+            "6 PM", hourCenterX(18), axisBaseline,
+            cardTextPaint(ColorUtils.setAlphaComponent(ON_SURFACE, 95), axisSize, "sans-serif-medium", Typeface.BOLD, 0.10f, Paint.Align.CENTER)
         )
 
         // ── Quadrant totals
@@ -2004,23 +2013,28 @@ object BitmapGenerator {
      * Center-crops a bitmap to fill the given width/height without distortion.
      */
     private fun cropBitmap(source: Bitmap, reqW: Int, reqH: Int): Bitmap {
-        val srcW = source.width
-        val srcH = source.height
-        val scale = (reqW.toFloat() / srcW).coerceAtLeast(reqH.toFloat() / srcH)
-        
-        val scaledW = (srcW * scale).toInt()
-        val scaledH = (srcH * scale).toInt()
-        
+        val w = reqW.coerceAtLeast(1)
+        val h = reqH.coerceAtLeast(1)
+        val scale = maxOf(w.toFloat() / source.width, h.toFloat() / source.height)
+        // Rounded up: truncating could leave the scaled bitmap a pixel short of the crop, and
+        // coerceIn(0, negative) then threw and took the whole widget render down with it.
+        val scaledW = ceil(source.width * scale).toInt().coerceAtLeast(w)
+        val scaledH = ceil(source.height * scale).toInt().coerceAtLeast(h)
+
         val scaled = Bitmap.createScaledBitmap(source, scaledW, scaledH, true)
-        
-        val x = (scaledW - reqW) / 2
-        val y = (scaledH - reqH) / 2
-        
-        // Clamp crop bounds within source dimensions
-        val safeX = x.coerceIn(0, scaledW - reqW)
-        val safeY = y.coerceIn(0, scaledH - reqH)
-        
-        return Bitmap.createBitmap(scaled, safeX, safeY, reqW, reqH)
+        val cropped = Bitmap.createBitmap(scaled, (scaledW - w) / 2, (scaledH - h) / 2, w, h)
+        if (scaled !== source && scaled !== cropped) scaled.recycle()
+        return cropped
+    }
+
+    /**
+     * Shrinks [paint] (to at most [minScale] of its size) and then ellipsizes so [text] fits
+     * [maxWidth]. Track and artist names are arbitrary length and were drawn unclipped.
+     */
+    private fun fitText(text: String, paint: Paint, maxWidth: Float, minScale: Float = 0.6f): String {
+        val minSize = paint.textSize * minScale
+        while (paint.measureText(text) > maxWidth && paint.textSize > minSize) paint.textSize *= 0.94f
+        return ellipsize(text, paint, maxWidth)
     }
 
     /**

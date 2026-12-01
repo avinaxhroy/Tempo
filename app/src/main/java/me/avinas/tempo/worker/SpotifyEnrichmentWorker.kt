@@ -50,7 +50,7 @@ class SpotifyEnrichmentWorker
 
             /**
              * Schedule periodic Spotify enrichment work.
-             * Runs every 30 minutes when connected to network.
+             * Runs every 3 hours (30-minute flex) when connected and battery is not low.
              */
             fun schedulePeriodic(context: Context) {
                 val constraints =
@@ -62,9 +62,9 @@ class SpotifyEnrichmentWorker
 
                 val workRequest =
                     PeriodicWorkRequestBuilder<SpotifyEnrichmentWorker>(
+                        3,
+                        TimeUnit.HOURS,
                         30,
-                        TimeUnit.MINUTES,
-                        10,
                         TimeUnit.MINUTES, // Flex interval
                     ).setConstraints(constraints)
                         .setBackoffCriteria(
@@ -76,11 +76,11 @@ class SpotifyEnrichmentWorker
 
                 WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                     WORK_NAME,
-                    ExistingPeriodicWorkPolicy.KEEP,
+                    ExistingPeriodicWorkPolicy.UPDATE,
                     workRequest,
                 )
 
-                Log.i(TAG, "Periodic Spotify enrichment scheduled")
+                Log.i(TAG, "Periodic Spotify enrichment scheduled (3h / 30m flex)")
             }
 
             /**
@@ -92,12 +92,12 @@ class SpotifyEnrichmentWorker
                     Constraints
                         .Builder()
                         .setRequiredNetworkType(NetworkType.CONNECTED)
+                        .setRequiresBatteryNotLow(true)
                         .build()
 
                 val workRequest =
                     OneTimeWorkRequestBuilder<SpotifyEnrichmentWorker>()
                         .setConstraints(constraints)
-                        .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                         .addTag("spotify_enrichment_immediate")
                         .build()
 
@@ -131,7 +131,8 @@ class SpotifyEnrichmentWorker
             }
 
             if (!authManager.isConnected()) {
-                Log.i(TAG, "Spotify not connected, skipping enrichment")
+                Log.i(TAG, "Spotify not connected, cancelling periodic enrichment and skipping")
+                cancel(applicationContext)
                 return Result.success()
             }
 

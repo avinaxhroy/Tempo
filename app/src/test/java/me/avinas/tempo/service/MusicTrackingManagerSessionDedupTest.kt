@@ -134,5 +134,39 @@ class MusicTrackingManagerSessionDedupTest {
         assertEquals(1, insertedRows.size)
         assertEquals("sess-1", insertedRows.single().sessionId)
     }
+
+    @Test
+    fun `onEventsPersisted fires only when new events actually reach the database`() = runTest {
+        val persistedTimestamps = mutableListOf<Long>()
+        val manager = MusicTrackingManager(
+            listeningRepository = fakeRepository(),
+            scope = backgroundScope,
+            onEventsPersisted = { persistedTimestamps.add(it) },
+        )
+
+        // Pre-populate session so the queued event is dropped as a duplicate during flush
+        insertedRows.add(event(sessionId = "dup-sess", timestamp = 1_700_000_000_000L))
+        assertTrue(manager.queueEvent(event(sessionId = "dup-sess", timestamp = 1_700_000_000_000L), "dup-sess"))
+        assertTrue(manager.queueEvent(event(sessionId = "new-sess", timestamp = 1_700_000_090_000L), "new-sess"))
+        manager.flushAll()
+
+        assertEquals(listOf(1_700_000_090_000L), persistedTimestamps)
+    }
+
+    @Test
+    fun `onEventsPersisted does not fire when all queued events are duplicates`() = runTest {
+        val persistedTimestamps = mutableListOf<Long>()
+        val manager = MusicTrackingManager(
+            listeningRepository = fakeRepository(),
+            scope = backgroundScope,
+            onEventsPersisted = { persistedTimestamps.add(it) },
+        )
+
+        insertedRows.add(event(sessionId = "dup-sess", timestamp = 1_700_000_000_000L))
+        assertTrue(manager.queueEvent(event(sessionId = "dup-sess", timestamp = 1_700_000_000_000L), "dup-sess"))
+        manager.flushAll()
+
+        assertTrue(persistedTimestamps.isEmpty())
+    }
 }
 

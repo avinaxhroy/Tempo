@@ -15,6 +15,7 @@ import me.avinas.tempo.widget.utils.TempoGlanceReceiver
 import me.avinas.tempo.widget.utils.WidgetCard
 import me.avinas.tempo.widget.utils.WidgetHub
 import me.avinas.tempo.widget.utils.getPixelSize
+import me.avinas.tempo.widget.utils.scheduleTodayRefresh
 
 /**
  * "Total listening time" — the Today screen's masthead card, on the home screen.
@@ -30,7 +31,9 @@ class TempoTodayTotalWidget : GlanceAppWidget() {
         provideContent {
             TempoWidgetTheme {
                 val prefs = currentState<Preferences>()
-                fun value(key: String) = prefs[stringPreferencesKey(key)]
+                // After midnight and before the next refresh the stored figures are yesterday's.
+                val stale = isStaleDay(prefs[stringPreferencesKey(WidgetHub.PREF_TODAY_DATE)])
+                fun value(key: String) = if (stale) null else prefs[stringPreferencesKey(key)]
 
                 val heroTime = value(WidgetHub.PREF_TODAY_HERO_TIME) ?: "0m"
                 val playCount = value(WidgetHub.PREF_TODAY_PLAY_COUNT)?.toIntOrNull() ?: 0
@@ -64,7 +67,7 @@ class TempoTodayTotalWidget : GlanceAppWidget() {
 
                 WidgetCard(
                     bitmap = card,
-                    description = "Total listening time today",
+                    description = "Total listening time today: $heroTime, $playCount ${if (playCount == 1) "play" else "plays"}",
                 )
             }
         }
@@ -73,4 +76,7 @@ class TempoTodayTotalWidget : GlanceAppWidget() {
 
 class TempoTodayTotalWidgetReceiver : TempoGlanceReceiver() {
     override val glanceAppWidget: GlanceAppWidget = TempoTodayTotalWidget()
+
+    /** Reads only today's figures, so a tick needs the cheap refresh rather than a full rebuild. */
+    override fun refreshOnUpdate(context: Context) = scheduleTodayRefresh(context)
 }

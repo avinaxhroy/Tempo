@@ -20,12 +20,18 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
+import me.avinas.tempo.data.local.dao.EnrichedMetadataDao
 import me.avinas.tempo.data.local.dao.ListeningEventDao
+import me.avinas.tempo.data.local.entities.EnrichedMetadata
+import me.avinas.tempo.data.local.entities.EnrichmentStatus
 import me.avinas.tempo.data.local.entities.ListeningEvent
+import me.avinas.tempo.data.local.entities.Track
 import me.avinas.tempo.data.preferences.TrackingRulesPreferences
+import me.avinas.tempo.data.repository.ArtistLinkingService
 import me.avinas.tempo.data.repository.StatsRepository
 import me.avinas.tempo.data.repository.TrackRepository
 import me.avinas.tempo.data.repository.TrackResolver
+import me.avinas.tempo.utils.ArtistParser
 import me.avinas.tempo.worker.EnrichmentWorker
 
 /**
@@ -36,15 +42,17 @@ import me.avinas.tempo.worker.EnrichmentWorker
  * are the archive format and the fact that Apple's export carries no ISRC, so tracks are always
  * resolved from title/artist text.
  *
- * Enrichment is intentionally not attempted here. [EnrichmentWorker.schedulePostImportEnrichment]
+ * Enrichment is intentionally not attempted inline. [EnrichmentWorker.schedulePostImportEnrichment]
  * is called afterwards and its queries are ordered by play count, so the most-played tracks get
- * their iTunes lookups first — that is the rate-limit strategy for Apple's ~20 req/min budget.
+ * their metadata lookups first.
  */
 @Singleton
 class AppleMusicImportService @Inject constructor(
     private val trackResolver: TrackResolver,
     private val listeningEventDao: ListeningEventDao,
     private val trackRepository: TrackRepository,
+    private val artistLinkingService: ArtistLinkingService,
+    private val enrichedMetadataDao: EnrichedMetadataDao,
     private val statsRepository: StatsRepository,
 ) {
 
@@ -68,12 +76,25 @@ class AppleMusicImportService @Inject constructor(
         private const val MAX_FILE_SIZE_BYTES = 1024L * 1024 * 1024
 
         private const val FLUSH_BATCH_SIZE = 500
+        private const val SCRUB_COALESCE_WINDOW = 512
+        private const val IO_BUFFER_SIZE = 64 * 1024
         private const val MAX_ERRORS = 20
         private const val DEFAULT_COMPLETION_PERCENTAGE = 80
         private const val SKIP_PLAY_DURATION_MS = 30_000L
         private const val PROGRESS_UPDATE_INTERVAL = 100
         private const val MAX_TRACK_CACHE = 20_000
-        private const val MAX_SEEN_PLAYS = 20_000
+
+        private val CONTROL_CHARS_REGEX = Regex("[\\r\\n\\t\\u0000-\\u001F\\u007F]+")
+
+        private fun caseInsensitiveHash(value: String): Int {
+            var h = 0
+            for (i in 0 until value.length) {
+                val ch = value[i]
+                val lower = if (ch in 'A'..'Z') ch.code + 32 else ch.lowercaseChar().code
+                h = 31 * h + lower
+            }
+            return h
+        }
 
         internal fun shouldImportApplePlay(
             msPlayed: Long,
@@ -86,7 +107,7 @@ class AppleMusicImportService @Inject constructor(
 
         internal fun sanitizeDisplayName(value: String): String =
             value
-                .replace(Regex("[\\r\\n\\t\\u0000-\\u001F\\u007F]+"), " ")
+                .replace(CONTROL_CHARS_REGEX, " ")
                 .trim()
                 .take(120)
                 .ifBlank { "apple-music-export.zip" }
@@ -98,6 +119,15 @@ class AppleMusicImportService @Inject constructor(
             return File(path).takeIf { it.isFile && it.canRead() }
         }
 
+        private val ALLOWED_STAGED_SUFFIXES = listOf(".zip", ".csv", ".import")
+
+        internal fun stagedExtensionFor(displayName: String?): String = when {
+            displayName.isNullOrBlank() -> ".import"
+            displayName.endsWith(".zip", ignoreCase = true) -> ".zip"
+            displayName.endsWith(".csv", ignoreCase = true) -> ".csv"
+            else -> ".import"
+        }
+
         internal fun userFacingError(error: Exception): String {
             val message = error.message.orEmpty()
             return when {
@@ -105,9 +135,14 @@ class AppleMusicImportService @Inject constructor(
                     "This file does not contain Apple Music play activity"
                 message.contains("play-activity columns", ignoreCase = true) ->
                     "The Apple Music play-activity columns in this export are not supported"
+                message.contains("No valid Apple Music listening", ignoreCase = true) ->
+                    "No valid Apple Music listening history entries found"
                 message.contains("oversized", ignoreCase = true) ||
                     message.contains("too large", ignoreCase = true) ->
                     "This Apple Music export is too large to import safely on this device"
+                message.contains("Could not open the Apple Music export", ignoreCase = true) ||
+                    error is SecurityException ->
+                    "Invalid file URI"
                 error is java.util.zip.ZipException ->
                     "The selected file is not a valid Apple Music export ZIP"
                 else -> "Apple Music import failed"
@@ -123,6 +158,7 @@ class AppleMusicImportService @Inject constructor(
             val total: Int,
             val tracksImported: Int,
             val eventsCreated: Int,
+            val progressFraction: Float? = null,
         ) : ImportState()
         data class Completed(val result: ImportResult) : ImportState()
         data class Error(val message: String) : ImportState()
@@ -161,7 +197,8 @@ class AppleMusicImportService @Inject constructor(
             }
             cleanupStaleStagedFiles(directory)
 
-            val staged = File.createTempFile(STAGED_IMPORT_PREFIX, ".zip", directory)
+            val suffix = stagedExtensionFor(getFileName(application, uri))
+            val staged = File.createTempFile(STAGED_IMPORT_PREFIX, suffix, directory)
             try {
                 copyUriWithLimit(application, uri, staged)
                 staged
@@ -179,7 +216,7 @@ class AppleMusicImportService @Inject constructor(
 
         val owned = file.parentFile == canonicalDirectory &&
             file.name.startsWith(STAGED_IMPORT_PREFIX) &&
-            file.name.endsWith(".zip", ignoreCase = true)
+            ALLOWED_STAGED_SUFFIXES.any { file.name.endsWith(it, ignoreCase = true) }
         if (owned && file.exists() && !file.delete()) {
             Log.w(TAG, "Could not delete staged Apple Music import file")
         }
@@ -192,7 +229,8 @@ class AppleMusicImportService @Inject constructor(
                 val tempDir = File(application.cacheDir, TEMP_DIR_NAME)
                 cleanupStaleTempDir(tempDir)
 
-                val fileName = sanitizeDisplayName(getFileName(application, uri) ?: "apple-music-export.zip")
+                val rawName = getFileName(application, uri)
+                val fileName = sanitizeDisplayName(rawName ?: "apple-music-export.zip")
                 _importState.value = ImportState.Parsing(fileName)
 
                 val errors = mutableListOf<String>()
@@ -217,21 +255,50 @@ class AppleMusicImportService @Inject constructor(
                         if (staged.length() > MAX_FILE_SIZE_BYTES) {
                             throw IOException("This Apple Music export is too large to import safely on this device")
                         }
-                    } ?: File.createTempFile(TEMP_FILE_PREFIX, ".zip", tempDir).also { copy ->
+                    } ?: File.createTempFile(TEMP_FILE_PREFIX, stagedExtensionFor(rawName), tempDir).also { copy ->
                         workingCopy = copy
                         copyUriWithLimit(application, uri, copy)
                     }
 
-                    val parsed = AppleMusicExportParser().parse(sourceFile, tempDir) {
-                        coroutineContext.ensureActive()
-                    }
-                    if (parsed.entries.isEmpty()) {
+                    val minimumPlayDurationMs = TrackingRulesPreferences(application).minimumPlayDurationMs
+                    val session = StreamingImportSession(
+                        errors = errors,
+                        minimumPlayDurationMs = minimumPlayDurationMs,
+                        knownTotalEntries = 0,
+                    )
+                    val summary =
+                        try {
+                            AppleMusicExportParser().parseStreaming(
+                                input = sourceFile,
+                                tempDir = tempDir,
+                                originalFileName = rawName,
+                                cancellationCheck = { coroutineContext.ensureActive() },
+                            ) { batch, bytesRead, totalBytes ->
+                                importStarted = true
+                                val fraction =
+                                    if (totalBytes > 0L) {
+                                        (bytesRead.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                                    } else {
+                                        null
+                                    }
+                                session.ingestBatch(batch, fraction)
+                            }
+                        } catch (failure: Throwable) {
+                            session.cleanupOrphansOnAbort()
+                            throw failure
+                        }
+
+                    if (summary.entriesEmitted == 0) {
                         throw IllegalArgumentException("No valid Apple Music listening history entries found")
                     }
 
                     importStarted = true
-                    val minimumPlayDurationMs = TrackingRulesPreferences(application).minimumPlayDurationMs
-                    val result = importEntries(parsed, errors, minimumPlayDurationMs)
+                    val result = session.finish(
+                        malformedRows = summary.malformedRows,
+                        skippedNonAudioRows = summary.skippedNonAudioRows,
+                        artistRecoveredRows = summary.artistRecoveredRows,
+                        totalEntriesEmitted = summary.entriesEmitted,
+                    )
 
                     if (result.tracksImported > 0 || result.eventsCreated > 0 || result.duplicatesSkipped > 0) {
                         try {
@@ -269,36 +336,285 @@ class AppleMusicImportService @Inject constructor(
         }
 
     /**
-     * The only parts of a [TrackResolver.Resolution] the import reads back.
+     * The only parts of a track resolution the import reads back on cache hits.
      *
-     * Caching whole resolutions kept up to [MAX_TRACK_CACHE] full track entities — title,
-     * album, artwork urls — alive for the length of the import, for three fields.
+     * Intentionally omits `isNewTrack` so repeated plays of a newly created track are never
+     * counted again as newly discovered tracks.
      */
     private class CachedTrack(
         val trackId: Long,
-        val isNewTrack: Boolean,
         val durationMs: Long?,
     )
 
-    internal suspend fun importEntries(
-        parsed: AppleMusicExportParser.ParseResult,
-        errors: MutableList<String>,
-        minimumPlayDurationMs: Long,
-    ): ImportResult {
-        val trackCache = HashMap<String, CachedTrack>()
-        val createdTrackIds = LinkedHashSet<Long>()
-        // Apple splits a single scrub-heavy listen into several consecutive rows. Rows that
-        // repeat the same play are dropped here; the DAO fingerprint then catches exact repeats
-        // on a later re-import.
-        val seenPlays = HashSet<String>()
-        val pendingEvents = ArrayList<ListeningEvent>(FLUSH_BATCH_SIZE)
-        val importContext = coroutineContext
-        var tracksImported = 0
-        var eventsCreated = 0
-        var duplicatesSkipped = 0
-        var shortPlaysSkipped = 0
+    /** Case-insensitive track cache key that avoids per-row `.lowercase()` String allocations. */
+    private class TrackCacheKey(
+        private val title: String,
+        private val artist: String,
+        private val album: String?,
+    ) {
+        private val hash: Int = computeHash()
 
-        suspend fun flush() {
+        private fun computeHash(): Int {
+            var h = caseInsensitiveHash(title)
+            h = 31 * h + caseInsensitiveHash(artist)
+            h = 31 * h + if (album == null) 0 else caseInsensitiveHash(album)
+            return h
+        }
+
+        override fun hashCode(): Int = hash
+
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is TrackCacheKey) return false
+            return hash == other.hash &&
+                (title === other.title || title.equals(other.title, ignoreCase = true)) &&
+                (artist === other.artist || artist.equals(other.artist, ignoreCase = true)) &&
+                (album === other.album || (album != null && other.album != null && album.equals(other.album, ignoreCase = true)))
+        }
+    }
+
+    /** Case-insensitive scrub-coalescing key (`title` + `playedAtMillis`) with zero String allocations. */
+    private class PlayKey(
+        private val trackName: String,
+        private val playedAtMillis: Long,
+    ) {
+        private val hash: Int = 31 * caseInsensitiveHash(trackName) + playedAtMillis.hashCode()
+
+        override fun hashCode(): Int = hash
+
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is PlayKey) return false
+            return playedAtMillis == other.playedAtMillis &&
+                hash == other.hash &&
+                (trackName === other.trackName || trackName.equals(other.trackName, ignoreCase = true))
+        }
+    }
+
+    /**
+     * Stateful streaming importer with O(1) memory relative to export length.
+     *
+     * Buffers at most [SCRUB_COALESCE_WINDOW] plays to collapse Apple's adjacent scrub-split rows
+     * (keeping the longest duration) before resolving tracks and flushing in [FLUSH_BATCH_SIZE]
+     * Room transactions.
+     */
+    private inner class StreamingImportSession(
+        private val errors: MutableList<String>,
+        private val minimumPlayDurationMs: Long,
+        private val knownTotalEntries: Int,
+    ) {
+        private val trackCache = HashMap<TrackCacheKey, CachedTrack>()
+        private val createdTrackIds = LinkedHashSet<Long>()
+        private val metadataPreparedIds = HashSet<Long>()
+        private val pendingMetadata = LinkedHashMap<Long, Track>()
+        private val pendingEvents = ArrayList<ListeningEvent>(FLUSH_BATCH_SIZE)
+        private val coalesceWindow = LinkedHashMap<PlayKey, AppleMusicExportParser.Entry>(SCRUB_COALESCE_WINDOW * 2)
+        private var bulkArtistCache: ArtistLinkingService.BulkArtistCache? = null
+
+        private suspend fun artistCache(): ArtistLinkingService.BulkArtistCache =
+            bulkArtistCache ?: artistLinkingService.preloadBulkArtistCache().also { bulkArtistCache = it }
+
+        private var ingestedCount = 0
+        private var tracksImported = 0
+        private var eventsCreated = 0
+        private var duplicatesSkipped = 0
+        private var shortPlaysSkipped = 0
+
+        suspend fun ingestBatch(
+            entries: List<AppleMusicExportParser.Entry>,
+            progressFraction: Float?,
+        ) {
+            for (i in entries.indices) {
+                val entry = entries[i]
+                if (ingestedCount % PROGRESS_UPDATE_INTERVAL == 0) {
+                    coroutineContext.ensureActive()
+                    _importState.value = ImportState.Importing(
+                        current = ingestedCount,
+                        total = knownTotalEntries,
+                        tracksImported = tracksImported,
+                        eventsCreated = eventsCreated,
+                        progressFraction = progressFraction,
+                    )
+                }
+                ingestedCount++
+
+                val playKey = PlayKey(entry.trackName, entry.playedAtMillis)
+                val previous = coalesceWindow[playKey]
+                if (previous == null) {
+                    coalesceWindow[playKey] = entry
+                    if (coalesceWindow.size > SCRUB_COALESCE_WINDOW) {
+                        val oldestIterator = coalesceWindow.entries.iterator()
+                        val oldest = oldestIterator.next().value
+                        oldestIterator.remove()
+                        processCanonicalEntry(oldest)
+                    }
+                } else {
+                    val incomingIsBetter =
+                        entry.msPlayed > previous.msPlayed ||
+                            (entry.msPlayed == previous.msPlayed &&
+                                ArtistParser.isUnknownArtist(previous.artistName) &&
+                                !ArtistParser.isUnknownArtist(entry.artistName))
+                    if (incomingIsBetter) {
+                        coalesceWindow[playKey] = entry
+                    }
+                    duplicatesSkipped++
+                }
+            }
+        }
+
+        suspend fun finish(
+            malformedRows: Int,
+            skippedNonAudioRows: Int,
+            artistRecoveredRows: Int,
+            totalEntriesEmitted: Int,
+        ): ImportResult {
+            try {
+                if (coalesceWindow.isNotEmpty()) {
+                    val remaining = coalesceWindow.values.toList()
+                    coalesceWindow.clear()
+                    for (entry in remaining) {
+                        coroutineContext.ensureActive()
+                        processCanonicalEntry(entry)
+                    }
+                }
+                flush()
+                flushMetadata()
+            } catch (failure: Throwable) {
+                cleanupOrphansOnAbort()
+                throw failure
+            }
+
+            if (errors.isNotEmpty() && createdTrackIds.isNotEmpty()) {
+                val removed = runCatching { removeOrphanedTracks(createdTrackIds) }.getOrDefault(0)
+                tracksImported = (tracksImported - removed).coerceAtLeast(0)
+            }
+            _importState.value = ImportState.Importing(
+                current = totalEntriesEmitted,
+                total = totalEntriesEmitted,
+                tracksImported = tracksImported,
+                eventsCreated = eventsCreated,
+                progressFraction = 1f,
+            )
+
+            return ImportResult(
+                tracksImported = tracksImported,
+                eventsCreated = eventsCreated,
+                duplicatesSkipped = duplicatesSkipped,
+                shortPlaysSkipped = shortPlaysSkipped,
+                malformedRows = malformedRows,
+                totalEntries = totalEntriesEmitted + malformedRows + skippedNonAudioRows,
+                artistRecoveredRows = artistRecoveredRows,
+                errors = errors.toList(),
+            )
+        }
+
+        suspend fun cleanupOrphansOnAbort() {
+            if (createdTrackIds.isEmpty()) return
+            withContext(NonCancellable) {
+                runCatching { removeOrphanedTracks(createdTrackIds) }
+                    .onSuccess { removed -> tracksImported = (tracksImported - removed).coerceAtLeast(0) }
+                    .onFailure { Log.w(TAG, "Failed to clean up orphaned Apple Music tracks", it) }
+            }
+        }
+
+        private suspend fun processCanonicalEntry(entry: AppleMusicExportParser.Entry) {
+            if (!shouldImportApplePlay(entry.msPlayed, minimumPlayDurationMs)) {
+                shortPlaysSkipped++
+                return
+            }
+
+            try {
+                val cacheKey = TrackCacheKey(entry.trackName, entry.artistName, entry.albumName)
+                val cachedTrack = trackCache[cacheKey] ?: resolveAppleTrack(entry).let { resolved ->
+                    val linkedTrack =
+                        if (resolved.isNewTrack) {
+                            try {
+                                artistLinkingService.linkArtistsForNewTrackBulk(resolved.track, artistCache())
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Log.w(TAG, "Failed to link artists for Apple Music track ${resolved.trackId}", e)
+                                resolved.track
+                            }
+                        } else if (resolved.track.primaryArtistId == null) {
+                            try {
+                                artistLinkingService.linkArtistsForTrack(resolved.track)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Log.w(TAG, "Failed to link artists for Apple Music track ${resolved.trackId}", e)
+                                resolved.track
+                            }
+                        } else {
+                            resolved.track
+                        }
+
+                    if (resolved.isNewTrack && createdTrackIds.add(resolved.trackId)) {
+                        tracksImported++
+                    }
+
+                    if (metadataPreparedIds.size >= MAX_TRACK_CACHE) metadataPreparedIds.clear()
+                    if (metadataPreparedIds.add(resolved.trackId)) {
+                        pendingMetadata[resolved.trackId] = linkedTrack
+                    }
+
+                    CachedTrack(
+                        trackId = resolved.trackId,
+                        durationMs = linkedTrack.duration,
+                    ).also { cached ->
+                        if (trackCache.size >= MAX_TRACK_CACHE) trackCache.clear()
+                        trackCache[cacheKey] = cached
+                    }
+                }
+
+                val knownDurationMs = cachedTrack.durationMs?.takeIf { it > 0L }
+                val completionPercentage = knownDurationMs?.let { duration ->
+                    ((entry.msPlayed * 100L) / duration).coerceIn(0L, 100L).toInt()
+                } ?: DEFAULT_COMPLETION_PERCENTAGE
+
+                // Apple logs "Event Start Timestamp", i.e. when playback BEGAN, which is the
+                // same point the live tracker stores in `timestamp`. Treating it as the end
+                // shifted every imported play backwards by its own length.
+                val startTimestamp = entry.playedAtMillis
+                pendingEvents.add(
+                    ListeningEvent(
+                        track_id = cachedTrack.trackId,
+                        timestamp = startTimestamp,
+                        playDuration = entry.msPlayed,
+                        completionPercentage = completionPercentage,
+                        source = IMPORT_SOURCE,
+                        wasSkipped = isAppleSkip(entry.msPlayed, completionPercentage),
+                        isReplay = false,
+                        estimatedDurationMs = knownDurationMs,
+                        pauseCount = 0,
+                        sessionId = null,
+                        endTimestamp = startTimestamp + entry.msPlayed,
+                    ),
+                )
+                if (pendingEvents.size >= FLUSH_BATCH_SIZE) flush()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to import an Apple Music history row", e)
+                addCappedError(errors, "A listening-history row could not be imported")
+            }
+        }
+
+        private suspend fun flushMetadata() {
+            if (pendingMetadata.isEmpty()) return
+            val batch = pendingMetadata.values.toList()
+            pendingMetadata.clear()
+            try {
+                ensureEnrichedMetadataBatch(batch)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Metadata preparation is secondary: never lose listening events if it fails.
+                Log.w(TAG, "Failed to prepare enrichment metadata for Apple Music batch", e)
+            }
+        }
+
+        private suspend fun flush() {
             if (pendingEvents.isEmpty()) return
             try {
                 val inserted = listeningEventDao.insertAllBatchedWithDedup(pendingEvents)
@@ -323,127 +639,133 @@ class AppleMusicImportService @Inject constructor(
             } finally {
                 pendingEvents.clear()
             }
+            flushMetadata()
         }
+    }
 
+    internal suspend fun importEntries(
+        parsed: AppleMusicExportParser.ParseResult,
+        errors: MutableList<String>,
+        minimumPlayDurationMs: Long,
+    ): ImportResult {
+        val session = StreamingImportSession(
+            errors = errors,
+            minimumPlayDurationMs = minimumPlayDurationMs,
+            knownTotalEntries = parsed.entries.size,
+        )
         try {
-            parsed.entries.forEachIndexed { index, entry ->
-                if (index % PROGRESS_UPDATE_INTERVAL == 0) {
-                    importContext.ensureActive()
-                    _importState.value = ImportState.Importing(
-                        current = index,
-                        total = parsed.entries.size,
-                        tracksImported = tracksImported,
-                        eventsCreated = eventsCreated,
-                    )
-                }
-
-                if (!shouldImportApplePlay(entry.msPlayed, minimumPlayDurationMs)) {
-                    shortPlaysSkipped++
-                    return@forEachIndexed
-                }
-
-                val playKey = entry.trackName.lowercase() + "|" + entry.playedAtMillis
-                // ponytail: bounded window, not a full set. Apple's scrub-split rows are adjacent,
-                // and the DAO fingerprint already catches exact repeats elsewhere, so this caps
-                // memory instead of growing a title copy per row on million-row exports.
-                if (seenPlays.size >= MAX_SEEN_PLAYS) seenPlays.clear()
-                if (!seenPlays.add(playKey)) {
-                    duplicatesSkipped++
-                    return@forEachIndexed
-                }
-
-                try {
-                    val cacheKey = entry.trackName.lowercase() + "|" +
-                        entry.artistName.lowercase() + "|" + entry.albumName.orEmpty().lowercase()
-                    val cachedTrack = trackCache[cacheKey] ?: trackResolver.resolve(
-                        TrackResolver.Query(
-                            title = entry.trackName,
-                            artist = entry.artistName,
-                            album = entry.albumName,
-                            duration = entry.mediaDurationMs,
-                        ),
-                    ).let { resolved ->
-                        CachedTrack(
-                            trackId = resolved.trackId,
-                            isNewTrack = resolved.isNewTrack,
-                            durationMs = resolved.track.duration,
-                        )
-                    }.also { resolved ->
-                        if (trackCache.size > MAX_TRACK_CACHE) trackCache.clear()
-                        trackCache[cacheKey] = resolved
-                    }
-
-                    if (cachedTrack.isNewTrack) {
-                        createdTrackIds.add(cachedTrack.trackId)
-                        tracksImported++
-                    }
-
-                    val knownDurationMs = cachedTrack.durationMs?.takeIf { it > 0L }
-                    val completionPercentage = knownDurationMs?.let { duration ->
-                        ((entry.msPlayed * 100L) / duration).coerceIn(0L, 100L).toInt()
-                    } ?: DEFAULT_COMPLETION_PERCENTAGE
-
-                    // Apple logs "Event Start Timestamp", i.e. when playback BEGAN, which is the
-                    // same point the live tracker stores in `timestamp`. Treating it as the end
-                    // shifted every imported play backwards by its own length.
-                    val startTimestamp = entry.playedAtMillis
-                    pendingEvents.add(
-                        ListeningEvent(
-                            track_id = cachedTrack.trackId,
-                            timestamp = startTimestamp,
-                            playDuration = entry.msPlayed,
-                            completionPercentage = completionPercentage,
-                            source = IMPORT_SOURCE,
-                            wasSkipped = isAppleSkip(entry.msPlayed, completionPercentage),
-                            isReplay = false,
-                            estimatedDurationMs = knownDurationMs,
-                            pauseCount = 0,
-                            sessionId = null,
-                            endTimestamp = startTimestamp + entry.msPlayed,
-                        ),
-                    )
-                    if (pendingEvents.size >= FLUSH_BATCH_SIZE) flush()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.e(TAG, "Failed to import an Apple Music history row", e)
-                    addCappedError(errors, "A listening-history row could not be imported")
-                }
-            }
-
-            flush()
+            session.ingestBatch(parsed.entries, progressFraction = null)
         } catch (failure: Throwable) {
-            // A track row can be created before its event commits; drop those orphans so a
-            // cancelled import does not leave empty tracks behind.
-            withContext(NonCancellable) {
-                runCatching { removeOrphanedTracks(createdTrackIds) }
-                    .onSuccess { removed -> tracksImported = (tracksImported - removed).coerceAtLeast(0) }
-                    .onFailure { Log.w(TAG, "Failed to clean up orphaned Apple Music tracks", it) }
-            }
+            session.cleanupOrphansOnAbort()
             throw failure
         }
-
-        if (errors.isNotEmpty() && createdTrackIds.isNotEmpty()) {
-            val removed = runCatching { removeOrphanedTracks(createdTrackIds) }.getOrDefault(0)
-            tracksImported = (tracksImported - removed).coerceAtLeast(0)
-        }
-        _importState.value = ImportState.Importing(
-            current = parsed.entries.size,
-            total = parsed.entries.size,
-            tracksImported = tracksImported,
-            eventsCreated = eventsCreated,
-        )
-
-        return ImportResult(
-            tracksImported = tracksImported,
-            eventsCreated = eventsCreated,
-            duplicatesSkipped = duplicatesSkipped,
-            shortPlaysSkipped = shortPlaysSkipped,
+        return session.finish(
             malformedRows = parsed.malformedRows,
-            totalEntries = parsed.entries.size + parsed.malformedRows + parsed.skippedNonAudioRows,
+            skippedNonAudioRows = parsed.skippedNonAudioRows,
             artistRecoveredRows = parsed.artistRecoveredRows,
-            errors = errors.toList(),
+            totalEntriesEmitted = parsed.entries.size,
         )
+    }
+
+    /**
+     * Resolves an Apple Music play to a [Track]. When the export left the artist unknown,
+     * checks if the user's own Tempo library already has a single unambiguous real-artist track
+     * with the same title (or title + album) so we avoid creating an "Unknown Artist" duplicate.
+     */
+    private suspend fun resolveAppleTrack(entry: AppleMusicExportParser.Entry): TrackResolver.Resolution {
+        if (ArtistParser.isUnknownArtist(entry.artistName)) {
+            val knownCandidates =
+                trackRepository.findCandidatesByTitle(entry.trackName).filterNot { candidate ->
+                    ArtistParser.isUnknownArtist(candidate.artist) ||
+                        ArtistParser.isPlaceholderArtistName(candidate.artist)
+                }
+            val entryAlbum = entry.albumName?.trim()?.takeIf { it.isNotEmpty() }
+            val matched =
+                if (entryAlbum != null) {
+                    knownCandidates
+                        .filter { it.album?.trim()?.equals(entryAlbum, ignoreCase = true) == true }
+                        .singleOrNull()
+                        ?: knownCandidates.singleOrNull()?.takeIf { it.album.isNullOrBlank() }
+                } else {
+                    knownCandidates.singleOrNull()
+                }
+
+            if (matched != null) {
+                var updated = matched
+                var dirty = false
+                if (updated.album.isNullOrBlank() && entryAlbum != null) {
+                    updated = updated.copy(album = entryAlbum)
+                    dirty = true
+                }
+                if ((updated.duration == null || updated.duration <= 0L) && entry.mediaDurationMs != null) {
+                    updated = updated.copy(duration = entry.mediaDurationMs)
+                    dirty = true
+                }
+                if (dirty) trackRepository.update(updated)
+                return TrackResolver.Resolution(
+                    trackId = updated.id,
+                    isNewTrack = false,
+                    track = updated,
+                )
+            }
+        }
+
+        return trackResolver.resolve(
+            TrackResolver.Query(
+                title = entry.trackName,
+                artist = entry.artistName,
+                album = entry.albumName,
+                duration = entry.mediaDurationMs,
+            ),
+        )
+    }
+
+    private suspend fun ensureEnrichedMetadataBatch(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val existingByTrackId =
+            tracks.map { it.id }
+                .distinct()
+                .chunked(900)
+                .flatMap { enrichedMetadataDao.forTracksSync(it) }
+                .associateBy { it.trackId }
+
+        val toUpsert = ArrayList<EnrichedMetadata>()
+        for (track in tracks) {
+            val existing = existingByTrackId[track.id]
+            val unknownArtist = ArtistParser.isUnknownArtist(track.artist)
+            if (existing == null) {
+                toUpsert += EnrichedMetadata(
+                    trackId = track.id,
+                    albumTitle = track.album,
+                    artistName = track.artist.takeUnless { unknownArtist },
+                    trackDurationMs = track.duration,
+                    enrichmentStatus = if (unknownArtist) EnrichmentStatus.SKIPPED else EnrichmentStatus.PENDING,
+                    cacheTimestamp = now,
+                )
+            } else {
+                var updated = existing
+                var changed = false
+                if (updated.albumTitle.isNullOrBlank() && !track.album.isNullOrBlank()) {
+                    updated = updated.copy(albumTitle = track.album)
+                    changed = true
+                }
+                if (updated.trackDurationMs == null && track.duration != null && track.duration > 0L) {
+                    updated = updated.copy(trackDurationMs = track.duration)
+                    changed = true
+                }
+                if (!unknownArtist &&
+                    (updated.artistName.isNullOrBlank() || ArtistParser.isUnknownArtist(updated.artistName.orEmpty()))
+                ) {
+                    updated = updated.copy(artistName = track.artist)
+                    changed = true
+                }
+                if (changed) toUpsert += updated
+            }
+        }
+        if (toUpsert.isNotEmpty()) {
+            enrichedMetadataDao.upsertAll(toUpsert)
+        }
     }
 
     private suspend fun removeOrphanedTracks(createdTrackIds: Set<Long>): Int {
@@ -483,7 +805,7 @@ class AppleMusicImportService @Inject constructor(
             ?: throw IOException("Could not open the Apple Music export")
         input.use { source ->
             FileOutputStream(destination).use { output ->
-                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                val buffer = ByteArray(IO_BUFFER_SIZE)
                 var total = 0L
                 while (true) {
                     coroutineContext.ensureActive()

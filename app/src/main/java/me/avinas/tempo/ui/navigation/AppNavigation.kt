@@ -1,5 +1,6 @@
 package me.avinas.tempo.ui.navigation
 
+import androidx.activity.BackEventCompat
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -87,7 +88,7 @@ sealed class Screen(
     object ArtistDetails : Screen("artist_details/{artistId}?artistName={artistName}") {
         fun createRouteById(artistId: Long) = "artist_details/$artistId"
 
-        fun createRouteByName(artistName: String) = "artist_details/0?artistName=${java.net.URLEncoder.encode(artistName, "UTF-8")}"
+        fun createRouteByName(artistName: String) = "artist_details/0?artistName=${android.net.Uri.encode(artistName)}"
 
         // Legacy method for backwards compatibility
         fun createRoute(artistName: String) = createRouteByName(artistName)
@@ -106,6 +107,8 @@ sealed class Screen(
     data object BackgroundProtection : Screen("background_protection")
 
     data object LastFmImport : Screen("lastfm_import")
+
+    data object ListenBrainzImport : Screen("listenbrainz_import")
 
     data object SpotifyJsonImport : Screen("spotify_json_import")
 
@@ -197,6 +200,28 @@ private val screenPopExit: AnimatedContentTransitionScope<NavBackStackEntry>.() 
     }
 }
 
+private val screenPredictivePopEnter:
+    AnimatedContentTransitionScope<NavBackStackEntry>.(Int) -> EnterTransition = { swipeEdge ->
+        if (isTabSwitch()) {
+            fadeIn(tween(TAB_FADE_MS, delayMillis = TAB_CUT_MS))
+        } else {
+            val direction = if (swipeEdge == BackEventCompat.EDGE_RIGHT) -1 else 1
+            slideInHorizontally(tween(OPEN_MS, easing = FastOutSlowInEasing)) { -direction * (it * DRIFT_RECEDE).toInt() } +
+                fadeIn(tween(OPEN_MS, easing = FastOutSlowInEasing))
+        }
+    }
+
+private val screenPredictivePopExit:
+    AnimatedContentTransitionScope<NavBackStackEntry>.(Int) -> ExitTransition = { swipeEdge ->
+        if (isTabSwitch()) {
+            fadeOut(tween(TAB_CUT_MS))
+        } else {
+            val direction = if (swipeEdge == BackEventCompat.EDGE_RIGHT) -1 else 1
+            slideOutHorizontally(tween(CLOSE_MS, easing = FastOutSlowInEasing)) { direction * (it * DRIFT_IN).toInt() } +
+                fadeOut(tween(CLOSE_MS))
+        }
+    }
+
 @Composable
 fun AppNavigation(
     walkthroughController: me.avinas.tempo.ui.components.WalkthroughController,
@@ -248,6 +273,8 @@ fun AppNavigation(
                     exitTransition = screenExit,
                     popEnterTransition = screenPopEnter,
                     popExitTransition = screenPopExit,
+                    predictivePopEnterTransition = screenPredictivePopEnter,
+                    predictivePopExitTransition = screenPredictivePopExit,
                 ) {
                     composable(Screen.Home.route) {
                         me.avinas.tempo.ui.home.HomeScreen(
@@ -331,6 +358,7 @@ fun AppNavigation(
                             onNavigateToSupportedApps = { navController.navigate(Screen.SupportedApps.route) },
                             onNavigateToBackgroundProtection = { navController.navigate(Screen.BackgroundProtection.route) },
                             onNavigateToLastFmImport = { navController.navigate(Screen.LastFmImport.route) },
+                            onNavigateToListenBrainzImport = { navController.navigate(Screen.ListenBrainzImport.route) },
                             onNavigateToSpotifyJsonImport = { navController.navigate(Screen.SpotifyJsonImport.route) },
                             onNavigateToDeezerImport = { navController.navigate(Screen.DeezerImport.route) },
                             onNavigateToAppleMusicImport = { navController.navigate(Screen.AppleMusicImport.route) },
@@ -363,6 +391,12 @@ fun AppNavigation(
 
                     composable(Screen.LastFmImport.route) {
                         LastFmImportScreen(
+                            onNavigateBack = { navController.popBackStack() },
+                        )
+                    }
+
+                    composable(Screen.ListenBrainzImport.route) {
+                        me.avinas.tempo.ui.listenbrainz.ListenBrainzImportScreen(
                             onNavigateBack = { navController.popBackStack() },
                         )
                     }
@@ -499,10 +533,9 @@ fun AppNavigation(
                             ),
                     ) { backStackEntry ->
                         val artistId = backStackEntry.arguments?.getLong("artistId") ?: 0L
-                        val artistName =
-                            backStackEntry.arguments?.getString("artistName")?.let {
-                                java.net.URLDecoder.decode(it, "UTF-8")
-                            }
+                        // Navigation already percent-decodes query arguments. A second
+                        // java.net.URLDecoder pass corrupts literal '+' into spaces.
+                        val artistName = backStackEntry.arguments?.getString("artistName")
 
                         if (artistId > 0) {
                             me.avinas.tempo.ui.details.ArtistDetailsScreen(

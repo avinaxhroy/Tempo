@@ -19,13 +19,18 @@ import coil3.size.Size
 import coil3.toBitmap
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.CancellationException
 import me.avinas.tempo.data.repository.StatsRepository
 import me.avinas.tempo.data.stats.TimeRange
 import me.avinas.tempo.widget.utils.WidgetHub
+import me.avinas.tempo.widget.utils.markFullRefreshed
+import me.avinas.tempo.widget.utils.scheduleMidnightWidgetRefresh
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Locale
 
 @HiltWorker
@@ -46,26 +51,20 @@ class WidgetWorker
                 val weeklyOverview = statsRepository.getListeningOverview(TimeRange.THIS_WEEK)
                 val dailyStats = statsRepository.getDailyListening(TimeRange.THIS_WEEK, limit = 7)
 
-                // Calculate Growth (vs Last Week)
                 val lastWeekOverview = statsRepository.getPeriodComparison(TimeRange.THIS_WEEK)
-                val growthPercent =
-                    if (lastWeekOverview.previousPeriodTimeMs > 0) {
-                        (
-                            (weeklyOverview.totalListeningTimeMs - lastWeekOverview.previousPeriodTimeMs).toFloat() /
-                                lastWeekOverview.previousPeriodTimeMs
-                        ) *
-                            100
-                    } else {
-                        100f
-                    }
-                val growthString = "${if (growthPercent > 0) "+" else ""}${growthPercent.toInt()}%"
+                val growthString = formatWeeklyGrowth(weeklyOverview.totalListeningTimeMs, lastWeekOverview.previousPeriodTimeMs)
 
                 // Format Time
                 val totalHours = weeklyOverview.totalListeningTimeMs / 1000.0 / 60.0 / 60.0
                 val hoursString = String.format(Locale.US, "%.1f", totalHours)
 
-                // Chart Data (daily listening times for bar chart)
-                val chartData = dailyStats.reversed().map { it.totalTimeMs.toFloat() }.joinToString(",")
+                // Chart data: one bar per calendar day of the week window. The query omits idle
+                // days, so they are zero-filled or the chart shows listening days only.
+                val zone = ZoneId.systemDefault()
+                val weekStart = Instant.ofEpochMilli(TimeRange.THIS_WEEK.getStartTimestamp()).atZone(zone).toLocalDate()
+                val weekEnd = Instant.ofEpochMilli(TimeRange.THIS_WEEK.getEndTimestamp()).atZone(zone).toLocalDate()
+                val dailyMs = zeroFilledDailyMs(dailyStats, weekStart, weekEnd)
+                val chartData = dailyMs.joinToString(",")
 
                 // Insight Calculation
                 val mostActiveDay = statsRepository.getMostActiveDay(TimeRange.THIS_WEEK)
@@ -78,7 +77,7 @@ class WidgetWorker
                         }
 
                         mostActiveHour != null -> {
-                            "Peaking at ${if (mostActiveHour.hour > 12) mostActiveHour.hour - 12 else mostActiveHour.hour} ${if (mostActiveHour.hour >= 12) "PM" else "AM"}"
+                            "Peaking at ${formatPeakHour(mostActiveHour.hour)}"
                         }
 
                         else -> {
@@ -86,61 +85,20 @@ class WidgetWorker
                         }
                     }
 
-                // 1b. Fetch Today's Data (for Dashboard)
-                val todayOverview = statsRepository.getListeningOverview(TimeRange.TODAY)
-                val hourlyStats = statsRepository.getHourlyDistribution(TimeRange.TODAY)
-
-                // Calculate Growth (vs Yesterday)
-                val yesterdayComparison = statsRepository.getPeriodComparison(TimeRange.TODAY)
-                val todayGrowthPercent =
-                    if (yesterdayComparison.previousPeriodTimeMs > 0) {
-                        (
-                            (todayOverview.totalListeningTimeMs - yesterdayComparison.previousPeriodTimeMs).toFloat() /
-                                yesterdayComparison.previousPeriodTimeMs
-                        ) *
-                            100
-                    } else {
-                        0f
-                    }
-                val todayGrowthString = "${if (todayGrowthPercent > 0) "+" else ""}${todayGrowthPercent.toInt()}%"
-
-                // Format Time
-                val todayHours = todayOverview.totalListeningTimeMs / 1000.0 / 60.0 / 60.0
-                val todayHoursString = String.format(Locale.US, "%.1f", todayHours)
-
-                // Strings for the Today cards. Formatted here rather than in the renderer
-                // because the widget composable runs on the launcher's update budget and
-                // should not be branching over millisecond edge cases per draw.
-                val todayHeroTime = formatHeroTime(todayOverview.totalListeningTimeMs)
-                val todayShortTime = formatShortDuration(todayOverview.totalListeningTimeMs)
-                val yesterdayShortTime = formatShortDuration(yesterdayComparison.previousPeriodTimeMs)
-                val todayAvgSession = formatShortDuration(todayOverview.averageSessionDurationMs)
-                val hourlyPlays = (0..23).joinToString(",") { hour ->
-                    (hourlyStats.find { it.hour == hour }?.playCount ?: 0).toString()
-                }
-
-                // Chart Data (Hourly)
-                // Zero-fill missing hours across the 24-hour chart window
-                val hourlyMap = hourlyStats.associate { it.hour to it.totalTimeMs.toFloat() }
-                // Get current hour to limit the chart if desired, or show full 24h
-                val currentHour =
-                    java.time.LocalTime
-                        .now()
-                        .hour
-                val todayChartData =
-                    (0..23)
-                        .map { hour ->
-                            if (hour <= currentHour) hourlyMap[hour] ?: 0f else 0f
-                        }.joinToString(",")
+                // 1b. Today's figures, shared with the cheap event-driven refresh so the two
+                // always format and compute them identically.
+                val today = statsRepository.loadTodaySnapshot()
 
                 // 2. Top Artist Data (for Artist Spotlight + Dashboard)
-                val topArtists = statsRepository.getTopArtists(TimeRange.THIS_WEEK, pageSize = 1)
+                // A page of artists, not one: the discovery card needs the listening time of
+                // whichever artist it features, not just the top one.
+                val topArtists = statsRepository.getTopArtists(TimeRange.THIS_WEEK, pageSize = 50)
                 val topArtist = topArtists.items.firstOrNull()
                 var artistImagePath: String? = null
                 if (topArtist?.imageUrl != null) {
                     artistImagePath = downloadImage(context, topArtist.imageUrl, "widget_artist_bg.jpg")
                 }
-                val artistHours = String.format("%.0f", (topArtist?.totalTimeMs ?: 0) / 3_600_000.0)
+                val artistHours = String.format(Locale.US, "%.0f", (topArtist?.totalTimeMs ?: 0) / 3_600_000.0)
 
                 // 3. Top Genres with Percentages (for Heatmap treemap)
                 val topGenres = statsRepository.getTopGenres(TimeRange.THIS_WEEK, limit = 5)
@@ -196,15 +154,18 @@ class WidgetWorker
 
                 var discoveryArtistName = topArtist?.artist ?: "artists"
                 var discoveryTracksCount = weeklyOverview.uniqueTracksCount.toString()
-                var discoveryHours = hoursString
-                var discoveryPercentile = "Top 10%"
+                var discoveryHours = formatShortDuration(weeklyOverview.totalListeningTimeMs)
+                var discoveryPercentile = "--"
                 var discoveryText = "You've discovered $discoveryTracksCount tracks this week."
 
                 if (mostExploredArtist != null) {
                     discoveryArtistName = mostExploredArtist.artist
                     discoveryTracksCount = mostExploredArtist.uniqueTracksPlayed.toString()
-                    val artistTimeHours = String.format(Locale.US, "%.1f", mostExploredArtist.totalPlays * 3.5 / 60.0) // approx hours
-                    discoveryHours = "${artistTimeHours}h"
+                    discoveryHours =
+                        topArtists.items
+                            .firstOrNull { it.artist.equals(mostExploredArtist.artist, ignoreCase = true) }
+                            ?.let { formatShortDuration(it.totalTimeMs) }
+                            ?: "--"
 
                     // Get percentile
                     try {
@@ -227,12 +188,12 @@ class WidgetWorker
                 }
 
                 // 6. Mix Widget Data
-                // Generate varying bar heights for audio visualization from daily stats
+                // Daily totals drive the audio-style bars; a week with no listening gets a
+                // decorative pattern so the card is not an empty strip.
                 val mixChartData =
-                    if (dailyStats.isNotEmpty()) {
-                        dailyStats.reversed().map { it.totalTimeMs.toFloat() }.joinToString(",")
+                    if (dailyMs.any { it > 0f }) {
+                        chartData
                     } else {
-                        // Fallback to some visual variety
                         "0.3,0.6,1.0,0.7,0.4,0.2,0.5,0.9,0.5,0.3,0.2,0.4"
                     }
 
@@ -269,24 +230,8 @@ class WidgetWorker
                             setStr(WidgetHub.PREF_WEEKLY_INSIGHT, insightString)
                             setStr(WidgetHub.PREF_WEEKLY_CHART_DATA, chartData)
 
-                            // Today's stats
-                            setStr(WidgetHub.PREF_TODAY_HOURS, todayHoursString)
-                            setStr(WidgetHub.PREF_TODAY_GROWTH, todayGrowthString)
-                            setStr(WidgetHub.PREF_TODAY_CHART_DATA, todayChartData)
-
-                            // Today cards (Total listening time + Listening rhythm)
-                            setStr(WidgetHub.PREF_TODAY_HERO_TIME, todayHeroTime)
-                            setStr(WidgetHub.PREF_TODAY_PLAY_COUNT, todayOverview.totalPlayCount.toString())
-                            setStr(WidgetHub.PREF_TODAY_TRACK_COUNT, todayOverview.uniqueTracksCount.toString())
-                            setStr(WidgetHub.PREF_TODAY_ALBUM_COUNT, todayOverview.uniqueAlbumsCount.toString())
-                            setStr(WidgetHub.PREF_TODAY_ARTIST_COUNT, todayOverview.uniqueArtistsCount.toString())
-                            setStr(WidgetHub.PREF_TODAY_AVG_SESSION, todayAvgSession)
-                            setStr(WidgetHub.PREF_TODAY_SHORT_TIME, todayShortTime)
-                            setStr(WidgetHub.PREF_TODAY_TOTAL_MS, todayOverview.totalListeningTimeMs.toString())
-                            setStr(WidgetHub.PREF_YESTERDAY_SHORT_TIME, yesterdayShortTime)
-                            setStr(WidgetHub.PREF_YESTERDAY_TOTAL_MS, yesterdayComparison.previousPeriodTimeMs.toString())
-                            setStr(WidgetHub.PREF_TODAY_GROWTH_PERCENT, todayGrowthPercent.toString())
-                            setStr(WidgetHub.PREF_TODAY_HOURLY_PLAYS, hourlyPlays)
+                            // Today's figures (Total listening time, Listening rhythm, charts)
+                            prefs.putToday(today)
 
                             // Artist spotlight
                             setStr(WidgetHub.PREF_TOP_ARTIST_NAME, topArtist?.artist ?: "No Data")
@@ -343,7 +288,12 @@ class WidgetWorker
                 refreshIfPlaced(TempoTodayTotalWidget())
                 refreshIfPlaced(TempoListeningRhythmWidget())
 
+                markFullRefreshed(context)
+                scheduleMidnightWidgetRefresh(context)
+
                 Result.success()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Widget update failed", e)
                 if (runAttemptCount < 3) Result.retry() else Result.failure()
@@ -358,31 +308,6 @@ class WidgetWorker
                 n % 10 == 3 -> "${n}rd"
                 else -> "${n}th"
             }
-
-        /** Hero numeral form for today's total: "1h 3m", "41m", "38s". */
-        private fun formatHeroTime(ms: Long): String {
-            val totalMinutes = ms / 60_000
-            val hours = totalMinutes / 60
-            val minutes = totalMinutes % 60
-            return when {
-                ms <= 0L -> "0m"
-                hours == 0L && minutes == 0L -> "${ms / 1000}s"
-                hours == 0L -> "${minutes}m"
-                minutes == 0L -> "${hours}h"
-                else -> "${hours}h ${minutes}m"
-            }
-        }
-
-        /** Compact form for the comparison labels: "38m", "1.1h". */
-        private fun formatShortDuration(ms: Long): String {
-            val minutes = ms / 60_000
-            return when {
-                ms <= 0L -> "0m"
-                minutes < 1 -> "<1m"
-                minutes < 60 -> "${minutes}m"
-                else -> String.format(java.util.Locale.US, "%.1fh", minutes / 60.0)
-            }
-        }
 
         private suspend fun downloadImage(
             context: Context,

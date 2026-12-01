@@ -14,13 +14,38 @@ import java.util.concurrent.CancellationException
 import java.util.stream.IntStream
 
 /**
+ * One rendered story frame ready for YUV conversion.
+ *
+ * [RgbaBuffer] lets [ShareVideoEncoder] read straight out of an `ImageReader`
+ * plane without copying into an intermediate 8.3 MB [Bitmap] or repacking
+ * padded GPU rows.
+ */
+sealed interface ShareVideoFrame : AutoCloseable {
+    class RgbaBuffer(
+        val buffer: ByteBuffer,
+        val rowStride: Int,
+        val pixelStride: Int = 4,
+        private val onClose: () -> Unit = {},
+    ) : ShareVideoFrame {
+        override fun close() = onClose()
+    }
+
+    class BitmapFrame(
+        val bitmap: Bitmap,
+        private val onClose: () -> Unit = {},
+    ) : ShareVideoFrame {
+        override fun close() = onClose()
+    }
+}
+
+/**
  * Frame source for [ShareVideoEncoder]: the finished card for a frame index,
  * drawn at exactly the encoder's width and height.
  *
- * Two calls rather than one `drawFrame(index): Bitmap`, so the encoder can keep
- * the GPU and the CPU busy at the same time: it starts frame `i + 1` and only
- * then converts the pixels of frame `i`. A single call put the shade and the
- * conversion in lockstep and paid both in series.
+ * Two calls rather than one `drawFrame(index): ShareVideoFrame`, so the encoder
+ * can keep the GPU and the CPU busy at the same time: it starts frame `i + 1`
+ * and only then converts the pixels of frame `i`. A single call put the shade
+ * and the conversion in lockstep and paid both in series.
  */
 interface ShareVideoFrameSource {
     /**
@@ -34,10 +59,10 @@ interface ShareVideoFrameSource {
     /**
      * Pixels of the frame [drawFrame] started last, blocking until they exist.
      *
-     * The bitmap is reused between calls and owned by the source: the encoder
-     * only reads it, and only before its next [drawFrame].
+     * The returned [ShareVideoFrame] is closed by the encoder as soon as its
+     * pixels have been converted.
      */
-    fun readFrame(): Bitmap
+    fun readFrame(): ShareVideoFrame
 }
 
 /** The length of one share story, in seconds. One source of truth for the
@@ -124,26 +149,18 @@ class ShareVideoEncoder(
         var trackIndex = -1
         var muxerStarted = false
         val info = MediaCodec.BufferInfo()
-        // Give up only if the codec itself stops answering. The caller draws a
-        // full card per frame on this thread, so a wall-clock deadline on the
-        // whole loop would kill healthy renders on slow phones; a codec that
-        // takes this long to accept input or hand back output is stuck.
-        val stallLimitUs = STALL_TIMEOUT_US
-        var framesStarted = 0L
-        var framesQueued = 0L
-        var framesEncoded = 0L
-        var eosQueued = false
         // A codec can keep accepting input while returning no output at all; the
         // per-call timeout alone then looks healthy forever. Track the last time
         // the encoded-frame count actually moved, so a wedged writer fails in
         // twenty seconds instead of holding the sheet for the full render budget.
+        var framesStarted = 0L
+        var framesQueued = 0L
+        var framesEncoded = 0L
+        var eosQueued = false
         var lastEncoded = -1L
         var lastEncodedAtNs = System.nanoTime()
         val stagnationLimitNs = STALL_TIMEOUT_US * 1_000L
         val frameBytes = widthPx * heightPx * 3 / 2
-        // Converts in horizontal bands across every core, avoiding both the full
-        // 8.3 MB ARGB copy this loop used to hold and a single-threaded pass.
-        // A 64-row band is 276 KB and stays in cache across the YUV writes.
         val converter = YuvFrameConverter(widthPx, heightPx)
 
         try {
@@ -158,8 +175,9 @@ class ShareVideoEncoder(
 
             while (framesEncoded < frameCount) {
                 checkActive(isCancelled)
+                var fedInput = false
                 if (framesQueued <= frameCount) {
-                    val inputIndex = codec.dequeueInputBuffer(stallLimitUs)
+                    val inputIndex = codec.dequeueInputBuffer(CODEC_POLL_US)
                     if (inputIndex >= 0) {
                         val frameToConvert = minOf(framesQueued, frameCount - 1)
                         // No flexible image means this codec wants raw buffers
@@ -170,19 +188,15 @@ class ShareVideoEncoder(
                         // Read, start the next frame, convert: the GPU shades
                         // frame k + 1 while this thread converts frame k, so the
                         // shade stops adding to a frame's cost. The read has to
-                        // come first — the source takes the reader's newest
-                        // buffer, so posting before reading would hand back the
-                        // next frame and drop this one.
-                        val bitmap = source.readFrame()
-                        if (framesStarted <= frameCount) {
-                            // Held, never recycled: the source hands back one
-                            // reused bitmap per frame (see MotionExportCompositor),
-                            // so recycling it here would leave every later draw
-                            // pointing at dead pixels.
-                            source.drawFrame(minOf(framesStarted, frameCount - 1))
-                            framesStarted++
+                        // come first — the source takes the reader's next
+                        // buffer, so posting before reading would race it.
+                        source.readFrame().use { frame ->
+                            if (framesStarted <= frameCount) {
+                                source.drawFrame(minOf(framesStarted, frameCount - 1))
+                                framesStarted++
+                            }
+                            converter.convert(image, frame)
                         }
-                        converter.convert(image, bitmap)
                         // One frame is handed to the codec beyond the story, so
                         // an encoder that swallows an input still fills all 450
                         // samples; the surplus output is dropped by the
@@ -195,6 +209,7 @@ class ShareVideoEncoder(
                             0,
                         )
                         framesQueued++
+                        fedInput = true
                     }
                 } else if (!eosQueued) {
                     // Encoders hold the final frame until they see end-of-stream,
@@ -203,7 +218,7 @@ class ShareVideoEncoder(
                     // tail frame first: the codec then has a spare frame to hold
                     // back and all 450 story frames reach the muxer. The extra
                     // output is skipped by the framesEncoded cap below.
-                    val inputIndex = codec.dequeueInputBuffer(stallLimitUs)
+                    val inputIndex = codec.dequeueInputBuffer(CODEC_POLL_US)
                     if (inputIndex >= 0) {
                         codec.queueInputBuffer(
                             inputIndex,
@@ -213,68 +228,76 @@ class ShareVideoEncoder(
                             MediaCodec.BUFFER_FLAG_END_OF_STREAM,
                         )
                         eosQueued = true
+                        fedInput = true
                     }
                 }
 
-                checkActive(isCancelled)
-                when (val outputIndex = codec.dequeueOutputBuffer(info, stallLimitUs)) {
-                    MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
-                    MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        if (!muxerStarted) {
-                            trackIndex = muxer.addTrack(codec.outputFormat)
-                            muxer.start()
-                            muxerStarted = true
+                // Drain every output buffer currently ready. Use a non-blocking
+                // poll while inputs are still flowing so the encoder's initial
+                // pipeline fill never stalls on a multi-second timeout.
+                var outputTimeoutUs = if (fedInput) 0L else CODEC_POLL_US
+                while (framesEncoded < frameCount) {
+                    checkActive(isCancelled)
+                    val outputIndex = codec.dequeueOutputBuffer(info, outputTimeoutUs)
+                    outputTimeoutUs = 0L
+                    when (outputIndex) {
+                        MediaCodec.INFO_TRY_AGAIN_LATER -> break
+                        MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            if (!muxerStarted) {
+                                trackIndex = muxer.addTrack(codec.outputFormat)
+                                muxer.start()
+                                muxerStarted = true
+                            }
                         }
-                    }
-                    // -3 is INFO_OUTPUT_BUFFERS_CHANGED, the codec swapping its
-                    // buffer array: a no-op since API 21. Spelled as a literal
-                    // because the constant is deprecated and referencing it fails
-                    // the warning-free build — and because it used to be written
-                    // as 1, which is a real output index, so every buffer the
-                    // codec handed out as index 1 was dropped without ever being
-                    // released, shrinking its output pool.
-                    -3 -> Unit
-                    else -> {
-                        if (outputIndex < 0) continue
-                        val buffer = codec.getOutputBuffer(outputIndex)
-                        val isConfig = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
-                        if (buffer != null && info.size > 0 && !isConfig && muxerStarted &&
-                            framesEncoded < frameCount
-                        ) {
-                            buffer.position(info.offset)
-                            buffer.limit(info.offset + info.size)
-                            // The muxer throws away leading samples until it sees
-                            // one flagged as a sync sample, then starts the track
-                            // there: "Video skip non-key frame", twenty-nine of
-                            // them, and the story began at the encoder's next
-                            // flagged keyframe a second in — 14.03 s of 15.
-                            // The Qualcomm encoder leaves that flag clear on the
-                            // IDR it codes first, which is why the story kept
-                            // losing its first second no matter how the frames
-                            // were submitted. The bitstream cannot lie about a
-                            // keyframe, so it decides, and the muxer's seek table
-                            // ends up describing the file that was written.
-                            if (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME == 0) {
-                                val types = nalTypes(buffer, info.offset, info.size)
-                                if (IDR_SLICE in types) {
-                                    info.flags = info.flags or MediaCodec.BUFFER_FLAG_KEY_FRAME
-                                } else if (framesEncoded == 0L) {
-                                    android.util.Log.w(
-                                        "ShareVideoEncoder",
-                                        "First sample has no IDR slice (NAL types $types)",
-                                    )
+                        // -3 is INFO_OUTPUT_BUFFERS_CHANGED, the codec swapping its
+                        // buffer array: a no-op since API 21. Spelled as a literal
+                        // because the constant is deprecated and referencing it fails
+                        // the warning-free build — and because it used to be written
+                        // as 1, which is a real output index, so every buffer the
+                        // codec handed out as index 1 was dropped without ever being
+                        // released, shrinking its output pool.
+                        -3 -> Unit
+                        else -> {
+                            if (outputIndex < 0) break
+                            val buffer = codec.getOutputBuffer(outputIndex)
+                            val isConfig = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
+                            if (buffer != null && info.size > 0 && !isConfig && muxerStarted &&
+                                framesEncoded < frameCount
+                            ) {
+                                buffer.position(info.offset)
+                                buffer.limit(info.offset + info.size)
+                                // The muxer throws away leading samples until it sees
+                                // one flagged as a sync sample, then starts the track
+                                // there: "Video skip non-key frame", twenty-nine of
+                                // them, and the story began at the encoder's next
+                                // flagged keyframe a second in — 14.03 s of 15.
+                                // The Qualcomm encoder leaves that flag clear on the
+                                // IDR it codes first, which is why the story kept
+                                // losing its first second no matter how the frames
+                                // were submitted. The bitstream cannot lie about a
+                                // keyframe, so it decides, and the muxer's seek table
+                                // ends up describing the file that was written.
+                                if (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME == 0) {
+                                    if (containsIdrSlice(buffer, info.offset, info.size)) {
+                                        info.flags = info.flags or MediaCodec.BUFFER_FLAG_KEY_FRAME
+                                    } else if (framesEncoded == 0L) {
+                                        android.util.Log.w(
+                                            "ShareVideoEncoder",
+                                            "First sample has no IDR slice (NAL types ${nalTypes(buffer, info.offset, info.size)})",
+                                        )
+                                    }
+                                }
+                                muxer.writeSampleData(trackIndex, buffer, info)
+                                framesEncoded++
+                                // 450 frames at 30 fps: reporting every third frame is
+                                // still a smooth ring and a third of the StateFlow
+                                // writes across the IO/main boundary.
+                                if (framesEncoded % PROGRESS_EVERY == 0L || framesEncoded == frameCount) {
+                                    onProgress?.invoke(framesEncoded.toFloat() / frameCount)
                                 }
                             }
-                            muxer.writeSampleData(trackIndex, buffer, info)
-                            framesEncoded++
-                            // 450 frames at 30 fps: reporting every third frame is
-                            // still a smooth ring and a third of the StateFlow
-                            // writes across the IO/main boundary.
-                            if (framesEncoded % PROGRESS_EVERY == 0L || framesEncoded == frameCount) {
-                                onProgress?.invoke(framesEncoded.toFloat() / frameCount)
-                            }
+                            codec.releaseOutputBuffer(outputIndex, false)
                         }
-                        codec.releaseOutputBuffer(outputIndex, false)
                     }
                 }
 
@@ -390,8 +413,7 @@ class ShareVideoEncoder(
         }
 
     /**
-     * Copies an ARGB bitmap into the codec's input planes, one horizontal band
-     * at a time.
+     * Copies an RGBA buffer or ARGB bitmap into the codec's YUV 4:2:0 input planes.
      *
      * Luma is taken at full resolution; chroma is sampled from every second
      * pixel of every second row, which is what 4:2:0 means. Each plane is
@@ -400,82 +422,116 @@ class ShareVideoEncoder(
      * in adjacent bytes) and padded planar I420 (pixel stride 1, each plane its
      * own row stride).
      *
-     * The frame is cut into slices and the slices run on the common pool: 2.07 M
-     * pixels of per-pixel arithmetic is the one part of an export that scales
-     * with cores, and every row of it is independent — luma and its own chroma
-     * pair included — so slices never touch the same plane byte.
-     *
-     * Rows are built in a reusable [ByteArray] and written with one bulk
-     * `put(row)`. The previous implementation made an absolute `put(index, byte)`
-     * call for every luma byte and every chroma byte — 3.1 million bounds-checked
-     * calls per frame at story size — while also holding a full 8.3 MB ARGB
-     * scratch copy.
+     * Slices run in parallel across cores, each with its own pre-allocated
+     * [Scratch] (no `ThreadLocal` retained on `ForkJoinPool.commonPool()`).
      */
-    private class YuvFrameConverter(
+    internal class YuvFrameConverter(
         private val width: Int,
         private val height: Int,
     ) {
-        /**
-         * How many slices one frame is cut into.
-         *
-         * Taken from the device rather than fixed: the common pool runs the slices
-         * and bounds concurrency, so two per core costs nothing and lets work
-         * stealing even out a big.LITTLE cluster where one core runs at half its
-         * neighbour's clock. A single-core device gets one slice and skips the
-         * parallel path.
-         */
         private val slices =
             (Runtime.getRuntime().availableProcessors() * 2)
                 .coerceIn(1, maxOf(1, height / SLICE_MIN_ROWS))
 
         private val rowsPerSlice = (height + slices - 1) / slices
 
-        /** Per-thread scratch: the only mutable state here belongs to one slice. */
-        // Overriding initialValue() rather than ThreadLocal.withInitial keeps the
-        // element type non-null; the factory's Java generics come back nullable.
-        private val scratch = object : ThreadLocal<Scratch>() {
-            override fun initialValue() = Scratch(minOf(YUV_BAND_ROWS, rowsPerSlice))
-        }
+        /** One scratch per slice, owned by this converter and GC'd with it. */
+        private val scratches = Array(slices) { Scratch(minOf(YUV_BAND_ROWS, rowsPerSlice)) }
 
-        private inner class Scratch(val rows: Int) {
-            val band = IntArray(rows * width)
+        private inner class Scratch(val bandRows: Int) {
+            val rgbaRow = ByteArray(width * 4)
+            var band: IntArray? = null
             val yRow = ByteArray(width)
             val uRow = ByteArray(width / 2)
             val vRow = ByteArray(width / 2)
             val uvInterleaved = ByteArray((width / 2) * 2)
+
+            fun argbBand(): IntArray = band ?: IntArray(bandRows * width).also { band = it }
         }
 
         /** The codec image's planes and strides, read once and shared by the slices. */
-        private class Planes(image: Image) {
-            val y = image.planes[0].buffer
-            val u = image.planes[1].buffer
-            val v = image.planes[2].buffer
-            val yRowStride = image.planes[0].rowStride
-            val uRowStride = image.planes[1].rowStride
-            val vRowStride = image.planes[2].rowStride
-            val uvPixelStride = image.planes[1].pixelStride
-            val vPixelStride = image.planes[2].pixelStride
+        internal class Planes(
+            val y: ByteBuffer,
+            val u: ByteBuffer,
+            val v: ByteBuffer,
+            val yRowStride: Int,
+            val uRowStride: Int,
+            val vRowStride: Int,
+            val uvPixelStride: Int,
+            val vPixelStride: Int,
+        ) {
+            constructor(image: Image) : this(
+                y = image.planes[0].buffer,
+                u = image.planes[1].buffer,
+                v = image.planes[2].buffer,
+                yRowStride = image.planes[0].rowStride,
+                uRowStride = image.planes[1].rowStride,
+                vRowStride = image.planes[2].rowStride,
+                uvPixelStride = image.planes[1].pixelStride,
+                vPixelStride = image.planes[2].pixelStride,
+            )
         }
 
-        fun convert(image: Image, bitmap: Bitmap) {
+        fun convert(image: Image, frame: ShareVideoFrame) {
             val planes = Planes(image)
+            when (frame) {
+                is ShareVideoFrame.RgbaBuffer ->
+                    convertRgbaBuffer(planes, frame.buffer, frame.rowStride, frame.pixelStride)
+                is ShareVideoFrame.BitmapFrame ->
+                    convertBitmap(planes, frame.bitmap)
+            }
+        }
+
+        internal fun convertRgbaBuffer(
+            planes: Planes,
+            srcBuffer: ByteBuffer,
+            srcRowStride: Int,
+            srcPixelStride: Int,
+        ) {
             if (slices == 1) {
-                convertRows(planes, bitmap, 0, height)
+                convertRgbaRows(planes, srcBuffer, srcRowStride, srcPixelStride, 0, height, 0)
                 return
             }
             IntStream.range(0, slices).parallel().forEach { slice ->
                 val from = slice * rowsPerSlice
-                if (from < height) convertRows(planes, bitmap, from, minOf(height, from + rowsPerSlice))
+                if (from < height) {
+                    convertRgbaRows(
+                        planes,
+                        srcBuffer,
+                        srcRowStride,
+                        srcPixelStride,
+                        from,
+                        minOf(height, from + rowsPerSlice),
+                        slice,
+                    )
+                }
             }
         }
 
-        private fun convertRows(planes: Planes, bitmap: Bitmap, fromRow: Int, toRow: Int) {
-            // ThreadLocal.get() is typed nullable in the platform annotations even though
-            // initialValue() above never returns null.
-            val s = requireNotNull(scratch.get())
-            // A ByteBuffer's position is shared state, so every slice writes
-            // through its own copies. `duplicate()` shares the bytes and the
-            // plane-sized limit, which the NV12 write below depends on.
+        private fun convertBitmap(planes: Planes, bitmap: Bitmap) {
+            if (slices == 1) {
+                convertBitmapRows(planes, bitmap, 0, height, 0)
+                return
+            }
+            IntStream.range(0, slices).parallel().forEach { slice ->
+                val from = slice * rowsPerSlice
+                if (from < height) {
+                    convertBitmapRows(planes, bitmap, from, minOf(height, from + rowsPerSlice), slice)
+                }
+            }
+        }
+
+        private fun convertRgbaRows(
+            planes: Planes,
+            srcBuffer: ByteBuffer,
+            srcRowStride: Int,
+            srcPixelStride: Int,
+            fromRow: Int,
+            toRow: Int,
+            slice: Int,
+        ) {
+            val s = scratches[slice]
+            val src = srcBuffer.duplicate()
             val yBuffer = planes.y.duplicate()
             val uBuffer = planes.u.duplicate()
             val vBuffer = planes.v.duplicate()
@@ -484,81 +540,245 @@ class ShareVideoEncoder(
             val vRowStride = planes.vRowStride
             val uvPixelStride = planes.uvPixelStride
             val vPixelStride = planes.vPixelStride
+            val yRow = s.yRow
+            val uRow = s.uRow
+            val vRow = s.vRow
+            val uvInterleaved = s.uvInterleaved
+            val evenWidth = width and 1.inv()
+            val rowBytes = if (srcPixelStride == 4) width * 4 else (width - 1) * srcPixelStride + 4
+            val rgbaRow = if (s.rgbaRow.size >= rowBytes) s.rgbaRow else ByteArray(rowBytes)
+            val nv12 = uvPixelStride == 2
+
+            for (y in fromRow until toRow) {
+                src.position(y * srcRowStride)
+                src.get(rgbaRow, 0, rowBytes)
+                if (y and 1 == 0) {
+                    if (nv12) {
+                        var col = 0
+                        var p = 0
+                        while (col < evenWidth) {
+                            val r0 = rgbaRow[p].toInt() and 0xFF
+                            val g0 = rgbaRow[p + 1].toInt() and 0xFF
+                            val b0 = rgbaRow[p + 2].toInt() and 0xFF
+                            yRow[col] = (((66 * r0 + 129 * g0 + 25 * b0 + 128) shr 8) + 16).toByte()
+                            uvInterleaved[col] = (((-38 * r0 - 74 * g0 + 112 * b0 + 128) shr 8) + 128).toByte()
+                            uvInterleaved[col + 1] = (((112 * r0 - 94 * g0 - 18 * b0 + 128) shr 8) + 128).toByte()
+
+                            val p1 = p + srcPixelStride
+                            val r1 = rgbaRow[p1].toInt() and 0xFF
+                            val g1 = rgbaRow[p1 + 1].toInt() and 0xFF
+                            val b1 = rgbaRow[p1 + 2].toInt() and 0xFF
+                            yRow[col + 1] = (((66 * r1 + 129 * g1 + 25 * b1 + 128) shr 8) + 16).toByte()
+
+                            col += 2
+                            p = p1 + srcPixelStride
+                        }
+                    } else {
+                        var col = 0
+                        var p = 0
+                        var uvIdx = 0
+                        while (col < evenWidth) {
+                            val r0 = rgbaRow[p].toInt() and 0xFF
+                            val g0 = rgbaRow[p + 1].toInt() and 0xFF
+                            val b0 = rgbaRow[p + 2].toInt() and 0xFF
+                            yRow[col] = (((66 * r0 + 129 * g0 + 25 * b0 + 128) shr 8) + 16).toByte()
+                            uRow[uvIdx] = (((-38 * r0 - 74 * g0 + 112 * b0 + 128) shr 8) + 128).toByte()
+                            vRow[uvIdx] = (((112 * r0 - 94 * g0 - 18 * b0 + 128) shr 8) + 128).toByte()
+
+                            val p1 = p + srcPixelStride
+                            val r1 = rgbaRow[p1].toInt() and 0xFF
+                            val g1 = rgbaRow[p1 + 1].toInt() and 0xFF
+                            val b1 = rgbaRow[p1 + 2].toInt() and 0xFF
+                            yRow[col + 1] = (((66 * r1 + 129 * g1 + 25 * b1 + 128) shr 8) + 16).toByte()
+
+                            col += 2
+                            uvIdx++
+                            p = p1 + srcPixelStride
+                        }
+                    }
+                    if (evenWidth < width) {
+                        val p = evenWidth * srcPixelStride
+                        val r = rgbaRow[p].toInt() and 0xFF
+                        val g = rgbaRow[p + 1].toInt() and 0xFF
+                        val b = rgbaRow[p + 2].toInt() and 0xFF
+                        yRow[evenWidth] = (((66 * r + 129 * g + 25 * b + 128) shr 8) + 16).toByte()
+                    }
+                    yBuffer.position(y * yRowStride)
+                    yBuffer.put(yRow)
+                    writeChromaRow(y, nv12, uBuffer, vBuffer, uRowStride, vRowStride, vPixelStride, uRow, vRow, uvInterleaved)
+                } else {
+                    var col = 0
+                    var p = 0
+                    while (col < width) {
+                        val r = rgbaRow[p].toInt() and 0xFF
+                        val g = rgbaRow[p + 1].toInt() and 0xFF
+                        val b = rgbaRow[p + 2].toInt() and 0xFF
+                        yRow[col] = (((66 * r + 129 * g + 25 * b + 128) shr 8) + 16).toByte()
+                        col++
+                        p += srcPixelStride
+                    }
+                    yBuffer.position(y * yRowStride)
+                    yBuffer.put(yRow)
+                }
+            }
+        }
+
+        private fun convertBitmapRows(
+            planes: Planes,
+            bitmap: Bitmap,
+            fromRow: Int,
+            toRow: Int,
+            slice: Int,
+        ) {
+            val s = scratches[slice]
+            val band = s.argbBand()
+            val yBuffer = planes.y.duplicate()
+            val uBuffer = planes.u.duplicate()
+            val vBuffer = planes.v.duplicate()
+            val yRowStride = planes.yRowStride
+            val uRowStride = planes.uRowStride
+            val vRowStride = planes.vRowStride
+            val uvPixelStride = planes.uvPixelStride
+            val vPixelStride = planes.vPixelStride
+            val yRow = s.yRow
+            val uRow = s.uRow
+            val vRow = s.vRow
+            val uvInterleaved = s.uvInterleaved
+            val evenWidth = width and 1.inv()
+            val nv12 = uvPixelStride == 2
 
             var row = fromRow
             while (row < toRow) {
-                val rows = minOf(s.rows, toRow - row)
-                bitmap.getPixels(s.band, 0, width, 0, row, width, rows)
+                val rows = minOf(s.bandRows, toRow - row)
+                bitmap.getPixels(band, 0, width, 0, row, width, rows)
                 for (r in 0 until rows) {
                     val y = row + r
                     val base = r * width
                     if (y and 1 == 0) {
-                        // Even rows carry the whole 4:2:0 sample: luma for every
-                        // pixel and one U/V pair for each even column. Computing
-                        // both here keeps one RGB extraction per pixel instead of
-                        // walking the row a second time and extracting it again.
-                        for (col in 0 until width) {
-                            val c = s.band[base + col]
-                            val red = (c shr 16) and 0xFF
-                            val green = (c shr 8) and 0xFF
-                            val blue = c and 0xFF
-                            s.yRow[col] =
-                                (((66 * red + 129 * green + 25 * blue + 128) shr 8) + 16).toByte()
-                            if (col and 1 == 0) {
-                                val i = col shr 1
-                                val u =
-                                    (((-38 * red - 74 * green + 112 * blue + 128) shr 8) + 128).toByte()
-                                val v =
-                                    (((112 * red - 94 * green - 18 * blue + 128) shr 8) + 128).toByte()
-                                if (uvPixelStride == 2) {
-                                    s.uvInterleaved[i * 2] = u
-                                    s.uvInterleaved[i * 2 + 1] = v
-                                } else {
-                                    s.uRow[i] = u
-                                    s.vRow[i] = v
-                                }
+                        if (nv12) {
+                            var col = 0
+                            while (col < evenWidth) {
+                                val c0 = band[base + col]
+                                val r0 = (c0 shr 16) and 0xFF
+                                val g0 = (c0 shr 8) and 0xFF
+                                val b0 = c0 and 0xFF
+                                yRow[col] = (((66 * r0 + 129 * g0 + 25 * b0 + 128) shr 8) + 16).toByte()
+                                uvInterleaved[col] = (((-38 * r0 - 74 * g0 + 112 * b0 + 128) shr 8) + 128).toByte()
+                                uvInterleaved[col + 1] = (((112 * r0 - 94 * g0 - 18 * b0 + 128) shr 8) + 128).toByte()
+
+                                val c1 = band[base + col + 1]
+                                val r1 = (c1 shr 16) and 0xFF
+                                val g1 = (c1 shr 8) and 0xFF
+                                val b1 = c1 and 0xFF
+                                yRow[col + 1] = (((66 * r1 + 129 * g1 + 25 * b1 + 128) shr 8) + 16).toByte()
+                                col += 2
+                            }
+                        } else {
+                            var col = 0
+                            var uvIdx = 0
+                            while (col < evenWidth) {
+                                val c0 = band[base + col]
+                                val r0 = (c0 shr 16) and 0xFF
+                                val g0 = (c0 shr 8) and 0xFF
+                                val b0 = c0 and 0xFF
+                                yRow[col] = (((66 * r0 + 129 * g0 + 25 * b0 + 128) shr 8) + 16).toByte()
+                                uRow[uvIdx] = (((-38 * r0 - 74 * g0 + 112 * b0 + 128) shr 8) + 128).toByte()
+                                vRow[uvIdx] = (((112 * r0 - 94 * g0 - 18 * b0 + 128) shr 8) + 128).toByte()
+
+                                val c1 = band[base + col + 1]
+                                val r1 = (c1 shr 16) and 0xFF
+                                val g1 = (c1 shr 8) and 0xFF
+                                val b1 = c1 and 0xFF
+                                yRow[col + 1] = (((66 * r1 + 129 * g1 + 25 * b1 + 128) shr 8) + 16).toByte()
+                                col += 2
+                                uvIdx++
                             }
                         }
-                    } else {
-                        for (col in 0 until width) {
-                            val c = s.band[base + col]
+                        if (evenWidth < width) {
+                            val c = band[base + evenWidth]
                             val red = (c shr 16) and 0xFF
                             val green = (c shr 8) and 0xFF
                             val blue = c and 0xFF
-                            s.yRow[col] =
-                                (((66 * red + 129 * green + 25 * blue + 128) shr 8) + 16).toByte()
+                            yRow[evenWidth] = (((66 * red + 129 * green + 25 * blue + 128) shr 8) + 16).toByte()
                         }
-                    }
-                    yBuffer.position(y * yRowStride)
-                    yBuffer.put(s.yRow)
-
-                    if (y and 1 != 0) continue
-                    val uvRowStart = (y / 2) * uRowStride
-                    if (uvPixelStride == 2) {
-                        // NV12: U and V share one buffer, interleaved, so the
-                        // pair row goes through U's buffer and leaves V's offset
-                        // intact. Every byte of it but the last: `Image.Plane`
-                        // sizes a slice down to that plane's own final sample,
-                        // which makes U's buffer end on the last U — one byte
-                        // short of the final pair. Writing the full row there
-                        // overflows by that byte on the bottom chroma row and
-                        // failed the whole export on the Qualcomm encoder while
-                        // the planar emulator path never saw it. The last V is
-                        // written through V's buffer, at V's own strides.
-                        uBuffer.position(uvRowStart)
-                        uBuffer.put(s.uvInterleaved, 0, width - 1)
-                        vBuffer.position((y / 2) * vRowStride + (width / 2 - 1) * vPixelStride)
-                        vBuffer.put(s.uvInterleaved, width - 1, 1)
+                        yBuffer.position(y * yRowStride)
+                        yBuffer.put(yRow)
+                        writeChromaRow(y, nv12, uBuffer, vBuffer, uRowStride, vRowStride, vPixelStride, uRow, vRow, uvInterleaved)
                     } else {
-                        uBuffer.position(uvRowStart)
-                        uBuffer.put(s.uRow)
-                        vBuffer.position((y / 2) * vRowStride)
-                        vBuffer.put(s.vRow)
+                        for (col in 0 until width) {
+                            val c = band[base + col]
+                            val red = (c shr 16) and 0xFF
+                            val green = (c shr 8) and 0xFF
+                            val blue = c and 0xFF
+                            yRow[col] = (((66 * red + 129 * green + 25 * blue + 128) shr 8) + 16).toByte()
+                        }
+                        yBuffer.position(y * yRowStride)
+                        yBuffer.put(yRow)
                     }
                 }
                 row += rows
             }
         }
+
+        private fun writeChromaRow(
+            y: Int,
+            nv12: Boolean,
+            uBuffer: ByteBuffer,
+            vBuffer: ByteBuffer,
+            uRowStride: Int,
+            vRowStride: Int,
+            vPixelStride: Int,
+            uRow: ByteArray,
+            vRow: ByteArray,
+            uvInterleaved: ByteArray,
+        ) {
+            val chromaRow = y shr 1
+            val uvRowStart = chromaRow * uRowStride
+            if (nv12) {
+                // NV12: U and V share one buffer, interleaved, so the
+                // pair row goes through U's buffer and leaves V's offset
+                // intact. Every byte of it but the last: `Image.Plane`
+                // sizes a slice down to that plane's own final sample,
+                // which makes U's buffer end on the last U — one byte
+                // short of the final pair. Writing the full row there
+                // overflows by that byte on the bottom chroma row and
+                // failed the whole export on the Qualcomm encoder while
+                // the planar emulator path never saw it. The last V is
+                // written through V's buffer, at V's own strides.
+                uBuffer.position(uvRowStart)
+                uBuffer.put(uvInterleaved, 0, width - 1)
+                vBuffer.position(chromaRow * vRowStride + (width / 2 - 1) * vPixelStride)
+                vBuffer.put(uvInterleaved, width - 1, 1)
+            } else {
+                uBuffer.position(uvRowStart)
+                uBuffer.put(uRow)
+                vBuffer.position(chromaRow * vRowStride)
+                vBuffer.put(vRow)
+            }
+        }
+    }
+
+    /**
+     * Fast zero-allocation check for whether a coded AVC access unit contains
+     * an IDR slice. Stops immediately on the first VCL slice (IDR or non-IDR),
+     * avoiding scanning tens of kilobytes of slice payload on every P-frame.
+     */
+    internal fun containsIdrSlice(buffer: ByteBuffer, offset: Int, size: Int): Boolean {
+        val end = offset + size
+        var i = offset
+        while (i + 3 < end) {
+            if (buffer.get(i) == 0.toByte() && buffer.get(i + 1) == 0.toByte() &&
+                buffer.get(i + 2) == 1.toByte()
+            ) {
+                val nalType = buffer.get(i + 3).toInt() and NAL_TYPE_MASK
+                if (nalType == IDR_SLICE) return true
+                if (nalType == NON_IDR_SLICE) return false
+                i += 4
+            } else {
+                i++
+            }
+        }
+        return false
     }
 
     /**
@@ -608,11 +828,14 @@ class ShareVideoEncoder(
         const val OUTPUT_DIR = "videos"
 
         /**
-         * How long the codec may leave a dequeue unanswered before the render
+         * How long the codec may go without encoding a frame before the render
          * is treated as hung. Must stay well below the caller's renderTimeoutMs
          * so the encoder, not the watchdog, reports the failure first.
          */
         private const val STALL_TIMEOUT_US = 20_000_000L
+
+        /** Short dequeue poll timeout so input/output draining and cancellation stay responsive. */
+        private const val CODEC_POLL_US = 10_000L
 
         /** Rows converted per [Bitmap.getPixels] call; even, and a cache fit. */
         private const val YUV_BAND_ROWS = 64
@@ -625,6 +848,9 @@ class ShareVideoEncoder(
 
         /** Low five bits of a NAL unit's header byte hold its type. */
         private const val NAL_TYPE_MASK = 0x1F
+
+        /** NAL type of a non-IDR coded slice (P/B frame). */
+        private const val NON_IDR_SLICE = 1
 
         /** NAL type of an IDR slice: the only AVC picture a decoder can start on. */
         private const val IDR_SLICE = 5

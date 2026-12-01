@@ -11,6 +11,7 @@ import me.avinas.tempo.data.local.dao.TrackArtistDao
 import me.avinas.tempo.data.local.dao.TrackDao
 import me.avinas.tempo.data.local.entities.Artist
 import me.avinas.tempo.data.local.entities.Track
+import me.avinas.tempo.utils.ArtistNameReplacer
 import me.avinas.tempo.utils.ArtistParser
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -66,8 +67,9 @@ class ArtistRepairService @Inject constructor(
         /**
          * Bump when the repair logic changes so it re-runs on existing installs.
          * 1 = Unicode-aware normalization repair (Japanese artist collapse).
+         * 2 = Collapse repeated artist credits created by non-atomic renames/merges.
          */
-        private const val CURRENT_REPAIR_VERSION = 1
+        private const val CURRENT_REPAIR_VERSION = 2
     }
 
     /**
@@ -87,6 +89,7 @@ class ArtistRepairService @Inject constructor(
         try {
             val artistKeysFixed = recomputeArtistKeys()
             val aliasKeysFixed = recomputeAliasKeys()
+            val (artistCreditsFixed, trackCreditsFixed) = collapseRepeatedArtistCredits()
             val tracksRelinked = relinkMismatchedTracks()
 
             statsRepository.invalidateCache()
@@ -98,6 +101,8 @@ class ArtistRepairService @Inject constructor(
                 "Artist repair complete in ${elapsed}ms: " +
                     "$artistKeysFixed artist keys recomputed, " +
                     "$aliasKeysFixed alias keys recomputed, " +
+                    "$artistCreditsFixed artist credits collapsed, " +
+                    "$trackCreditsFixed track credits collapsed, " +
                     "$tracksRelinked tracks re-linked"
             )
         } catch (e: Exception) {
@@ -130,7 +135,7 @@ class ArtistRepairService @Inject constructor(
                     "Key collision on '$newKey': merging '${artist.name}' (id=${artist.id}) " +
                         "into '${keyOwner.name}' (id=${keyOwner.id})"
                 )
-                artistMergeRepository.mergeArtists(
+                artistMergeRepository.mergeArtistsOrThrow(
                     sourceArtistId = artist.id,
                     targetArtistId = keyOwner.id
                 )
@@ -176,6 +181,69 @@ class ArtistRepairService @Inject constructor(
         }
         if (changed > 0) Log.i(TAG, "Recomputed $changed alias keys")
         return changed
+    }
+
+    /**
+     * Collapse exact repeated credits in artist rows and denormalized track
+     * artist strings. Older merge updates could rewrite a fragment inside the
+     * complex target name itself, producing strings like
+     * "Echo & Echo & The Bunnymen & Echo & The Bunnymen".
+     *
+     * Artist rows are repaired first. If collapsing a malformed row makes it
+     * the same artist as an existing canonical row, the rows are merged so the
+     * user's existing history lands on the canonical artist. Track strings are
+     * then collapsed and passed through the ordinary linker exactly once.
+     */
+    private suspend fun collapseRepeatedArtistCredits(): Pair<Int, Int> {
+        var artistCreditsFixed = 0
+        val artists = artistDao.getAllArtistsSync()
+        for (artist in artists) {
+            // Earlier collision handling in this loop may have merged/deleted it.
+            if (artistDao.getArtistById(artist.id) == null) continue
+
+            val collapsedName = ArtistNameReplacer.collapseDuplicateSegments(artist.name).trim()
+            if (collapsedName.isBlank() || collapsedName == artist.name) continue
+
+            val collapsedKey = Artist.normalizeName(collapsedName)
+            val keyOwner = artistDao.getArtistByNormalizedName(collapsedKey)
+            if (keyOwner != null && keyOwner.id != artist.id) {
+                Log.i(
+                    TAG,
+                    "Collapsed '${artist.name}' matches existing '${keyOwner.name}'; " +
+                        "merging artist ${artist.id} into ${keyOwner.id}"
+                )
+                artistMergeRepository.mergeArtistsOrThrow(artist.id, keyOwner.id)
+                artistCreditsFixed++
+            } else {
+                artistMergeRepository.rewriteArchivedArtistCredits(artist.name, collapsedName)
+                artistDao.update(artist.copy(name = collapsedName, normalizedName = collapsedKey))
+                Log.i(TAG, "Collapsed repeated artist credit '${artist.name}' -> '$collapsedName'")
+                artistCreditsFixed++
+            }
+        }
+
+        var trackCreditsFixed = 0
+        val tracks = trackDao.getAllSync()
+        for (track in tracks) {
+            val collapsedCredit = ArtistNameReplacer.collapseDuplicateSegments(track.artist).trim()
+            if (collapsedCredit.isBlank() || collapsedCredit == track.artist) continue
+
+            try {
+                trackDao.updateArtistString(track.id, collapsedCredit)
+                artistLinkingService.linkArtistsForTrack(track.copy(artist = collapsedCredit))
+                trackCreditsFixed++
+                if (trackCreditsFixed % 100 == 0) {
+                    Log.i(TAG, "Collapsed repeated credits on $trackCreditsFixed tracks so far...")
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to collapse repeated credit on track ${track.id}", e)
+            }
+        }
+
+        if (artistCreditsFixed > 0 || trackCreditsFixed > 0) {
+            Log.i(TAG, "Collapsed repeated credits on $artistCreditsFixed artists and $trackCreditsFixed tracks")
+        }
+        return artistCreditsFixed to trackCreditsFixed
     }
 
     /**

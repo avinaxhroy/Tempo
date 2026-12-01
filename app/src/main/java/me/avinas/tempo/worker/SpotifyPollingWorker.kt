@@ -35,7 +35,7 @@ class SpotifyPollingWorker @AssistedInject constructor(
         
         /**
          * Schedule periodic polling when Spotify-API-Only mode is enabled.
-         * Runs every 15 minutes (minimum for WorkManager periodic work).
+         * Runs every 30 minutes with 10-minute flex to coalesce network wakeups.
          */
         fun schedule(context: Context) {
             val constraints = Constraints.Builder()
@@ -44,8 +44,8 @@ class SpotifyPollingWorker @AssistedInject constructor(
                 .build()
 
             val workRequest = PeriodicWorkRequestBuilder<SpotifyPollingWorker>(
-                15, TimeUnit.MINUTES,
-                5, TimeUnit.MINUTES // Flex interval
+                30, TimeUnit.MINUTES,
+                10, TimeUnit.MINUTES // Flex interval
             )
                 .setConstraints(constraints)
                 .setBackoffCriteria(
@@ -61,7 +61,7 @@ class SpotifyPollingWorker @AssistedInject constructor(
                 workRequest
             )
 
-            Log.i(TAG, "Spotify polling scheduled (15-minute intervals)")
+            Log.i(TAG, "Spotify polling scheduled (30-minute intervals)")
         }
 
         /**

@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ComponentCallbacks2
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -29,6 +30,8 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import me.avinas.tempo.MainActivity
 import me.avinas.tempo.R
 import me.avinas.tempo.data.AppTrackingPolicy
@@ -41,6 +44,7 @@ import me.avinas.tempo.data.local.entities.ListeningEvent
 import me.avinas.tempo.data.local.entities.ManualContentMark
 import me.avinas.tempo.data.local.entities.ManualContentRuleResolver
 import me.avinas.tempo.data.local.entities.Track
+import me.avinas.tempo.data.local.entities.UserPreferences
 import me.avinas.tempo.data.preferences.TrackingRulesPreferences
 import me.avinas.tempo.data.preferences.TrackingRulesPreferences.ContentOverrideType
 import me.avinas.tempo.data.repository.ArtistLinkingService
@@ -55,8 +59,10 @@ import me.avinas.tempo.receiver.BatteryStateReceiver
 import me.avinas.tempo.utils.AlbumNameResolver
 import me.avinas.tempo.utils.BatteryUtils
 import me.avinas.tempo.utils.ForegroundNotificationGuard
+import me.avinas.tempo.utils.PermissionUtils
 import me.avinas.tempo.utils.TrackCandidate
 import me.avinas.tempo.utils.TrackMatcher
+import me.avinas.tempo.widget.utils.onListeningEventPersisted
 import me.avinas.tempo.worker.EnrichmentWorker
 import java.io.File
 import java.io.FileOutputStream
@@ -99,6 +105,8 @@ class MusicTrackingService : NotificationListenerService() {
         fun refreshCoordinator(): RefreshCoordinator
 
         fun analyticsDailyReporter(): AnalyticsDailyReporter
+
+        fun trackSegmentReplayDao(): me.avinas.tempo.data.local.dao.TrackSegmentReplayDao
     }
 
     companion object {
@@ -117,6 +125,23 @@ class MusicTrackingService : NotificationListenerService() {
 
         /** Sent by [BatteryStateReceiver] to trigger a re-scan of active media sessions. */
         const val ACTION_BATTERY_RECOVERED = "me.avinas.tempo.ACTION_BATTERY_RECOVERED"
+
+        @Volatile
+        private var liveInstance: java.lang.ref.WeakReference<MusicTrackingService>? = null
+
+        /**
+         * Probes the live service instance (if running in this process) to confirm its
+         * NotificationListener token is still accepted by the system and MediaSessionManager is armed.
+         */
+        fun verifyLiveConnection(): Boolean = liveInstance?.get()?.verifyLiveConnectionInternal() == true
+
+        /**
+         * Retries foreground promotion on a running instance (e.g., when the app comes to the
+         * foreground after an Android 12+ background start prevented initial promotion).
+         */
+        fun ensureForegroundIfRunning() {
+            liveInstance?.get()?.retryForegroundPromotionIfNeeded()
+        }
 
         /**
          * Self-heal the listener component on any process start.
@@ -174,26 +199,14 @@ class MusicTrackingService : NotificationListenerService() {
         // Replay detection: maximum time between plays to consider it a replay (5 minutes)
         private const val REPLAY_THRESHOLD_MS = 5 * 60 * 1000L
 
-        // Polling intervals adjusted by song duration and playback progress
-        private const val POLL_INTERVAL_SONG_START_MS = 3_000L // First 30s: poll every 3s (skip detection)
-        private const val POLL_INTERVAL_SONG_MIDDLE_MS = 8_000L // Middle: poll every 8s (battery efficient)
-        private const val POLL_INTERVAL_SONG_END_MS = 4_000L // Last 30s: poll every 4s (completion detection)
-        private const val POLL_INTERVAL_SHORT_TRACK_MS = 5_000L // Tracks <90s: always poll every 5s
-        private const val POLL_INTERVAL_UNKNOWN_DURATION_MS = 6_000L // Unknown duration: balanced polling
-
-        // Song phase thresholds
-        private const val SONG_START_PHASE_MS = 30_000L // First 30 seconds
-        private const val SONG_END_PHASE_MS = 30_000L // Last 30 seconds
-        private const val SHORT_TRACK_THRESHOLD_MS = 90_000L // Tracks under 90 seconds
-
         // Skip threshold: plays under 30% completion are considered skips
         private const val SKIP_COMPLETION_THRESHOLD = 30
 
         // Full play threshold: plays over 80% completion are considered full plays
         private const val FULL_PLAY_COMPLETION_THRESHOLD = 80
 
-        // Session auto-save interval
-        private const val SESSION_AUTOSAVE_INTERVAL_MS = 30_000L
+        // Session auto-save interval (1 minute; immediate saves happen on pause, destroy, task removal, and trim)
+        private const val SESSION_AUTOSAVE_INTERVAL_MS = 60_000L
 
         // Minimum gap between inbox writes for the same unrecognized package. Bounds the write
         // rate when an unknown app keeps producing media, without hiding the app from the user.
@@ -277,8 +290,14 @@ class MusicTrackingService : NotificationListenerService() {
 
         // Fallback 6: Try to extract from title if it contains separator
         val title =
-            metadata.getString(MediaMetadata.METADATA_KEY_TITLE)
-                ?: metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+            metadata
+                .getString(MediaMetadata.METADATA_KEY_TITLE)
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+                ?: metadata
+                    .getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
         if (title != null) {
             extractArtistFromTitle(title)?.let { return it }
         }
@@ -304,12 +323,17 @@ class MusicTrackingService : NotificationListenerService() {
         extras: android.os.Bundle,
         title: String,
     ): String {
-        // Primary: EXTRA_TEXT (most common for artist in media notifications)
+        // Primary: EXTRA_TEXT (most common for artist in media notifications; may be "Artist • Album")
         extras
             .getCharSequence(EXTRA_TEXT)
             ?.toString()
-            ?.takeIf { it.isNotBlank() && !isPlaceholderArtist(it) }
-            ?.let { return it.trim() }
+            ?.takeIf { it.isNotBlank() }
+            ?.let { rawText ->
+                val extractedArtist = TrackTitleArtistMatcher.splitArtistAndAlbumFromNotificationText(rawText).first
+                if (extractedArtist.isNotBlank() && !isPlaceholderArtist(extractedArtist)) {
+                    return extractedArtist
+                }
+            }
 
         // Fallback 1: EXTRA_SUB_TEXT (sometimes contains artist)
         extras
@@ -335,10 +359,14 @@ class MusicTrackingService : NotificationListenerService() {
             ?.toString()
             ?.takeIf { it.isNotBlank() }
             ?.let { bigText ->
-                // Try to parse "Title - Artist" or "Title\nArtist" format
+                // Try to parse "Title\nArtist" format; if line 1 is a placeholder, fall through
+                // so Fallback 4 can still extract an artist embedded in the title.
                 val lines = bigText.split("\n").map { it.trim() }.filter { it.isNotBlank() }
-                if (lines.size >= 2 && lines[0] == title) {
-                    return lines[1].takeIf { !isPlaceholderArtist(it) } ?: "Unknown Artist"
+                if (lines.size >= 2 &&
+                    lines[0].equals(title, ignoreCase = true) &&
+                    !isPlaceholderArtist(lines[1])
+                ) {
+                    return lines[1]
                 }
             }
 
@@ -363,44 +391,20 @@ class MusicTrackingService : NotificationListenerService() {
     /**
      * Try to extract artist from title string (e.g., "Song - Artist" format).
      */
-    private fun extractArtistFromTitle(title: String): String? {
-        for (pattern in TITLE_ARTIST_PATTERNS) {
-            val match = pattern.find(title)
-            if (match != null) {
-                val potentialArtist = match.groupValues[2].trim()
-                // Validate it looks like an artist name (not too long, not just numbers)
-                if (potentialArtist.length in 1..50 &&
-                    !potentialArtist.all { it.isDigit() } &&
-                    !isPlaceholderArtist(potentialArtist)
-                ) {
-                    return potentialArtist
-                }
-            }
-        }
-        return null
-    }
+    private fun extractArtistFromTitle(title: String): String? =
+        TrackTitleArtistMatcher.splitTitleAndArtist(title, ::isPlaceholderArtist)?.second
 
     /**
      * Clean title by removing embedded artist if detected.
      */
-    private fun cleanTitleIfNeeded(title: String): String {
-        for (pattern in TITLE_ARTIST_PATTERNS) {
-            val match = pattern.find(title)
-            if (match != null) {
-                val cleanTitle = match.groupValues[1].trim()
-                if (cleanTitle.isNotBlank()) {
-                    return cleanTitle
-                }
-            }
-        }
-        return title
-    }
+    private fun cleanTitleIfNeeded(title: String): String =
+        TrackTitleArtistMatcher.splitTitleAndArtist(title, ::isPlaceholderArtist)?.first ?: title
 
     /**
      * Check if artist string is a placeholder/unknown value.
      */
     private fun isPlaceholderArtist(artist: String): Boolean {
-        val lower = artist.lowercase()
+        val lower = artist.trim().lowercase()
         return lower in PLACEHOLDER_ARTISTS ||
             lower.startsWith("track ") || lower.matches(NUMERIC_ONLY_PATTERN)
     }
@@ -501,64 +505,13 @@ class MusicTrackingService : NotificationListenerService() {
         artist: String,
         album: String?,
         packageName: String,
-    ): Boolean {
-        val lowerTitle = title.lowercase()
-        val lowerArtist = artist.lowercase()
-
-        // Common ad title patterns
-        val adTitlePatterns =
-            listOf(
-                "advertisement",
-                "sponsored",
-                "ad break",
-                "premium",
-                "upgrade",
-                "subscribe",
-                "commercial",
-                "promo",
-                "promotion",
-            )
-
-        // Check title for ad keywords
-        if (adTitlePatterns.any { lowerTitle.contains(it) }) {
-            return true
-        }
-
-        // Spotify-specific ad detection
-        if (packageName == "com.spotify.music") {
-            if (lowerArtist == "spotify" || lowerArtist.contains("spotify")) {
-                return true
-            }
-            if (album?.lowercase()?.contains("spotify") == true) {
-                return true
-            }
-        }
-
-        // YouTube Music ad detection - YTM ads often have generic titles
-        if (packageName == "com.google.android.apps.youtube.music") {
-            if (lowerArtist == "youtube" || lowerArtist.contains("youtube music")) {
-                return true
-            }
-        }
-
-        // Artist name matches common ad sources
-        val adArtists =
-            listOf(
-                "advertisement",
-                "ad",
-                "spotify",
-                "youtube",
-                "google",
-                "amazon",
-                "apple",
-                "commercial",
-            )
-        if (adArtists.any { lowerArtist == it || lowerArtist.startsWith("$it ") }) {
-            return true
-        }
-
-        return false
-    }
+    ): Boolean =
+        MediaAdDetector.isLikelyAdvertisement(
+            title = title,
+            artist = artist,
+            album = album,
+            packageName = packageName,
+        )
 
     // Dependencies - initialized in onCreate via Hilt EntryPoint
     private lateinit var trackRepository: TrackRepository
@@ -573,6 +526,7 @@ class MusicTrackingService : NotificationListenerService() {
     private lateinit var detectedAppDao: me.avinas.tempo.data.local.dao.DetectedAppDao
     private lateinit var refreshCoordinator: RefreshCoordinator
     private lateinit var analyticsDailyReporter: AnalyticsDailyReporter
+    private lateinit var trackSegmentReplayDao: me.avinas.tempo.data.local.dao.TrackSegmentReplayDao
     private lateinit var trackingRules: TrackingRulesPreferences
 
     /** Set during component init, read by [recoverPersistedSessions] later in onCreate. */
@@ -631,6 +585,7 @@ class MusicTrackingService : NotificationListenerService() {
 
     @Volatile
     private var isAppPreferenceCacheInitialized: Boolean = false
+    @Volatile
     private var lastAppPreferenceFetch: Long = 0
     private val APP_PREFERENCE_CACHE_TTL_MS = 30_000L // Refresh every 30 seconds
 
@@ -647,12 +602,7 @@ class MusicTrackingService : NotificationListenerService() {
         val now = System.currentTimeMillis()
         if (now - lastPreferencesFetch > PREFERENCES_CACHE_TTL_MS) {
             try {
-                val prefs = userPreferencesDao.getSync()
-                cachedFilterPodcasts = prefs?.filterPodcasts ?: true
-                cachedFilterAudiobooks = prefs?.filterAudiobooks ?: true
-                cachedSpotifyApiOnlyMode = prefs?.spotifyApiOnlyMode ?: false
-                cachedMergeAlternateVersions = prefs?.mergeAlternateVersions ?: true
-                lastPreferencesFetch = now
+                userPreferencesDao.getSync()?.let { applyUserPreferences(it) }
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to refresh preferences in shouldFilterContent, using cached", e)
             }
@@ -735,10 +685,43 @@ class MusicTrackingService : NotificationListenerService() {
     // Use this for operations that need to read, decide, and write atomically
     private val sessionOperationLock = Any()
 
+    // Serializes track lookup/insertion so simultaneous notification and MediaSession callbacks
+    // for the same new song resolve to a single Track row instead of inserting duplicates.
+    private val trackResolutionMutex = Mutex()
+
     // Track listener connection state to prevent duplicate processing
     @Volatile
     private var isListenerConnected = false
     private val connectionLock = Any()
+
+    @Volatile
+    private var isForegroundPromoted = false
+
+    @Volatile
+    private var lastTokenRevocationRebindAt = 0L
+
+    // Cached system services and static notification PendingIntent to avoid repeated lookups on hot paths
+    private val audioManager by lazy {
+        getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+    }
+    private val notificationManager by lazy {
+        getSystemService(NotificationManager::class.java)
+    }
+    private val powerManager by lazy {
+        getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+    }
+    private val mainActivityPendingIntent: PendingIntent by lazy {
+        PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private val mainHandler by lazy {
+        android.os.Handler(android.os.Looper.getMainLooper())
+    }
 
     // Session auto-save job
     private var autoSaveJob: Job? = null
@@ -772,6 +755,7 @@ class MusicTrackingService : NotificationListenerService() {
 
     @Volatile
     private var cachedSpotifyApiOnlyMode: Boolean = false
+    @Volatile
     private var lastPreferencesFetch: Long = 0
     private val PREFERENCES_CACHE_TTL_MS = 60_000L // Refresh every 60 seconds
 
@@ -823,9 +807,9 @@ class MusicTrackingService : NotificationListenerService() {
     data class PlaybackSession(
         val packageName: String,
         var title: String,
-        var artist: String,
+        @Volatile var artist: String,
         var album: String?,
-        var trackId: Long? = null,
+        @Volatile var trackId: Long? = null,
         var startTimestamp: Long = System.currentTimeMillis(),
         // POSITION-BASED TRACKING: accumulated actual playback time from MediaSession positions
         var accumulatedPositionMs: Long = 0,
@@ -833,8 +817,8 @@ class MusicTrackingService : NotificationListenerService() {
         var lastRecordedPosition: Long = 0,
         // Timestamp when we last recorded position (to detect stale data)
         var lastPositionUpdateTime: Long = System.currentTimeMillis(),
-        var isPlaying: Boolean = false,
-        var estimatedDurationMs: Long? = null,
+        @Volatile var isPlaying: Boolean = false,
+        @Volatile var estimatedDurationMs: Long? = null,
         // Enhanced tracking fields
         var pauseCount: Int = 0,
         var lastPauseTimestamp: Long? = null,
@@ -849,8 +833,7 @@ class MusicTrackingService : NotificationListenerService() {
         val sessionId: String =
             java.util.UUID
                 .randomUUID()
-                .toString()
-                .take(8),
+                .toString(),
         var playbackStartPosition: Long = 0, // Position when this session started
         var lastKnownPosition: Long = 0, // Last known playback position from MediaSession
         // Delayed metadata retry tracking
@@ -862,6 +845,15 @@ class MusicTrackingService : NotificationListenerService() {
         // FIX: Flag to track if we've received the first valid position update
         // This prevents the initial position from being counted as played time
         var hasReceivedInitialPosition: Boolean = false,
+        // Notification key that created/updated this session (prevents unrelated promo dismissals from ending it)
+        @Volatile var notificationKey: String? = null,
+        // Wall-clock fallback for notification-only players that never report MediaSession positions
+        var wallClockAccumulatedMs: Long = 0L,
+        var wallClockLastResumeAt: Long? = if (isPlaying) startTimestamp else null,
+        // Set when polling detects a wrap-around loop to start so MediaSession replay split fires reliably
+        @Volatile var pendingReplayDetected: Boolean = false,
+        // True once initial async track resolution has completed (prevents shutdown flush from sleeping needlessly)
+        @Volatile var trackResolutionAttempted: Boolean = false,
     ) {
         /**
          * Ensures a session produces at most one listening event.
@@ -871,78 +863,116 @@ class MusicTrackingService : NotificationListenerService() {
             java.util.concurrent.atomic
                 .AtomicBoolean(false)
 
-        /** Position progress rather than wall-clock time. */
-        fun calculateCurrentPlayDuration(): Long {
-            // Use accumulated position-based duration.
-            // This represents actual audio playback time, not wall-clock time.
-            // No fixed cap: long-form content allowed by the user's tracking rules
-            // (ALWAYS_MUSIC, no-limit apps) must count in full. Runaway values are
-            // guarded by MAX_REASONABLE_DELTA_MS in updatePosition() and the
-            // 3x-estimated-duration checks in validatePlayDuration()/insert paths.
-            return accumulatedPositionMs
+        internal val segmentReplayTracker = SegmentReplayTracker()
+
+        init {
+            if (hasReceivedInitialPosition && lastRecordedPosition >= 0L) {
+                segmentReplayTracker.initializeBaseline(lastRecordedPosition)
+            }
+        }
+
+        @Synchronized
+        fun getReplayedSegments(): List<ReplayedSegment> = segmentReplayTracker.getReplayedSegments()
+
+        @Synchronized
+        fun hasSegmentReplays(): Boolean = segmentReplayTracker.hasSegmentReplays()
+
+        /** Position progress when MediaSession reports positions, or bounded wall-clock fallback otherwise. */
+        @Synchronized
+        fun calculateCurrentPlayDuration(now: Long = System.currentTimeMillis()): Long {
+            if (hasReceivedInitialPosition || accumulatedPositionMs > 0L) {
+                return accumulatedPositionMs
+            }
+            val activeWallMs =
+                if (isPlaying) {
+                    wallClockLastResumeAt?.let { (now - it).coerceAtLeast(0L) } ?: 0L
+                } else {
+                    0L
+                }
+            val totalWallMs = (wallClockAccumulatedMs + activeWallMs).coerceAtLeast(0L)
+            val maxAllowed = estimatedDurationMs?.takeIf { it > 0L }?.times(3)
+            return if (maxAllowed != null) totalWallMs.coerceAtMost(maxAllowed) else totalWallMs
         }
 
         /** Applies a MediaSession position update; `newPosition` is in ms. */
+        @Synchronized
         fun updatePosition(
             newPosition: Long,
             isCurrentlyPlaying: Boolean,
+            now: Long = System.currentTimeMillis(),
+            playbackSpeed: Float = 1.0f,
         ) {
-            val now = System.currentTimeMillis()
-            positionUpdatesCount++
+            val wasPlaying = isPlaying
 
-            // Validate position is reasonable
-            // -1 is commonly sent during pause/stop - ignore silently (no warning needed)
-            if (newPosition < 0) {
+            // -1 (PLAYBACK_POSITION_UNKNOWN) is commonly sent during pause/stop or by streams;
+            // still sync play/pause state so wall-clock fallback tracks pauses accurately.
+            if (newPosition < 0L) {
+                if (isCurrentlyPlaying && !wasPlaying) {
+                    resume(now)
+                } else if (!isCurrentlyPlaying && wasPlaying) {
+                    pause(now)
+                }
                 return
             }
 
-            // On the first position update, establish the baseline without accumulating:
-            // starting a song at 1:30 must not count that 1:30 as played time.
+            positionUpdatesCount++
+
+            // On the first position update, establish the baseline without counting a mid-track
+            // start offset as played time, while preserving bounded wall-clock progress if the
+            // session was already playing before MediaSession attached.
             if (!hasReceivedInitialPosition) {
+                if (wasPlaying) {
+                    val activeWallMs = wallClockLastResumeAt?.let { (now - it).coerceAtLeast(0L) } ?: 0L
+                    val priorWallMs = (wallClockAccumulatedMs + activeWallMs).coerceAtLeast(0L)
+                    val carryOverMs = minOf(priorWallMs, newPosition)
+                    if (carryOverMs > 0L) {
+                        accumulatedPositionMs += carryOverMs
+                    }
+                }
+                wallClockAccumulatedMs = 0L
+                wallClockLastResumeAt = if (isCurrentlyPlaying) now else null
                 lastRecordedPosition = newPosition
                 lastKnownPosition = newPosition
                 lastPositionUpdateTime = now
-                isPlaying = isCurrentlyPlaying
                 hasReceivedInitialPosition = true
+                segmentReplayTracker.initializeBaseline(newPosition)
+
+                if (isCurrentlyPlaying && !wasPlaying) {
+                    resume(now)
+                } else if (!isCurrentlyPlaying && wasPlaying) {
+                    pause(now)
+                }
                 Log.d("PlaybackSession", "Established initial position baseline: ${newPosition}ms for '$title'")
                 return
             }
 
-            // Check if position exceeds estimated duration by too much (likely error)
-            estimatedDurationMs?.let { estimated ->
-                if (newPosition > estimated * 1.5) {
-                    Log.w("PlaybackSession", "Position $newPosition exceeds duration $estimated by 50%, capping")
-                    // Continue but cap the accumulation
+            val previousRecordedPosition = lastRecordedPosition
+            val effectiveSpeed =
+                if (playbackSpeed.isFinite() && playbackSpeed > 0f) {
+                    playbackSpeed.coerceIn(0.25f, 4.0f)
+                } else {
+                    1.0f
                 }
-            }
 
-            if (isCurrentlyPlaying && newPosition > lastRecordedPosition) {
-                // Position advanced - accumulate the delta
-                val delta = newPosition - lastRecordedPosition
+            // Accumulate whenever the session WAS playing before this update, so a final
+            // update transitioning PLAYING -> PAUSED/STOPPED captures the last 3-8 seconds.
+            if (wasPlaying && newPosition > previousRecordedPosition) {
+                val delta = newPosition - previousRecordedPosition
 
-                // Enhanced sanity check for seek detection
-                val timeElapsed = now - lastPositionUpdateTime
-                val maxReasonableDelta = timeElapsed + 2000 // 2 second buffer
+                val timeElapsed = (now - lastPositionUpdateTime).coerceAtLeast(0L)
+                val maxReasonableDelta = (timeElapsed * maxOf(1.0f, effectiveSpeed)).toLong() + 2000L
 
-                // Detect different types of position changes
                 if (delta <= maxReasonableDelta) {
-                    // Normal playback progression - but cap individual deltas as sanity check
                     val safeDelta = delta.coerceAtMost(MAX_REASONABLE_DELTA_MS)
                     if (delta > MAX_REASONABLE_DELTA_MS) {
                         Log.w("PlaybackSession", "ANOMALY: Large delta ${delta}ms capped to ${safeDelta}ms for '$title'")
                     }
                     accumulatedPositionMs += safeDelta
+                    segmentReplayTracker.recordForwardPlayback(previousRecordedPosition, newPosition)
 
-                    // Cap total accumulation to prevent runaway values. Use the same
-                    // 3x bound as the save-time sanity cap (insertListeningEvent) so the
-                    // two limits agree. The old 1.5x cap truncated looped playback early:
-                    // a track that loops without triggering replay-splitting was saved at
-                    // 1.5x instead of its true (up to 3x) play time, under-counting
-                    // heavily-repeated listens. 3x still bounds runaway accumulation but
-                    // matches what the save path would permit anyway.
                     estimatedDurationMs?.let { estimated ->
                         val maxAccumulation = estimated * 3
-                        if (accumulatedPositionMs > maxAccumulation && estimated > 60_000) { // Only for >1min tracks
+                        if (accumulatedPositionMs > maxAccumulation && estimated > 60_000) {
                             Log.w(
                                 "PlaybackSession",
                                 "ANOMALY: Capping accumulated ${accumulatedPositionMs}ms to $maxAccumulation (3x duration) for '$title'",
@@ -951,58 +981,68 @@ class MusicTrackingService : NotificationListenerService() {
                         }
                     }
                 } else if (delta < MAX_POSITION_JUMP_MS) {
-                    // Small seek forward (still count as seek, not playback)
                     seekCount++
                     lastSeekTimestamp = now
+                    segmentReplayTracker.recordForwardSeek(newPosition)
                     Log.d("PlaybackSession", "Forward seek detected: +${delta}ms for '$title'")
-                    // Don't accumulate seek distance
                 } else {
-                    // Large position jump - likely app error or major seek
+                    segmentReplayTracker.recordForwardSeek(newPosition)
                     Log.w(
                         "PlaybackSession",
-                        "ANOMALY: Large position jump: $lastRecordedPosition -> $newPosition (delta: ${delta}ms, time: ${timeElapsed}ms)",
+                        "ANOMALY: Large position jump: $previousRecordedPosition -> $newPosition (delta: ${delta}ms, time: ${timeElapsed}ms)",
                     )
-                    // Don't accumulate to avoid inflating play time
                 }
-            } else if (newPosition < lastRecordedPosition) {
-                // Position went backward - either seek backward or restart
-                val delta = lastRecordedPosition - newPosition
+            } else if (newPosition < previousRecordedPosition) {
+                val isFullReplay =
+                    wasPlaying &&
+                        segmentReplayTracker.isFullSongReplay(
+                            previousPosMs = previousRecordedPosition,
+                            newPosMs = newPosition,
+                            accumulatedPlayMs = accumulatedPositionMs,
+                            estimatedDurationMs = estimatedDurationMs,
+                        )
 
-                if (newPosition < 5000) {
-                    // Reset to beginning - track restarted or looped
-                    // Use verbose logging since multiple restarts in quick succession are common
-                    Log.v("PlaybackSession", "Track restarted/looped for '$title'")
-
-                    // CRITICAL FIX: Do NOT reset accumulatedPositionMs here.
-                    // If the track finished and restarted, we want to KEEP the accumulated time
-                    // so that when the session eventually ends (track change), we save the FULL duration.
-                    // For example, if a 3min song plays twice on loop, we should record 6mins.
-
-                    // We simply act as if nothing happened to the accumulation.
-                    // The lastRecordedPosition update below handles the new baseline.
-                } else if (delta > 100) {
-                    // Seek backward - only count/log if delta > 100ms (ignore jitter)
-                    seekCount++
-                    lastSeekTimestamp = now
-                    Log.d("PlaybackSession", "Backward seek detected: -${delta}ms for '$title'")
+                if (isFullReplay) {
+                    Log.v("PlaybackSession", "Full song replay detected for '$title' ($previousRecordedPosition -> $newPosition)")
+                    pendingReplayDetected = true
+                } else {
+                    segmentReplayTracker.recordBackwardMove(previousRecordedPosition, newPosition)
+                    val delta = previousRecordedPosition - newPosition
+                    if (delta > 100L) {
+                        seekCount++
+                        lastSeekTimestamp = now
+                        Log.d("PlaybackSession", "Backward seek detected: -${delta}ms for '$title'")
+                    }
                 }
-                // Tiny backward movements (< 100ms) are position jitter, ignore silently
             }
 
             lastRecordedPosition = newPosition
             lastKnownPosition = newPosition
-            lastPositionUpdateTime = now
-            isPlaying = isCurrentlyPlaying
+            if (newPosition != previousRecordedPosition || wasPlaying != isCurrentlyPlaying) {
+                lastPositionUpdateTime = now
+            }
+
+            if (isCurrentlyPlaying && !wasPlaying) {
+                resume(now)
+            } else if (!isCurrentlyPlaying && wasPlaying) {
+                pause(now)
+            }
         }
 
         /**
          * Pause playback and track pause count.
          */
-        fun pause() {
+        @Synchronized
+        fun pause(now: Long = System.currentTimeMillis()) {
             if (isPlaying) {
+                if (!hasReceivedInitialPosition) {
+                    val activeWallMs = wallClockLastResumeAt?.let { (now - it).coerceAtLeast(0L) } ?: 0L
+                    wallClockAccumulatedMs += activeWallMs
+                    wallClockLastResumeAt = null
+                }
                 isPlaying = false
                 pauseCount++
-                lastPauseTimestamp = System.currentTimeMillis()
+                lastPauseTimestamp = now
                 Log.d("PlaybackSession", "Paused '$title' (pause #$pauseCount)")
             }
         }
@@ -1010,27 +1050,28 @@ class MusicTrackingService : NotificationListenerService() {
         /**
          * Resume playback - just update state, position tracking handles the rest.
          */
-        fun resume() {
+        @Synchronized
+        fun resume(now: Long = System.currentTimeMillis()) {
             if (!isPlaying) {
-                val now = System.currentTimeMillis()
-
-                // Calculate pause duration
                 lastPauseTimestamp?.let { pauseStart ->
-                    val pauseDuration = now - pauseStart
+                    val pauseDuration = (now - pauseStart).coerceAtLeast(0L)
                     totalPauseDurationMs += pauseDuration
                     Log.d("PlaybackSession", "Resumed '$title' after ${pauseDuration}ms pause (total pause: ${totalPauseDurationMs}ms)")
                 }
 
                 isPlaying = true
-                // Reset position update time so we don't accumulate the pause gap
                 lastPositionUpdateTime = now
                 lastPauseTimestamp = null
+                if (!hasReceivedInitialPosition) {
+                    wallClockLastResumeAt = now
+                }
             }
         }
 
         /**
          * Check if this was a quick skip (< 30 seconds or < 30% completion).
          */
+        @Synchronized
         fun wasSkipped(): Boolean {
             val duration = calculateCurrentPlayDuration()
             // Skip if less than 30 seconds played
@@ -1047,6 +1088,7 @@ class MusicTrackingService : NotificationListenerService() {
         /**
          * Calculate completion percentage with fallback estimation.
          */
+        @Synchronized
         fun calculateCompletionPercent(): Int {
             val duration = calculateCurrentPlayDuration()
 
@@ -1084,6 +1126,7 @@ class MusicTrackingService : NotificationListenerService() {
          * Validate that play duration is reasonable.
          * Returns true if valid, false if suspicious.
          */
+        @Synchronized
         fun validatePlayDuration(): Boolean {
             val duration = calculateCurrentPlayDuration()
 
@@ -1123,6 +1166,7 @@ class MusicTrackingService : NotificationListenerService() {
          * Detect and report anomalies in the session data.
          * Returns a list of anomaly descriptions.
          */
+        @Synchronized
         fun detectAnomalies(): List<String> {
             val anomalies = mutableListOf<String>()
 
@@ -1164,10 +1208,16 @@ class MusicTrackingService : NotificationListenerService() {
 
     /** Receiver unregistered on service teardown. */
     private var batteryStateReceiver: BatteryStateReceiver? = null
+    private val batteryReceiverLock = Any()
+
+    @Volatile
+    private var isServiceDestroyed = false
 
     override fun onCreate() {
         super.onCreate()
+        isServiceDestroyed = false
         Log.i(TAG, "MusicTrackingService created")
+        liveInstance = java.lang.ref.WeakReference(this)
         serviceStartTime.set(System.currentTimeMillis())
         TrackingServiceHeartbeat.markServiceCreated(this)
         startHeartbeat()
@@ -1200,30 +1250,51 @@ class MusicTrackingService : NotificationListenerService() {
 
         initializeMediaSessionManager()
 
-        // Register dynamically so the receiver only fires while this service runs, and arm it
-        // after registering: ACTION_BATTERY_CHANGED is sticky, so Android delivers it immediately
-        // with the current level, which must not read as a recovery.
-        val receiver = BatteryStateReceiver()
-        val filter =
-            IntentFilter().apply {
-                addAction(Intent.ACTION_BATTERY_OKAY)
-                addAction(Intent.ACTION_BATTERY_CHANGED)
-            }
-        // RECEIVER_NOT_EXPORTED is required on Android 14+ (API 34+) for dynamic receivers
-        // that aren't exported; without it registerReceiver throws SecurityException, which
-        // crashes onCreate before startForeground can run → BadForegroundServiceNotificationException.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            registerReceiver(receiver, filter)
-        }
-        batteryStateReceiver = receiver
-        // Signal receiver that the startup-sticky delivery has passed
-        receiver.markReady()
-        Log.d(TAG, "BatteryStateReceiver registered")
+        updateBatteryReceiverRegistration(cachedPauseOnLowBattery)
 
         // Initial check for service lifecycle
         updateServiceLifecycle()
+    }
+
+    private fun updateBatteryReceiverRegistration(shouldRegister: Boolean) {
+        synchronized(batteryReceiverLock) {
+            if (shouldRegister && !isServiceDestroyed) {
+                if (batteryStateReceiver != null) return
+                val receiver = BatteryStateReceiver(
+                    onBatteryRecovered = { handleBatteryRecovered() },
+                    onBatteryCritical = { handleBatteryCritical() },
+                )
+                // Subscribe ONLY to battery transition events (low/okay/power connected/disconnected)
+                // instead of sticky ACTION_BATTERY_CHANGED, eliminating hundreds of unnecessary wakeups/day.
+                val filter =
+                    IntentFilter().apply {
+                        addAction(Intent.ACTION_BATTERY_LOW)
+                        addAction(Intent.ACTION_BATTERY_OKAY)
+                        addAction(Intent.ACTION_POWER_CONNECTED)
+                        addAction(Intent.ACTION_POWER_DISCONNECTED)
+                    }
+                // RECEIVER_NOT_EXPORTED is required on Android 14+ (API 34+) for dynamic receivers
+                // that aren't exported; without it registerReceiver throws SecurityException, which
+                // crashes onCreate before startForeground can run → BadForegroundServiceNotificationException.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                } else {
+                    registerReceiver(receiver, filter)
+                }
+                batteryStateReceiver = receiver
+                Log.d(TAG, "BatteryStateReceiver registered (transition-only)")
+            } else {
+                batteryStateReceiver?.let {
+                    try {
+                        unregisterReceiver(it)
+                        Log.d(TAG, "BatteryStateReceiver unregistered")
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Error unregistering BatteryStateReceiver", e)
+                    }
+                    batteryStateReceiver = null
+                }
+            }
+        }
     }
 
     private fun initializeDependencies() {
@@ -1245,57 +1316,34 @@ class MusicTrackingService : NotificationListenerService() {
             detectedAppDao = entryPoint.detectedAppDao()
             refreshCoordinator = entryPoint.refreshCoordinator()
             analyticsDailyReporter = entryPoint.analyticsDailyReporter()
+            trackSegmentReplayDao = entryPoint.trackSegmentReplayDao()
 
-            // Manual overrides participate in synchronous MediaSession decisions, so load the
-            // small Room table once before any session scan. A Flow keeps it fresh afterwards.
-            cachedManualContentMarks =
+            // Preload small rule/preference tables once with a strict timeout so a slow cold-boot
+            // DB migration can never push onCreate past the Android ANR window.
+            try {
                 runBlocking(Dispatchers.IO) {
-                    try {
-                        manualContentMarkDao.getAllSync()
-                    } catch (_: Exception) {
-                        emptyList()
+                    withTimeoutOrNull(1_500L) {
+                        cachedManualContentMarks =
+                            try {
+                                manualContentMarkDao.getAllSync()
+                            } catch (_: Exception) {
+                                emptyList()
+                            }
+                        val initialApps = appPreferenceDao.getAllApps().first()
+                        applyAppPreferenceCache(initialApps)
                     }
                 }
-
-            // Preload app preferences synchronously before the first MediaSession/notification
-            // scan. Without this, a statically-known app that the user explicitly disabled
-            // could be treated as enabled for a brief startup window.
-            try {
-                val initialApps = runBlocking(Dispatchers.IO) { appPreferenceDao.getAllApps().first() }
-                applyAppPreferenceCache(initialApps)
             } catch (e: Exception) {
-                Log.w(TAG, "Failed to preload app preferences; falling back to startup defaults", e)
+                Log.w(TAG, "Failed to preload startup caches; live Flows will populate", e)
             }
 
-            // Load initial preferences for caching
+            // Load initial user preferences for caching (app preferences are kept live by watchAppPreferences)
             serviceScope.launch {
                 try {
-                    val prefs =
-                        userPreferencesDao.getSync() ?: me.avinas.tempo.data.local.entities
-                            .UserPreferences()
-                    cachedMergeAlternateVersions = prefs.mergeAlternateVersions
-                    lastPreferencesFetch = System.currentTimeMillis()
+                    val prefs = userPreferencesDao.getSync() ?: UserPreferences()
+                    applyUserPreferences(prefs)
                     Log.d(TAG, "Loaded user preferences: mergeAlternateVersions=$cachedMergeAlternateVersions")
 
-                    // Load app preferences cache
-                    refreshAppPreferenceCache()
-
-                    // Load all known packages for checking disabled vs unknown apps
-                    cachedAllKnownPackages =
-                        appPreferenceDao
-                            .getAllApps()
-                            .first()
-                            .map { it.packageName }
-                            .toSet()
-                    isAppPreferenceCacheInitialized = true
-                    Log.i(
-                        TAG,
-                        "App preference cache initialized with ${cachedEnabledApps.size} enabled, ${cachedBlockedApps.size} blocked, ${cachedAllKnownPackages.size} total known",
-                    )
-
-                    // Fix for tracking bug: now that cache is ready, scan active MediaSessions.
-                    // This resolves the race condition where initializeMediaSessionManager()
-                    // runs before the cache loads, causing all apps to be initially skipped.
                     withContext(Dispatchers.Main) {
                         rescanActiveMediaSessions()
                     }
@@ -1306,8 +1354,8 @@ class MusicTrackingService : NotificationListenerService() {
 
             Log.d(TAG, "Dependencies initialized successfully")
 
-            // Start watching the battery pause preference so the cached flag stays live
-            watchBatteryPreference()
+            // Start watching user preferences so all cached flags stay live
+            watchUserPreferences()
             // Live tracking-rule sources: app enable/block rows and manual content exceptions.
             watchAppPreferences()
             watchManualContentMarks()
@@ -1315,7 +1363,7 @@ class MusicTrackingService : NotificationListenerService() {
             Log.e(TAG, "Failed to initialize dependencies", e)
             throw e
         }
-        // watchBatteryPreference is intentionally called INSIDE the try block above,
+        // watchUserPreferences is intentionally called INSIDE the try block above,
         // but is safe because it only launches a coroutine (no throws).
     }
 
@@ -1330,7 +1378,13 @@ class MusicTrackingService : NotificationListenerService() {
                     // the timer that already exists so the sweep costs no extra wakeups; it is a
                     // no-op loop over an empty map the rest of the time.
                     if (playbackStates.isNotEmpty()) reapStrandedSessions()
-                    delay(TrackingServiceHeartbeat.HEARTBEAT_INTERVAL_MS)
+                    val interval =
+                        if (playbackStates.isNotEmpty()) {
+                            TrackingServiceHeartbeat.HEARTBEAT_INTERVAL_MS
+                        } else {
+                            TrackingServiceHeartbeat.IDLE_HEARTBEAT_INTERVAL_MS
+                        }
+                    delay(interval)
                 }
             }
     }
@@ -1655,9 +1709,17 @@ class MusicTrackingService : NotificationListenerService() {
                 null
             }
 
+        val persistCallback: (Long) -> Unit = { ts ->
+            (statsRepository as? RoomStatsRepository)?.onNewListeningEvent(ts)
+            refreshCoordinator.notifyNewTrackRecorded()
+            // Fires once the event is in the database (not when it is queued), so the
+            // widget's query sees it.
+            onListeningEventPersisted(applicationContext)
+        }
+
         try {
             // Initialize tracking manager for batched event saving
-            trackingManager = MusicTrackingManager(listeningRepository, serviceScope, offlineStore)
+            trackingManager = MusicTrackingManager(listeningRepository, serviceScope, offlineStore, persistCallback)
 
             // Initialize session persistence for recovery.
             // Capture the unclean-shutdown flag BEFORE marking the service active:
@@ -1675,7 +1737,7 @@ class MusicTrackingService : NotificationListenerService() {
         } catch (e: Exception) {
             Log.e(TAG, "Failed to initialize tracking components", e)
             // Create fallback instances
-            trackingManager = MusicTrackingManager(listeningRepository, serviceScope, offlineStore)
+            trackingManager = MusicTrackingManager(listeningRepository, serviceScope, offlineStore, persistCallback)
             sessionPersistence = SessionPersistence(applicationContext)
             durationEstimator = SmartDurationEstimator()
         }
@@ -1686,6 +1748,11 @@ class MusicTrackingService : NotificationListenerService() {
             try {
                 if (needsSessionRecovery) {
                     Log.i(TAG, "Detected unclean shutdown, attempting session recovery")
+                    try {
+                        userPreferencesDao.getSync()?.let { applyUserPreferences(it) }
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to refresh preferences before session recovery", e)
+                    }
                     val recoveredSessions = sessionPersistence.loadSessions()
 
                     if (recoveredSessions.isNotEmpty()) {
@@ -1693,13 +1760,16 @@ class MusicTrackingService : NotificationListenerService() {
 
                         // Process recovered sessions - they were interrupted
                         for (state in recoveredSessions) {
-                            // Dedup guard: if an event with this sessionId already
-                            // reached the database (session ended normally but the
-                            // persisted copy was stale when we were killed), do NOT
-                            // re-queue it — that would double-count the play.
+                            // Dedup guard: if an event with this sessionId and start timestamp already
+                            // reached the database, do NOT re-queue it — that would double-count the play.
                             val alreadySaved =
                                 try {
-                                    listeningRepository.getEventsBySessionId(state.sessionId).isNotEmpty()
+                                    listeningRepository
+                                        .getEventsBySessionId(state.sessionId)
+                                        .any {
+                                            (state.trackId == null || it.track_id == state.trackId) &&
+                                                it.timestamp == state.startTimestamp
+                                        }
                                 } catch (e: Exception) {
                                     false
                                 }
@@ -1792,6 +1862,9 @@ class MusicTrackingService : NotificationListenerService() {
 
                             if (finalPlayTime < minimumPlayDurationMs()) continue
 
+                            val resolvedEndTimestamp =
+                                maxOf(state.lastResumeTimestamp, state.startTimestamp + finalPlayTime)
+
                             // Create a listening event for the recovered session
                             val event =
                                 ListeningEvent(
@@ -1801,16 +1874,16 @@ class MusicTrackingService : NotificationListenerService() {
                                     completionPercentage =
                                         durationEstimator.calculateCompletionPercent(
                                             finalPlayTime,
-                                            state.estimatedDurationMs,
+                                            reliableDuration,
                                             false,
                                         ),
                                     source = state.packageName,
                                     wasSkipped = false,
                                     isReplay = false,
-                                    estimatedDurationMs = state.estimatedDurationMs,
+                                    estimatedDurationMs = reliableDuration,
                                     pauseCount = state.pauseCount,
                                     sessionId = state.sessionId,
-                                    endTimestamp = System.currentTimeMillis(),
+                                    endTimestamp = resolvedEndTimestamp,
                                     wasInterrupted = true, // Mark as recovered/interrupted session
                                 )
 
@@ -1901,42 +1974,20 @@ class MusicTrackingService : NotificationListenerService() {
      * matters most (skip/completion detection).
      */
     private fun calculateSmartPollingInterval(): Long {
-        val activeSession =
-            playbackStates.values.firstOrNull { it.isPlaying && it.isLikelyMusic }
-                ?: return POLL_INTERVAL_UNKNOWN_DURATION_MS
-
-        val estimatedDuration = activeSession.estimatedDurationMs
-        val currentPosition = activeSession.lastRecordedPosition
-
-        // Case 1: Unknown duration - use balanced polling
-        if (estimatedDuration == null || estimatedDuration <= 0) {
-            return POLL_INTERVAL_UNKNOWN_DURATION_MS
-        }
-
-        // Case 2: Short track - needs consistent accuracy throughout
-        if (estimatedDuration < SHORT_TRACK_THRESHOLD_MS) {
-            return POLL_INTERVAL_SHORT_TRACK_MS
-        }
-
-        // Case 3: Determine song phase for longer tracks
-        val remainingTime = estimatedDuration - currentPosition
-
-        return when {
-            // Start phase: first 30 seconds - critical for skip detection
-            currentPosition < SONG_START_PHASE_MS -> POLL_INTERVAL_SONG_START_MS
-
-            // End phase: last 30 seconds - critical for completion detection
-            remainingTime > 0 && remainingTime < SONG_END_PHASE_MS -> POLL_INTERVAL_SONG_END_MS
-
-            // Middle phase: battery efficient polling
-            else -> POLL_INTERVAL_SONG_MIDDLE_MS
-        }
+        val activeSession = playbackStates.values.firstOrNull { it.isPlaying && it.isLikelyMusic }
+        val isScreenInteractive = runCatching { powerManager.isInteractive }.getOrDefault(true)
+        return PollingIntervalPolicy.computeIntervalMs(
+            estimatedDurationMs = activeSession?.estimatedDurationMs,
+            currentPositionMs = activeSession?.lastRecordedPosition ?: 0L,
+            isScreenInteractive = isScreenInteractive,
+        )
     }
 
     private fun updateServiceLifecycle() {
         val hasActive = hasActivePlayback()
 
         if (hasActive) {
+            retryForegroundPromotionIfNeeded()
             startPositionPolling()
             startSessionAutoSave()
         } else {
@@ -1953,19 +2004,7 @@ class MusicTrackingService : NotificationListenerService() {
                 autoSaveJob = null
             }
 
-            // FIX: Check if we still have a valid (paused) session
-            // Only retain it when the policy still allows the source app. The "keep showing the
-            // paused session" behaviour exists so pausing music does not blank the notification;
-            // it must not be a route for an app Tempo refuses to track to stay on screen.
-            val currentSession = playbackStates.values.firstOrNull { decideTracking(it.packageName).shouldTrack }
-            if (currentSession != null) {
-                // We have a session (likely paused), keep showing it
-                // This resolves the user complaint "it stopped tracking on pause"
-                updateTrackingNotification(currentSession.title, currentSession.artist)
-            } else {
-                // No sessions at all -> Idle
-                updateTrackingNotification(null, null)
-            }
+            refreshTrackingNotification()
         }
 
         // A session can outlive its source: the app is killed, its notification disappears, and
@@ -2073,8 +2112,8 @@ class MusicTrackingService : NotificationListenerService() {
         }
 
         if (reaped) {
-            val next = playbackStates.values.firstOrNull { decideTracking(it.packageName).shouldTrack }
-            updateTrackingNotification(next?.title, next?.artist)
+            refreshTrackingNotification()
+            updateServiceLifecycle()
         }
         return reaped
     }
@@ -2104,6 +2143,7 @@ class MusicTrackingService : NotificationListenerService() {
                 activeNotifications
             } catch (e: SecurityException) {
                 Log.w(TAG, "Notification listener token rejected; posted notifications unknown", e)
+                handleRevokedListenerToken("posted_notifications")
                 null
             }
         return posted?.mapTo(mutableSetOf()) { it.packageName }
@@ -2114,6 +2154,11 @@ class MusicTrackingService : NotificationListenerService() {
      * Updates the corresponding PlaybackSession with accurate position data.
      */
     private fun pollMediaSessionPositions() {
+        if (shouldPauseForBattery()) {
+            handleBatteryCritical()
+            return
+        }
+
         // ConcurrentHashMap provides weakly consistent iteration that won't throw
         // ConcurrentModificationException. Create a copy to avoid issues with
         // entries being removed during iteration.
@@ -2123,19 +2168,30 @@ class MusicTrackingService : NotificationListenerService() {
         controllerSnapshot.forEach { (packageName, controller) ->
             try {
                 val playbackState = controller.playbackState ?: return@forEach
+                if (PlaybackStateClassifier.isTransientState(playbackState.state)) return@forEach
                 val session = playbackStates[packageName] ?: return@forEach
 
-                val currentPosition = playbackState.position
+                val currentPosition = PlaybackPositionResolver.resolveCurrentPositionMs(playbackState, session.estimatedDurationMs)
                 val isPlaying = playbackState.state == PlaybackState.STATE_PLAYING
 
                 // Update position tracking
-                session.updatePosition(currentPosition, isPlaying)
+                session.updatePosition(
+                    newPosition = currentPosition,
+                    isCurrentlyPlaying = isPlaying,
+                    playbackSpeed = playbackState.playbackSpeed,
+                )
+
+                if (session.pendingReplayDetected) {
+                    processMediaControllerState(controller)
+                    return@forEach
+                }
 
                 // Log periodically for debugging (every ~30 seconds of accumulated play time)
-                if (isPlaying && session.accumulatedPositionMs > 0 && session.accumulatedPositionMs % 30000 < 10000) {
+                val accumulated = session.calculateCurrentPlayDuration()
+                if (isPlaying && accumulated > 0 && accumulated % 30000 < 10000) {
                     Log.d(
                         TAG,
-                        "Position poll: '${session.title}' - position: ${currentPosition}ms, accumulated: ${session.accumulatedPositionMs}ms",
+                        "Position poll: '${session.title}' - position: ${currentPosition}ms, accumulated: ${accumulated}ms",
                     )
                 }
             } catch (e: Exception) {
@@ -2163,7 +2219,7 @@ class MusicTrackingService : NotificationListenerService() {
                             trackAlbum = session.album,
                             startTimestamp = session.startTimestamp,
                             lastResumeTimestamp = session.lastPositionUpdateTime,
-                            totalPlayedMs = session.accumulatedPositionMs,
+                            totalPlayedMs = session.calculateCurrentPlayDuration(),
                             isPlaying = session.isPlaying,
                             pauseCount = session.pauseCount,
                             estimatedDurationMs = session.estimatedDurationMs,
@@ -2209,29 +2265,44 @@ class MusicTrackingService : NotificationListenerService() {
         }
 
         when (intent?.action) {
-            ACTION_BATTERY_RECOVERED -> {
-                Log.i(TAG, "Battery recovered — rescanning active notifications and media sessions")
-                // Invalidate battery cache so shouldPauseForBattery() reads fresh level
-                BatteryUtils.invalidateCache()
-                // Re-scan any notifications and media sessions that were missed while paused
-                serviceScope.launch {
-                    withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        try {
-                            activeNotifications?.forEach { sbn ->
-                                if (isMusicNotification(sbn)) {
-                                    processNotificationPosted(sbn)
-                                }
-                            }
-                        } catch (e: Exception) {
-                            Log.e(TAG, "Error rescanning notifications after battery recovery", e)
-                        }
-                        rescanActiveMediaSessions()
-                        updateServiceLifecycle()
-                    }
-                }
-            }
+            ACTION_BATTERY_RECOVERED -> handleBatteryRecovered()
         }
         return START_STICKY // Restart if killed
+    }
+
+    private fun handleBatteryCritical() {
+        if (!shouldPauseForBattery()) return
+        Log.i(TAG, "Critical battery reached — pausing and saving active tracking sessions")
+        playbackStates.snapshotEntries().forEach { (packageName, session) ->
+            if (playbackStates.remove(packageName, session)) {
+                session.pause()
+                saveListeningEvent(session)
+            }
+        }
+        updateTrackingNotification(null, null)
+        updateServiceLifecycle()
+    }
+
+    private fun handleBatteryRecovered() {
+        Log.i(TAG, "Battery recovered — rescanning active notifications and media sessions")
+        // Invalidate battery cache so shouldPauseForBattery() reads fresh level
+        BatteryUtils.invalidateCache()
+        // Re-scan any notifications and media sessions that were missed while paused
+        serviceScope.launch {
+            withContext(Dispatchers.Main) {
+                try {
+                    activeNotifications?.forEach { sbn ->
+                        if (isMusicNotification(sbn)) {
+                            processNotificationPosted(sbn)
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error rescanning notifications after battery recovery", e)
+                }
+                rescanActiveMediaSessions()
+                updateServiceLifecycle()
+            }
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? {
@@ -2250,6 +2321,7 @@ class MusicTrackingService : NotificationListenerService() {
             isListenerConnected = true
         }
         TrackingServiceHeartbeat.markListenerConnected(this)
+        retryForegroundPromotionIfNeeded()
 
         Log.i(TAG, "NotificationListener connected - scanning active notifications")
 
@@ -2270,8 +2342,11 @@ class MusicTrackingService : NotificationListenerService() {
                     Log.e(TAG, "Error scanning active notifications", e)
                 }
 
-                // Also rescan active MediaSessions in case they were missed
-                // during initial initialization
+                // Also initialize/rescan active MediaSessions in case initialization failed
+                // earlier before the listener token was ready, or sessions were missed.
+                if (!isMediaSessionManagerInitialized) {
+                    initializeMediaSessionManager()
+                }
                 rescanActiveMediaSessions()
 
                 // Update lifecycle after initial scan using the correct context
@@ -2285,12 +2360,19 @@ class MusicTrackingService : NotificationListenerService() {
             isListenerConnected = false
         }
         TrackingServiceHeartbeat.markListenerDisconnected(this)
+        teardownMediaSessionManager()
 
         super.onListenerDisconnected()
         Log.w(TAG, "NotificationListener disconnected - attempting reconnect")
 
-        // Request rebind
-        requestRebind(ComponentName(this, MusicTrackingService::class.java))
+        if (PermissionUtils.isNotificationListenerEnabled(this)) {
+            runCatching {
+                requestRebind(ComponentName(this, MusicTrackingService::class.java))
+                TrackingServiceHeartbeat.markRebindRequested(applicationContext)
+            }.onFailure {
+                Log.w(TAG, "Failed to request rebind in onListenerDisconnected", it)
+            }
+        }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -2317,7 +2399,7 @@ class MusicTrackingService : NotificationListenerService() {
         // exactly what users reported.
         //
         // If we are holding a session for the package, the removal is ours to process.
-        if (!playbackStates.containsKey(sbn.packageName) && !isMusicNotification(sbn)) return
+        if (!playbackStates.containsKey(sbn.packageName)) return
         TrackingServiceHeartbeat.markNotificationCallback(this)
 
         Log.d(TAG, "Music notification removed: ${sbn.packageName}")
@@ -2335,36 +2417,55 @@ class MusicTrackingService : NotificationListenerService() {
      */
     private fun isMusicNotification(sbn: StatusBarNotification): Boolean {
         val packageName = sbn.packageName
+        if (packageName == this.packageName) return false
+
+        val decision = decideTracking(packageName)
+        if (decision == TrackingDecision.BLOCKED || decision == TrackingDecision.NEVER_TRACKED) {
+            return false
+        }
+
         val notification = sbn.notification
         val category = notification.category
+        if (NotificationMediaClassifier.isDefinitelyNonPlayback(category, notification.flags)) {
+            return false
+        }
 
-        // Shape check shared by every branch: Android marks media notifications with a transport
-        // or service category plus an embedded MediaSession token.
-        val looksLikeMedia =
-            notification.extras.containsKey(Notification.EXTRA_MEDIA_SESSION) &&
-                (category == Notification.CATEGORY_TRANSPORT ||
-                    category == Notification.CATEGORY_SERVICE)
+        // Only unparcel notification.extras after package-policy and header fast-path checks pass.
+        val extras = notification.extras
+        val hasMediaToken = extras.containsKey(Notification.EXTRA_MEDIA_SESSION)
+        val template = extras.getString(Notification.EXTRA_TEMPLATE)
+        val hasProgressBar =
+            extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0) > 0 ||
+                extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
 
-        return when (val decision = decideTracking(packageName)) {
-            TrackingDecision.ALLOW -> true
-
-            TrackingDecision.BLOCKED, TrackingDecision.NEVER_TRACKED -> {
-                if (looksLikeMedia) {
-                    Log.d(TAG, "Ignoring media notification from ${decision.label} app: $packageName")
-                }
-                false
-            }
+        return when (decision) {
+            TrackingDecision.ALLOW ->
+                NotificationMediaClassifier.isPlaybackNotification(
+                    category = category,
+                    flags = notification.flags,
+                    hasMediaSessionExtra = hasMediaToken,
+                    template = template,
+                    hasProgressBar = hasProgressBar,
+                )
 
             TrackingDecision.UNKNOWN -> {
-                if (looksLikeMedia) {
+                if (NotificationMediaClassifier.looksLikeUnrecognizedMedia(
+                        category = category,
+                        flags = notification.flags,
+                        hasMediaSessionExtra = hasMediaToken,
+                        template = template,
+                    )
+                ) {
                     Log.i(TAG, "Refusing media notification from unrecognized app: $packageName")
                     recordDetectedApp(
                         packageName = packageName,
-                        title = notification.extras.getCharSequence(EXTRA_TITLE)?.toString()?.trim(),
+                        title = extras.getCharSequence(EXTRA_TITLE)?.toString()?.trim(),
                     )
                 }
                 false
             }
+
+            TrackingDecision.BLOCKED, TrackingDecision.NEVER_TRACKED -> false
         }
     }
 
@@ -2394,15 +2495,19 @@ class MusicTrackingService : NotificationListenerService() {
         }
         val artist = extractArtistFromNotification(extras, rawTitle)
 
-        // Clean title if it contains embedded artist (e.g., "Song - Artist")
-        val titleArtist = extractArtistFromTitle(rawTitle)
+        // Clean title using the exact split that extracted the artist (avoids mismatch/over-stripping)
+        val titleSplit = TrackTitleArtistMatcher.splitTitleAndArtist(rawTitle, ::isPlaceholderArtist)
         val title =
-            if (artist != "Unknown Artist" && artist != titleArtist) {
-                rawTitle // Artist came from elsewhere, keep title as-is
-            } else if (titleArtist != null) {
-                cleanTitleIfNeeded(rawTitle) // Artist extracted from title, clean it
+            if (titleSplit != null && (artist == "Unknown Artist" || artist == titleSplit.second)) {
+                titleSplit.first
             } else {
                 rawTitle
+            }
+
+        val rawExtraText = extras.getCharSequence(EXTRA_TEXT)?.toString()?.trim()
+        val notificationTextAlbum =
+            rawExtraText?.let {
+                TrackTitleArtistMatcher.splitArtistAndAlbumFromNotificationText(it).second
             }
 
         val album =
@@ -2412,48 +2517,83 @@ class MusicTrackingService : NotificationListenerService() {
                     ?.toString()
                     ?.trim()
                     ?.takeIf { !it.equals(artist, ignoreCase = true) } // Don't use SUB_TEXT if it's the artist
+                    ?: notificationTextAlbum
                     ?: extras.getCharSequence(EXTRA_INFO_TEXT)?.toString()?.trim(),
                 title,
                 artist,
             )
 
+        // Guard against stale notifications arriving right after a MediaController track change.
+        val liveController = activeControllers[packageName]
+        val liveMetadata = liveController?.metadata
+        val liveRawTitle =
+            liveMetadata
+                ?.getString(MediaMetadata.METADATA_KEY_TITLE)
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+                ?: liveMetadata
+                    ?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+        if (liveRawTitle != null && liveMetadata != null) {
+            val liveArtist = extractArtistFromMetadata(liveMetadata)
+            val liveSplit = TrackTitleArtistMatcher.splitTitleAndArtist(liveRawTitle, ::isPlaceholderArtist)
+            val liveTitle =
+                if (liveSplit != null && (liveArtist == "Unknown Artist" || liveArtist == liveSplit.second)) {
+                    liveSplit.first
+                } else {
+                    liveRawTitle
+                }
+            if (!TrackTitleArtistMatcher.isSameTrack(liveTitle, liveArtist, title, artist)) {
+                Log.d(TAG, "Ignoring stale notification '$title' for $packageName; live MediaController reports '$liveTitle'")
+                return
+            }
+        }
+
         // Manual video/non-music override: never track this content, even from an
         // otherwise enabled music app (e.g. a podcast episode on a music app).
         if (manualContentOverride(title, artist) == ContentOverrideType.VIDEO) {
             removeRejectedSession(packageName, title, artist)
-            updateTrackingNotification(null, null)
+            refreshTrackingNotification()
             updateServiceLifecycle()
             return
         }
 
-        // Album art is extracted lazily, inside the "NEW" branch below, for two reasons:
-        //   * `extras.getParcelable(EXTRA_LARGE_ICON)` unparcels the notification's big picture
-        //     into a heap Bitmap. On the notification callback (main) thread that is the largest
-        //     allocation in this path, and it used to happen before the branch even though the
-        //     bitmap is only needed when a session is actually created.
-        //   * the "UPDATE" branch never uses it, so art for an already-known track was being
-        //     decoded and thrown away on every notification.
-        // The Notification is a plain Parcelable and is safe to read off the main thread.
+        val controllerState = liveController?.playbackState?.state
+        val inferredIsPlaying: Boolean? =
+            if (controllerState != null) {
+                if (PlaybackStateClassifier.isTransientState(controllerState)) {
+                    null
+                } else {
+                    controllerState == PlaybackState.STATE_PLAYING
+                }
+            } else {
+                NotificationMediaClassifier.inferPlayingStateFromActions(
+                    notification.actions?.map { it.title }.orEmpty(),
+                )
+            }
 
-        // Synchronized because notification and MediaSession callbacks can fire simultaneously
-        // for the same track: both could see existingSession=null, create sessions, and one would
-        // overwrite the other.
-        val (sessionAction, existingSession) =
+        // Check ad patterns before creating/replacing a session
+        val isAd = isLikelyAdvertisementFromNotification(title, artist, album, packageName)
+        val cachedDurationKey = generateHash("$title|$artist")
+        val cachedDuration = durationEstimateCache.get(cachedDurationKey)
+        val rejectedByCachedRules =
+            cachedDuration != null &&
+                shouldRejectByTrackingRules(packageName, title, artist, cachedDuration)
+        val liveControllerPos =
+            liveController?.playbackState?.let {
+                PlaybackPositionResolver.resolveCurrentPositionMs(it, cachedDuration)
+            } ?: -1L
+
+        // Atomically check existing session and swap in the new session inside sessionOperationLock
+        // so simultaneous notification & MediaSession callbacks cannot double-create or double-save.
+        val (sessionAction, targetSession, detachedSession) =
             synchronized(sessionOperationLock) {
                 val existing = playbackStates[packageName]
 
-                // Check if this is the same track (handle artist updates from Unknown -> Real)
                 val isSameTrackInfo =
-                    existing != null && existing.title == title && (
-                        existing.artist == artist ||
-                            // If existing session has unknown artist but notification has real artist, update it
-                            (
-                                me.avinas.tempo.utils.ArtistParser
-                                    .isUnknownArtist(existing.artist) &&
-                                    !me.avinas.tempo.utils.ArtistParser
-                                        .isUnknownArtist(artist)
-                            )
-                    )
+                    existing != null &&
+                        TrackTitleArtistMatcher.isSameTrack(existing.title, existing.artist, title, artist)
 
                 // Detect replay based on accumulated play time exceeding estimated duration
                 val isReplayDetected =
@@ -2462,9 +2602,12 @@ class MusicTrackingService : NotificationListenerService() {
                             val playedMs = existing!!.calculateCurrentPlayDuration()
                             val estimatedDuration = existing.estimatedDurationMs
                             val playedExceedsDuration =
-                                estimatedDuration != null &&
-                                    estimatedDuration > 0 &&
-                                    playedMs > estimatedDuration + 10_000L
+                                PlaybackStateClassifier.shouldSplitOnExceededDuration(
+                                    playedMs = playedMs,
+                                    estimatedDurationMs = estimatedDuration,
+                                    currentPositionMs = liveControllerPos,
+                                    hasSegmentReplays = existing.hasSegmentReplays(),
+                                )
                             if (playedExceedsDuration) {
                                 Log.d(
                                     TAG,
@@ -2478,15 +2621,69 @@ class MusicTrackingService : NotificationListenerService() {
                 val isSameTrack = isSameTrackInfo && !isReplayDetected
 
                 when {
-                    isSameTrack -> Pair("UPDATE", existing)
-                    else -> Pair("NEW", existing) // existing may be non-null (different track) or null
+                    isSameTrack -> Triple("UPDATE", existing, null)
+                    isAd -> {
+                        val detached =
+                            if (existing != null && playbackStates.remove(packageName, existing)) {
+                                existing
+                            } else {
+                                null
+                            }
+                        Triple("AD", null, detached)
+                    }
+                    rejectedByCachedRules -> Triple("REJECTED_RULES", null, null)
+                    inferredIsPlaying == false -> Triple("IGNORE", null, null)
+                    else -> {
+                        val detached =
+                            if (existing != null && playbackStates.remove(packageName, existing)) {
+                                existing
+                            } else {
+                                null
+                            }
+                        val created =
+                            PlaybackSession(
+                                packageName = packageName,
+                                title = title,
+                                artist = artist,
+                                album = album,
+                                isPlaying = true,
+                                estimatedDurationMs = cachedDuration,
+                                accumulatedPositionMs = 0,
+                                lastRecordedPosition = 0,
+                                isLikelyMusic = true,
+                                notificationKey = sbn.key,
+                            )
+                        playbackStates[packageName] = created
+                        Triple("NEW", created, detached)
+                    }
                 }
             }
 
         when (sessionAction) {
+            "IGNORE" -> return
+
+            "AD" -> {
+                if (detachedSession != null) {
+                    detachedSession.pause()
+                    saveListeningEvent(detachedSession)
+                    refreshTrackingNotification()
+                }
+                if (loggedAdvertisementSkips.put(title, true) == null) {
+                    Log.d(TAG, "Skipping likely advertisement: '$title' from $packageName")
+                }
+                return
+            }
+
+            "REJECTED_RULES" -> {
+                Log.d(TAG, "Rejecting content by tracking rules (cached duration): '$title' by '$artist'")
+                removeRejectedSession(packageName, title, artist)
+                refreshTrackingNotification()
+                return
+            }
+
             "UPDATE" -> {
-                // Same track - update artist if we now have a better one
-                val session = existingSession!!
+                val session = targetSession!!
+                session.notificationKey = sbn.key
                 if (me.avinas.tempo.utils.ArtistParser
                         .isUnknownArtist(session.artist) &&
                     !me.avinas.tempo.utils.ArtistParser
@@ -2499,18 +2696,26 @@ class MusicTrackingService : NotificationListenerService() {
                     session.trackId?.let { trackId ->
                         serviceScope.launch {
                             try {
-                                val track = trackRepository.getById(trackId).first()
-                                if (track != null &&
-                                    me.avinas.tempo.utils.ArtistParser
-                                        .isUnknownArtist(track.artist)
-                                ) {
-                                    Log.i(TAG, "Updating track $trackId artist from '${track.artist}' to '$artist' (via notification)")
-                                    val updatedTrack = track.copy(artist = artist)
-                                    trackRepository.update(updatedTrack)
+                                trackResolutionMutex.withLock {
+                                    val existingCanonical = trackRepository.findByTitleAndArtist(session.title, artist)
+                                    if (existingCanonical != null && existingCanonical.id != trackId) {
+                                        session.trackId = existingCanonical.id
+                                        Log.i(TAG, "Re-pointed session to canonical track ${existingCanonical.id} for '${session.title}' by '$artist'")
+                                        return@withLock
+                                    }
+                                    val track = trackRepository.getById(trackId).first()
+                                    if (track != null &&
+                                        me.avinas.tempo.utils.ArtistParser
+                                            .isUnknownArtist(track.artist)
+                                    ) {
+                                        Log.i(TAG, "Updating track $trackId artist from '${track.artist}' to '$artist' (via notification)")
+                                        val updatedTrack = track.copy(artist = artist)
+                                        trackRepository.update(updatedTrack)
 
-                                    // Re-link artists and trigger enrichment
-                                    artistLinkingService.linkArtistsForTrack(updatedTrack)
-                                    EnrichmentWorker.enqueueImmediate(applicationContext, trackId)
+                                        // Re-link artists and schedule coalesced background enrichment
+                                        artistLinkingService.linkArtistsForTrack(updatedTrack)
+                                        EnrichmentWorker.enqueueBackgroundPending(applicationContext)
+                                    }
                                 }
                             } catch (e: Exception) {
                                 Log.w(TAG, "Failed to update track artist from notification", e)
@@ -2521,67 +2726,25 @@ class MusicTrackingService : NotificationListenerService() {
                     updateTrackingNotification(title, artist)
                 }
 
-                // Might be a play/pause update
-                if (!session.isPlaying) {
-                    session.resume()
+                when (inferredIsPlaying) {
+                    true -> if (!session.isPlaying) session.resume()
+                    false -> if (session.isPlaying) session.pause()
+                    null -> Unit
                 }
                 return
             }
 
             "NEW" -> {
-                // Check if this is likely an advertisement - skip tracking ads
-                if (artist.isNotBlank() &&
-                    !me.avinas.tempo.utils.ArtistParser
-                        .isUnknownArtist(artist) &&
-                    isLikelyAdvertisementFromNotification(title, artist, album, packageName)
-                ) {
-                    if (loggedAdvertisementSkips.put(title, true) == null) {
-                        Log.d(TAG, "Skipping likely advertisement: '$title' from $packageName")
-                    }
-                    return
-                }
-
-                // Detach previous session before saving to prevent duplicate saves on subsequent returns.
-                if (existingSession != null) {
-                    playbackStates.remove(packageName, existingSession)
-                    existingSession.pause()
-                    saveListeningEvent(existingSession)
-                }
-
-                // Try to get cached duration estimate for this track
-                val cachedDurationKey = generateHash("$title|$artist")
-                val cachedDuration = durationEstimateCache.get(cachedDurationKey)
-
-                // Reject by rules once a cached duration is known (NON_MUSIC override or over
-                // the configured maximum) before a session is even created for this track.
-                if (cachedDuration != null &&
-                    shouldRejectByTrackingRules(packageName, title, artist, cachedDuration)
-                ) {
-                    Log.d(TAG, "Rejecting content by tracking rules (cached duration): '$title' by '$artist'")
-                    removeRejectedSession(packageName, title, artist)
-                    updateTrackingNotification(null, null)
-                    return
+                val newSession = targetSession!!
+                if (detachedSession != null) {
+                    detachedSession.pause()
+                    saveListeningEvent(detachedSession)
                 }
 
                 // Clear log debounce caches for fresh logging on new track
                 loggedArtistExtractionFailures.evictAll()
                 loggedAdvertisementSkips.evictAll()
 
-                val newSession =
-                    PlaybackSession(
-                        packageName = packageName,
-                        title = title,
-                        artist = artist,
-                        album = album,
-                        isPlaying = true,
-                        estimatedDurationMs = cachedDuration,
-                        accumulatedPositionMs = 0,
-                        lastRecordedPosition = 0,
-                        isLikelyMusic = true,
-                    )
-
-                // Atomic put - thread-safe even without the outer lock
-                playbackStates[packageName] = newSession
                 updateTrackingNotification(title, artist)
 
                 // Asynchronously resolve and insert track before persisting child records
@@ -2594,7 +2757,8 @@ class MusicTrackingService : NotificationListenerService() {
                         if (shouldFilterContent(packageName, null, title, artist)) {
                             Log.d(TAG, "Content filtered via notification: '$title' by '$artist' from $packageName")
                             removeRejectedSession(packageName, title, artist, newSession)
-                            updateTrackingNotification(null, null)
+                            refreshTrackingNotification()
+                            updateServiceLifecycle()
                             return@launch
                         }
                         val track = getOrInsertTrack(title, artist, album)
@@ -2607,13 +2771,14 @@ class MusicTrackingService : NotificationListenerService() {
                             // before this session can be saved.
                             if (shouldRejectByTrackingRules(packageName, title, artist, duration)) {
                                 removeRejectedSession(packageName, title, artist, newSession)
-                                updateTrackingNotification(null, null)
+                                refreshTrackingNotification()
                                 updateServiceLifecycle()
                                 return@launch
                             }
                             newSession.estimatedDurationMs = duration
                             // Also cache it for future use
                             durationEstimateCache.put(cachedDurationKey, duration)
+                            durationEstimator.recordKnownDuration(title, artist, duration)
                         }
 
                         Log.d(
@@ -2642,6 +2807,8 @@ class MusicTrackingService : NotificationListenerService() {
                         }
                     } catch (e: Exception) {
                         Log.e(TAG, "Error inserting track", e)
+                    } finally {
+                        newSession.trackResolutionAttempted = true
                     }
                 }
             }
@@ -2661,19 +2828,27 @@ class MusicTrackingService : NotificationListenerService() {
 
     private fun processNotificationRemoved(sbn: StatusBarNotification) {
         val packageName = sbn.packageName
-        val session = playbackStates.remove(packageName) ?: return
+        val existing = playbackStates[packageName] ?: return
+        val hasLivePlayingController =
+            activeControllers[packageName]?.playbackState?.state == PlaybackState.STATE_PLAYING
 
-        session.pause()
-        saveListeningEvent(session)
-
-        // Update notification
-        if (playbackStates.isEmpty()) {
-            updateTrackingNotification(null, null)
-        } else {
-            // Show the next active session
-            val nextSession = playbackStates.values.firstOrNull()
-            updateTrackingNotification(nextSession?.title, nextSession?.artist)
+        if (NotificationMediaClassifier.shouldIgnoreNotificationRemoval(
+                sessionNotificationKey = existing.notificationKey,
+                removedNotificationKey = sbn.key,
+                hasLivePlayingController = hasLivePlayingController,
+            )
+        ) {
+            if (existing.notificationKey == sbn.key && hasLivePlayingController) {
+                existing.notificationKey = null
+            }
+            Log.d(TAG, "Ignoring notification removal for $packageName (key mismatch or active controller playing)")
+            return
         }
+
+        if (!playbackStates.remove(packageName, existing)) return
+        existing.pause()
+        saveListeningEvent(existing)
+        refreshTrackingNotification()
     }
 
     private suspend fun getOrInsertTrack(
@@ -2681,21 +2856,51 @@ class MusicTrackingService : NotificationListenerService() {
         artist: String,
         album: String?,
         metadata: LocalMediaMetadata? = null,
-    ): Track {
-        val cleanTitle =
-            me.avinas.tempo.utils.ArtistParser
-                .cleanTrackTitle(title)
+    ): Track =
+        trackResolutionMutex.withLock {
+            val cleanTitle =
+                me.avinas.tempo.utils.ArtistParser
+                    .cleanTrackTitle(title)
 
-        // Whatever arrived in the album slot is untrusted: notification sub-text/info-text often
-        // carries the artist, the app name or a placeholder, and a track's album is written once.
-        // Resolve it here so every branch below stores a real release name or nothing at all.
-        val resolvedAlbum = AlbumNameResolver.clean(album, title, artist)
+            // Whatever arrived in the album slot is untrusted: notification sub-text/info-text often
+            // carries the artist, the app name or a placeholder, and a track's album is written once.
+            // Resolve it here so every branch below stores a real release name or nothing at all.
+            val resolvedAlbum = AlbumNameResolver.clean(album, title, artist)
 
+            val existing =
+                findExistingTrack(title, cleanTitle, artist)
+                    ?: artistLinkingService
+                        .canonicalArtistString(artist)
+                        .takeUnless { it.equals(artist, ignoreCase = true) }
+                        ?.let { canonicalArtist ->
+                            // Linking rewrites tracks.artist after insert (artist aliases from
+                            // merges/renames, re-spelled names, normalised separators), so the row
+                            // this play created last time carries the canonical string, not the
+                            // one the player sends. Looking up only by the live string inserted a
+                            // fresh duplicate on every single play.
+                            findExistingTrack(title, cleanTitle, canonicalArtist)?.also {
+                                Log.d(TAG, "Matched '$title' by '$artist' via canonical artist '$canonicalArtist'")
+                            }
+                        }
+            if (existing != null) return@withLock handleExistingTrack(existing, artist, resolvedAlbum)
+
+            insertNewTrack(title, artist, resolvedAlbum, metadata)
+        }
+
+    /**
+     * The stored track for ([title], [artist]), or null. [artist] is whatever spelling the caller
+     * wants matched; see [getOrInsertTrack] for why it may be called twice.
+     */
+    private suspend fun findExistingTrack(
+        title: String,
+        cleanTitle: String,
+        artist: String,
+    ): Track? {
         val exactMatch = trackRepository.findByTitleAndArtist(title, artist)
 
         if (exactMatch != null) {
             Log.d(TAG, "Found exact match for track ${exactMatch.id}: '$title' by '$artist'")
-            return handleExistingTrack(exactMatch, artist, resolvedAlbum)
+            return exactMatch
         }
 
         val alias = trackAliasRepository.findAlias(title, artist)
@@ -2703,7 +2908,7 @@ class MusicTrackingService : NotificationListenerService() {
             val targetTrack = trackRepository.getById(alias.targetTrackId).first()
             if (targetTrack != null) {
                 Log.i(TAG, "Smart Alias found: '$title' -> mapped to '${targetTrack.title}' (ID: ${targetTrack.id})")
-                return handleExistingTrack(targetTrack, artist, resolvedAlbum)
+                return targetTrack
             } else {
                 Log.w(TAG, "Orphaned alias found for '$title', ignoring")
             }
@@ -2712,7 +2917,7 @@ class MusicTrackingService : NotificationListenerService() {
         val fuzzyArtistMatch = trackRepository.findByTitleAndArtistFuzzy(title, artist)
         if (fuzzyArtistMatch != null) {
             Log.d(TAG, "Found fuzzy artist match for track ${fuzzyArtistMatch.id}: '$title' by '$artist'")
-            return handleExistingTrack(fuzzyArtistMatch, artist, resolvedAlbum)
+            return fuzzyArtistMatch
         }
 
         val titleCandidates = trackRepository.findCandidatesByTitle(title)
@@ -2725,17 +2930,13 @@ class MusicTrackingService : NotificationListenerService() {
 
         if (cleanTitleMatch != null) {
             Log.d(TAG, "Found clean title match for track ${cleanTitleMatch.id}: '$title' by '$artist'")
-            return handleExistingTrack(cleanTitleMatch, artist, resolvedAlbum)
+            return cleanTitleMatch
         }
 
         val now = System.currentTimeMillis()
         if (now - lastPreferencesFetch > PREFERENCES_CACHE_TTL_MS) {
             try {
-                val prefs =
-                    userPreferencesDao.getSync() ?: me.avinas.tempo.data.local.entities
-                        .UserPreferences()
-                cachedMergeAlternateVersions = prefs.mergeAlternateVersions
-                lastPreferencesFetch = now
+                userPreferencesDao.getSync()?.let { applyUserPreferences(it) }
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to refresh preferences, using cached value", e)
             }
@@ -2765,11 +2966,11 @@ class MusicTrackingService : NotificationListenerService() {
                     "Found fuzzy match for track ${existingTrack.id}: '$title' by '$artist' " +
                         "(score: ${String.format(java.util.Locale.US, "%.2f", result.overallScore)}, type: ${result.matchType})",
                 )
-                return handleExistingTrack(existingTrack, artist, resolvedAlbum)
+                return existingTrack
             }
         }
 
-        return insertNewTrack(title, artist, resolvedAlbum, metadata)
+        return null
     }
 
     /**
@@ -2793,8 +2994,8 @@ class MusicTrackingService : NotificationListenerService() {
             // Re-link artists now that we have the real artist name
             artistLinkingService.linkArtistsForTrack(updatedTrack)
 
-            // Re-trigger enrichment now that we have the real artist
-            EnrichmentWorker.enqueueImmediate(applicationContext, existingTrack.id)
+            // Re-trigger coalesced background enrichment now that we have the real artist
+            EnrichmentWorker.enqueueBackgroundPending(applicationContext)
 
             return updatedTrack
         }
@@ -2879,8 +3080,8 @@ class MusicTrackingService : NotificationListenerService() {
                 // Create pending enrichment entry for new track
                 enrichedMetadataRepository.createPendingIfNotExists(id)
 
-                // Trigger background enrichment
-                EnrichmentWorker.enqueueImmediate(applicationContext, id)
+                // Trigger coalesced background enrichment
+                EnrichmentWorker.enqueueBackgroundPending(applicationContext)
 
                 return linkedTrack
             } catch (e: Exception) {
@@ -2946,10 +3147,27 @@ class MusicTrackingService : NotificationListenerService() {
             localMetadataCache.put(trackId, updatedLocalMetadata)
 
             // Cache local bitmap to storage as offline backup even if remote URL exists
+            val alreadyLocalUri =
+                updatedLocalMetadata.albumArtUri?.let { it.startsWith("file://") || it.startsWith("/") } == true
             val savedLocalArtUrl =
-                updatedLocalMetadata.albumArtBitmap?.let {
-                    saveAlbumArtToStorage(it, updatedLocalMetadata.title, updatedLocalMetadata.artist)
+                if (alreadyLocalUri) {
+                    null
+                } else {
+                    updatedLocalMetadata.albumArtBitmap?.let {
+                        saveAlbumArtToStorage(it, updatedLocalMetadata.title, updatedLocalMetadata.artist)
+                    }
                 }
+            if (updatedLocalMetadata.albumArtBitmap != null &&
+                (savedLocalArtUrl != null || alreadyLocalUri)
+            ) {
+                localMetadataCache.put(
+                    trackId,
+                    updatedLocalMetadata.copy(
+                        albumArtBitmap = null,
+                        albumArtUri = savedLocalArtUrl ?: updatedLocalMetadata.albumArtUri,
+                    ),
+                )
+            }
 
             // Check if track already has enriched metadata from external sources
             val existingMetadata = enrichedMetadataRepository.forTrackSync(trackId)
@@ -3294,7 +3512,10 @@ class MusicTrackingService : NotificationListenerService() {
      * onDestroy calls it directly inside a bounded runBlocking so the final events
      * are guaranteed to reach the database before the service scope is cancelled.
      */
-    private suspend fun saveListeningEventSuspend(session: PlaybackSession) {
+    private suspend fun saveListeningEventSuspend(
+        session: PlaybackSession,
+        waitForTrackId: Boolean = true,
+    ) {
         val playDuration = session.calculateCurrentPlayDuration()
 
         // Don't save plays shorter than the configured minimum.
@@ -3314,36 +3535,33 @@ class MusicTrackingService : NotificationListenerService() {
             return
         }
 
-        // The play cleared the minimum-duration and rule checks, so the user genuinely
-        // listened — one of the two things that count as using Tempo today, and therefore
-        // what opens the day in the active-user metrics. Launched rather than awaited so a
-        // reporting write can never delay saving the listen itself.
-        serviceScope.launch { analyticsDailyReporter.reportPresenceIfDue() }
-
         var trackId = session.trackId
         if (trackId == null) {
-            Log.w(TAG, "No trackId for session '${session.title}', deferring save for ${playDuration}ms play")
-            // Wait briefly for the async track insertion to resolve the ID
-            var retries = 0
-            val maxRetries = 5
-            while (session.trackId == null && retries < maxRetries) {
-                delay(500) // Wait for track insertion
-                retries++
+            if (waitForTrackId && !session.trackResolutionAttempted) {
+                Log.w(TAG, "No trackId for session '${session.title}', deferring save for ${playDuration}ms play")
+                var retries = 0
+                val maxRetries = 5
+                while (session.trackId == null && !session.trackResolutionAttempted && retries < maxRetries) {
+                    delay(500) // Wait for track insertion
+                    retries++
+                }
+                trackId = session.trackId
+                if (trackId != null) {
+                    Log.d(TAG, "TrackId resolved after ${retries * 500}ms, saving event for '${session.title}'")
+                }
             }
 
-            trackId = session.trackId
             if (trackId == null) {
                 // Try to find the track by title/artist as a last resort
                 try {
                     val track = getOrInsertTrack(session.title, session.artist, session.album)
                     Log.d(TAG, "Found/created track ${track.id} for deferred save of '${session.title}'")
                     trackId = track.id
+                    session.trackId = track.id
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to save deferred listening event for '${session.title}'", e)
                     return
                 }
-            } else {
-                Log.d(TAG, "TrackId resolved after ${retries * 500}ms, saving event for '${session.title}'")
             }
         }
 
@@ -3396,6 +3614,9 @@ class MusicTrackingService : NotificationListenerService() {
             )
             return
         }
+
+        // The play passed all gates and was claimed for persistence, so report daily presence once.
+        serviceScope.launch { analyticsDailyReporter.reportPresenceIfDue() }
 
         insertListeningEvent(trackId, session)
     }
@@ -3498,12 +3719,7 @@ class MusicTrackingService : NotificationListenerService() {
                 seekCount = session.seekCount,
                 positionUpdatesCount = session.positionUpdatesCount,
                 wasInterrupted = session.wasInterrupted,
-                volumeLevel =
-                    (
-                        getSystemService(
-                            Context.AUDIO_SERVICE,
-                        ) as android.media.AudioManager
-                    ).getStreamVolume(android.media.AudioManager.STREAM_MUSIC),
+                volumeLevel = getCurrentMusicStreamVolume(),
             )
 
         // VALIDATION: Validate event before saving
@@ -3557,6 +3773,22 @@ class MusicTrackingService : NotificationListenerService() {
                 Log.e(TAG, "Direct insert also failed", fallbackError)
             }
         }
+
+        // Persist any replayed segments (e.g., rewound favorite chorus) separately in Room so
+        // they never inflate full-song play/replay counts.
+        val replayedSegments = session.getReplayedSegments()
+        if (replayedSegments.isNotEmpty() && ::trackSegmentReplayDao.isInitialized) {
+            try {
+                trackSegmentReplayDao.recordSessionReplays(
+                    trackId = trackId,
+                    segments = replayedSegments,
+                    replayedAt = currentTime,
+                )
+                Log.d(TAG, "Recorded ${replayedSegments.size} dynamic replayed segment(s) for track $trackId")
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to persist segment replays for track $trackId", e)
+            }
+        }
     }
 
     // MediaSessionManager fallback
@@ -3580,9 +3812,8 @@ class MusicTrackingService : NotificationListenerService() {
             val listener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
                 onActiveSessionsChanged(controllers)
             }
+            mediaSessionManager?.addOnActiveSessionsChangedListener(listener, componentName, mainHandler)
             activeSessionsChangedListener = listener
-            mediaSessionManager?.addOnActiveSessionsChangedListener(listener, componentName)
-
             isMediaSessionManagerInitialized = true
 
             // Process currently active sessions
@@ -3591,52 +3822,147 @@ class MusicTrackingService : NotificationListenerService() {
 
             Log.i(TAG, "MediaSessionManager initialized with ${activeSessions?.size ?: 0} active sessions")
         } catch (e: SecurityException) {
+            activeSessionsChangedListener = null
+            isMediaSessionManagerInitialized = false
             Log.w(TAG, "MediaSessionManager access denied - notification access may not be granted", e)
         } catch (e: Exception) {
+            activeSessionsChangedListener = null
+            isMediaSessionManagerInitialized = false
             Log.e(TAG, "Failed to initialize MediaSessionManager", e)
+        }
+    }
+
+    private fun teardownMediaSessionManager() {
+        activeSessionsChangedListener?.let { listener ->
+            try {
+                mediaSessionManager?.removeOnActiveSessionsChangedListener(listener)
+            } catch (e: Exception) {
+                Log.w(TAG, "Error removing active sessions listener", e)
+            }
+        }
+        activeSessionsChangedListener = null
+        isMediaSessionManagerInitialized = false
+    }
+
+    private fun verifyLiveConnectionInternal(): Boolean {
+        if (!isListenerConnected) return false
+        try {
+            activeNotifications
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Live probe failed: notification listener token rejected", e)
+            handleRevokedListenerToken("health_probe")
+            return false
+        } catch (e: Exception) {
+            Log.w(TAG, "Live probe threw while checking activeNotifications", e)
+        }
+        if (!isMediaSessionManagerInitialized) {
+            initializeMediaSessionManager()
+        }
+        return isListenerConnected
+    }
+
+    private fun handleRevokedListenerToken(source: String) {
+        synchronized(connectionLock) {
+            isListenerConnected = false
+        }
+        TrackingServiceHeartbeat.markListenerDisconnected(applicationContext)
+        teardownMediaSessionManager()
+
+        if (!PermissionUtils.isNotificationListenerEnabled(this)) {
+            Log.w(TAG, "Listener token revoked ($source): notification access disabled by user")
+            return
+        }
+
+        val now = System.currentTimeMillis()
+        if (now - lastTokenRevocationRebindAt >= 60_000L) {
+            lastTokenRevocationRebindAt = now
+            Log.w(TAG, "Listener token rejected ($source) while permission granted — requesting rebind")
+            try {
+                requestRebind(ComponentName(this, MusicTrackingService::class.java))
+                TrackingServiceHeartbeat.markRebindRequested(applicationContext, now)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to request rebind after token rejection ($source)", e)
+            }
         }
     }
 
     private fun rescanActiveMediaSessions() {
         if (!isMediaSessionManagerInitialized) {
-            Log.d(TAG, "MediaSessionManager not initialized, skipping rescan")
-            return
+            initializeMediaSessionManager()
+            if (!isMediaSessionManagerInitialized) {
+                Log.d(TAG, "MediaSessionManager not initialized, skipping rescan")
+                return
+            }
         }
         try {
             val componentName = ComponentName(this, MusicTrackingService::class.java)
             val activeSessions = mediaSessionManager?.getActiveSessions(componentName)
             Log.i(TAG, "Rescanning active media sessions: ${activeSessions?.size ?: 0} sessions found")
             onActiveSessionsChanged(activeSessions)
+
+            // Re-evaluate already-registered controllers whose playback may have resumed
+            // while paused (e.g. battery recovery or preference reload).
+            activeControllers.values.snapshotElements().forEach { controller ->
+                val isPlaying = controller.playbackState?.state == PlaybackState.STATE_PLAYING
+                if (isPlaying && playbackStates[controller.packageName]?.isPlaying != true) {
+                    processMediaControllerState(controller)
+                }
+            }
+        } catch (e: SecurityException) {
+            Log.w(TAG, "SecurityException rescanning active media sessions — token may be stale", e)
+            teardownMediaSessionManager()
+            handleRevokedListenerToken("rescan_media_sessions")
         } catch (e: Exception) {
             Log.w(TAG, "Error rescanning active media sessions", e)
         }
     }
 
     private fun onActiveSessionsChanged(controllers: List<MediaController>?) {
-        val currentControllers = controllers ?: emptyList()
+        val rawControllers = controllers ?: emptyList()
+
+        // Collapse multiple controllers for the same package, preferring an actively playing one.
+        val preferredByPackage = LinkedHashMap<String, MediaController>(rawControllers.size)
+        for (controller in rawControllers) {
+            val existing = preferredByPackage[controller.packageName]
+            if (existing == null ||
+                (existing.playbackState?.state != PlaybackState.STATE_PLAYING &&
+                    controller.playbackState?.state == PlaybackState.STATE_PLAYING)
+            ) {
+                preferredByPackage[controller.packageName] = controller
+            }
+        }
 
         // Debounce session change logs - avoid spam when count unchanged within 2 seconds
         val now = System.currentTimeMillis()
         val (lastCount, lastTime) = lastSessionChangeLog ?: (-1 to 0L)
-        if (currentControllers.size != lastCount || (now - lastTime) > SESSION_CHANGE_LOG_DEBOUNCE_MS) {
-            Log.d(TAG, "Active sessions changed: ${currentControllers.size} sessions")
-            lastSessionChangeLog = currentControllers.size to now
+        if (rawControllers.size != lastCount || (now - lastTime) > SESSION_CHANGE_LOG_DEBOUNCE_MS) {
+            Log.d(TAG, "Active sessions changed: ${rawControllers.size} sessions")
+            lastSessionChangeLog = rawControllers.size to now
         }
 
         // 1. Identify removed packages - synchronized to get consistent view of keys
-        val newPackageNames = currentControllers.map { it.packageName }.toSet()
-        val removedPackages: Set<String>
+        val newPackageNames = preferredByPackage.keys
+        val removedControllers: List<Pair<String, MediaController>>
         synchronized(activeControllers) {
-            removedPackages = activeControllers.keys.toSet() - newPackageNames
+            val removedPackages = activeControllers.keys.toSet() - newPackageNames
+            removedControllers =
+                removedPackages.mapNotNull { pkg ->
+                    val ctrl = activeControllers.remove(pkg)
+                    val cb = packageSpecificCallbacks.remove(pkg) ?: sharedCallback
+                    if (ctrl != null) {
+                        try {
+                            ctrl.unregisterCallback(cb)
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Error unregistering callback for $pkg", e)
+                        }
+                        pkg to ctrl
+                    } else {
+                        null
+                    }
+                }
         }
 
-        removedPackages.forEach { packageName ->
-            // Unregister callback
-            activeControllers[packageName]?.unregisterCallback(packageSpecificCallbacks[packageName] ?: sharedCallback)
-            activeControllers.remove(packageName)
-            packageSpecificCallbacks.remove(packageName)
-
-            // Handle session end
+        removedControllers.forEach { (packageName, _) ->
             val session = playbackStates.remove(packageName)
             if (session != null) {
                 Log.d(TAG, "Session ended for '$packageName' (controller removed)")
@@ -3645,63 +3971,78 @@ class MusicTrackingService : NotificationListenerService() {
             }
         }
 
-        // 2. Identify and process new controllers
-        currentControllers.forEach { controller ->
+        // 2. Identify and process new or token-rotated controllers
+        preferredByPackage.values.forEach { controller ->
             val packageName = controller.packageName
 
-            // Skip if already tracked
-            if (!activeControllers.containsKey(packageName)) {
-                // Default-deny: an app is tracked only when the allowlist says so. The previous
-                // rule here ("track unknown apps if the session looks like music") is what let
-                // Viber and Signal voice messages into the journal — a voice note has a title, a
-                // creator and a duration, so every heuristic for "music" matched it.
-                when (val decision = decideTracking(packageName)) {
-                    TrackingDecision.ALLOW -> {
-                        val callback = PackageSpecificCallback(packageName)
-                        controller.registerCallback(callback)
+            val existingController = activeControllers[packageName]
+            if (existingController != null && existingController.sessionToken == controller.sessionToken) {
+                return@forEach
+            }
 
-                        activeControllers[packageName] = controller
-                        packageSpecificCallbacks[packageName] = callback
-
-                        // Process initial state
-                        processMediaControllerState(controller)
+            if (existingController != null) {
+                synchronized(activeControllers) {
+                    val current = activeControllers[packageName]
+                    if (current != null && current.sessionToken != controller.sessionToken) {
+                        val oldCb = packageSpecificCallbacks.remove(packageName) ?: sharedCallback
+                        try {
+                            current.unregisterCallback(oldCb)
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Error unregistering rotated controller callback for $packageName", e)
+                        }
+                        activeControllers.remove(packageName)
                     }
+                }
+            }
 
-                    TrackingDecision.UNKNOWN -> {
-                        // Rejected, but worth offering: capture what it was playing so the inbox
-                        // entry the user sees is concrete rather than a bare package name.
-                        val metadata = controller.metadata
-                        if (isMusicSession(controller)) {
-                            Log.i(TAG, "Refusing media session from unrecognized app: $packageName")
-                            recordDetectedApp(
-                                packageName = packageName,
-                                title = metadata
-                                    ?.getString(MediaMetadata.METADATA_KEY_TITLE)
-                                    ?.trim(),
-                                artist = metadata
-                                    ?.getString(MediaMetadata.METADATA_KEY_ARTIST)
-                                    ?.trim(),
-                            )
+            when (val decision = decideTracking(packageName)) {
+                TrackingDecision.ALLOW -> {
+                    val callback = PackageSpecificCallback(packageName)
+                    var registered = false
+                    synchronized(activeControllers) {
+                        if (!activeControllers.containsKey(packageName)) {
+                            controller.registerCallback(callback, mainHandler)
+                            activeControllers[packageName] = controller
+                            packageSpecificCallbacks[packageName] = callback
+                            registered = true
                         }
                     }
-
-                    TrackingDecision.BLOCKED, TrackingDecision.NEVER_TRACKED -> {
-                        Log.d(TAG, "Skipping ${decision.label} app: $packageName")
+                    if (registered) {
+                        processMediaControllerState(controller)
                     }
+                }
+
+                TrackingDecision.UNKNOWN -> {
+                    // Rejected, but worth offering: capture what it was playing so the inbox
+                    // entry the user sees is concrete rather than a bare package name.
+                    val metadata = controller.metadata
+                    if (isMusicSession(controller)) {
+                        Log.i(TAG, "Refusing media session from unrecognized app: $packageName")
+                        recordDetectedApp(
+                            packageName = packageName,
+                            title = metadata
+                                ?.getString(MediaMetadata.METADATA_KEY_TITLE)
+                                ?.trim(),
+                            artist = metadata
+                                ?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+                                ?.trim(),
+                        )
+                    }
+                }
+
+                TrackingDecision.BLOCKED, TrackingDecision.NEVER_TRACKED -> {
+                    Log.d(TAG, "Skipping ${decision.label} app: $packageName")
                 }
             }
         }
 
         // Update notification and lifecycle
-        if (playbackStates.isEmpty()) {
-            updateTrackingNotification(null, null)
-        }
-
+        refreshTrackingNotification()
         updateServiceLifecycle()
     }
 
     // Storage for package-specific callbacks to prevent leaks
-    private val packageSpecificCallbacks = mutableMapOf<String, MediaController.Callback>()
+    private val packageSpecificCallbacks = java.util.concurrent.ConcurrentHashMap<String, MediaController.Callback>()
 
     // Fallback shared callback for legacy cleanup
     private val sharedCallback = PackageSpecificCallback("shared_fallback")
@@ -3801,6 +4142,13 @@ class MusicTrackingService : NotificationListenerService() {
         return isPlaying || hasMusicMetadata
     }
 
+    private fun hasMetadataAlbumArt(metadata: MediaMetadata): Boolean =
+        metadata.containsKey(MediaMetadata.METADATA_KEY_ALBUM_ART) ||
+            metadata.containsKey(MediaMetadata.METADATA_KEY_ART) ||
+            metadata.containsKey(MediaMetadata.METADATA_KEY_DISPLAY_ICON) ||
+            !metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI).isNullOrBlank() ||
+            !metadata.getString(MediaMetadata.METADATA_KEY_ART_URI).isNullOrBlank()
+
     private fun processMediaControllerState(controller: MediaController) {
         val packageName = controller.packageName
 
@@ -3820,18 +4168,18 @@ class MusicTrackingService : NotificationListenerService() {
 
         val state = playbackState?.state
 
-        // Handle stopped/ended states - save the session and remove it
-        if (state == PlaybackState.STATE_STOPPED || state == PlaybackState.STATE_NONE) {
+        // Handle stopped/ended/error states - save the session and remove it
+        if (PlaybackStateClassifier.isStoppedState(state)) {
             val session = playbackStates.remove(packageName)
             if (session != null) {
-                Log.d(TAG, "Playback stopped/ended for '$packageName', saving listening event for '${session.title}'")
-                session.pause()
-                saveListeningEvent(session)
-
-                // Update notification if no active sessions
-                if (playbackStates.isEmpty()) {
-                    updateTrackingNotification(null, null)
+                if (playbackState != null) {
+                    val stopPos = PlaybackPositionResolver.resolveCurrentPositionMs(playbackState, session.estimatedDurationMs)
+                    session.updatePosition(stopPos, false, playbackSpeed = playbackState.playbackSpeed)
                 }
+                session.pause()
+                Log.d(TAG, "Playback stopped/ended for '$packageName', saving listening event for '${session.title}'")
+                saveListeningEvent(session)
+                refreshTrackingNotification()
             }
             return
         }
@@ -3840,19 +4188,26 @@ class MusicTrackingService : NotificationListenerService() {
         if (metadata == null) return
 
         val rawTitle =
-            metadata.getString(MediaMetadata.METADATA_KEY_TITLE)
-                ?: metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+            metadata
+                .getString(MediaMetadata.METADATA_KEY_TITLE)
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+                ?: metadata
+                    .getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
         // Skip metadata with empty titles - metadata hasn't fully arrived yet
-        if (rawTitle.isNullOrBlank()) {
+        if (rawTitle == null) {
             Log.d(TAG, "Ignoring MediaSession update with empty title from $packageName")
             return
         }
         val artist = extractArtistFromMetadata(metadata)
 
-        // Clean title if artist was extracted from it
+        // Clean title using the exact split that extracted the artist
+        val titleSplit = TrackTitleArtistMatcher.splitTitleAndArtist(rawTitle, ::isPlaceholderArtist)
         val title =
-            if (artist != "Unknown Artist" && extractArtistFromTitle(rawTitle) == artist) {
-                cleanTitleIfNeeded(rawTitle)
+            if (titleSplit != null && (artist == "Unknown Artist" || artist == titleSplit.second)) {
+                titleSplit.first
             } else {
                 rawTitle
             }
@@ -3862,77 +4217,79 @@ class MusicTrackingService : NotificationListenerService() {
 
         if (shouldRejectByTrackingRules(packageName, title, artist, duration)) {
             removeRejectedSession(packageName, title, artist)
-            updateTrackingNotification(null, null)
+            refreshTrackingNotification()
             updateServiceLifecycle()
             return
         }
 
-        // Get current playback position for replay detection
-        val currentPosition = playbackState?.position ?: 0L
+        // Extrapolate live position from PlaybackState when playing
+        val existingEstimatedDuration = duration.takeIf { it > 0L } ?: playbackStates[packageName]?.estimatedDurationMs
+        val currentPosition =
+            playbackState?.let {
+                PlaybackPositionResolver.resolveCurrentPositionMs(it, existingEstimatedDuration)
+            } ?: -1L
+        val playbackSpeed = playbackState?.playbackSpeed ?: 1.0f
 
         val isPlaying = state == PlaybackState.STATE_PLAYING
+        val isTransient = PlaybackStateClassifier.isTransientState(state)
+
+        // Check ad status directly from lightweight metadata strings without decoding bitmaps on Main thread
+        val isAdForNew =
+            MediaAdDetector.isLikelyAdvertisement(
+                title = title,
+                artist = artist,
+                album = album,
+                packageName = packageName,
+                durationMs = duration.takeIf { it > 0L },
+                hasAlbumArt = hasMetadataAlbumArt(metadata),
+            )
 
         // CRITICAL: Use synchronized block to prevent race condition when
         // notification and MediaSession callbacks fire simultaneously for the same track.
-        val (sessionAction, session, isSameTrack) =
+        val (sessionAction, targetSession, detachedSession) =
             synchronized(sessionOperationLock) {
                 val existing = playbackStates[packageName]
 
-                // Check if this is the same track (handle artist updates from Unknown -> Real)
                 val isSameTrackInfo =
-                    existing != null && existing.title == title && (
-                        existing.artist == artist ||
-                            // If existing session has unknown artist but new one has real artist, it's the same track
-                            (
-                                me.avinas.tempo.utils.ArtistParser
-                                    .isUnknownArtist(existing.artist) &&
-                                    !me.avinas.tempo.utils.ArtistParser
-                                        .isUnknownArtist(artist)
-                            ) ||
-                            // If new metadata has unknown artist but session has real artist, keep session's artist
-                            (
-                                !me.avinas.tempo.utils.ArtistParser
-                                    .isUnknownArtist(existing.artist) &&
-                                    me.avinas.tempo.utils.ArtistParser
-                                        .isUnknownArtist(artist)
-                            )
-                    )
+                    existing != null &&
+                        TrackTitleArtistMatcher.isSameTrack(existing.title, existing.artist, title, artist)
 
-                // Detect replay: same track info but position reset to near beginning
+                // Detect replay: same track info and either full song replay or exceeded duration without segment replays
                 val isReplayDetected =
                     isSameTrackInfo && isPlaying &&
                         run {
                             val lastPosition = existing!!.lastKnownPosition
                             val playedMs = existing.calculateCurrentPlayDuration()
-
-                            val positionResetThresholdMs = 5_000L
-                            val minPlayedForReplayMs = 30_000L
-
-                            val positionWentBack =
-                                lastPosition > positionResetThresholdMs &&
-                                    currentPosition < positionResetThresholdMs
-
                             val estimatedDuration = existing.estimatedDurationMs ?: duration.takeIf { it > 0 }
 
-                            val minCompletionForReplay = 0.5f
-                            val completionPercent =
-                                if (estimatedDuration != null && estimatedDuration > 0) {
-                                    playedMs.toFloat() / estimatedDuration
-                                } else {
-                                    0f
-                                }
-                            val hasMinCompletion = completionPercent >= minCompletionForReplay
+                            val fullSongReplay =
+                                existing.segmentReplayTracker.isFullSongReplay(
+                                    previousPosMs = lastPosition,
+                                    newPosMs = currentPosition,
+                                    accumulatedPlayMs = playedMs,
+                                    estimatedDurationMs = estimatedDuration,
+                                )
 
                             val playedExceedsDuration =
-                                estimatedDuration != null &&
-                                    estimatedDuration > 0 &&
-                                    playedMs > estimatedDuration + 10_000L
+                                PlaybackStateClassifier.shouldSplitOnExceededDuration(
+                                    playedMs = playedMs,
+                                    estimatedDurationMs = estimatedDuration,
+                                    currentPositionMs = currentPosition,
+                                    hasSegmentReplays = existing.hasSegmentReplays(),
+                                )
 
                             val isReplay =
-                                (positionWentBack && playedMs >= minPlayedForReplayMs && hasMinCompletion) ||
+                                existing.pendingReplayDetected ||
+                                    fullSongReplay ||
                                     playedExceedsDuration
 
                             if (isReplay) {
+                                val completionPercent =
+                                    if (estimatedDuration != null && estimatedDuration > 0) {
+                                        playedMs.toFloat() / estimatedDuration
+                                    } else {
+                                        0f
+                                    }
                                 Log.d(
                                     TAG,
                                     "Replay detected for '${existing.title}': " +
@@ -3944,40 +4301,91 @@ class MusicTrackingService : NotificationListenerService() {
                             isReplay
                         }
 
-                // Update last known position for replay detection
-                existing?.let { it.lastKnownPosition = currentPosition }
-
                 val isSameTrackResult = isSameTrackInfo && !isReplayDetected
 
                 when {
-                    isSameTrackResult -> Triple("UPDATE", existing, true)
-                    isPlaying -> Triple("NEW", existing, false)
-                    else -> Triple("IGNORE", existing, false)
+                    isSameTrackResult -> Triple("UPDATE", existing, null)
+                    isPlaying && isAdForNew -> {
+                        val detached =
+                            if (existing != null && playbackStates.remove(packageName, existing)) {
+                                existing
+                            } else {
+                                null
+                            }
+                        Triple("AD", null, detached)
+                    }
+                    isPlaying -> {
+                        val detached =
+                            if (existing != null && playbackStates.remove(packageName, existing)) {
+                                existing
+                            } else {
+                                null
+                            }
+                        val validStartPos = currentPosition.coerceAtLeast(0L)
+                        val created =
+                            PlaybackSession(
+                                packageName = packageName,
+                                title = title,
+                                artist = artist,
+                                album = album,
+                                isPlaying = true,
+                                estimatedDurationMs = if (duration > 0) duration else null,
+                                playbackStartPosition = validStartPos,
+                                lastKnownPosition = validStartPos,
+                                lastRecordedPosition = validStartPos,
+                                accumulatedPositionMs = 0,
+                                isLikelyMusic = true,
+                                hasReceivedInitialPosition = (currentPosition >= 0L),
+                            )
+                        playbackStates[packageName] = created
+                        Triple("NEW", created, detached)
+                    }
+                    isTransient && existing != null -> {
+                        // Track changed and new track is buffering/skipping: end and save previous track cleanly
+                        val detached =
+                            if (playbackStates.remove(packageName, existing)) {
+                                existing
+                            } else {
+                                null
+                            }
+                        Triple("END_PREVIOUS", null, detached)
+                    }
+                    else -> Triple("IGNORE", existing, null)
                 }
             }
 
         when (sessionAction) {
-            "UPDATE" -> {
-                // Same track - update play state and potentially update artist
-                val currentSession = session!!
+            "END_PREVIOUS" -> {
+                if (detachedSession != null) {
+                    detachedSession.pause()
+                    saveListeningEvent(detachedSession)
+                    refreshTrackingNotification()
+                }
+                return
+            }
 
-                // Local metadata is parsed *inside* the coroutine below, not here: this is the
-                // "same track" branch, which every playback-state callback hits (a player can
-                // emit 10-40 of them per track), and `fromMediaMetadata` reads ~10 metadata keys
-                // and unparcels + bilinearly rescales album art. That was happening on the main
-                // thread on every callback even though the result only feeds `localMetadataCache`,
-                // and even when `hasNewData` below decided there was nothing to store.
+            "AD" -> {
+                if (detachedSession != null) {
+                    detachedSession.pause()
+                    saveListeningEvent(detachedSession)
+                    refreshTrackingNotification()
+                }
+                if (loggedAdvertisementSkips.put(title, true) == null) {
+                    Log.d(TAG, "Skipping likely advertisement: '$title' from $packageName")
+                }
+                return
+            }
+
+            "UPDATE" -> {
+                val currentSession = targetSession!!
+
                 val trackId = currentSession.trackId
                 if (trackId != null) {
-                    // Update cache and check if we should apply local metadata fallback
                     serviceScope.launch {
                         try {
-                            // Music players often send metadata in stages — genre, year, etc.
-                            // may arrive in later updates.
                             val localMetadata = LocalMediaMetadata.fromMediaMetadata(metadata, packageName)
                             if (localMetadata == null) return@launch
 
-                            // Update cache with latest metadata
                             val cached = localMetadataCache.get(trackId)
                             val hasNewData =
                                 cached == null ||
@@ -3987,7 +4395,6 @@ class MusicTrackingService : NotificationListenerService() {
                                     (localMetadata.durationMs != null && cached.durationMs == null)
 
                             if (hasNewData) {
-                                // Always update the cache with latest data
                                 localMetadataCache.put(
                                     trackId,
                                     if (cached != null) {
@@ -4013,13 +4420,10 @@ class MusicTrackingService : NotificationListenerService() {
                         }
                     }
 
-                    // Schedule a delayed metadata retry after 1 minute if not already scheduled
-                    // This catches metadata that streaming apps send late (after initial batch)
                     if (!currentSession.delayedMetadataRetryScheduled) {
                         currentSession.delayedMetadataRetryScheduled = true
                         serviceScope.launch {
-                            delay(60_000) // Wait 1 minute
-                            // Only proceed if this track is still playing (same session)
+                            delay(60_000)
                             val stillSameSession =
                                 playbackStates[packageName]?.let {
                                     it.trackId == trackId && it.sessionId == currentSession.sessionId
@@ -4045,22 +4449,28 @@ class MusicTrackingService : NotificationListenerService() {
                     Log.d(TAG, "Updating session artist from '${currentSession.artist}' to '$artist' for '$title'")
                     currentSession.artist = artist
 
-                    // Update the track in database if we have a trackId
-                    currentSession.trackId?.let { trackId ->
+                    currentSession.trackId?.let { resolvedTrackId ->
                         serviceScope.launch {
                             try {
-                                val track = trackRepository.getById(trackId).first()
-                                if (track != null &&
-                                    me.avinas.tempo.utils.ArtistParser
-                                        .isUnknownArtist(track.artist)
-                                ) {
-                                    Log.i(TAG, "Updating track $trackId artist from '${track.artist}' to '$artist'")
-                                    val updatedTrack = track.copy(artist = artist)
-                                    trackRepository.update(updatedTrack)
+                                trackResolutionMutex.withLock {
+                                    val existingCanonical = trackRepository.findByTitleAndArtist(currentSession.title, artist)
+                                    if (existingCanonical != null && existingCanonical.id != resolvedTrackId) {
+                                        currentSession.trackId = existingCanonical.id
+                                        Log.i(TAG, "Re-pointed session to canonical track ${existingCanonical.id} for '${currentSession.title}' by '$artist'")
+                                        return@withLock
+                                    }
+                                    val track = trackRepository.getById(resolvedTrackId).first()
+                                    if (track != null &&
+                                        me.avinas.tempo.utils.ArtistParser
+                                            .isUnknownArtist(track.artist)
+                                    ) {
+                                        Log.i(TAG, "Updating track $resolvedTrackId artist from '${track.artist}' to '$artist'")
+                                        val updatedTrack = track.copy(artist = artist)
+                                        trackRepository.update(updatedTrack)
 
-                                    // Re-link artists and trigger enrichment
-                                    artistLinkingService.linkArtistsForTrack(updatedTrack)
-                                    EnrichmentWorker.enqueueImmediate(applicationContext, trackId)
+                                        artistLinkingService.linkArtistsForTrack(updatedTrack)
+                                        EnrichmentWorker.enqueueBackgroundPending(applicationContext)
+                                    }
                                 }
                             } catch (e: Exception) {
                                 Log.w(TAG, "Failed to update track artist", e)
@@ -4071,82 +4481,56 @@ class MusicTrackingService : NotificationListenerService() {
                     updateTrackingNotification(title, artist)
                 }
 
-                // KEY: Update position tracking with actual MediaSession position
-                // This is the core of position-based tracking
-                currentSession.updatePosition(currentPosition, isPlaying)
-
-                if (isPlaying && !currentSession.isPlaying) {
-                    currentSession.resume()
-                    Log.d(TAG, "Resumed: '$title' at position ${currentPosition}ms")
-                } else if (!isPlaying && currentSession.isPlaying) {
-                    currentSession.pause()
-                    Log.d(TAG, "Paused: '$title' at position ${currentPosition}ms, accumulated: ${currentSession.accumulatedPositionMs}ms")
+                // Skip play/pause transition during transient buffering/connecting states so pauseCount isn't inflated.
+                if (!isTransient) {
+                    val wasPlayingBefore = currentSession.isPlaying
+                    currentSession.updatePosition(currentPosition, isPlaying, playbackSpeed = playbackSpeed)
+                    if (isPlaying && !wasPlayingBefore) {
+                        Log.d(TAG, "Resumed: '$title' at position ${currentPosition}ms")
+                    } else if (!isPlaying && wasPlayingBefore) {
+                        Log.d(TAG, "Paused: '$title' at position ${currentPosition}ms, accumulated: ${currentSession.calculateCurrentPlayDuration()}ms")
+                    }
                 }
+
                 if (duration > 0) {
                     currentSession.estimatedDurationMs = duration
+                    durationEstimateCache.put(generateHash("$title|$artist"), duration)
+                    durationEstimator.recordKnownDuration(title, artist, duration)
                 }
             }
 
             "NEW" -> {
-                // Detach previous session before saving so subsequent callbacks cannot re-save it.
-                session?.let {
-                    playbackStates.remove(packageName, it)
-                    it.pause()
-                    saveListeningEvent(it)
+                val newSession = targetSession!!
+                if (detachedSession != null) {
+                    detachedSession.pause()
+                    saveListeningEvent(detachedSession)
                 }
-
-                // Extract ALL available metadata from MediaSession (for fallback use)
-                val localMetadata = LocalMediaMetadata.fromMediaMetadata(metadata, packageName)
-
-                // Check if this is likely an advertisement - skip tracking ads
-                if (artist.isNotBlank() &&
-                    !me.avinas.tempo.utils.ArtistParser
-                        .isUnknownArtist(artist) &&
-                    localMetadata?.isLikelyAdvertisement() == true
-                ) {
-                    if (loggedAdvertisementSkips.put(title, true) == null) {
-                        Log.d(TAG, "Skipping likely advertisement: '$title' from $packageName")
-                    }
-                    return
-                }
-
-                // Extract album art from metadata (for fallback use)
-                val albumArtBitmap = localMetadata?.albumArtBitmap ?: extractAlbumArtFromMetadata(metadata)
 
                 // Clear log debounce caches for fresh logging on new track
                 loggedArtistExtractionFailures.evictAll()
                 loggedAdvertisementSkips.evictAll()
 
-                val newSession =
-                    PlaybackSession(
-                        packageName = packageName,
-                        title = title,
-                        artist = artist,
-                        album = album,
-                        isPlaying = true,
-                        estimatedDurationMs = if (duration > 0) duration else null,
-                        playbackStartPosition = currentPosition,
-                        lastKnownPosition = currentPosition,
-                        lastRecordedPosition = currentPosition,
-                        accumulatedPositionMs = 0,
-                        isLikelyMusic = true,
-                    )
+                if (duration > 0) {
+                    durationEstimateCache.put(generateHash("$title|$artist"), duration)
+                    durationEstimator.recordKnownDuration(title, artist, duration)
+                }
 
-                // Add to playback states immediately so we start tracking time
-                playbackStates[packageName] = newSession
                 updateTrackingNotification(title, artist)
 
-                // Insert track asynchronously
+                // Insert track and decode metadata/art asynchronously off the main thread
                 serviceScope.launch {
                     try {
+                        val localMetadata = LocalMediaMetadata.fromMediaMetadata(metadata, packageName)
+                        val albumArtBitmap = localMetadata?.albumArtBitmap ?: extractAlbumArtFromMetadata(metadata)
+
                         // Checked here because shouldFilterContent is suspend; title/artist are
                         // passed directly so manual marks work even without full metadata.
                         if (shouldFilterContent(packageName, localMetadata, title, artist)) {
                             val contentType = localMetadata?.getContentType()?.name ?: "MANUAL_MARK"
                             Log.d(TAG, "Content filtered ($contentType): '$title' by '$artist' from $packageName")
-                            // Remove the session we just added
-                            playbackStates.remove(packageName)
-                            updateTrackingNotification(null, null)
+                            removeRejectedSession(packageName, title, artist, newSession)
+                            refreshTrackingNotification()
+                            updateServiceLifecycle()
                             return@launch
                         }
 
@@ -4158,11 +4542,15 @@ class MusicTrackingService : NotificationListenerService() {
                         // JPEG encode + file write there was a jank/ANR risk on rapid track skips.
                         val localArtUrl = albumArtBitmap?.let { saveAlbumArtToStorage(it, title, artist) }
 
-                        // Cache local art URI for downstream metadata fallback
+                        // Cache local art URI for downstream metadata fallback; drop the decoded Bitmap
+                        // once persisted to disk so background service RAM stays bounded.
                         if (localArtUrl != null) {
                             val currentCache = localMetadataCache.get(track.id) ?: localMetadata
                             if (currentCache != null) {
-                                localMetadataCache.put(track.id, currentCache.copy(albumArtUri = localArtUrl))
+                                localMetadataCache.put(
+                                    track.id,
+                                    currentCache.copy(albumArtBitmap = null, albumArtUri = localArtUrl),
+                                )
                                 Log.d(TAG, "Updated local metadata cache with art URI: $localArtUrl")
                             } else if (localMetadata == null) {
                                 localMetadataCache.put(
@@ -4188,6 +4576,8 @@ class MusicTrackingService : NotificationListenerService() {
                         }
                     } catch (e: Exception) {
                         Log.e(TAG, "Error inserting track", e)
+                    } finally {
+                        newSession.trackResolutionAttempted = true
                     }
                 }
             }
@@ -4202,6 +4592,7 @@ class MusicTrackingService : NotificationListenerService() {
         private val packageName: String,
     ) : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) {
+            if (packageSpecificCallbacks[packageName] !== this) return
             TrackingServiceHeartbeat.markMediaSessionCallback(applicationContext)
             // fast lookup - we know exactly which controller triggered this
             activeControllers[packageName]?.let { controller ->
@@ -4211,6 +4602,7 @@ class MusicTrackingService : NotificationListenerService() {
         }
 
         override fun onMetadataChanged(metadata: MediaMetadata?) {
+            if (packageSpecificCallbacks[packageName] !== this) return
             TrackingServiceHeartbeat.markMediaSessionCallback(applicationContext)
             activeControllers[packageName]?.let { controller ->
                 processMediaControllerState(controller)
@@ -4221,16 +4613,27 @@ class MusicTrackingService : NotificationListenerService() {
         override fun onSessionDestroyed() {
             super.onSessionDestroyed()
             TrackingServiceHeartbeat.markMediaSessionCallback(applicationContext)
-            Log.d(TAG, "Session destroyed for $packageName")
-            // Handle destruction same as removal
-            activeControllers.remove(packageName)
-            packageSpecificCallbacks.remove(packageName)
+            val isCurrentCallback =
+                synchronized(activeControllers) {
+                    if (packageSpecificCallbacks[packageName] !== this) {
+                        false
+                    } else {
+                        activeControllers.remove(packageName)
+                        packageSpecificCallbacks.remove(packageName)
+                        true
+                    }
+                }
+            if (!isCurrentCallback) {
+                Log.d(TAG, "Ignoring stale onSessionDestroyed for rotated controller: $packageName")
+                return
+            }
 
+            Log.d(TAG, "Session destroyed for $packageName")
             val session = playbackStates.remove(packageName)
             if (session != null) {
                 session.pause()
                 saveListeningEvent(session)
-                updateTrackingNotification(null, null) // Check remaining
+                refreshTrackingNotification()
             }
             updateServiceLifecycle()
         }
@@ -4270,9 +4673,8 @@ class MusicTrackingService : NotificationListenerService() {
                     enableLights(false)
                 }
 
-            val manager = getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(trackingChannel)
-            manager.createNotificationChannel(silentChannel)
+            notificationManager.createNotificationChannel(trackingChannel)
+            notificationManager.createNotificationChannel(silentChannel)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to create notification channels", e)
         }
@@ -4314,6 +4716,7 @@ class MusicTrackingService : NotificationListenerService() {
                 buildTrackingNotificationSafely(null, null)
             }
         if (notification == null) {
+            isForegroundPromoted = false
             Log.e(TAG, "Skipping foreground promotion: no acceptable notification available")
             return false
         }
@@ -4328,16 +4731,24 @@ class MusicTrackingService : NotificationListenerService() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
+            isForegroundPromoted = true
             true
         } catch (e: Exception) {
             // A transient failure (e.g. foreground-start window lapsed, or the system
             // forbids the type) must not crash the service. Stop cleanly instead.
+            isForegroundPromoted = false
             Log.e(TAG, "Failed to enter foreground state", e)
             try {
                 stopForeground(STOP_FOREGROUND_REMOVE)
             } catch (_: Exception) {
             }
             false
+        }
+    }
+
+    private fun retryForegroundPromotionIfNeeded() {
+        if (!isForegroundPromoted) {
+            startForegroundServiceWithNotification()
         }
     }
 
@@ -4369,13 +4780,7 @@ class MusicTrackingService : NotificationListenerService() {
         currentTrack: String?,
         currentArtist: String?,
     ): Notification {
-        val contentIntent =
-            PendingIntent.getActivity(
-                this,
-                0,
-                Intent(this, MainActivity::class.java),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
+        val contentIntent = mainActivityPendingIntent
 
         // If we are paused specifically due to low battery, show a clear status.
         // This keeps users informed instead of silently showing "Waiting for music..."
@@ -4384,7 +4789,7 @@ class MusicTrackingService : NotificationListenerService() {
             return NotificationCompat
                 .Builder(this, CHANNEL_ID + "_silent")
                 .setContentTitle("Tempo — Tracking paused")
-                .setContentText("🪫 Battery at $batteryLevel%. Tracking resumes above ${BatteryUtils.CRITICAL_BATTERY_LEVEL}%.")
+                .setContentText("🪫 Battery at $batteryLevel%. Tracking resumes when charging or above ${BatteryUtils.CRITICAL_BATTERY_LEVEL}%.")
                 .setSmallIcon(R.drawable.ic_notification)
                 .setOngoing(true)
                 .setShowWhen(false)
@@ -4410,7 +4815,7 @@ class MusicTrackingService : NotificationListenerService() {
                     val session = playbackStates.values.find { it.title == currentTrack && it.artist == currentArtist }
                     val timeInfo =
                         session?.let {
-                            val secs = it.accumulatedPositionMs / 1000
+                            val secs = it.calculateCurrentPlayDuration() / 1000
                             if (secs > 0) " (${secs}s)" else ""
                         } ?: ""
 
@@ -4453,24 +4858,40 @@ class MusicTrackingService : NotificationListenerService() {
         }
     }
 
+    private fun refreshTrackingNotification() {
+        val next =
+            playbackStates.values.firstOrNull {
+                it.isPlaying && it.isLikelyMusic && decideTracking(it.packageName).shouldTrack
+            } ?: playbackStates.values.firstOrNull {
+                decideTracking(it.packageName).shouldTrack
+            }
+        updateTrackingNotification(next?.title, next?.artist)
+    }
+
     private fun updateTrackingNotification(
         currentTrack: String?,
         currentArtist: String?,
     ) {
         val now = System.currentTimeMillis()
-        val currentVolume = getCurrentMusicStreamVolume()
+        val hasActive = hasActivePlayback()
         val isPausedForBattery = shouldPauseForBattery()
+        val currentVolume =
+            if (!isPausedForBattery && (hasActive || currentTrack != null)) {
+                getCurrentMusicStreamVolume()
+            } else {
+                -1
+            }
 
         // Create notification content identifier for comparison.
         // Include isPausedForBattery so the "🪫" notification always appears immediately
         // when battery drops and disappears immediately when it recovers — the debounce
         // must not suppress a battery-state transition.
-        val contentId = "$currentTrack|$currentArtist|${hasActivePlayback()}|$currentVolume|$isPausedForBattery"
+        val contentId = "$currentTrack|$currentArtist|$hasActive|$currentVolume|$isPausedForBattery"
 
-        // Debounce: skip update if content hasn't changed and updated within last 2 seconds
-        // Increased from 1s to 2s to reduce notification spam during rapid MediaSession callbacks
-        if (contentId == lastNotificationContent && (now - lastNotificationUpdate) < 2000) {
-            // Silent skip - no logging needed for normal debounce behavior
+        // When idle and content hasn't changed, never re-post an identical notification.
+        // When active, coalesce updates within 15s to cut SystemUI binder churn.
+        val debounceMs = if (!hasActive && currentTrack == null) Long.MAX_VALUE else 15_000L
+        if (contentId == lastNotificationContent && (now - lastNotificationUpdate) < debounceMs) {
             return
         }
 
@@ -4486,9 +4907,8 @@ class MusicTrackingService : NotificationListenerService() {
             return
         }
 
-        val manager = getSystemService(NotificationManager::class.java)
         try {
-            manager.notify(NOTIFICATION_ID, notification)
+            notificationManager.notify(NOTIFICATION_ID, notification)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to update tracking notification", e)
             return
@@ -4498,16 +4918,52 @@ class MusicTrackingService : NotificationListenerService() {
         lastNotificationUpdate = now
         lastNotificationContent = contentId
 
-        Log.v(TAG, "Notification updated: ${if (hasActivePlayback()) "tracking" else "idle"}")
+        Log.v(TAG, "Notification updated: ${if (hasActive) "tracking" else "idle"}")
     }
 
-    private fun getCurrentMusicStreamVolume(): Int {
-        val audioManager = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
-        return audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+    private fun getCurrentMusicStreamVolume(): Int =
+        audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        Log.i(TAG, "App task removed from recents — persisting active sessions and keeping listener bound")
+        if (::sessionPersistence.isInitialized && playbackStates.isNotEmpty()) {
+            serviceScope.launch {
+                saveSessionsToPersistence()
+            }
+        }
+        if (PermissionUtils.isNotificationListenerEnabled(this)) {
+            runCatching {
+                requestRebind(ComponentName(this, MusicTrackingService::class.java))
+            }.onFailure {
+                Log.w(TAG, "requestRebind in onTaskRemoved failed", it)
+            }
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            localMetadataCache.evictAll()
+            durationEstimateCache.trimToSize(64)
+        }
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND &&
+            ::sessionPersistence.isInitialized &&
+            playbackStates.isNotEmpty()
+        ) {
+            serviceScope.launch {
+                saveSessionsToPersistence()
+            }
+        }
     }
 
     override fun onDestroy() {
         Log.i(TAG, "MusicTrackingService destroyed - saving active sessions")
+        isServiceDestroyed = true
+        if (liveInstance?.get() === this) {
+            liveInstance = null
+        }
+        isForegroundPromoted = false
 
         if (::trackingRules.isInitialized) trackingRules.unregisterListener(durationRulesListener)
 
@@ -4516,16 +4972,8 @@ class MusicTrackingService : NotificationListenerService() {
         positionPollingJob?.cancel()
         strandedReapJob?.cancel()
 
-        // Unregister battery state receiver
-        batteryStateReceiver?.let {
-            try {
-                unregisterReceiver(it)
-                Log.d(TAG, "BatteryStateReceiver unregistered")
-            } catch (e: Exception) {
-                Log.w(TAG, "Error unregistering BatteryStateReceiver", e)
-            }
-            batteryStateReceiver = null
-        }
+        // Unregister battery state receiver atomically
+        updateBatteryReceiverRegistration(false)
 
         // Reset connection state
         synchronized(connectionLock) {
@@ -4557,27 +5005,31 @@ class MusicTrackingService : NotificationListenerService() {
         // We block here (bounded) so accrued listening time always reaches the DB.
         val playbackSnapshot = playbackStates.values.snapshotElements()
         val flushed =
-            try {
-                runBlocking(Dispatchers.IO) {
-                    withTimeoutOrNull(SHUTDOWN_FLUSH_TIMEOUT_MS) {
-                        // Persist the freshest session state first so an interrupted
-                        // flush can still be recovered on the next start.
-                        saveSessionsToPersistence()
-                        playbackSnapshot.forEach { session ->
-                            session.pause()
-                            saveListeningEventSuspend(session)
-                        }
-                        trackingManager.flushAll()
-                        true
-                    } ?: false
+            if (::trackingManager.isInitialized && ::sessionPersistence.isInitialized) {
+                try {
+                    runBlocking(Dispatchers.IO) {
+                        withTimeoutOrNull(SHUTDOWN_FLUSH_TIMEOUT_MS) {
+                            // Persist the freshest session state first so an interrupted
+                            // flush can still be recovered on the next start.
+                            saveSessionsToPersistence()
+                            playbackSnapshot.forEach { session ->
+                                session.pause()
+                                saveListeningEventSuspend(session, waitForTrackId = false)
+                            }
+                            trackingManager.flushAll()
+                            true
+                        } ?: false
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error during shutdown flush", e)
+                    false
                 }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error during shutdown flush", e)
+            } else {
                 false
             }
         playbackStates.clear()
 
-        if (flushed) {
+        if (flushed && ::sessionPersistence.isInitialized) {
             // Events are safely in the DB — clear recovery sessions and record a
             // clean shutdown. Doing this only AFTER a successful flush means a
             // crash/timeout mid-flush still reports wasUncleanShutdown()==true, so
@@ -4585,7 +5037,9 @@ class MusicTrackingService : NotificationListenerService() {
             try {
                 sessionPersistence.clearSessions()
                 sessionPersistence.markServiceInactive()
-                Log.i(TAG, "Shutdown flush complete, metrics: ${trackingManager.getMetrics()}")
+                if (::trackingManager.isInitialized) {
+                    Log.i(TAG, "Shutdown flush complete, metrics: ${trackingManager.getMetrics()}")
+                }
             } catch (e: Exception) {
                 Log.w(TAG, "Error clearing persisted sessions on shutdown", e)
             }
@@ -4595,21 +5049,16 @@ class MusicTrackingService : NotificationListenerService() {
 
         // Log service uptime
         val uptime = System.currentTimeMillis() - serviceStartTime.get()
-        Log.i(TAG, "Service uptime: ${uptime / 1000}s, Duration estimator stats: ${durationEstimator.getStats()}")
+        if (::durationEstimator.isInitialized) {
+            Log.i(TAG, "Service uptime: ${uptime / 1000}s, Duration estimator stats: ${durationEstimator.getStats()}")
+        }
 
         heartbeatJob?.cancel()
         heartbeatJob = null
         // Unregister before the scope dies — a listener left registered on the system service keeps
         // the destroyed instance reachable and keeps delivering callbacks into a cancelled scope.
-        activeSessionsChangedListener?.let { listener ->
-            try {
-                mediaSessionManager?.removeOnActiveSessionsChangedListener(listener)
-            } catch (e: Exception) {
-                Log.w(TAG, "Error removing active sessions listener", e)
-            }
-        }
-        activeSessionsChangedListener = null
-        TrackingServiceHeartbeat.markListenerDisconnected(this)
+        teardownMediaSessionManager()
+        TrackingServiceHeartbeat.markServiceDestroyed(this)
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -4622,13 +5071,51 @@ class MusicTrackingService : NotificationListenerService() {
     @Volatile
     private var cachedPauseOnLowBattery: Boolean = true
 
+    private fun applyUserPreferences(prefs: UserPreferences) {
+        cachedPauseOnLowBattery = prefs.pauseTrackingOnLowBattery
+        cachedFilterPodcasts = prefs.filterPodcasts
+        cachedFilterAudiobooks = prefs.filterAudiobooks
+        cachedSpotifyApiOnlyMode = prefs.spotifyApiOnlyMode
+        cachedMergeAlternateVersions = prefs.mergeAlternateVersions
+        lastPreferencesFetch = System.currentTimeMillis()
+    }
+
     /**
-     * Called from [initializeDependencies] to keep [cachedPauseOnLowBattery] in sync.
+     * Called from [initializeDependencies] to keep all cached user preferences in sync.
      */
-    private fun watchBatteryPreference() {
+    private fun watchUserPreferences() {
         serviceScope.launch {
+            var initialized = false
             userPreferencesDao.preferences().collect { prefs ->
-                cachedPauseOnLowBattery = prefs?.pauseTrackingOnLowBattery ?: true
+                val resolved = prefs ?: UserPreferences()
+                val prevBattery = cachedPauseOnLowBattery
+                val prevFilterPodcasts = cachedFilterPodcasts
+                val prevFilterAudiobooks = cachedFilterAudiobooks
+                val prevSpotifyApiOnly = cachedSpotifyApiOnlyMode
+                applyUserPreferences(resolved)
+
+                if (!initialized) {
+                    initialized = true
+                    updateBatteryReceiverRegistration(resolved.pauseTrackingOnLowBattery)
+                    if (shouldPauseForBattery()) {
+                        handleBatteryCritical()
+                    }
+                    return@collect
+                }
+
+                if (prevBattery != resolved.pauseTrackingOnLowBattery) {
+                    updateBatteryReceiverRegistration(resolved.pauseTrackingOnLowBattery)
+                    if (shouldPauseForBattery()) {
+                        handleBatteryCritical()
+                    } else if (!resolved.pauseTrackingOnLowBattery) {
+                        handleBatteryRecovered()
+                    }
+                } else if (prevFilterPodcasts != resolved.filterPodcasts ||
+                    prevFilterAudiobooks != resolved.filterAudiobooks ||
+                    prevSpotifyApiOnly != resolved.spotifyApiOnlyMode
+                ) {
+                    reevaluateActiveContent()
+                }
             }
         }
     }
@@ -4643,7 +5130,7 @@ class MusicTrackingService : NotificationListenerService() {
      */
     private fun shouldPauseForBattery(): Boolean {
         if (!cachedPauseOnLowBattery) return false
-        return BatteryUtils.isCriticalBattery(this)
+        return BatteryUtils.isCriticalUnplugged(this)
     }
 
     /**

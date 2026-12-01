@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,6 +49,7 @@ import me.avinas.tempo.ui.components.share.ShareItemCount
 import me.avinas.tempo.ui.components.share.ShareStatDivider
 import me.avinas.tempo.ui.components.share.ShareStorySafeTop
 import me.avinas.tempo.ui.components.share.formatShareCount
+import me.avinas.tempo.ui.components.share.mixColors
 
 enum class StatsShareLayout { LIST, PODIUM, GRID }
 
@@ -240,7 +242,7 @@ fun StatsShareCard(
                         horizontal =
                             when {
                                 palette.layoutStyle != ShareCardLayoutStyle.INDEX -> 20.dp
-                                pane -> 32.dp
+                                pane -> 28.dp
                                 else -> 40.dp
                             },
                     )
@@ -283,7 +285,7 @@ fun StatsShareCard(
                             .fillMaxWidth()
                             .then(
                                 if (pane) {
-                                    Modifier.frostedPane(dark = palette.isDark)
+                                    Modifier.frostedPane(palette = palette)
                                 } else {
                                     Modifier
                                 },
@@ -1321,35 +1323,71 @@ private fun StandardHeader(
  * the labels. The rim drops to a faint edge for the same reason: a white border
  * on a black page reads as a frame, not as a sliver of glass catching the light.
  */
-private fun Modifier.frostedPane(dark: Boolean): Modifier =
-    this
+private fun Modifier.frostedPane(palette: ShareThemePalette): Modifier {
+    val dark = palette.isDark
+    val shape = if (palette.monoMeta) RoundedCornerShape(14.dp) else FrostedPaneShape
+    val fillBrush: Brush
+    val borderBrush: Brush
+    when {
+        dark && palette.monoMeta -> {
+            fillBrush =
+                Brush.verticalGradient(
+                    0.0f to Color.Black.copy(alpha = 0.58f),
+                    0.52f to Color.Black.copy(alpha = 0.48f),
+                    1.0f to Color.Black.copy(alpha = 0.30f),
+                )
+            borderBrush =
+                Brush.verticalGradient(
+                    0.0f to Color.White.copy(alpha = 0.22f),
+                    0.5f to Color.White.copy(alpha = 0.10f),
+                    1.0f to Color.White.copy(alpha = 0.06f),
+                )
+        }
+        dark -> {
+            val tint = mixColors(Color(0xFF05070C), palette.accent, 0.04f)
+            fillBrush =
+                Brush.verticalGradient(
+                    0f to tint.copy(alpha = 0.84f),
+                    1f to tint.copy(alpha = 0.78f),
+                )
+            borderBrush =
+                Brush.verticalGradient(
+                    0f to palette.accent.copy(alpha = 0.24f),
+                    1f to Color.White.copy(alpha = 0.10f),
+                )
+        }
+        else -> {
+            fillBrush =
+                Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = 0.62f),
+                    1f to Color.White.copy(alpha = 0.50f),
+                )
+            borderBrush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.6f), Color.White.copy(alpha = 0.6f)))
+        }
+    }
+    return this
         // ponytail: a tinted pane, not a true backdrop blur. Sampling the scene
         // behind the pane means a second shader pass per frame, and the export
         // shades the scene itself, so the copy inside the pane would be blank.
-        // Swap in a real blur if the frosting ever reads flat at phone size.
         .shadow(
             elevation = 16.dp,
-            shape = FrostedPaneShape,
+            shape = shape,
             clip = false,
             ambientColor = Color.Black.copy(alpha = 0.22f),
             spotColor = Color.Black.copy(alpha = 0.16f),
         )
-        .clip(FrostedPaneShape)
-        .background(
-            Brush.verticalGradient(
-                0f to paneGlass(dark, if (dark) 0.88f else 0.62f),
-                1f to paneGlass(dark, if (dark) 0.82f else 0.50f),
-            ),
-        )
-        .border(1.dp, Color.White.copy(alpha = if (dark) 0.18f else 0.6f), FrostedPaneShape)
-
-/** The pane's tint: white glass on a light print, black glass on a dark one. */
-private fun paneGlass(
-    dark: Boolean,
-    alpha: Float,
-): Color = if (dark) Color.Black.copy(alpha = alpha) else Color.White.copy(alpha = alpha)
+        .clip(shape)
+        .background(fillBrush)
+        .border(1.dp, borderBrush, shape)
+}
 
 private val FrostedPaneShape = RoundedCornerShape(22.dp)
+
+private val ShareThemePalette.metaFont: FontFamily?
+    get() = if (monoMeta) FontFamily.Monospace else null
+
+private val ShareThemePalette.isDarkScene: Boolean
+    get() = overScene && isDark
 
 @Composable
 private fun IndexHeader(
@@ -1376,15 +1414,19 @@ private fun IndexHeader(
             Text(
                 text = period,
                 style = MaterialTheme.typography.labelSmall,
+                fontFamily = palette.metaFont,
                 fontWeight = palette.labelWeight ?: FontWeight.Normal,
                 letterSpacing = palette.labelTracking ?: 1.8.sp,
-                color = palette.textSecondary,
+                color = if (palette.isDarkScene) palette.accent else palette.textSecondary,
             )
         }
         Spacer(modifier = Modifier.height(9.dp))
         // The masthead rule. Every block on an INDEX page opens with one, so
         // the page reads as ruled stock rather than a stack of loose groups.
-        HorizontalDivider(color = palette.divider, thickness = 0.6.dp)
+        HorizontalDivider(
+            color = if (palette.isDarkScene) palette.accent.copy(alpha = 0.32f) else palette.divider,
+            thickness = if (palette.overScene) 0.8.dp else 0.6.dp,
+        )
     }
 }
 
@@ -1434,6 +1476,7 @@ private fun IndexStat(
         Text(
             text = value,
             style = MaterialTheme.typography.titleMedium,
+            fontFamily = palette.metaFont,
             fontWeight = palette.headlineWeight ?: FontWeight.Light,
             color = palette.textPrimary,
             maxLines = 1,
@@ -1443,7 +1486,8 @@ private fun IndexStat(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            fontWeight = palette.labelWeight ?: FontWeight.Normal,
+            fontFamily = palette.metaFont,
+            fontWeight = if (palette.overScene) FontWeight.Medium else (palette.labelWeight ?: FontWeight.Normal),
             color = palette.textSecondary,
             letterSpacing = palette.labelTracking ?: 1.8.sp,
             maxLines = 1,
@@ -1528,13 +1572,17 @@ private fun IndexRow(
         Text(
             text = rank.toString().padStart(2, '0'),
             style = MaterialTheme.typography.labelSmall,
-            fontWeight = palette.labelWeight ?: FontWeight.Normal,
-            color = palette.textSecondary,
+            fontFamily = palette.metaFont,
+            fontWeight = if (rank == 1 && palette.overScene) FontWeight.Bold else (palette.labelWeight ?: FontWeight.Normal),
+            color = if (rank == 1 && palette.isDarkScene) palette.rank1Tint else palette.textSecondary,
             letterSpacing = 0.sp,
-            modifier = Modifier.width(16.dp),
+            modifier = Modifier.width(if (palette.monoMeta) 20.dp else 16.dp),
         )
         ItemThumbnail(size = thumbSize, imageUrl = info.imageUrl, shape = palette.thumbShape)
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
             Text(
                 text = info.title,
                 style = MaterialTheme.typography.bodyMedium,
@@ -1562,8 +1610,9 @@ private fun IndexRow(
                 Text(
                     text = formatShareListeningTime(info.timeMs),
                     style = MaterialTheme.typography.bodySmall,
+                    fontFamily = palette.metaFont,
                     fontWeight = palette.labelWeight ?: FontWeight.Normal,
-                    color = palette.textPrimary,
+                    color = if (rank == 1 && palette.isDarkScene) palette.rank1Tint else palette.textPrimary,
                     maxLines = 1,
                 )
             }
@@ -1609,38 +1658,50 @@ private fun IndexPodium(
 ) {
     val topThree = items.take(3)
     val rest = items.drop(3)
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = if (rest.isEmpty()) Arrangement.Center else Arrangement.Top,
+    ) {
         if (topThree.isNotEmpty()) {
-            // The steps are printed at the size the sheet can carry: three
-            // postage stamps under a heading left the page empty, and the
-            // cover is the only image a ranking card has.
-            val avatar = indexPodiumAvatarSize(count)
-            val winnerAvatar = indexPodiumWinnerAvatarSize(count)
-            val steps =
-                remember(topThree, avatar, winnerAvatar) {
-                    buildList {
-                        if (topThree.size > 1) add(IndexStep(topThree[1], 2, 46.dp, avatar))
-                        add(IndexStep(topThree[0], 1, 70.dp, winnerAvatar))
-                        if (topThree.size > 2) add(IndexStep(topThree[2], 3, 34.dp, avatar))
+            // Cap each step's cover to its column width so three columns inside
+            // a pane never crop #3 horizontally, and centre the stage on TOP_3
+            // so the podium doesn't sink beneath an empty upper third.
+            BoxWithConstraints(
+                modifier =
+                    if (rest.isEmpty()) {
+                        Modifier.fillMaxWidth()
+                    } else {
+                        Modifier.fillMaxWidth().weight(1f).heightIn(min = 176.dp)
+                    },
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                val usable = (maxWidth - 16.dp).coerceAtLeast(120.dp)
+                val avatar = minOf(indexPodiumAvatarSize(count), usable * 0.29f)
+                val winnerAvatar = minOf(indexPodiumWinnerAvatarSize(count), usable * 0.36f)
+                val secondPedestal = if (rest.isEmpty()) 64.dp else 46.dp
+                val firstPedestal = if (rest.isEmpty()) 96.dp else 70.dp
+                val thirdPedestal = if (rest.isEmpty()) 44.dp else 34.dp
+                val steps =
+                    remember(topThree, avatar, winnerAvatar, secondPedestal, firstPedestal, thirdPedestal) {
+                        buildList {
+                            if (topThree.size > 1) add(IndexStep(topThree[1], 2, secondPedestal, avatar, 0.92f))
+                            add(IndexStep(topThree[0], 1, firstPedestal, winnerAvatar, 1.16f))
+                            if (topThree.size > 2) add(IndexStep(topThree[2], 3, thirdPedestal, avatar, 0.92f))
+                        }
+                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    steps.forEach { step ->
+                        IndexPodiumStep(
+                            step = step,
+                            palette = palette,
+                            modifier = Modifier.weight(step.weight),
+                        )
                     }
                 }
-            // The three steps stand on one rule, and the only thing that
-            // makes them a podium is how high each numeral floats above it.
-            // Drawn as boxes they were three grey rectangles with numbers in
-            // them, which on a page this quiet read as a missing image rather
-            // than as a ranking. A rule and three numerals is the same
-            // information with nothing drawn that is not information.
-            // The steps take the height the page has left instead of a fixed
-            // band at the top of it: on a three-item card a fixed band left
-            // the lower two thirds of the sheet as blank paper. A rule near
-            // the foot with the three covers standing above it is the whole
-            // composition, and it holds at any page height.
-            Row(
-                modifier = Modifier.fillMaxWidth().weight(1f).heightIn(min = 176.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                steps.forEach { IndexPodiumStep(it, palette) }
             }
             HorizontalDivider(
                 color = palette.divider,
@@ -1664,24 +1725,35 @@ private data class IndexStep(
     val rank: Int,
     val pedestalHeight: Dp,
     val avatarSize: Dp,
+    val weight: Float,
 )
 
 @Composable
 private fun IndexPodiumStep(
     step: IndexStep,
     palette: ShareThemePalette,
+    modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = Modifier.width(104.dp),
+        modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Bottom,
     ) {
-        ItemThumbnail(size = step.avatarSize, imageUrl = step.info.imageUrl, shape = palette.thumbShape)
+        Box(
+            modifier =
+                if (step.rank == 1 && palette.isDarkScene) {
+                    Modifier.border(1.5.dp, palette.rank1Tint.copy(alpha = 0.65f), palette.thumbShape)
+                } else {
+                    Modifier
+                },
+        ) {
+            ItemThumbnail(size = step.avatarSize, imageUrl = step.info.imageUrl, shape = palette.thumbShape)
+        }
         Spacer(modifier = Modifier.height(7.dp))
         Text(
             text = step.info.title,
             style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.Normal,
+            fontWeight = palette.labelWeight ?: FontWeight.Normal,
             color = palette.textPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1690,8 +1762,9 @@ private fun IndexPodiumStep(
         Text(
             text = formatShareListeningTime(step.info.timeMs),
             style = MaterialTheme.typography.labelSmall,
+            fontFamily = palette.metaFont,
             fontWeight = FontWeight.Normal,
-            color = palette.textSecondary,
+            color = if (step.rank == 1 && palette.isDarkScene) palette.rank1Tint else palette.textSecondary,
         )
         Spacer(modifier = Modifier.height(7.dp))
         // The numeral sits at its rank's height above the shared rule, with
@@ -1707,8 +1780,9 @@ private fun IndexPodiumStep(
             Text(
                 text = step.rank.toString(),
                 style = MaterialTheme.typography.titleLarge,
+                fontFamily = palette.metaFont,
                 fontWeight = palette.headlineWeight ?: FontWeight.Light,
-                color = if (step.rank == 1) palette.textPrimary else palette.textSecondary,
+                color = if (step.rank == 1) (if (palette.isDarkScene) palette.rank1Tint else palette.textPrimary) else palette.textSecondary,
             )
         }
     }
@@ -1806,7 +1880,14 @@ private fun IndexCell(
                     .fillMaxWidth()
                     .aspectRatio(1f)
                     .clip(plateShape)
-                    .background(palette.cellPlaceholder),
+                    .background(palette.cellPlaceholder)
+                    .then(
+                        if (rank == 1 && palette.isDarkScene) {
+                            Modifier.border(1.5.dp, palette.rank1Tint.copy(alpha = 0.60f), plateShape)
+                        } else {
+                            Modifier
+                        },
+                    ),
         ) {
             CachedAsyncImage(
                 imageUrl = info.imageUrl,
@@ -1823,7 +1904,7 @@ private fun IndexCell(
         Text(
             text = info.title,
             style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.Normal,
+            fontWeight = palette.labelWeight ?: FontWeight.Normal,
             color = palette.textPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1833,8 +1914,9 @@ private fun IndexCell(
         Text(
             text = rank.toString().padStart(2, '0') + " · " + formatShareListeningTime(info.timeMs),
             style = MaterialTheme.typography.labelSmall,
+            fontFamily = palette.metaFont,
             fontWeight = FontWeight.Normal,
-            color = palette.textSecondary,
+            color = if (rank == 1 && palette.isDarkScene) palette.rank1Tint else palette.textSecondary,
             letterSpacing = palette.labelTracking ?: 1.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

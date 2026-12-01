@@ -49,7 +49,7 @@ class TempoMixWidget : GlanceAppWidget() {
 
                 WidgetCard(
                     bitmap = generatedArt,
-                    description = "Mix Portal",
+                    description = "$mixTitle, $artistName",
                 )
             }
         }

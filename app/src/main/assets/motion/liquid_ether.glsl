@@ -8,13 +8,11 @@ uniform float4 uBg;
 uniform float4 uPrimary;
 uniform float4 uSecondary;
 uniform float4 uCrest;
-uniform float4 uHorizon;
 uniform float4 uDeep;
 uniform float4 uTweak;
 uniform float uTime;
 uniform float uResX;
 uniform float uResY;
-uniform float uSeed;
 
 float hash12(float2 p) {
   float3 q = fract(float3(p.x, p.y, p.x) * 0.1031);

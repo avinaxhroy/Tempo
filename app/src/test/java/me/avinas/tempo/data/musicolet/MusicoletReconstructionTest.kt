@@ -300,4 +300,164 @@ class MusicoletReconstructionTest {
         assertTrue(result.songPlays.isEmpty())
         assertEquals(0L, result.totalPlays)
     }
+
+    @Test
+    fun `tightly spaced plays at exact MIN_SPACING_MS are not dropped by normalize`() {
+        // 60 seconds window holds 10 plays at exact 6,000ms spacing.
+        val tightNow = instant("2026-10-01T00:01:00Z")
+        val result =
+            MusicoletReconstruction.plan(
+                backup =
+                    MusicoletParsedBackup(
+                        songs = listOf(song(totalPlays = 10)),
+                        periodPlays = listOf(month(year = 2026, month = 10, plays = 10)),
+                        periodFilesRead = 1,
+                        unmatchedPeriodPlays = 0,
+                        warnings = emptyList(),
+                    ),
+                options = MusicoletReconstruction.Options(),
+                nowMs = tightNow,
+                zone = zone,
+            )
+
+        assertEquals(10, result.songPlays.single().timestamps.size)
+        assertEquals(0L, result.droppedPlays)
+    }
+
+    @Test
+    fun `out-of-range week numbers are ignored without throwing`() {
+        val result =
+            plan(
+                listOf(song(totalPlays = 5)),
+                listOf(
+                    week(year = 2026, week = 0, plays = 2),
+                    week(year = 2026, week = 999_999_999, plays = 3),
+                ),
+            )
+
+        assertTrue(result.songPlays.isEmpty())
+    }
+
+    @Test
+    fun `early-month lastPlayed bounds all plays in that month and pins the final play`() {
+        val june5 = instant("2026-06-05T10:00:00Z")
+        val result =
+            plan(
+                listOf(song(totalPlays = 5, lastPlayedMs = june5)),
+                listOf(month(year = 2026, month = 6, plays = 5)),
+            )
+
+        val plays = result.songPlays.single().timestamps
+        assertEquals(5, plays.size)
+        assertEquals(june5, plays.last())
+        assertTrue(plays.all { it <= june5 })
+    }
+
+    @Test
+    fun `includeUndatedPlays anchors plays on bare DB_SONGS_LOG using dateAdded and lastPlayed`() {
+        val added = instant("2024-01-01T00:00:00Z")
+        val last = instant("2026-06-10T18:00:00Z")
+        val bareSong =
+            MusicoletSong(
+                title = "Bare Song",
+                artist = "Artist",
+                album = null,
+                durationMs = 180_000L,
+                totalPlays = 6,
+                lastPlayedMs = last,
+                dateAddedMs = added,
+            )
+
+        val result = plan(listOf(bareSong), emptyList(), includeUndated = true)
+
+        val plays = result.songPlays.single().timestamps
+        assertEquals(6, plays.size)
+        assertEquals(6L, result.anchoredUndatedPlays)
+        assertEquals(last, plays.last())
+        assertTrue(plays.all { it in added..last })
+    }
+
+    @Test
+    fun `mergeDuplicateSongs sums moved copies so plays do not collide`() {
+        val raw =
+            MusicoletParsedBackup(
+                songs =
+                    listOf(
+                        MusicoletSong("Same Song", "Artist", null, 180_000L, 3, instant("2026-06-10T10:00:00Z")),
+                        MusicoletSong("same song", "artist", "Album", 180_000L, 4, instant("2026-06-20T10:00:00Z")),
+                    ),
+                periodPlays =
+                    listOf(
+                        month(songIndex = 0, year = 2026, month = 6, plays = 3),
+                        month(songIndex = 1, year = 2026, month = 6, plays = 4),
+                    ),
+                periodFilesRead = 1,
+                unmatchedPeriodPlays = 0,
+                warnings = emptyList(),
+            )
+
+        val merged = MusicoletReconstruction.mergeDuplicateSongs(raw, combinePlaysByMax = false)
+        assertEquals(1, merged.songs.size)
+        assertEquals(7L, merged.songs.single().totalPlays)
+        assertEquals("Album", merged.songs.single().album)
+
+        val result = MusicoletReconstruction.plan(merged, MusicoletReconstruction.Options(), now, zone)
+        assertEquals(7, result.songPlays.single().timestamps.size)
+    }
+
+    @Test
+    fun `deriveBackupSnapshotMs keeps current-month timestamps identical across re-imports`() {
+        val snapshot = instant("2026-10-15T12:00:00Z")
+        val songs = listOf(song(totalPlays = 5, lastPlayedMs = snapshot))
+        val backup =
+            MusicoletParsedBackup(
+                songs = songs,
+                periodPlays = listOf(month(year = 2026, month = 10, plays = 5)),
+                periodFilesRead = 1,
+                unmatchedPeriodPlays = 0,
+                warnings = emptyList(),
+            )
+
+        val snapRun1 = MusicoletReconstruction.deriveBackupSnapshotMs(songs, instant("2026-10-15T12:05:00Z"))
+        val snapRun2 = MusicoletReconstruction.deriveBackupSnapshotMs(songs, instant("2026-10-25T20:00:00Z"))
+        assertEquals(snapRun1, snapRun2)
+
+        val run1 = MusicoletReconstruction.plan(backup, MusicoletReconstruction.Options(), snapRun1, zone)
+        val run2 = MusicoletReconstruction.plan(backup, MusicoletReconstruction.Options(), snapRun2, zone)
+        assertEquals(run1.songPlays.single().timestamps, run2.songPlays.single().timestamps)
+    }
+
+    @Test
+    fun `streamPlan handles multi-year high-volume backup cleanly`() {
+        // 10 years x 12 months across 500 songs = 60,000 period entries, 120,000 plays.
+        val songCount = 500
+        val songs = List(songCount) { i -> song(totalPlays = 240L).copy(title = "Track $i") }
+        val periods = ArrayList<MusicoletPeriodPlays>(songCount * 120)
+        for (s in 0 until songCount) {
+            for (y in 2016..2025) {
+                for (m in 1..12) {
+                    periods.add(month(songIndex = s, year = y, month = m, plays = 2))
+                }
+            }
+        }
+        val backup = MusicoletParsedBackup(songs, periods, periodFilesRead = 120, unmatchedPeriodPlays = 0, warnings = emptyList())
+
+        var streamedSongs = 0
+        var streamedEvents = 0L
+        val summary =
+            MusicoletReconstruction.streamPlan(
+                backup = backup,
+                options = MusicoletReconstruction.Options(),
+                nowMs = now,
+                zone = zone,
+            ) { streamed ->
+                streamedSongs++
+                streamedEvents += streamed.timestamps.size
+            }
+
+        assertEquals(songCount, streamedSongs)
+        assertEquals(120_000L, streamedEvents)
+        assertEquals(120_000L, summary.totalPlays)
+        assertFalse(summary.truncated)
+    }
 }

@@ -24,6 +24,12 @@ interface ListeningEventDao {
         // using the tight [DUPLICATE_TOLERANCE_MS] so legitimate back-to-back plays
         // are never merged.
         const val RECONCILIATION_WINDOW_MS = 60_000L
+
+        // Legacy YouTube Music imports stored timestamp = startTime - playDuration and
+        // endTimestamp = startTime. Recognizing that legacy fingerprint on re-import lets
+        // fixed start-aligned YouTube Music imports deduplicate cleanly against older DB rows
+        // without double-counting or risking false merges on back-to-back replays.
+        private const val YOUTUBE_MUSIC_IMPORT_SOURCE = "com.google.android.apps.youtube.music.import.json"
     }
 
     @Query("SELECT * FROM listening_events WHERE id = :id")
@@ -109,6 +115,14 @@ interface ListeningEventDao {
     )
     suspend fun getTimestampsForTracks(trackIds: List<Long>): List<TrackTimestamp>
 
+    @Query(
+        """
+        SELECT DISTINCT track_id FROM listening_events
+        WHERE track_id IN (:trackIds)
+    """,
+    )
+    suspend fun getTrackIdsWithEvents(trackIds: List<Long>): List<Long>
+
     /**
      * Layer 1: return the set of content fingerprints already present for the
      * given fingerprints. Used to drop exact re-import duplicates in O(1) per hit.
@@ -148,6 +162,47 @@ interface ListeningEventDao {
     suspend fun deleteByIds(ids: List<Long>): Int
 
     /**
+     * Counts events for [trackId] from [source] inside the half-open window `[startMs, endMs)`.
+     * Uses the `(track_id, timestamp)` index so reconstructed-period reconciliation stays O(log N).
+     */
+    @Query(
+        """
+        SELECT COUNT(*) FROM listening_events
+        WHERE track_id = :trackId
+        AND source = :source
+        AND timestamp >= :startMs
+        AND timestamp < :endMs
+    """,
+    )
+    suspend fun countByTrackSourceInRange(
+        trackId: Long,
+        source: String,
+        startMs: Long,
+        endMs: Long,
+    ): Int
+
+    /**
+     * Deletes events for [trackId] from [source] inside the half-open window `[startMs, endMs)`.
+     * Used only when a newer reconstructed backup replaces an earlier count for the same period,
+     * never touching events from live tracking or other sources.
+     */
+    @Query(
+        """
+        DELETE FROM listening_events
+        WHERE track_id = :trackId
+        AND source = :source
+        AND timestamp >= :startMs
+        AND timestamp < :endMs
+    """,
+    )
+    suspend fun deleteByTrackSourceInRange(
+        trackId: Long,
+        source: String,
+        startMs: Long,
+        endMs: Long,
+    ): Int
+
+    /**
      * Batch insert with automatic, source-aware deduplication. This is the single
      * chokepoint every import path (Spotify JSON, Last.fm, YouTube Music, ZIP
      * restore) routes through, so the protection lives here.
@@ -171,7 +226,23 @@ interface ListeningEventDao {
      * legitimate back-to-back plays of a track are never merged.
      */
     @Transaction
-    suspend fun insertAllBatchedWithDedup(events: List<ListeningEvent>): InsertResult {
+    suspend fun insertAllBatchedWithDedup(events: List<ListeningEvent>): InsertResult =
+        insertAllBatchedWithDedup(events, emptySet())
+
+    /**
+     * Bulk-import overload of [insertAllBatchedWithDedup].
+     *
+     * Any track ID in [knownEmptyTrackIds] was freshly inserted in the same transaction and is
+     * guaranteed to have zero pre-existing rows in `listening_events`. Skipping the per-track
+     * DB reconciliation SELECT and legacy-fingerprint lookup for those tracks eliminates tens
+     * of thousands of redundant queries on multi-year imports while still deduplicating any
+     * repeats that appear within the same batch.
+     */
+    @Transaction
+    suspend fun insertAllBatchedWithDedup(
+        events: List<ListeningEvent>,
+        knownEmptyTrackIds: Set<Long>,
+    ): InsertResult {
         if (events.isEmpty()) return InsertResult(0, 0)
 
         // ── Layer 1: fingerprint every incoming event ──────────────────────
@@ -184,21 +255,57 @@ interface ListeningEventDao {
                 }
             }
 
-        val incomingFps = withFp.mapNotNull { it.contentFingerprint }.distinct()
+        val lookupSet = HashSet<String>(withFp.size)
+        val legacyYtmFps = HashMap<Int, String>()
+        for (i in withFp.indices) {
+            val e = withFp[i]
+            val trackIsBrandNew = e.track_id in knownEmptyTrackIds
+            if (!trackIsBrandNew) {
+                e.contentFingerprint?.let { lookupSet.add(it) }
+                if (e.source == YOUTUBE_MUSIC_IMPORT_SOURCE) {
+                    val legacyFp =
+                        EventFingerprint.compute(
+                            source = e.source,
+                            trackId = e.track_id,
+                            timestamp = e.timestamp - e.playDuration,
+                            playDuration = e.playDuration,
+                            endTimestamp = e.timestamp,
+                        )
+                    legacyYtmFps[i] = legacyFp
+                    lookupSet.add(legacyFp)
+                }
+            }
+        }
+
         val existingFps: Set<String> =
-            if (incomingFps.isEmpty()) {
+            if (lookupSet.isEmpty()) {
                 emptySet()
             } else {
-                incomingFps.chunked(900).flatMap { getExistingFingerprints(it) }.toSet()
+                val result = HashSet<String>()
+                val chunk = ArrayList<String>(900)
+                for (fp in lookupSet) {
+                    chunk.add(fp)
+                    if (chunk.size == 900) {
+                        result.addAll(getExistingFingerprints(chunk))
+                        chunk.clear()
+                    }
+                }
+                if (chunk.isNotEmpty()) {
+                    result.addAll(getExistingFingerprints(chunk))
+                }
+                result
             }
 
         // Drop exact-fingerprint duplicates (DB or earlier in this batch).
-        val seenFp = HashSet<String>(incomingFps.size)
+        val seenFp = HashSet<String>(withFp.size)
         val layer1Survivors = ArrayList<ListeningEvent>(withFp.size)
         var skipped = 0
-        for (e in withFp) {
+        for (i in withFp.indices) {
+            val e = withFp[i]
             val fp = e.contentFingerprint
-            if (fp != null && (fp in existingFps || !seenFp.add(fp))) {
+            val legacyFp = legacyYtmFps[i]
+            val matchesLegacy = legacyFp != null && legacyFp in existingFps
+            if (matchesLegacy || (fp != null && (fp in existingFps || !seenFp.add(fp)))) {
                 skipped++
             } else {
                 layer1Survivors.add(e)
@@ -214,35 +321,72 @@ interface ListeningEventDao {
         // track so they claim the slot and lower-authority siblings are dropped.
         val byTrack = layer1Survivors.groupBy { it.track_id }
         for ((trackId, trackEvents) in byTrack) {
-            val minTs = trackEvents.minOf { it.timestamp } - RECONCILIATION_WINDOW_MS
-            val maxTs = trackEvents.maxOf { it.timestamp } + RECONCILIATION_WINDOW_MS
-            val existing = getEventsForReconciliation(trackId, minTs, maxTs)
+            val existing =
+                if (trackId in knownEmptyTrackIds) {
+                    emptyList()
+                } else {
+                    val maxIncomingHalf = trackEvents.maxOf { it.playDuration } / 2L
+                    val queryPad = maxOf(RECONCILIATION_WINDOW_MS, maxIncomingHalf)
+                    val minTs = trackEvents.minOf { it.timestamp } - queryPad
+                    val maxTs = trackEvents.maxOf { it.timestamp } + queryPad
+                    getEventsForReconciliation(trackId, minTs, maxTs)
+                }
 
             // Existing refs not yet marked for deletion.
-            val existingAlive = existing.filter { it.id !in toDelete }.toMutableList()
+            val existingAlive =
+                if (existing.isEmpty()) {
+                    mutableListOf()
+                } else if (toDelete.isEmpty()) {
+                    existing.toMutableList()
+                } else {
+                    existing.filter { it.id !in toDelete }.toMutableList()
+                }
+
+            // Fast path: 1 incoming event and 0 existing rows in window → zero Slot/sort allocations.
+            if (existingAlive.isEmpty() && trackEvents.size == 1) {
+                toInsert.add(trackEvents[0])
+                continue
+            }
 
             // Incoming events for this track, most authoritative first (tie → earliest).
             val sortedIncoming =
-                trackEvents.sortedWith(
-                    compareByDescending<ListeningEvent> { SourceAuthority.rank(it.source) }
-                        .thenBy { it.timestamp },
-                )
+                if (trackEvents.size <= 1) {
+                    trackEvents
+                } else {
+                    trackEvents.sortedWith(
+                        compareByDescending<ListeningEvent> { SourceAuthority.rank(it.source) }
+                            .thenBy { it.timestamp },
+                    )
+                }
 
-            // Timestamps already accepted (existing-kept + incoming-accepted) for
-            // same-play conflict checks on this track.
+            // Timestamps already accepted (existing-kept + incoming-accepted), kept sorted by
+            // timestamp so conflict checks binary-search a tight neighborhood instead of scanning
+            // every historical play of a heavily-repeated track in O(K^2).
             val acceptedSlots = ArrayList<Slot>(existingAlive.size + sortedIncoming.size)
+            var maxSlotDuration = 0L
             for (ex in existingAlive) {
+                if (ex.playDuration > maxSlotDuration) maxSlotDuration = ex.playDuration
                 acceptedSlots.add(Slot(ex.timestamp, ex.end_timestamp, ex.playDuration, ex.source, true, ex.id))
+            }
+            if (acceptedSlots.size > 1) {
+                acceptedSlots.sortBy { it.timestamp }
             }
 
             for (incoming in sortedIncoming) {
                 val incomingAuth = SourceAuthority.rank(incoming.source)
-                val conflictIdx = acceptedSlots.indexOfFirst { slot -> isSamePlay(slot, incoming) }
+                val searchWindow =
+                    maxOf(
+                        RECONCILIATION_WINDOW_MS,
+                        maxOf(maxSlotDuration, incoming.playDuration) / 2L,
+                    )
+                val conflictIdx = findConflictIndex(acceptedSlots, incoming, searchWindow)
 
                 if (conflictIdx < 0) {
                     // No conflict → accept the incoming event.
                     toInsert.add(incoming)
-                    acceptedSlots.add(
+                    if (incoming.playDuration > maxSlotDuration) maxSlotDuration = incoming.playDuration
+                    insertSlotSorted(
+                        acceptedSlots,
                         Slot(incoming.timestamp, incoming.endTimestamp, incoming.playDuration, incoming.source, false),
                     )
                     continue
@@ -259,14 +403,18 @@ interface ListeningEventDao {
                     existingAlive.remove(ref)
                     // Replace the slot with the incoming event so later comparisons
                     // see the new (higher-authority) representation.
-                    acceptedSlots[conflictIdx] =
+                    acceptedSlots.removeAt(conflictIdx)
+                    if (incoming.playDuration > maxSlotDuration) maxSlotDuration = incoming.playDuration
+                    insertSlotSorted(
+                        acceptedSlots,
                         Slot(
                             incoming.timestamp,
                             incoming.endTimestamp,
                             incoming.playDuration,
                             incoming.source,
                             false,
-                        )
+                        ),
+                    )
                     toInsert.add(incoming)
                 } else {
                     // Existing/equal authority wins, or the slot was already taken
@@ -302,6 +450,53 @@ interface ListeningEventDao {
         /** listening_events.id when this slot came from the database; null for incoming events. */
         val existingId: Long? = null,
     )
+
+    private fun findConflictIndex(
+        sortedSlots: List<Slot>,
+        incoming: ListeningEvent,
+        searchWindow: Long,
+    ): Int {
+        if (sortedSlots.isEmpty()) return -1
+        val lowerTs = incoming.timestamp - searchWindow
+        val upperTs = incoming.timestamp + searchWindow
+        var lo = 0
+        var hi = sortedSlots.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (sortedSlots[mid].timestamp < lowerTs) {
+                lo = mid + 1
+            } else {
+                hi = mid
+            }
+        }
+        var i = lo
+        while (i < sortedSlots.size && sortedSlots[i].timestamp <= upperTs) {
+            if (isSamePlay(sortedSlots[i], incoming)) return i
+            i++
+        }
+        return -1
+    }
+
+    private fun insertSlotSorted(
+        sortedSlots: MutableList<Slot>,
+        slot: Slot,
+    ) {
+        if (sortedSlots.isEmpty() || slot.timestamp >= sortedSlots.last().timestamp) {
+            sortedSlots.add(slot)
+            return
+        }
+        var lo = 0
+        var hi = sortedSlots.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (sortedSlots[mid].timestamp <= slot.timestamp) {
+                lo = mid + 1
+            } else {
+                hi = mid
+            }
+        }
+        sortedSlots.add(lo, slot)
+    }
 
     /**
      * Decide whether an already-decided [slot] and an [incoming] event represent
@@ -477,6 +672,31 @@ interface ListeningEventDao {
      */
     @Query("SELECT COUNT(*) FROM listening_events WHERE track_id = :trackId")
     suspend fun countByTrackId(trackId: Long): Int
+
+    data class TrackPlaySummary(
+        @ColumnInfo(name = "track_id") val trackId: Long,
+        @ColumnInfo(name = "play_count") val playCount: Int,
+        @ColumnInfo(name = "first_played") val firstPlayed: Long?,
+        @ColumnInfo(name = "last_played") val lastPlayed: Long?,
+    )
+
+    /**
+     * Batch play count + first/last play timestamps for up to 900 tracks in one query.
+     * Replaces 3*N per-track queries in unified search and archive pruning.
+     */
+    @Query(
+        """
+        SELECT
+            track_id,
+            COUNT(*) AS play_count,
+            MIN(timestamp) AS first_played,
+            MAX(timestamp) AS last_played
+        FROM listening_events
+        WHERE track_id IN (:trackIds)
+        GROUP BY track_id
+    """,
+    )
+    suspend fun getTrackPlaySummaries(trackIds: List<Long>): List<TrackPlaySummary>
 
     /**
      * Check if a track was recently played (within specified milliseconds).

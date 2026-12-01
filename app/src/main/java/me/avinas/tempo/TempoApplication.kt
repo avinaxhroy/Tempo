@@ -35,6 +35,9 @@ import me.avinas.tempo.ui.onboarding.dataStore
 import me.avinas.tempo.utils.ArtistParser
 import me.avinas.tempo.utils.FrameworkRaceGuard
 import me.avinas.tempo.utils.ShareUtils
+import me.avinas.tempo.widget.utils.ensureWidgetWorkScheduled
+import me.avinas.tempo.widget.utils.onWidgetDataChanged
+import me.avinas.tempo.widget.utils.registerWidgetRefreshTriggers
 import me.avinas.tempo.worker.AnalyticsFlushWorker
 import me.avinas.tempo.worker.ChallengeWorker
 import me.avinas.tempo.worker.DriveBackupWorker
@@ -95,6 +98,10 @@ class TempoApplication :
     @Inject
     lateinit var analyticsFeatureLedger: me.avinas.tempo.data.analytics.AnalyticsFeatureLedger
 
+    // Lazy: the repository is a large singleton and only the widget trigger needs it here.
+    @Inject
+    lateinit var roomStatsRepository: dagger.Lazy<me.avinas.tempo.data.repository.RoomStatsRepository>
+
     private val backgroundExecutor = Executors.newSingleThreadExecutor()
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -128,6 +135,8 @@ class TempoApplication :
         scheduleBackgroundWorkDeferred()
         observeAnalyticsConsent()
         observeShareCompletion()
+        runCatching { registerWidgetRefreshTriggers(this) }
+            .onFailure { android.util.Log.w("TempoApplication", "Widget wake refresh unavailable", it) }
 
         reportAppStarted(initStartedAt)
         reportInstallOnce()
@@ -345,6 +354,18 @@ class TempoApplication :
         }
     }
 
+    /**
+     * Rebuilds the widgets after the stats are changed by something other than a listening event
+     * (import, delete, merge, artwork). The trigger coalesces bursts and defers while the screen is off.
+     */
+    private fun observeWidgetDataChanges() {
+        applicationScope.launch {
+            roomStatsRepository.get().dataInvalidations.collect {
+                runCatching { onWidgetDataChanged(this@TempoApplication) }
+            }
+        }
+    }
+
     private fun scheduleBackgroundWork() {
         // Self-heal: if a previous listener-restart attempt left the tracking
         // component DISABLED (process died mid-toggle), re-enable it now so
@@ -356,29 +377,23 @@ class TempoApplication :
 
         EnrichmentWorker.schedulePeriodic(this)
 
-        EnrichmentWorker.enqueueImmediate(this)
-
         me.avinas.tempo.worker.GamificationWorker
             .enqueuePeriodicRefresh(this)
-        me.avinas.tempo.worker.GamificationWorker
-            .enqueueImmediateRefresh(this)
 
         // Local-only read; the resulting aggregate is queued and uploaded by the flush worker.
         ListeningActivityWorker.schedule(this)
 
-        // Warm the stats cache. Every recorded listening event invalidates the whole cache
-        // (see RoomStatsRepository.onNewListeningEvent) and that cache is in-memory only, so the
-        // first visit to Stats or Home after any listening would otherwise pay the full cold
-        // aggregates. This worker exists to precompute them but was never scheduled anywhere —
-        // `grep StatsPrecomputeWorker.` had no call sites, so it never ran.
+        // Warm the stats cache on its periodic cadence without forcing immediate work on
+        // background-only process starts.
         StatsPrecomputeWorker.schedule(this)
 
         scheduleSpotifyPollingIfEnabled()
 
-        Handler(Looper.getMainLooper()).postDelayed({
-            SpotlightUnlockWorker.scheduleWeekly(this)
-            ChallengeWorker.scheduleDaily(this)
-        }, 30_000L)
+        ensureWidgetWorkScheduled(this)
+        observeWidgetDataChanges()
+
+        SpotlightUnlockWorker.scheduleWeekly(this)
+        ChallengeWorker.scheduleDaily(this)
     }
 
     /**
@@ -448,6 +463,13 @@ class TempoApplication :
             } catch (e: Exception) {
                 // Ignore - worker will be scheduled when user enables mode
             }
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            me.avinas.tempo.ui.components.clearShareBackdropCache()
         }
     }
 

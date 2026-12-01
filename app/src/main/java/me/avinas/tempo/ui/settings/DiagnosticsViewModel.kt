@@ -25,6 +25,7 @@ import me.avinas.tempo.data.repository.EnrichedMetadataRepository
 import me.avinas.tempo.service.TrackingServiceHeartbeat
 import me.avinas.tempo.ui.onboarding.isBatteryOptimizationDisabled
 import me.avinas.tempo.ui.permissions.isNotificationListenerEnabled
+import me.avinas.tempo.utils.OemBackgroundHelper
 import javax.inject.Inject
 
 /**
@@ -63,6 +64,15 @@ class DiagnosticsViewModel @Inject constructor(
         val allApps = appPreferenceRepository.getAllApps().first()
         val enabledApps = appPreferenceRepository.getEnabledApps().first()
 
+        val isLiveInProcess = TrackingServiceHeartbeat.isListenerConnectedInProcess
+        val aliveAgoMillis = if (isLiveInProcess) {
+            0L
+        } else {
+            heartbeat.lastServiceAliveAt
+                .takeIf { it > 0L }
+                ?.let { System.currentTimeMillis() - it }
+        }
+
         DiagnosticsInput(
             appVersion = BuildConfig.VERSION_NAME,
             versionCode = BuildConfig.VERSION_CODE,
@@ -78,17 +88,17 @@ class DiagnosticsViewModel @Inject constructor(
                     .mapKeys { (status, _) -> status.name }
             }.getOrDefault(emptyMap()),
             notificationAccessGranted = isNotificationListenerEnabled(context),
-            listenerConnected = heartbeat.listenerConnected,
-            listenerAliveAgoMillis = heartbeat.lastServiceAliveAt
-                .takeIf { it > 0L }
-                ?.let { System.currentTimeMillis() - it },
+            listenerConnected = isLiveInProcess || heartbeat.listenerConnected,
+            listenerAliveAgoMillis = aliveAgoMillis,
             batteryOptimisationExempt = isBatteryOptimizationDisabled(context),
             // Read through AnalyticsConsent so the DataStore key names stay owned in one place.
             analyticsEnabled = analyticsConsent.isEnabled.first(),
             analyticsDisclosureSeen = analyticsConsent.isDisclosureSeen.first(),
             trackedAppCount = allApps.size,
             enabledAppCount = enabledApps.size,
-            workerStates = scheduledWorkerStates()
+            workerStates = scheduledWorkerStates(),
+            backgroundRestricted = OemBackgroundHelper.isBackgroundRestricted(context),
+            lastExitReason = OemBackgroundHelper.getLastProcessExitReason(context)
         )
     }
 

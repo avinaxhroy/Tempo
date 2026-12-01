@@ -1,6 +1,8 @@
 package me.avinas.tempo.ui.spotlight
 
 import android.util.Log
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -752,7 +754,24 @@ class InsightCardGenerator @Inject constructor(
         val discoveryStatsDeferred = async { repository.getDiscoveryStats(timeRange) }
         val audioFeaturesDeferred = async { repository.getAudioFeaturesStats(timeRange) }
         val dayOfWeekDistDeferred = async { repository.getDayOfWeekDistribution(timeRange) }
-        
+        val dailyListeningDeferred = async {
+            try { repository.getDailyListening(timeRange, limit = 2000) } catch (_: Exception) { emptyList() }
+        }
+        val periodComparisonDeferred = async {
+            if (timeRange == TimeRange.ALL_TIME) null
+            else try { repository.getPeriodComparison(timeRange) } catch (_: Exception) { null }
+        }
+        val engagementStatsDeferred = async {
+            try { repository.getEngagementStats(timeRange) } catch (_: Exception) { null }
+        }
+        val bingeHistoryDeferred = async {
+            try {
+                repository.getHistory(timeRange = timeRange, includeSkips = false, page = 0, pageSize = 500).items
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+
         // Await all data in parallel
         val topTracksResult = topTracksDeferred.await()
         val overview = overviewDeferred.await()
@@ -765,6 +784,10 @@ class InsightCardGenerator @Inject constructor(
         val discoveryStats = try { discoveryStatsDeferred.await() } catch (e: Exception) { null }
         val audioFeatures = try { audioFeaturesDeferred.await() } catch (e: Exception) { null }
         val dayOfWeekDist = try { dayOfWeekDistDeferred.await() } catch (e: Exception) { emptyList() }
+        val dailyListening = dailyListeningDeferred.await()
+        val periodComparison = periodComparisonDeferred.await()
+        val engagementStats = engagementStatsDeferred.await()
+        val bingeHistory = bingeHistoryDeferred.await()
         
         val topTracksList = topTracksResult.items
         
@@ -788,20 +811,23 @@ class InsightCardGenerator @Inject constructor(
             else -> context.getString(R.string.spotlight_story_minutes_5)
         }
         
+        val activeDaysCount = dailyListening.count { it.totalTimeMs > 0 }
+            .takeIf { it > 0 } ?: streak?.totalActiveDays ?: 0
+        val minutesComparativeText = buildMinutesComparativeText(
+            context = context,
+            totalMinutes = totalMinutes,
+            activeDaysCount = activeDaysCount,
+            periodComparison = periodComparison,
+        )
+
         storyPages.add(
             SpotlightStoryPage.ListeningMinutes(
                 conversationalText = minutesText,
                 totalMinutes = totalMinutes,
-                userName = "User",
-                year = java.time.LocalDate.now().year,
+                userName = "",
+                year = LocalDate.now().year,
                 timeRange = timeRange,
-                comparativeText = when {
-                    totalMinutes > 50000 -> context.getString(R.string.spotlight_compare_top_percent, 99)
-                    totalMinutes > 30000 -> context.getString(R.string.spotlight_compare_top_percent, 95)
-                    totalMinutes > 20000 -> context.getString(R.string.spotlight_compare_top_percent, 90)
-                    totalMinutes > 10000 -> context.getString(R.string.spotlight_compare_top_percent, 75)
-                    else -> null
-                },
+                comparativeText = minutesComparativeText,
                 previewUrl = null
             )
         )
@@ -815,48 +841,49 @@ class InsightCardGenerator @Inject constructor(
                 streak.currentStreakDays >= 3 -> context.getString(R.string.story_streak_text_3)
                 else -> context.getString(R.string.story_streak_text_default)
             }
+            val streakComparative = when {
+                streak.longestStreakDays > streak.currentStreakDays && streak.longestStreakDays >= 3 -> {
+                    val pctOfBest = ((streak.currentStreakDays * 100f) / streak.longestStreakDays).toInt().coerceIn(1, 99)
+                    context.getString(R.string.spotlight_streak_of_best, pctOfBest, streak.longestStreakDays)
+                }
+                streak.totalActiveDays >= 7 ->
+                    context.getString(R.string.spotlight_streak_active_rate, streak.totalActiveDays)
+                else -> null
+            }
             optionalPool.add(
                 SpotlightStoryPage.ListeningStreak(
                     conversationalText = streakText,
                     currentStreakDays = streak.currentStreakDays,
                     longestStreakDays = streak.longestStreakDays,
                     totalActiveDays = streak.totalActiveDays,
-                    comparativeText = when {
-                        streak.currentStreakDays >= 30 -> context.getString(R.string.spotlight_compare_streak_percent, 95)
-                        streak.currentStreakDays >= 14 -> context.getString(R.string.spotlight_compare_streak_percent, 85)
-                        streak.currentStreakDays >= 7 -> context.getString(R.string.spotlight_compare_streak_percent, 70)
-                        else -> null
-                    },
+                    comparativeText = streakComparative,
                     previewUrl = null
                 )
             )
         }
 
-        // 1b-extra. Binge Session (estimated from top artist listening data)
-        if (topArtistsResult.items.isNotEmpty()) {
-            val topBingeArtist = topArtistsResult.items.firstOrNull()
-            if (topBingeArtist != null) {
-                val bingeCount = (topBingeArtist.totalTimeMs / 210_000L)
-                    .toInt().coerceIn(3, 80)
-                val bingeMinutes = (topBingeArtist.totalTimeMs / 60_000L).toInt().coerceAtMost(600)
-                if (bingeCount >= 5) {
-                    val bingeText = when {
-                        bingeCount >= 30 -> context.getString(R.string.story_binge_text_30)
-                        bingeCount >= 15 -> context.getString(R.string.story_binge_text_15)
-                        else -> context.getString(R.string.story_binge_text_default)
-                    }
-                    optionalPool.add(
-                        SpotlightStoryPage.BingeSession(
-                            conversationalText = bingeText,
-                            artistName = topBingeArtist.artist,
-                            bingeCount = bingeCount,
-                            totalBingeMinutes = bingeMinutes,
-                            artistImageUrl = topBingeArtist.imageUrl,
-                            previewUrl = null
-                        )
-                    )
-                }
+        // 1b-extra. Binge Session (real consecutive-play detection; omit when no true marathon exists)
+        val detectedBinge = detectLongestConsecutiveBinge(
+            historyItems = bingeHistory,
+            engagementStats = engagementStats,
+            topArtists = topArtistsResult.items,
+        )
+        if (detectedBinge != null && detectedBinge.trackCount >= 4) {
+            val bingeText = when {
+                detectedBinge.trackCount >= 20 -> context.getString(R.string.story_binge_text_30)
+                detectedBinge.trackCount >= 10 -> context.getString(R.string.story_binge_text_15)
+                else -> context.getString(R.string.story_binge_text_default)
             }
+            optionalPool.add(
+                SpotlightStoryPage.BingeSession(
+                    conversationalText = bingeText,
+                    artistName = detectedBinge.artist,
+                    bingeCount = detectedBinge.trackCount,
+                    totalBingeMinutes = detectedBinge.totalMinutes,
+                    artistImageUrl = detectedBinge.artistImageUrl,
+                    previewUrl = null
+                )
+            )
         }
 
         // 1c. Listening Clock (24h radial visualization)
@@ -902,24 +929,27 @@ class InsightCardGenerator @Inject constructor(
             )
         }
 
-        // 1d. Weekday vs Weekend (from pre-fetched day-of-week distribution)
-        if (dayOfWeekDist.isNotEmpty()) {
-            val weekdayEntries = dayOfWeekDist.filter { it.dayOfWeek in 1..5 }
-            val weekendEntries = dayOfWeekDist.filter { it.dayOfWeek in 6..7 }
-            val weekdayAvg = if (weekdayEntries.isNotEmpty())
-                (weekdayEntries.sumOf { it.totalTimeMs / 60_000L } / weekdayEntries.size).toInt() else 0
-            val weekendAvg = if (weekendEntries.isNotEmpty())
-                (weekendEntries.sumOf { it.totalTimeMs / 60_000L } / weekendEntries.size).toInt() else 0
+        // 1d. Weekday vs Weekend (real min/day using elapsed calendar days in dailyListening)
+        if (dayOfWeekDist.isNotEmpty() || dailyListening.isNotEmpty()) {
+            val (weekdayAvg, weekendAvg) = computeTrueWeekdayWeekendAverages(
+                dailyListening = dailyListening,
+                dayOfWeekDist = dayOfWeekDist,
+                timeRange = timeRange,
+            )
             if (weekdayAvg > 0 || weekendAvg > 0) {
-                val maxMinutes = dayOfWeekDist.maxOfOrNull { it.totalTimeMs / 60_000L }?.toFloat() ?: 1f
+                val maxMinutes = dayOfWeekDist.maxOfOrNull { it.totalTimeMs / 60_000L }?.toFloat()
+                    ?.takeIf { it > 0f } ?: 1f
                 val intensities = (1..7).map { d ->
                     val entry = dayOfWeekDist.find { it.dayOfWeek == d }
                     ((entry?.totalTimeMs?.toFloat()?.div(60_000f) ?: 0f) / maxMinutes * 100).toInt()
                 }
+                val peakAvg = maxOf(weekdayAvg, weekendAvg)
+                val diff = kotlin.math.abs(weekendAvg - weekdayAvg)
+                val isBalanced = peakAvg == 0 || diff <= 4 || diff.toFloat() / peakAvg < 0.12f
                 val dominant = when {
+                    isBalanced -> "balanced"
                     weekendAvg > weekdayAvg -> "weekend"
-                    weekdayAvg > weekendAvg -> "weekday"
-                    else -> "balanced"
+                    else -> "weekday"
                 }
                 val wkdLabel = when {
                     weekdayAvg > 60 -> context.getString(R.string.story_weekday_grinder)
@@ -1085,7 +1115,7 @@ class InsightCardGenerator @Inject constructor(
                 TimeRange.THIS_WEEK -> context.getString(R.string.period_this_week)
                 TimeRange.THIS_MONTH -> context.getString(R.string.period_this_month)
                 TimeRange.THIS_YEAR -> context.getString(R.string.period_this_year)
-                TimeRange.ALL_TIME -> context.getString(R.string.period_all_time)
+                TimeRange.ALL_TIME -> context.getString(R.string.story_new_artists_all_time)
                 else -> context.getString(R.string.insight_recently).lowercase(Locale.getDefault())
             }
             val discoveryText = when {
@@ -1094,19 +1124,28 @@ class InsightCardGenerator @Inject constructor(
                 overview.uniqueArtistsCount > 50 -> context.getString(R.string.story_discovery_text_50)
                 else -> context.getString(R.string.story_discovery_text_default)
             }
+            val newArtists = discoveryStats?.newArtistsCount ?: 0
+            val discoveryComparative = when {
+                overview.uniqueArtistsCount >= 10 && newArtists in 1..overview.uniqueArtistsCount -> {
+                    val sharePct = ((newArtists * 100f) / overview.uniqueArtistsCount).toInt().coerceIn(1, 100)
+                    context.getString(R.string.spotlight_discovery_new_share, sharePct)
+                }
+                overview.uniqueArtistsCount > 0 && overview.uniqueTracksCount >= overview.uniqueArtistsCount * 2 -> {
+                    context.getString(
+                        R.string.spotlight_discovery_tracks_per_artist,
+                        overview.uniqueTracksCount / overview.uniqueArtistsCount,
+                    )
+                }
+                else -> null
+            }
             optionalPool.add(
                 SpotlightStoryPage.DiscoveryCount(
                     conversationalText = discoveryText,
                     uniqueArtists = overview.uniqueArtistsCount,
                     uniqueTracks = overview.uniqueTracksCount,
-                    newArtistsThisPeriod = discoveryStats?.newArtistsCount ?: 0,
+                    newArtistsThisPeriod = newArtists,
                     timeRangeLabel = timeRangeLabel,
-                    comparativeText = when {
-                        overview.uniqueArtistsCount > 200 -> context.getString(R.string.spotlight_compare_discovery_percent, 95)
-                        overview.uniqueArtistsCount > 100 -> context.getString(R.string.spotlight_compare_discovery_percent, 85)
-                        overview.uniqueArtistsCount > 50 -> context.getString(R.string.spotlight_compare_discovery_percent, 70)
-                        else -> null
-                    },
+                    comparativeText = discoveryComparative,
                     previewUrl = null
                 )
             )
@@ -1163,7 +1202,11 @@ class InsightCardGenerator @Inject constructor(
             if (topGenreNames.isNotEmpty()) {
                  determineMusicalPersonality(0.5f, 0.5f, 0.5f, topGenreNames, discoveryStats?.newArtistsCount ?: 0, varietyScore)
             } else {
-                 "The Melophile" to Triple("The Melophile", "You simply love music in all its forms.", "Good music is good music, period.")
+                 "The Melophile" to Triple(
+                     context.getString(R.string.personality_melophile_title),
+                     context.getString(R.string.personality_melophile_desc),
+                     context.getString(R.string.personality_melophile_text),
+                 )
             }
         }
 
@@ -1254,6 +1297,13 @@ class InsightCardGenerator @Inject constructor(
                     totalEarned > 5 -> context.getString(R.string.story_badges_text_5)
                     else -> context.getString(R.string.story_badges_text_default)
                 }
+                val rangeStart = timeRange.getStartTimestamp()
+                val rangeEnd = timeRange.getEndTimestamp()
+                val recentWindowStart = if (timeRange == TimeRange.ALL_TIME) {
+                    System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
+                } else {
+                    rangeStart
+                }
                 optionalPool.add(
                     SpotlightStoryPage.BadgesEarned(
                         conversationalText = badgeText,
@@ -1264,7 +1314,7 @@ class InsightCardGenerator @Inject constructor(
                                 iconName = badge.iconName,
                                 category = badge.category,
                                 stars = badge.stars,
-                                isNewThisPeriod = badge.earnedAt > 0,
+                                isNewThisPeriod = badge.earnedAt in recentWindowStart..rangeEnd,
                                 badgeId = badge.badgeId,
                             )
                         },
@@ -1277,11 +1327,8 @@ class InsightCardGenerator @Inject constructor(
 
             val isNewLevel = userLevel.currentLevel > lastSeenLevel && lastSeenLevel >= 0
             if (isNewLevel) {
-                val xpEarnedThisPeriod = when (timeRange) {
-                    TimeRange.THIS_WEEK -> (overview.totalPlayCount * 7L).coerceAtMost(userLevel.totalXp)
-                    TimeRange.THIS_MONTH -> (overview.totalPlayCount * 8L).coerceAtMost(userLevel.totalXp)
-                    else -> (overview.totalPlayCount * 9L).coerceAtMost(userLevel.totalXp)
-                }
+                val xpSpan = (userLevel.xpForNextLevel - userLevel.xpForCurrentLevel).coerceAtLeast(1L)
+                val xpInCurrentLevel = (userLevel.totalXp - userLevel.xpForCurrentLevel).coerceIn(0L, xpSpan)
                 val levelText = when {
                     userLevel.currentLevel >= 50 -> context.getString(R.string.story_level_text_50)
                     userLevel.currentLevel >= 25 -> context.getString(R.string.story_level_text_25)
@@ -1293,12 +1340,13 @@ class InsightCardGenerator @Inject constructor(
                     SpotlightStoryPage.LevelUp(
                         conversationalText = levelText,
                         currentLevel = userLevel.currentLevel,
-                        currentTitle = localizedStoryTitle(context, userLevel.title),
+                        currentTitle = localizedStoryTitle(context, currentTitle),
                         totalXp = userLevel.totalXp,
                         xpForNextLevel = userLevel.xpForNextLevel,
-                        levelProgress = userLevel.levelProgress,
-                        xpEarnedThisPeriod = xpEarnedThisPeriod.coerceAtLeast(0),
-                        previewUrl = null
+                        levelProgress = (xpInCurrentLevel.toFloat() / xpSpan.toFloat()).coerceIn(0f, 1f),
+                        xpEarnedThisPeriod = (userLevel.xpForNextLevel - userLevel.totalXp).coerceAtLeast(0L),
+                        previewUrl = null,
+                        xpForCurrentLevel = userLevel.xpForCurrentLevel,
                     )
                 )
             }
@@ -1560,12 +1608,18 @@ class InsightCardGenerator @Inject constructor(
         val fallbackUrl = generalPool.firstOrNull()?.previewUrl
             ?: soundtrackPool.firstOrNull()?.previewUrl
 
-        // Build a map of artist -> tracks with previews (for contextual matching)
-        val tracksByArtist = soundtrackPool.groupBy { it.artist.lowercase() }
+        // Build a map of artist -> non-#1 tracks with previews so TopArtist never spoils the #1 song reveal.
+        val generalTracksByArtist = generalPool.groupBy { it.artist.lowercase() }
+        val allTracksByArtist = soundtrackPool.groupBy { it.artist.lowercase() }
 
-        // Helper: find a preview URL for a given artist, skipping already-used URLs
-        fun findPreviewForArtist(artistName: String, skipUrls: Set<String?>): String? {
-            return tracksByArtist[artistName.lowercase()]
+        // Helper: find a preview URL for a given artist, skipping already-used URLs.
+        fun findPreviewForArtist(
+            artistName: String,
+            skipUrls: Set<String?>,
+            allowRevealTrack: Boolean = false,
+        ): String? {
+            val map = if (allowRevealTrack) allTracksByArtist else generalTracksByArtist
+            return map[artistName.lowercase()]
                 ?.firstOrNull { it.previewUrl !in skipUrls }
                 ?.previewUrl
         }
@@ -1576,17 +1630,15 @@ class InsightCardGenerator @Inject constructor(
         // 3. Highest-ranked artist (from top tracks list) that has a preview
         // 4. Fallback to general pool
         val revealSongUrl = trueTopTrack?.previewUrl
-            ?: findPreviewForArtist(trueTopTrack?.artist ?: "", emptySet())
-            ?: run {
-                allTopTracks
-                    .filter { it.artist != trueTopTrack?.artist && it.previewUrl != null }
-                    .firstOrNull()
-                    ?.previewUrl
-            }
+            ?: findPreviewForArtist(trueTopTrack?.artist ?: "", emptySet(), allowRevealTrack = true)
+            ?: allTopTracks.firstOrNull { it.artist != trueTopTrack?.artist && it.previewUrl != null }?.previewUrl
             ?: fallbackUrl
 
-        // Track used URLs to avoid repetition
+        // Track used URLs to avoid repetition (pre-reserve revealSongUrl for TopTrackSetup/TopSongs)
         val usedUrls = mutableSetOf<String?>()
+        if (revealSongUrl != null && pages.any { it is SpotlightStoryPage.TopTrackSetup || it is SpotlightStoryPage.TopSongs }) {
+            usedUrls.add(revealSongUrl)
+        }
 
         // Identify special vs normal pages
         val specialIndices = mutableListOf<Int>()
@@ -1626,22 +1678,18 @@ class InsightCardGenerator @Inject constructor(
                 is SpotlightStoryPage.TopTrackSetup -> revealSongUrl
                 is SpotlightStoryPage.TopSongs -> revealSongUrl
                 is SpotlightStoryPage.TopArtist -> {
-                    val artistSong = findPreviewForArtist(page.topArtistName, usedUrls)
-                    
-                    if (artistSong != null) {
-                        artistSong // Found a song from this artist
-                    } else {
-                        // No songs from this artist — pick next available from pool
-                        generalPool.firstOrNull { it.previewUrl !in usedUrls }?.previewUrl
-                            ?: revealSongUrl // Absolute fallback if pool exhausted
-                    }
+                    findPreviewForArtist(page.topArtistName, usedUrls)
+                        ?: generalPool.firstOrNull { it.previewUrl !in usedUrls }?.previewUrl
+                        ?: generalPool.firstOrNull()?.previewUrl
+                        ?: revealSongUrl
                 }
                 is SpotlightStoryPage.TopAlbum -> {
-                    val albumTracks = soundtrackPool.filter {
-                        it.artist.lowercase() == page.artistName.lowercase() && it.title != trueTopTrack?.title
+                    val albumTracks = generalPool.filter {
+                        it.artist.lowercase() == page.artistName.lowercase()
                     }
                     albumTracks.firstOrNull { it.previewUrl !in usedUrls }?.previewUrl
-                        ?: revealSongUrl
+                        ?: generalPool.firstOrNull { it.previewUrl !in usedUrls }?.previewUrl
+                        ?: fallbackUrl
                 }
                 else -> null
             }
@@ -1708,6 +1756,182 @@ class InsightCardGenerator @Inject constructor(
         }
         val pattern = android.text.format.DateFormat.getBestDateTimePattern(java.util.Locale.getDefault(), "ha")
         return android.text.format.DateFormat.format(pattern, cal).toString()
+    }
+
+    private data class TrueBingeSummary(
+        val artist: String,
+        val trackCount: Int,
+        val totalMinutes: Int,
+        val artistImageUrl: String?,
+    )
+
+    private fun buildMinutesComparativeText(
+        context: Context,
+        totalMinutes: Int,
+        activeDaysCount: Int,
+        periodComparison: me.avinas.tempo.data.stats.PeriodComparison?,
+    ): String? {
+        if (periodComparison != null && periodComparison.previousPeriodTimeMs > 0L) {
+            val changePct = periodComparison.timeChangePercent.toInt()
+            if (changePct >= 10) {
+                return context.getString(R.string.spotlight_minutes_up_vs_prev, changePct)
+            }
+            if (changePct in -5..9) {
+                return context.getString(R.string.spotlight_minutes_steady_vs_prev)
+            }
+        }
+        if (activeDaysCount > 0) {
+            val dailyPace = (totalMinutes / activeDaysCount)
+            if (dailyPace >= 15) {
+                return context.getString(R.string.spotlight_minutes_daily_pace, dailyPace)
+            }
+        }
+        return null
+    }
+
+    private fun computeTrueWeekdayWeekendAverages(
+        dailyListening: List<me.avinas.tempo.data.stats.DailyListening>,
+        dayOfWeekDist: List<DayOfWeekDistribution>,
+        timeRange: TimeRange,
+    ): Pair<Int, Int> {
+        val parsed = dailyListening.mapNotNull { entry ->
+            val date = runCatching { LocalDate.parse(entry.date) }.getOrNull() ?: return@mapNotNull null
+            date to (entry.totalTimeMs / 60_000L)
+        }
+        if (parsed.isNotEmpty()) {
+            val minDate = parsed.minOf { it.first }
+            val maxDate = maxOf(parsed.maxOf { it.first }, minDate)
+            val spanDays = (ChronoUnit.DAYS.between(minDate, maxDate) + 1L).coerceAtLeast(1L)
+            var weekdayTotalMin = 0L
+            var weekendTotalMin = 0L
+            var activeWeekdayDates = 0
+            var activeWeekendDates = 0
+            parsed.forEach { (date, mins) ->
+                if (date.dayOfWeek.value in 1..5) {
+                    weekdayTotalMin += mins
+                    if (mins > 0L) activeWeekdayDates++
+                } else {
+                    weekendTotalMin += mins
+                    if (mins > 0L) activeWeekendDates++
+                }
+            }
+            val (elapsedWeekdays, elapsedWeekends) = if (spanDays <= 730L) {
+                var wkds = 0
+                var wknds = 0
+                var cur = minDate
+                while (!cur.isAfter(maxDate)) {
+                    if (cur.dayOfWeek.value in 1..5) wkds++ else wknds++
+                    cur = cur.plusDays(1)
+                }
+                maxOf(wkds, activeWeekdayDates, 1) to maxOf(wknds, activeWeekendDates, 1)
+            } else {
+                val approxWeekdays = ((spanDays * 5L) / 7L).toInt()
+                val approxWeekends = (spanDays - approxWeekdays).toInt()
+                maxOf(approxWeekdays, activeWeekdayDates, 1) to maxOf(approxWeekends, activeWeekendDates, 1)
+            }
+            return (weekdayTotalMin / elapsedWeekdays).toInt().coerceAtMost(1440) to
+                (weekendTotalMin / elapsedWeekends).toInt().coerceAtMost(1440)
+        }
+
+        // Fallback when daily breakdown isn't populated (e.g. unit tests with day-of-week stubs)
+        val weekdayEntries = dayOfWeekDist.filter { it.dayOfWeek in 1..5 }
+        val weekendEntries = dayOfWeekDist.filter { it.dayOfWeek in 6..7 }
+        val weeksFactor = when (timeRange) {
+            TimeRange.THIS_WEEK, TimeRange.TODAY -> 1L
+            TimeRange.THIS_MONTH -> 4L
+            TimeRange.THIS_YEAR -> 26L
+            TimeRange.ALL_TIME -> 52L
+        }
+        val rawWeekday = if (weekdayEntries.isNotEmpty()) {
+            (weekdayEntries.sumOf { it.totalTimeMs / 60_000L } / weekdayEntries.size).toInt()
+        } else 0
+        val rawWeekend = if (weekendEntries.isNotEmpty()) {
+            (weekendEntries.sumOf { it.totalTimeMs / 60_000L } / weekendEntries.size).toInt()
+        } else 0
+        val scaledWeekday = if (rawWeekday > 1440) (rawWeekday / weeksFactor).toInt().coerceAtMost(1440) else rawWeekday
+        val scaledWeekend = if (rawWeekend > 1440) (rawWeekend / weeksFactor).toInt().coerceAtMost(1440) else rawWeekend
+        return scaledWeekday to scaledWeekend
+    }
+
+    private fun detectLongestConsecutiveBinge(
+        historyItems: List<me.avinas.tempo.data.local.dao.HistoryItem>,
+        engagementStats: me.avinas.tempo.data.stats.EngagementStats?,
+        topArtists: List<me.avinas.tempo.data.stats.TopArtist>,
+    ): TrueBingeSummary? {
+        val sorted = historyItems
+            .asSequence()
+            .filter { it.content_type.equals("MUSIC", ignoreCase = true) && it.artist.isNotBlank() }
+            .sortedBy { it.timestamp }
+            .toList()
+        if (sorted.isNotEmpty()) {
+            val maxGapMs = 25L * 60_000L
+            var bestArtist = ""
+            var bestCount = 0
+            var bestDurationMs = 0L
+            var bestArt: String? = null
+
+            var curArtist = sorted.first().artist.trim()
+            var curCount = 1
+            var curDurationMs = sorted.first().playDuration.coerceAtLeast(30_000L)
+            var curArt = sorted.first().album_art_url
+            var prevEndTs = sorted.first().timestamp + curDurationMs
+
+            for (i in 1 until sorted.size) {
+                val item = sorted[i]
+                val artist = item.artist.trim()
+                val sameArtist = artist.equals(curArtist, ignoreCase = true)
+                val withinSession = (item.timestamp - prevEndTs) <= maxGapMs
+                val dur = item.playDuration.coerceAtLeast(30_000L)
+                if (sameArtist && withinSession) {
+                    curCount++
+                    curDurationMs += dur
+                    if (curArt.isNullOrBlank()) curArt = item.album_art_url
+                } else {
+                    if (curCount > bestCount || (curCount == bestCount && curDurationMs > bestDurationMs)) {
+                        bestCount = curCount
+                        bestArtist = curArtist
+                        bestDurationMs = curDurationMs
+                        bestArt = curArt
+                    }
+                    curArtist = artist
+                    curCount = 1
+                    curDurationMs = dur
+                    curArt = item.album_art_url
+                }
+                prevEndTs = item.timestamp + dur
+            }
+            if (curCount > bestCount || (curCount == bestCount && curDurationMs > bestDurationMs)) {
+                bestCount = curCount
+                bestArtist = curArtist
+                bestDurationMs = curDurationMs
+                bestArt = curArt
+            }
+            if (bestCount >= 4 && bestArtist.isNotBlank()) {
+                val matchedArtist = topArtists.firstOrNull { it.artist.equals(bestArtist, ignoreCase = true) }
+                return TrueBingeSummary(
+                    artist = matchedArtist?.artist ?: bestArtist,
+                    trackCount = bestCount,
+                    totalMinutes = (bestDurationMs / 60_000L).toInt().coerceAtLeast(bestCount * 2),
+                    artistImageUrl = matchedArtist?.imageUrl ?: bestArt,
+                )
+            }
+        }
+
+        val fallbackArtist = engagementStats?.longestBingeArtist
+        val fallbackCount = engagementStats?.longestBingeCount ?: 0
+        if (!fallbackArtist.isNullOrBlank() && fallbackCount >= 4) {
+            val matchedArtist = topArtists.firstOrNull { it.artist.equals(fallbackArtist, ignoreCase = true) }
+            val avgTrackMin = if (matchedArtist != null && matchedArtist.playCount > 0) {
+                (matchedArtist.totalTimeMs / 60_000f / matchedArtist.playCount).coerceIn(2f, 8f)
+            } else 3.5f
+            return TrueBingeSummary(
+                artist = matchedArtist?.artist ?: fallbackArtist,
+                trackCount = fallbackCount,
+                totalMinutes = (fallbackCount * avgTrackMin).toInt().coerceAtLeast(fallbackCount * 2),
+                artistImageUrl = matchedArtist?.imageUrl,
+            )
+        }
+        return null
     }
 
     private fun localizedStoryTitle(context: Context, key: String): String = when (key) {

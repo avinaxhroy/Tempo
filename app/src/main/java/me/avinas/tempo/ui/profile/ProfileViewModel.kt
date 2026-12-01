@@ -12,13 +12,16 @@ import me.avinas.tempo.data.repository.GamificationRepository
 import me.avinas.tempo.data.repository.RefreshCoordinator
 import me.avinas.tempo.data.stats.GamificationEngine
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import javax.inject.Inject
 import me.avinas.tempo.data.analytics.AnalyticsTracker
 import me.avinas.tempo.data.analytics.FeatureFirstUsed
@@ -37,6 +40,8 @@ class ProfileViewModel @Inject constructor(
     
     private val _uiState = MutableStateFlow(ProfileUiState())
     val uiState: StateFlow<ProfileUiState> = _uiState.asStateFlow()
+
+    private val activeDateFlow = MutableStateFlow(LocalDate.now().toString())
     
     init {
         observeData()
@@ -75,10 +80,8 @@ class ProfileViewModel @Inject constructor(
                 val streakDurationMinutes = if (!streakAtRisk) Long.MAX_VALUE else try {
                     java.time.Duration.between(java.time.LocalTime.now(streakZone), java.time.LocalTime.MAX).toMinutes()
                 } catch (e: Exception) { Long.MAX_VALUE }
-                
-                val hours = streakDurationMinutes / 60
-                val minutes = streakDurationMinutes % 60
-                val streakTimeRemaining = if (!streakAtRisk) "" else "${hours}h ${minutes}m"
+
+                val streakTimeRemaining = if (!streakAtRisk) "" else ProfileUiState.formatStreakTimeRemaining(streakDurationMinutes)
 
                 _uiState.update { state ->
                     val challengeXpTotal = state.challenges.sumOf { it.xpReward }
@@ -125,17 +128,22 @@ class ProfileViewModel @Inject constructor(
             }
         }
         
+        @OptIn(ExperimentalCoroutinesApi::class)
         viewModelScope.launch {
             // Generate today's challenges before observing
             challengeRepository.generateDailyChallengesIfNeeded()
-            
-            // Then observe them
-            challengeRepository.observeTodayChallenges().collect { challenges ->
-                _uiState.update { it.copy(
-                    challenges = challenges,
-                    challengeXpTotal = challenges.sumOf { challenge -> challenge.xpReward }
-                ) }
-            }
+
+            // Re-subscribe automatically if the date rolls over past midnight
+            activeDateFlow
+                .flatMapLatest { date -> challengeRepository.observeChallengesForDate(date) }
+                .collect { challenges ->
+                    _uiState.update {
+                        it.copy(
+                            challenges = challenges,
+                            challengeXpTotal = challenges.sumOf { challenge -> challenge.xpReward },
+                        )
+                    }
+                }
         }
         
         viewModelScope.launch {
@@ -166,9 +174,18 @@ class ProfileViewModel @Inject constructor(
         }
     }
     
+    private suspend fun syncActiveDate() {
+        val today = LocalDate.now().toString()
+        if (activeDateFlow.value != today) {
+            activeDateFlow.value = today
+        }
+        challengeRepository.generateDailyChallengesIfNeeded()
+    }
+
     /** Refresh gamification without showing the full loading indicator. */
     private suspend fun silentRefresh() {
         try {
+            syncActiveDate()
             challengeRepository.refreshChallengeProgress()
             gamificationRepository.fullRefresh()
         } catch (_: Exception) {
@@ -181,6 +198,7 @@ class ProfileViewModel @Inject constructor(
         val startTime = System.currentTimeMillis()
         _uiState.update { it.copy(isRefreshing = true) }
         try {
+            syncActiveDate()
             challengeRepository.refreshChallengeProgress()
             gamificationRepository.fullRefresh()
         } catch (e: Exception) {
@@ -197,6 +215,7 @@ class ProfileViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             try {
+                syncActiveDate()
                 challengeRepository.refreshChallengeProgress()
                 gamificationRepository.fullRefresh()
             } catch (e: Exception) {
@@ -260,7 +279,20 @@ data class ProfileUiState(
         fun computeStreakAtRisk(
             userLevel: UserLevel,
             today: String = java.time.LocalDate.now().toString(),
-        ): Boolean = userLevel.currentStreak > 0 && userLevel.lastStreakDate != today
+        ): Boolean {
+            if (userLevel.currentStreak <= 0 || userLevel.lastStreakDate.isBlank()) return false
+            val lastDate = runCatching { java.time.LocalDate.parse(userLevel.lastStreakDate) }.getOrNull()
+                ?: return false
+            val todayDate = runCatching { java.time.LocalDate.parse(today) }.getOrNull()
+                ?: return false
+            return lastDate == todayDate.minusDays(1)
+        }
+
+        fun formatStreakTimeRemaining(durationMinutes: Long): String = when {
+            durationMinutes <= 0L -> "< 1m"
+            durationMinutes < 60L -> "${durationMinutes}m"
+            else -> "${durationMinutes / 60}h ${durationMinutes % 60}m"
+        }
 
         fun computeAlmostUnlockedBadges(allBadges: List<Badge>): List<Badge> =
             allBadges.filter { !it.isMaxed && it.progressFraction >= 0.7f }

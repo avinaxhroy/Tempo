@@ -37,11 +37,11 @@ interface LastFmImportMetadataDao {
     fun observeAll(): Flow<List<LastFmImportMetadata>>
     
     /**
-     * Get the most recent import for a username.
+     * Get the most recent import for a username (case-insensitive, matching Last.fm usernames).
      */
     @Query("""
         SELECT * FROM lastfm_import_metadata 
-        WHERE lastfm_username = :username 
+        WHERE LOWER(lastfm_username) = LOWER(:username) 
         ORDER BY import_started_at DESC 
         LIMIT 1
     """)
@@ -52,7 +52,7 @@ interface LastFmImportMetadataDao {
      */
     @Query("""
         SELECT * FROM lastfm_import_metadata 
-        WHERE lastfm_username = :username 
+        WHERE LOWER(lastfm_username) = LOWER(:username) 
         AND status = 'COMPLETED'
         ORDER BY import_completed_at DESC 
         LIMIT 1
@@ -173,6 +173,45 @@ interface LastFmImportMetadataDao {
     """)
     suspend fun markCompleted(id: Long, completedAt: Long, syncCursor: Long?)
     
+    @Query("""
+        UPDATE lastfm_import_metadata 
+        SET current_page = :currentPage, 
+            total_pages = :totalPages,
+            earliest_scrobble = :earliestScrobble,
+            latest_scrobble = :latestScrobble,
+            scrobbles_processed = :scrobblesProcessed,
+            events_imported = :eventsImported,
+            tracks_created = :tracksCreated,
+            artists_created = :artistsCreated,
+            scrobbles_archived = :scrobblesArchived,
+            duplicates_skipped = :duplicatesSkipped
+        WHERE id = :id
+    """)
+    suspend fun updateCursorProgress(
+        id: Long,
+        currentPage: Int,
+        totalPages: Int,
+        earliestScrobble: Long?,
+        latestScrobble: Long?,
+        scrobblesProcessed: Long,
+        eventsImported: Long,
+        tracksCreated: Long,
+        artistsCreated: Long,
+        scrobblesArchived: Long,
+        duplicatesSkipped: Long,
+    )
+
+    /**
+     * Mark import as cancelled by the user.
+     */
+    @Query("""
+        UPDATE lastfm_import_metadata 
+        SET status = 'CANCELLED',
+            import_completed_at = :cancelledAt
+        WHERE id = :id
+    """)
+    suspend fun markCancelled(id: Long, cancelledAt: Long)
+
     /**
      * Mark import as failed.
      */

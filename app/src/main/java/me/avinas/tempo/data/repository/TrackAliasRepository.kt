@@ -78,10 +78,16 @@ open class TrackAliasRepository @Inject constructor(
         originalTitle: String,
         originalArtist: String
     ) {
+        val trimmedTitle = originalTitle.trim()
+        val trimmedArtist = originalArtist.trim()
+        if (ArtistParser.isUnsafeTrackAlias(trimmedTitle, trimmedArtist)) {
+            Log.d(TAG, "Skipping unsafe track alias for '$trimmedTitle' by '$trimmedArtist'")
+            return
+        }
         val alias = TrackAlias(
             targetTrackId = targetTrackId,
-            originalTitle = originalTitle,
-            originalArtist = originalArtist
+            originalTitle = trimmedTitle,
+            originalArtist = trimmedArtist
         )
         trackAliasDao.insertAlias(alias)
     }
@@ -113,10 +119,17 @@ open class TrackAliasRepository @Inject constructor(
     ): Boolean {
         val renamed = try {
             var rows = 0
+            val trimmedNewTitle = newTitle.trim()
+            val trimmedPreviousTitle = previousTitle.trim()
+            val trimmedArtist = artist.trim()
             transactionRunner {
-                rows = trackDao.updateTitle(trackId, newTitle)
+                rows = trackDao.updateTitle(trackId, trimmedNewTitle)
                 if (rows > 0) {
-                    createAliasInternal(trackId, previousTitle, artist)
+                    // Clean up any stale self-alias if the user is reversing an earlier rename
+                    trackAliasDao.deleteAliasForTrack(trackId, trimmedNewTitle, trimmedArtist)
+                    if (!trimmedPreviousTitle.equals(trimmedNewTitle, ignoreCase = true)) {
+                        createAliasInternal(trackId, trimmedPreviousTitle, trimmedArtist)
+                    }
                     // The compressed long tail is keyed by (artist, title), so it does not
                     // follow a rename on its own. Left alone it keeps serving the old name
                     // to the All-History view and can never be recognised as already
@@ -125,7 +138,7 @@ open class TrackAliasRepository @Inject constructor(
                         previousArtist = artist,
                         previousTitle = previousTitle,
                         newArtist = artist,
-                        newTitle = newTitle
+                        newTitle = trimmedNewTitle
                     )
                 }
             }
@@ -231,14 +244,14 @@ open class TrackAliasRepository @Inject constructor(
                 val sourceMetadata = enrichedMetadataDao.forTrackSync(sourceTrackId)
                 val targetMetadata = enrichedMetadataDao.forTrackSync(targetTrackId)
 
-                // 1. Create alias for future lookups
-                val alias = TrackAlias(
-                    targetTrackId = targetTrackId,
-                    originalTitle = sourceTrack.title,
-                    originalArtist = sourceTrack.artist
-                )
-                trackAliasDao.insertAlias(alias)
-                Log.d(TAG, "Created alias: '${sourceTrack.title}' -> '${targetTrack.title}'")
+                // 1. Create alias for future lookups (skipping same-name and unsafe generic titles)
+                val targetTitleKey = targetTrack.title.trim()
+                val targetArtistKey = targetTrack.artist.trim()
+                val sameNameAndArtist = sourceTrack.title.trim().equals(targetTitleKey, ignoreCase = true) &&
+                    sourceTrack.artist.trim().equals(targetArtistKey, ignoreCase = true)
+                if (!sameNameAndArtist) {
+                    createAliasInternal(targetTrackId, sourceTrack.title, sourceTrack.artist)
+                }
                 
                 // 2. CRITICAL: Re-point existing aliases that pointed to source track
                 // This handles chained merges: if "Song (Live)" was merged into "Song",
@@ -246,19 +259,26 @@ open class TrackAliasRepository @Inject constructor(
                 // "Song (Live)" must now point to "Song (Remastered)" to not be lost
                 // when the CASCADE delete removes it.
                 val existingAliases = trackAliasDao.getAliasesForTrack(sourceTrackId)
+                var repointedCount = 0
                 for (existingAlias in existingAliases) {
-                    // Re-create the alias pointing to the new target
-                    // (delete old + insert new since we can't just update the FK)
+                    val aliasTitle = existingAlias.originalTitle.trim()
+                    val aliasArtist = existingAlias.originalArtist.trim()
+                    val pointsToTargetItself = aliasTitle.equals(targetTitleKey, ignoreCase = true) &&
+                        aliasArtist.equals(targetArtistKey, ignoreCase = true)
+                    if (pointsToTargetItself || ArtistParser.isUnsafeTrackAlias(aliasTitle, aliasArtist)) {
+                        continue
+                    }
                     trackAliasDao.insertAlias(
                         TrackAlias(
                             targetTrackId = targetTrackId,
-                            originalTitle = existingAlias.originalTitle,
-                            originalArtist = existingAlias.originalArtist
+                            originalTitle = aliasTitle,
+                            originalArtist = aliasArtist
                         )
                     )
+                    repointedCount++
                 }
-                if (existingAliases.isNotEmpty()) {
-                    Log.d(TAG, "Re-pointed ${existingAliases.size} existing aliases to target")
+                if (repointedCount > 0) {
+                    Log.d(TAG, "Re-pointed $repointedCount existing aliases to target")
                 }
                 
                 // 3. Merge metadata from source into target (fill missing fields)
@@ -304,6 +324,18 @@ open class TrackAliasRepository @Inject constructor(
                     updatedTarget = updatedTarget.copy(artist = sourceTrack.artist)
                 }
                 if (updatedTarget != targetTrack) {
+                    val clearSpotify = targetTrack.spotifyId.isNullOrBlank() && !sourceTrack.spotifyId.isNullOrBlank()
+                    val clearYoutube = targetTrack.youtubeId.isNullOrBlank() && !sourceTrack.youtubeId.isNullOrBlank()
+                    if (clearSpotify || clearYoutube) {
+                        // Clear copied unique provider IDs on source first so UNIQUE
+                        // indexes on spotify_id / youtube_id do not reject target update.
+                        trackDao.update(
+                            sourceTrack.copy(
+                                spotifyId = if (clearSpotify) null else sourceTrack.spotifyId,
+                                youtubeId = if (clearYoutube) null else sourceTrack.youtubeId
+                            )
+                        )
+                    }
                     trackDao.update(updatedTarget)
                     Log.d(TAG, "Updated target track metadata")
                 }
@@ -338,13 +370,22 @@ open class TrackAliasRepository @Inject constructor(
                 }
 
                 // 5. Re-key the compressed scrobble archive row (Last.fm long-tail
-                // history) so it follows the merged identity.
+                // history) so it follows the merged identity (using updatedTarget.artist
+                // in case a placeholder artist on target was overridden).
                 rekeyArchiveRow(
                     previousArtist = sourceTrack.artist,
                     previousTitle = sourceTrack.title,
-                    newArtist = targetTrack.artist,
-                    newTitle = targetTrack.title
+                    newArtist = updatedTarget.artist,
+                    newTitle = updatedTarget.title
                 )
+                if (artistOverridden) {
+                    rekeyArchiveRow(
+                        previousArtist = targetTrack.artist,
+                        previousTitle = targetTrack.title,
+                        newArtist = updatedTarget.artist,
+                        newTitle = updatedTarget.title
+                    )
+                }
 
                 // 6. Delete source track (CASCADE will clean up old aliases and track_artists)
                 trackDao.deleteById(sourceTrackId)
@@ -383,6 +424,10 @@ open class TrackAliasRepository @Inject constructor(
         
         if (target.musicbrainzId.isNullOrBlank() && !source.musicbrainzId.isNullOrBlank()) {
             result = result.copy(musicbrainzId = source.musicbrainzId)
+        }
+
+        if (target.youtubeId.isNullOrBlank() && !source.youtubeId.isNullOrBlank()) {
+            result = result.copy(youtubeId = source.youtubeId)
         }
         
         if ((target.duration == null || target.duration == 0L) && source.duration != null && source.duration > 0) {

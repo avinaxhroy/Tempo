@@ -56,6 +56,47 @@ class ProfileViewModelTest {
     }
 
     @Test
+    fun `test streakAtRisk returns false when last streak date is tomorrow from westward travel`() {
+        val today = LocalDate.now()
+        val tomorrow = today.plusDays(1).toString()
+        val userLevel =
+            UserLevel(
+                currentStreak = 12,
+                lastStreakDate = tomorrow,
+            )
+
+        assertFalse(ProfileUiState.computeStreakAtRisk(userLevel, today.toString()))
+    }
+
+    @Test
+    fun `test streakAtRisk returns false when last streak date is blank or invalid`() {
+        val today = LocalDate.now().toString()
+        assertFalse(ProfileUiState.computeStreakAtRisk(UserLevel(currentStreak = 5, lastStreakDate = ""), today))
+        assertFalse(ProfileUiState.computeStreakAtRisk(UserLevel(currentStreak = 5, lastStreakDate = "not-a-date"), today))
+    }
+
+    @Test
+    fun `test streakAtRisk returns false when last streak date is stale 2 or more days ago`() {
+        val today = LocalDate.now()
+        val twoDaysAgo = today.minusDays(2).toString()
+        assertFalse(
+            ProfileUiState.computeStreakAtRisk(
+                UserLevel(currentStreak = 5, lastStreakDate = twoDaysAgo),
+                today.toString(),
+            ),
+        )
+    }
+
+    @Test
+    fun `test formatStreakTimeRemaining handles sub-minute under-hour and hours cleanly`() {
+        assertEquals("< 1m", ProfileUiState.formatStreakTimeRemaining(0L))
+        assertEquals("< 1m", ProfileUiState.formatStreakTimeRemaining(-5L))
+        assertEquals("45m", ProfileUiState.formatStreakTimeRemaining(45L))
+        assertEquals("1h 0m", ProfileUiState.formatStreakTimeRemaining(60L))
+        assertEquals("3h 15m", ProfileUiState.formatStreakTimeRemaining(195L))
+    }
+
+    @Test
     fun `test almostUnlockedBadges filters correctly`() {
         // Given
         val badge1 =

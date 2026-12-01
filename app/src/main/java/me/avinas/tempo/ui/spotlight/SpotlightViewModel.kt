@@ -273,19 +273,31 @@ class SpotlightViewModel @Inject constructor(
     private fun loadStory(timeRange: TimeRange) {
         storyJob?.cancel()
         storyJob = viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(storyLoading = true, storyError = false)
             try {
                 val storyPages = cardGenerator.generateStory(timeRange)
                 if (_uiState.value.selectedTimeRange != timeRange) return@launch
                 _uiState.value = _uiState.value.copy(
                     storyPages = storyPages,
-                    storyLoading = false
+                    storyLoading = false,
+                    storyError = storyPages.isEmpty(),
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (_uiState.value.selectedTimeRange != timeRange) return@launch
-                _uiState.value = _uiState.value.copy(storyLoading = false)
+                _uiState.value = _uiState.value.copy(
+                    storyLoading = false,
+                    storyError = true,
+                )
             }
+        }
+    }
+
+    fun retryStory() {
+        val state = _uiState.value
+        if (!state.isStoryLocked) {
+            loadStory(state.selectedTimeRange)
         }
     }
 
@@ -356,7 +368,8 @@ data class SpotlightUiState(
     val selectedTimeRange: TimeRange = TimeRange.THIS_MONTH,
     val isStoryLocked: Boolean = false,
     val storyLockMessage: String = "",
-    val isGamificationEnabled: Boolean = true
+    val isGamificationEnabled: Boolean = true,
+    val storyError: Boolean = false,
 )
 
 /**

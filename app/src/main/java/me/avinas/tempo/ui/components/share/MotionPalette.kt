@@ -135,7 +135,12 @@ class ArtworkPalette(
          */
         fun from(bitmap: Bitmap): ArtworkPalette? {
             if (bitmap.width < 2 || bitmap.height < 2) return null
-            val small = Bitmap.createScaledBitmap(bitmap, SAMPLE, SAMPLE, true)
+            val small =
+                if (bitmap.width == SAMPLE && bitmap.height == SAMPLE) {
+                    bitmap
+                } else {
+                    Bitmap.createScaledBitmap(bitmap, SAMPLE, SAMPLE, true)
+                }
             val pixels = IntArray(SAMPLE * SAMPLE)
             small.getPixels(pixels, 0, SAMPLE, 0, 0, SAMPLE, SAMPLE)
             if (small !== bitmap) small.recycle()

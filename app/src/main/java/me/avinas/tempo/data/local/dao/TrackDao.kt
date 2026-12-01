@@ -249,6 +249,36 @@ interface TrackDao {
     
     @Query("SELECT * FROM tracks ORDER BY title ASC")
     suspend fun getAllSync(): List<Track>
+
+    /**
+     * Slim keyset-paginated projection for bulk importers to build an in-memory resolution index
+     * without loading artwork URLs/unused columns, sorting by title, or overflowing Android's
+     * CursorWindow on libraries with tens of thousands of tracks.
+     */
+    @Query(
+        """
+        SELECT id, title, artist, album, youtube_id AS youtubeId, spotify_id AS spotifyId, primary_artist_id AS primaryArtistId, duration
+        FROM tracks
+        WHERE id > :afterId
+        ORDER BY id ASC
+        LIMIT :limit
+        """,
+    )
+    suspend fun getImportTrackRowsAfter(
+        afterId: Long,
+        limit: Int,
+    ): List<ImportTrackRow>
+
+    data class ImportTrackRow(
+        val id: Long,
+        val title: String,
+        val artist: String,
+        val album: String?,
+        val youtubeId: String?,
+        val spotifyId: String? = null,
+        val primaryArtistId: Long? = null,
+        val duration: Long? = null,
+    )
     
     @Query("SELECT COUNT(*) FROM tracks")
     suspend fun getCount(): Int

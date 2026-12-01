@@ -8,14 +8,13 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import me.avinas.tempo.R
 import me.avinas.tempo.data.analytics.AnalyticsTracker
-import me.avinas.tempo.data.analytics.TempoFeature
 import me.avinas.tempo.data.deezer.DeezerDataImportService
 import me.avinas.tempo.worker.DeezerImportWorker
 import javax.inject.Inject
@@ -62,7 +61,9 @@ class DeezerImportViewModel @Inject constructor(
                 when (state) {
                     is DeezerDataImportService.ImportState.Parsing,
                     is DeezerDataImportService.ImportState.Importing -> {
-                        _uiState.value = DeezerImportUiState.Importing
+                        if (_uiState.value !is DeezerImportUiState.Staging) {
+                            _uiState.value = DeezerImportUiState.Importing
+                        }
                     }
 
                     // Terminal UI state comes exclusively from WorkManager below.
@@ -120,6 +121,9 @@ class DeezerImportViewModel @Inject constructor(
                                             ?.filterNotNull()
                                             .orEmpty(),
                                 )
+                                // Clear persisted activeWorkId once delivered so pressing system
+                                // Back later never re-opens a stale Completed screen.
+                                rememberActiveWork(null)
                                 _uiState.value = DeezerImportUiState.Completed(result)
                             }
                         }
@@ -129,12 +133,14 @@ class DeezerImportViewModel @Inject constructor(
                                 val errorMsg =
                                     info.outputData.getString(DeezerImportWorker.KEY_ERROR_MESSAGE)
                                         ?: context.getString(R.string.deezer_import_error_generic)
+                                rememberActiveWork(null)
                                 _uiState.value = DeezerImportUiState.Error(errorMsg)
                             }
                         }
 
                         WorkInfo.State.CANCELLED -> {
                             if (_uiState.value is DeezerImportUiState.Importing || activeWorkId == info.id) {
+                                rememberActiveWork(null)
                                 _uiState.value =
                                     DeezerImportUiState.Error(
                                         context.getString(R.string.deezer_import_error_cancelled),
@@ -147,7 +153,13 @@ class DeezerImportViewModel @Inject constructor(
     }
 
     fun importFile(context: Context, uri: Uri) {
+        importFiles(context, listOf(uri))
+    }
+
+    fun importFiles(context: Context, uris: List<Uri>) {
+        if (uris.isEmpty()) return
         if (
+            _uiState.value is DeezerImportUiState.Staging ||
             _uiState.value is DeezerImportUiState.Importing ||
             importService.importState.value is DeezerDataImportService.ImportState.Parsing ||
             importService.importState.value is DeezerDataImportService.ImportState.Importing
@@ -155,36 +167,52 @@ class DeezerImportViewModel @Inject constructor(
             return
         }
 
-        _uiState.value = DeezerImportUiState.Importing
+        _uiState.value = DeezerImportUiState.Staging
 
         viewModelScope.launch {
-            var stagedPath: String? = null
+            var stagedSinglePath: String? = null
+            var manifestPath: String? = null
             try {
                 // Copy while the ActivityResult grant is definitely alive. The worker
-                // then receives a private file URI, so provider-specific persistable
+                // then receives private file URI(s), so provider-specific persistable
                 // permission support can no longer break process-death recovery.
-                val stagedFile = importService.stageImportFile(context, uri)
-                stagedPath = stagedFile.absolutePath
-
                 val enqueueResult =
-                    DeezerImportWorker.enqueueImport(
-                        context,
-                        Uri.fromFile(stagedFile).toString(),
-                    )
+                    if (uris.size == 1) {
+                        val staged = importService.stageImportFileWithName(context, uris.single())
+                        stagedSinglePath = staged.file.absolutePath
+                        DeezerImportWorker.enqueueImport(
+                            context = context,
+                            fileUri = Uri.fromFile(staged.file).toString(),
+                            displayName = staged.displayName,
+                        )
+                    } else {
+                        val stagedInputs = importService.stageImportFiles(context, uris)
+                        val manifest = importService.writeImportManifest(context, stagedInputs)
+                        manifestPath = manifest.absolutePath
+                        DeezerImportWorker.enqueueManifestImport(
+                            context = context,
+                            manifestPath = manifest.absolutePath,
+                        )
+                    }
 
                 if (!enqueueResult.requestAccepted) {
-                    // KEEP selected an already-running unique work. This newly staged
-                    // file has no owner and must not be left behind.
-                    importService.deleteStagedImportFile(context, stagedPath)
-                    stagedPath = null
+                    // KEEP selected an already-running unique work. Newly staged files
+                    // have no owner and must not be left behind.
+                    importService.deleteStagedImportFile(context, stagedSinglePath)
+                    importService.cleanupImportManifest(context, manifestPath)
+                    stagedSinglePath = null
+                    manifestPath = null
                 }
 
                 rememberActiveWork(enqueueResult.workId)
+                _uiState.value = DeezerImportUiState.Importing
             } catch (e: CancellationException) {
-                importService.deleteStagedImportFile(context, stagedPath)
+                importService.deleteStagedImportFile(context, stagedSinglePath)
+                importService.cleanupImportManifest(context, manifestPath)
                 throw e
             } catch (e: Exception) {
-                importService.deleteStagedImportFile(context, stagedPath)
+                importService.deleteStagedImportFile(context, stagedSinglePath)
+                importService.cleanupImportManifest(context, manifestPath)
                 _uiState.value =
                     DeezerImportUiState.Error(
                         DeezerDataImportService.userFacingError(e),
@@ -206,6 +234,7 @@ class DeezerImportViewModel @Inject constructor(
 
 sealed class DeezerImportUiState {
     object Idle : DeezerImportUiState()
+    object Staging : DeezerImportUiState()
     object Importing : DeezerImportUiState()
     data class Completed(val result: DeezerDataImportService.ImportResult) : DeezerImportUiState()
     data class Error(val message: String) : DeezerImportUiState()

@@ -89,6 +89,7 @@ class MergeAlbumViewModelTest {
             createProxy { _, _ -> null },
             createProxy { _, _ -> null },
             createProxy { _, _ -> null },
+            createProxy { _, _ -> null },
             allocateInstance(TrackAliasRepository::class.java),
             createProxy { _, _ -> null },
             createFakeDatabase(),
@@ -131,6 +132,7 @@ class MergeAlbumViewModelTest {
         var searchedQuery: String? = null
 
         val customRepo = object : AlbumMergeRepository(
+            createProxy { _, _ -> null },
             createProxy { _, _ -> null },
             createProxy { _, _ -> null },
             createProxy { _, _ -> null },
@@ -185,6 +187,7 @@ class MergeAlbumViewModelTest {
             createProxy { _, _ -> null },
             createProxy { _, _ -> null },
             createProxy { _, _ -> null },
+            createProxy { _, _ -> null },
             allocateInstance(TrackAliasRepository::class.java),
             createProxy { _, _ -> null },
             createFakeDatabase(),
@@ -217,6 +220,7 @@ class MergeAlbumViewModelTest {
         var mergedTarget: Long? = null
 
         val customRepo = object : AlbumMergeRepository(
+            createProxy { _, _ -> null },
             createProxy { _, _ -> null },
             createProxy { _, _ -> null },
             createProxy { _, _ -> null },
@@ -262,6 +266,7 @@ class MergeAlbumViewModelTest {
             createProxy { _, _ -> null },
             createProxy { _, _ -> null },
             createProxy { _, _ -> null },
+            createProxy { _, _ -> null },
             allocateInstance(TrackAliasRepository::class.java),
             createProxy { _, _ -> null },
             createFakeDatabase(),
@@ -286,6 +291,7 @@ class MergeAlbumViewModelTest {
     @Test
     fun `resetStatus clears mergeStatus and pending target`() = runTest(testDispatcher) {
         val customRepo = object : AlbumMergeRepository(
+            createProxy { _, _ -> null },
             createProxy { _, _ -> null },
             createProxy { _, _ -> null },
             createProxy { _, _ -> null },

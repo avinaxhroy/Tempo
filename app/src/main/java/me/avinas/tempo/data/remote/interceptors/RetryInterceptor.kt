@@ -51,10 +51,10 @@ class RetryInterceptor @Inject constructor() : Interceptor {
                 
                 Log.w(TAG, "Request failed with ${response.code}, retry $retryCount/$MAX_RETRIES")
                 
-                // Get retry-after header if present (for 429 responses)
+                // Get retry-after header if present (for 429 responses), capped to prevent unbounded stalls
                 val retryAfter = response.header("Retry-After")?.toLongOrNull()
-                val backoffMs = if (retryAfter != null) {
-                    retryAfter * 1000 // Convert seconds to ms
+                val backoffMs = if (retryAfter != null && retryAfter > 0) {
+                    min(retryAfter * 1000L, 60_000L)
                 } else {
                     calculateBackoff(retryCount)
                 }
@@ -63,7 +63,12 @@ class RetryInterceptor @Inject constructor() : Interceptor {
                 
                 if (retryCount < MAX_RETRIES) {
                     Log.d(TAG, "Backing off for ${backoffMs}ms before retry")
-                    Thread.sleep(backoffMs)
+                    try {
+                        Thread.sleep(backoffMs)
+                    } catch (ie: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        throw IOException("Retry interrupted", ie)
+                    }
                 }
                 
                 retryCount++

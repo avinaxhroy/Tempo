@@ -1,8 +1,8 @@
 package me.avinas.tempo.di
 
 import com.squareup.moshi.Moshi
-import me.avinas.tempo.data.remote.interceptors.RetryInterceptor
 import me.avinas.tempo.data.remote.lastfm.LastFmApi
+import me.avinas.tempo.data.remote.lastfm.LastFmSingleOrListAdapterFactory
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -26,9 +26,7 @@ object LastFmModule {
     @Provides
     @Singleton
     @Named("lastfm")
-    fun provideLastFmOkHttpClient(
-        retryInterceptor: RetryInterceptor
-    ): OkHttpClient {
+    fun provideLastFmOkHttpClient(): OkHttpClient {
         val logging = HttpLoggingInterceptor().apply {
             level = if (BuildConfig.DEBUG) {
                 HttpLoggingInterceptor.Level.BASIC
@@ -37,8 +35,9 @@ object LastFmModule {
             }
         }
 
+        // Retries and rate-limit backoff are handled in coroutine code inside LastFmImportService
+        // so cancellation is immediate and retries are never multiplied across layers.
         return OkHttpClient.Builder()
-            .addInterceptor(retryInterceptor)
             .addInterceptor(logging)
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
@@ -56,10 +55,15 @@ object LastFmModule {
         @Named("lastfm") okHttpClient: OkHttpClient,
         moshi: Moshi
     ): Retrofit {
+        val lastFmMoshi =
+            moshi
+                .newBuilder()
+                .add(LastFmSingleOrListAdapterFactory())
+                .build()
         return Retrofit.Builder()
             .baseUrl(LastFmApi.BASE_URL)
             .client(okHttpClient)
-            .addConverterFactory(MoshiConverterFactory.create(moshi))
+            .addConverterFactory(MoshiConverterFactory.create(lastFmMoshi))
             .build()
     }
 

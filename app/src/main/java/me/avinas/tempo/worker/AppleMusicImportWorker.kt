@@ -158,9 +158,7 @@ class AppleMusicImportWorker
 
         fun isRunning(context: Context): Boolean {
             val workInfos = WorkManager.getInstance(context).getWorkInfosForUniqueWork(WORK_NAME).get()
-            return workInfos.any {
-                it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING
-            }
+            return workInfos.any(::isActiveWork)
         }
     }
 
@@ -219,15 +217,28 @@ class AppleMusicImportWorker
                         }
 
                         is AppleMusicImportService.ImportState.Importing -> {
-                            showProgressNotification(
-                                applicationContext.getString(
-                                    R.string.apple_music_import_notification_progress,
-                                    state.current,
-                                    state.total,
-                                ),
-                                state.current,
-                                state.total,
-                            )
+                            val notificationText =
+                                if (state.total > 0) {
+                                    applicationContext.getString(
+                                        R.string.apple_music_import_notification_progress,
+                                        state.current,
+                                        state.total,
+                                    )
+                                } else {
+                                    applicationContext.getString(
+                                        R.string.apple_music_import_notification_progress_streaming,
+                                        state.current,
+                                    )
+                                }
+                            val (progressCurrent, progressTotal) =
+                                if (state.total > 0) {
+                                    state.current to state.total
+                                } else if (state.progressFraction != null) {
+                                    (state.progressFraction * 1_000f).toInt().coerceIn(0, 1_000) to 1_000
+                                } else {
+                                    0 to 0
+                                }
+                            showProgressNotification(notificationText, progressCurrent, progressTotal)
                         }
 
                         else -> return@collect
@@ -236,6 +247,7 @@ class AppleMusicImportWorker
                 }
             }
 
+            var shouldDeleteStaged = true
             try {
                 val result = importService.importFromUri(applicationContext, uri)
 
@@ -274,7 +286,13 @@ class AppleMusicImportWorker
                     )
                 }
             } catch (e: CancellationException) {
-                Log.i(TAG, "Apple Music import worker was cancelled")
+                // Only delete the staged file when the user/app explicitly cancelled the work.
+                // When the OS preempts a long import (timeout, constraint loss, process kill),
+                // WorkManager retries it and still needs the staged export on disk.
+                shouldDeleteStaged =
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        stopReason == WorkInfo.STOP_REASON_CANCELLED_BY_APP
+                Log.i(TAG, "Apple Music import worker was cancelled (deleteStaged=$shouldDeleteStaged)")
                 reportImport(RunPhase.FAILED, records = 0, failure = FailureClass.CANCELLED, startedAt = startedAt)
                 throw e
             } catch (e: OutOfMemoryError) {
@@ -292,7 +310,7 @@ class AppleMusicImportWorker
             } finally {
                 progressJob.cancel()
                 cancelProgressNotification()
-                if (uri.scheme == "file") {
+                if (shouldDeleteStaged && uri.scheme == "file") {
                     importService.deleteStagedImportFile(applicationContext, uri.path)
                 }
             }
@@ -350,6 +368,7 @@ class AppleMusicImportWorker
                 .setSmallIcon(R.drawable.ic_notification)
                 .setProgress(progressState.max, progressState.progress, progressState.indeterminate)
                 .setOngoing(true)
+                .setOnlyAlertOnce(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .build()
 

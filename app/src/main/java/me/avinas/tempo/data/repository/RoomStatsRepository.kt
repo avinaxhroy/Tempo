@@ -11,6 +11,7 @@ import me.avinas.tempo.data.local.entities.Artist
 import me.avinas.tempo.data.local.entities.Track
 import me.avinas.tempo.data.local.entities.UserPreferences
 import me.avinas.tempo.data.stats.*
+import me.avinas.tempo.utils.ArtistNameReplacer
 import me.avinas.tempo.utils.ArtistParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -34,6 +35,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import me.avinas.tempo.domain.insights.InsightGenerator
 import me.avinas.tempo.domain.insights.InsightInputs
 import me.avinas.tempo.data.stats.InsightCardData
@@ -107,6 +109,10 @@ class RoomStatsRepository @Inject constructor(
     // Session cache to prevent redundant API calls for artist images within the same session.
     // Keep this bounded so long sessions with many unique artists do not grow unbounded.
     private val artistImageSearchCache = linkedSetOf<String>()
+
+    private val listeningEventGeneration = AtomicLong(0L)
+
+    fun currentListeningGeneration(): Long = listeningEventGeneration.get()
     
     // Flow to notify UI of metadata updates (album art, etc.)
     private val _metadataUpdateFlow = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(replay = 0, extraBufferCapacity = 1)
@@ -243,7 +249,18 @@ class RoomStatsRepository @Inject constructor(
         } else null
     }
 
+    // Emitted whenever the whole cache is invalidated (imports, deletes, merges, filter and
+    // artwork changes), so out-of-band consumers such as the home-screen widgets can refresh.
+    // Not emitted for new listening events, which have their own cheaper path.
+    private val _dataInvalidations = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(
+        replay = 0,
+        extraBufferCapacity = 1,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
+    )
+    val dataInvalidations: Flow<Unit> = _dataInvalidations.asSharedFlow()
+
     override fun invalidateCache() {
+        _dataInvalidations.tryEmit(Unit)
         cache.evictAll()
         // Also drop in-flight computations: they were started against the pre-invalidation
         // data, so a caller arriving after this point must not join them and receive that
@@ -362,6 +379,7 @@ class RoomStatsRepository @Inject constructor(
      * Call this when a new listening event is added to trigger smart invalidation.
      */
     fun onNewListeningEvent(timestamp: Long) {
+        listeningEventGeneration.incrementAndGet()
         lastKnownEventTimestamp = timestamp
         // Invalidate TODAY and THIS_WEEK caches immediately as they're most affected
         invalidateCache(TimeRange.TODAY)
@@ -371,6 +389,7 @@ class RoomStatsRepository @Inject constructor(
         // Invalidate THIS_YEAR and ALL_TIME so Spotlight reflects updated top tracks
         invalidateCache(TimeRange.THIS_YEAR)
         invalidateCache(TimeRange.ALL_TIME)
+        invalidateCachePattern("streak")
         // Clear artist details cache entries for real-time updates
         val snapshot = cache.snapshot()
         val artistCacheKeys = snapshot.keys.filter { key -> key.startsWith("artist_details") || key.startsWith("top_artists") }
@@ -1346,79 +1365,32 @@ class RoomStatsRepository @Inject constructor(
     }
 
     private suspend fun computeListeningStreak(): ListeningStreak {
-        val dates = statsDao.getAllListeningDates()
-        
-        if (dates.isEmpty()) {
+        val records = statsDao.getStreakDayRecords()
+        if (records.isEmpty()) {
             return ListeningStreak(0, 0, null, null, null, 0)
         }
 
-        val formatter = DateTimeFormatter.ISO_LOCAL_DATE
-        val parsedDates = dates.mapNotNull { 
-            try { LocalDate.parse(it, formatter) } catch (e: Exception) { null }
-        }.sorted()
-
-        if (parsedDates.isEmpty()) {
+        val today = DeviceTimeZone.todayIn(
+            statsDao.getLatestValidListeningOffsetMinutes(
+                System.currentTimeMillis() + GamificationEngine.LATEST_OFFSET_FUTURE_TOLERANCE_MS,
+            ),
+        )
+        val details = GamificationEngine.calculateStreakFromRecords(records, today)
+        if (details.totalActiveDays == 0) {
             return ListeningStreak(0, 0, null, null, null, 0)
         }
 
-        // Calculate current streak. Days come back bucketed in the zone each play was recorded in,
-        // so the streak is counted from "today" in the most recent play's zone rather than the
-        // phone's date -- see GamificationEngine.calculateStreak for why that matters in transit.
-        val today = DeviceTimeZone.todayIn(statsDao.getLatestListeningOffsetMinutes())
-        var currentStreak = 0
-        var currentStreakStart: LocalDate? = null
-        var checkDate = today
-
-        for (i in parsedDates.indices.reversed()) {
-            val date = parsedDates[i]
-            val daysDiff = ChronoUnit.DAYS.between(date, checkDate)
-            
-            if (daysDiff == 0L || daysDiff == 1L) {
-                currentStreak++
-                currentStreakStart = date
-                checkDate = date
-            } else if (daysDiff > 1) {
-                break
-            }
-        }
-
-        // Calculate longest streak
-        var longestStreak = 0
-        var longestStreakStart: LocalDate? = null
-        var longestStreakEnd: LocalDate? = null
-        var tempStreak = 1
-        var tempStart = parsedDates.first()
-
-        for (i in 1 until parsedDates.size) {
-            val daysDiff = ChronoUnit.DAYS.between(parsedDates[i - 1], parsedDates[i])
-            
-            if (daysDiff == 1L) {
-                tempStreak++
-            } else {
-                if (tempStreak > longestStreak) {
-                    longestStreak = tempStreak
-                    longestStreakStart = tempStart
-                    longestStreakEnd = parsedDates[i - 1]
-                }
-                tempStreak = 1
-                tempStart = parsedDates[i]
-            }
-        }
-
-        // Check final streak
-        if (tempStreak > longestStreak) {
-            longestStreak = tempStreak
-            longestStreakStart = tempStart
-            longestStreakEnd = parsedDates.last()
-        }
+        val storedLongest = statsDao.getStoredLongestStreak() ?: 0
+        val effectiveLongest = maxOf(details.longestStreak, storedLongest)
+        val preserveWatermarkDates = storedLongest <= details.longestStreak
 
         return ListeningStreak(
-            currentStreakDays = currentStreak,
-            longestStreakDays = longestStreak,
-            currentStreakStartDate = currentStreakStart?.toString(),
-            longestStreakStartDate = longestStreakStart?.toString(),
-            longestStreakEndDate = longestStreakEnd?.toString(),
-            totalActiveDays = parsedDates.size
+            currentStreakDays = details.currentStreak,
+            longestStreakDays = effectiveLongest,
+            currentStreakStartDate = details.currentStreakStartDate?.toString(),
+            longestStreakStartDate = if (preserveWatermarkDates) details.longestStreakStartDate?.toString() else null,
+            longestStreakEndDate = if (preserveWatermarkDates) details.longestStreakEndDate?.toString() else null,
+            totalActiveDays = details.totalActiveDays,
         )
     }
 
@@ -1430,18 +1402,26 @@ class RoomStatsRepository @Inject constructor(
      * Anchored to the same "today" as [computeListeningStreak] for the same reason.
      */
     private suspend fun computeRecentListeningDays(days: Int = 14): List<Boolean> {
-        val playedDates = try {
-            val formatter = DateTimeFormatter.ISO_LOCAL_DATE
-            statsDao.getAllListeningDates()
-                .mapNotNull { runCatching { LocalDate.parse(it, formatter) }.getOrNull() }
-                .toSet()
+        val records = try {
+            statsDao.getStreakDayRecords()
         } catch (e: Exception) {
             Log.w(TAG, "Could not read listening dates for the streak strip", e)
             return emptyList()
         }
 
-        val today = DeviceTimeZone.todayIn(statsDao.getLatestListeningOffsetMinutes())
-        return (days - 1 downTo 0).map { offset -> today.minusDays(offset.toLong()) in playedDates }
+        val today = DeviceTimeZone.todayIn(
+            statsDao.getLatestValidListeningOffsetMinutes(
+                System.currentTimeMillis() + GamificationEngine.LATEST_OFFSET_FUTURE_TOLERANCE_MS,
+            ),
+        )
+        val maxAllowedDate = today.plusDays(1)
+        val playedDates = records
+            .mapNotNull { runCatching { LocalDate.parse(it.listenDate) }.getOrNull() }
+            .filter { !it.isAfter(maxAllowedDate) }
+            .toSet()
+
+        val anchorEndDate = playedDates.maxOrNull()?.let { maxOf(today, it) } ?: today
+        return (days - 1 downTo 0).map { offset -> anchorEndDate.minusDays(offset.toLong()) in playedDates }
     }
 
     override suspend fun getMostActiveHour(timeRange: TimeRange, withLeeway: Boolean): HourlyDistribution? {
@@ -1678,10 +1658,11 @@ class RoomStatsRepository @Inject constructor(
      * Uses indexed columns (was_skipped, is_replay, pause_count) for efficiency.
      * This avoids loading all events into memory and computing metrics manually.
      */
-    override suspend fun getTrackEngagement(trackId: Long): TrackEngagement? {
+    override suspend fun getTrackEngagement(trackId: Long, timeRange: TimeRange): TrackEngagement? {
         return try {
             // Use optimized single query instead of loading all events
-            val stats = statsDao.getTrackEngagementStats(trackId) ?: return null
+            val (startTime, endTime) = detailBounds(timeRange)
+            val stats = statsDao.getTrackEngagementStats(trackId, startTime, endTime) ?: return null
             if (stats.playCount == 0) return null
             
             val track = trackDao.getTrackById(trackId) ?: return null
@@ -1978,8 +1959,16 @@ class RoomStatsRepository @Inject constructor(
 
     // Detail Screens
 
-    override suspend fun getTrackDetails(trackId: Long): TrackDetails {
-        val key = "track_details_$trackId"
+    /**
+     * Time bounds for the detail screens. ALL_TIME is open-ended so events stamped
+     * slightly in the future (clock skew, imports) still count as lifetime.
+     */
+    private fun detailBounds(timeRange: TimeRange): Pair<Long, Long> =
+        if (timeRange == TimeRange.ALL_TIME) 0L to Long.MAX_VALUE
+        else timeRange.getStartTimestamp() to timeRange.getEndTimestamp()
+
+    override suspend fun getTrackDetails(trackId: Long, timeRange: TimeRange): TrackDetails {
+        val key = "track_details_${trackId}_${timeRange.name}"
         return getCached(key) {
             var track = trackDao.getTrackById(trackId) ?: throw NoSuchElementException("Track not found")
             val enrichedMetadata = enrichedMetadataDao.forTrackSync(trackId)
@@ -2020,18 +2009,21 @@ class RoomStatsRepository @Inject constructor(
                 track = track.copy(albumArtUrl = primaryUrl)
             }
             
-            val playCount = statsDao.getTrackPlayCount(trackId)
-            val totalTime = statsDao.getTrackTotalTime(trackId)
-            val firstPlayed = statsDao.getTrackFirstPlayed(trackId)
-            val lastPlayed = statsDao.getTrackLastPlayed(trackId)
+            val (startTime, endTime) = detailBounds(timeRange)
+            val playCount = statsDao.getTrackPlayCount(trackId, startTime, endTime)
+            val lifetimePlayCount = if (timeRange == TimeRange.ALL_TIME) playCount
+                else statsDao.getTrackPlayCount(trackId, 0L, Long.MAX_VALUE)
+            val totalTime = statsDao.getTrackTotalTime(trackId, startTime, endTime)
+            val firstPlayed = statsDao.getTrackFirstPlayed(trackId, startTime, endTime)
+            val lastPlayed = statsDao.getTrackLastPlayed(trackId, startTime, endTime)
             
-            // Peak Position (All Time Rank) based on play count
+            // Peak Position: rank by play count within the selected range
             val peakRank = if (playCount > 0) {
-                 statsDao.getTrackRankAllTime(playCount)
+                 statsDao.getTrackRankInRange(playCount, startTime, endTime)
             } else null
             
-            // Favorite logic: played more than 20 times
-            val isFavorite = playCount > 20
+            // Favorite logic: played more than 20 times, over the whole listening history
+            val isFavorite = lifetimePlayCount > 20
 
             TrackDetails(
                 track = track,
@@ -2043,13 +2035,14 @@ class RoomStatsRepository @Inject constructor(
                 isFavorite = isFavorite,
                 appleMusicUrl = enrichedMetadata?.appleMusicUrl?.takeIf { it.isNotBlank() },
                 spotifyUrl = enrichedMetadata?.spotifyTrackUrl?.takeIf { it.isNotBlank() },
-                localBackupArtUrl = backupUrl  // Local backup for fallback
+                localBackupArtUrl = backupUrl,  // Local backup for fallback
+                lifetimePlayCount = lifetimePlayCount
             )
         }
     }
 
-    override suspend fun getArtistDetails(artistId: Long): ArtistDetails {
-        val key = "artist_details_$artistId"
+    override suspend fun getArtistDetails(artistId: Long, timeRange: TimeRange): ArtistDetails {
+        val key = "artist_details_${artistId}_${timeRange.name}"
         return getCached(key) {
             val artist = artistDao.getArtistById(artistId) ?: throw NoSuchElementException("Artist not found")
             
@@ -2101,17 +2094,18 @@ class RoomStatsRepository @Inject constructor(
             }
             
             // Use ID-based queries for proper relational lookups
-            val playCount = statsDao.getArtistPlayCountById(artistId)
-            val totalTime = statsDao.getArtistTotalTimeById(artistId)
-            val topSongs = statsDao.getTopTracksForArtistById(artistId, 10)
-            val firstDiscovery = statsDao.getArtistFirstListenById(artistId)
+            val (startTime, endTime) = detailBounds(timeRange)
+            val playCount = statsDao.getArtistPlayCountById(artistId, startTime, endTime)
+            val totalTime = statsDao.getArtistTotalTimeById(artistId, startTime, endTime)
+            val topSongs = statsDao.getTopTracksForArtistById(artistId, 10, startTime, endTime)
             
             // Extended data using ID-based queries
-            val uniqueAlbums = statsDao.getArtistUniqueAlbumsPlayedById(artistId)
-            val uniqueTracks = statsDao.getArtistUniqueTracksPlayedById(artistId)
-            val listeningDates = statsDao.getArtistListeningDatesById(artistId)
-            val peakHour = statsDao.getArtistPeakListeningHourById(artistId)
-            val topAlbums = statsDao.getTopAlbumsForArtistById(artistId, 5)
+            val uniqueAlbums = statsDao.getArtistUniqueAlbumsPlayedById(artistId, startTime, endTime)
+            val uniqueTracks = statsDao.getArtistUniqueTracksPlayedById(artistId, startTime, endTime)
+            val listeningDates = statsDao.getArtistListeningDatesById(artistId, startTime, endTime)
+            val firstDiscovery = listeningDates?.first_listened?.let { FirstListen(artist.name, it, "artist") }
+            val peakHour = statsDao.getArtistPeakListeningHourById(artistId, startTime, endTime)
+            val topAlbums = statsDao.getTopAlbumsForArtistById(artistId, 5, startTime, endTime)
             
             // Country from artist table or enriched metadata
             val country = artistWithImage.country ?: statsDao.getArtistCountry(artistWithImage.name)
@@ -2152,17 +2146,60 @@ class RoomStatsRepository @Inject constructor(
         }
     }
 
-    override suspend fun getArtistDetailsByName(artistName: String): ArtistDetails? {
-        val key = "artist_details_name_$artistName"
+    override suspend fun getArtistDetailsByName(artistName: String, timeRange: TimeRange): ArtistDetails? {
+        // Collapse repetitive credits before lookup. Corrupted historical
+        // strings such as "Echo & Echo & The Bunnymen" should resolve to the
+        // canonical artist row rather than a synthetic ID-less details page.
+        val lookupName = ArtistNameReplacer.collapseDuplicateSegments(artistName).trim()
+        val key = "artist_details_name_${lookupName}_${timeRange.name}"
+        val (startTime, endTime) = detailBounds(timeRange)
         return getCached(key) {
-            // Resolve alias first if it exists
-            val normalizedName = me.avinas.tempo.data.local.entities.Artist.normalizeName(artistName)
-            val alias = artistAliasDao.findAlias(normalizedName)
-            val targetArtist = if (alias != null) {
-                artistDao.getArtistById(alias.targetArtistId)
+            if (lookupName != artistName) {
+                Log.i(TAG, "getArtistDetailsByName: canonicalized '$artistName' to '$lookupName'")
+            }
+
+            // Resolve aliases and exact rows using the canonical credit first.
+            // Legacy routes produced by URLEncoder arrive with '+' in place of
+            // spaces (Android Navigation decodes %xx but does not treat '+' as
+            // whitespace). Try the exact form first so a genuine plus-sign artist
+            // can win; only then use the space-restored form as evidence-backed
+            // fallback. Finally keep the malformed original as a fallback so its
+            // real row ID remains available for rename/merge before repair runs.
+            suspend fun findArtistForCredit(credit: String): Artist? {
+                val key = Artist.normalizeName(credit)
+                val alias = artistAliasDao.findAlias(key)
+                if (alias != null) return artistDao.getArtistById(alias.targetArtistId)
+                return artistDao.getArtistByNormalizedName(key)
+                    ?: artistDao.getArtistByName(credit)
+            }
+
+            val plusRestoredLookupName = if ('+' in artistName) {
+                ArtistNameReplacer.collapseDuplicateSegments(
+                    artistName.replace('+', ' ')
+                ).trim().replace(Regex("\\s+"), " ")
             } else {
-                artistDao.getArtistByNormalizedName(normalizedName)
-                    ?: artistDao.getArtistByName(artistName)
+                null
+            }
+            val lookupCandidates = buildList {
+                add(lookupName)
+                if (!plusRestoredLookupName.isNullOrBlank() && plusRestoredLookupName != lookupName) {
+                    add(plusRestoredLookupName)
+                }
+                if (artistName.isNotBlank() && artistName != lookupName) add(artistName)
+            }.distinct()
+
+            var targetArtist: Artist? = null
+            var effectiveLookupName = lookupName
+            for (candidate in lookupCandidates) {
+                val found = findArtistForCredit(candidate)
+                if (found != null) {
+                    targetArtist = found
+                    effectiveLookupName = candidate
+                    if (candidate != lookupName) {
+                        Log.i(TAG, "getArtistDetailsByName: resolved '$artistName' using fallback credit '$candidate'")
+                    }
+                    break
+                }
             }
             
             if (targetArtist != null) {
@@ -2170,17 +2207,17 @@ class RoomStatsRepository @Inject constructor(
                 Log.d(TAG, "getArtistDetailsByName: Found artist '${targetArtist.name}' (ID=${targetArtist.id}), " +
                     "existing imageUrl=${targetArtist.imageUrl?.take(80) ?: "null"}")
                 
-                val playCount = statsDao.getArtistPlayCountById(targetArtist.id)
-                val totalTime = statsDao.getArtistTotalTimeById(targetArtist.id)
-                val topSongs = statsDao.getTopTracksForArtistById(targetArtist.id, 10)
-                val firstDiscovery = statsDao.getArtistFirstListenById(targetArtist.id)
+                val playCount = statsDao.getArtistPlayCountById(targetArtist.id, startTime, endTime)
+                val totalTime = statsDao.getArtistTotalTimeById(targetArtist.id, startTime, endTime)
+                val topSongs = statsDao.getTopTracksForArtistById(targetArtist.id, 10, startTime, endTime)
                 
                 // Extended data using ID-based queries
-                val uniqueAlbums = statsDao.getArtistUniqueAlbumsPlayedById(targetArtist.id)
-                val uniqueTracks = statsDao.getArtistUniqueTracksPlayedById(targetArtist.id)
-                val listeningDates = statsDao.getArtistListeningDatesById(targetArtist.id)
-                val peakHour = statsDao.getArtistPeakListeningHourById(targetArtist.id)
-                val topAlbums = statsDao.getTopAlbumsForArtistById(targetArtist.id, 5)
+                val uniqueAlbums = statsDao.getArtistUniqueAlbumsPlayedById(targetArtist.id, startTime, endTime)
+                val uniqueTracks = statsDao.getArtistUniqueTracksPlayedById(targetArtist.id, startTime, endTime)
+                val listeningDates = statsDao.getArtistListeningDatesById(targetArtist.id, startTime, endTime)
+                val firstDiscovery = listeningDates?.first_listened?.let { FirstListen(targetArtist.name, it, "artist") }
+                val peakHour = statsDao.getArtistPeakListeningHourById(targetArtist.id, startTime, endTime)
+                val topAlbums = statsDao.getTopAlbumsForArtistById(targetArtist.id, 5, startTime, endTime)
                 
                 // Get artist image URL with fallback strategy
                 // Priority: artist table → verified enriched_metadata → direct API search
@@ -2250,30 +2287,49 @@ class RoomStatsRepository @Inject constructor(
             } else {
                 // Artist not in database - use partial match queries to find tracks
                 // This handles parsed individual artists from multi-artist entries
-                val playCount = statsDao.getArtistPlayCountByPartialMatch(artistName)
-                
+                var playCount = statsDao.getArtistPlayCountByPartialMatch(effectiveLookupName)
+
+                // A legacy plus-encoded route may not have a stored artist row at
+                // all. Try the evidence-backed candidate spellings for history as
+                // well, preserving exact plus-form matches before the restored
+                // space interpretation.
+                if (playCount == 0) {
+                    for (candidate in lookupCandidates) {
+                        if (candidate == effectiveLookupName) continue
+                        val candidatePlayCount = statsDao.getArtistPlayCountByPartialMatch(candidate)
+                        if (candidatePlayCount > 0) {
+                            effectiveLookupName = candidate
+                            playCount = candidatePlayCount
+                            Log.i(TAG, "getArtistDetailsByName: found history for '$artistName' using fallback credit '$candidate'")
+                            break
+                        }
+                    }
+                }
+
                 // If no plays found, this artist doesn't exist in listening history
                 if (playCount == 0) return@getCached null
                 
-                val totalTime = statsDao.getArtistTotalTimeByPartialMatch(artistName)
-                val topSongs = statsDao.getTopTracksForArtistPartialMatch(artistName, 10)
-                val firstDiscovery = statsDao.getArtistFirstListenPartialMatch(artistName)
+                // playCount above only proves the artist has history; the page shows the selected range
+                val rangePlayCount = statsDao.getArtistPlayCountByPartialMatchInRange(effectiveLookupName, startTime, endTime)
+                val totalTime = statsDao.getArtistTotalTimeByPartialMatch(effectiveLookupName, startTime, endTime)
+                val topSongs = statsDao.getTopTracksForArtistPartialMatch(effectiveLookupName, 10, startTime, endTime)
                 
                 // Extended data using partial match
-                val uniqueAlbums = statsDao.getArtistUniqueAlbumsPlayedPartialMatch(artistName)
-                val uniqueTracks = statsDao.getArtistUniqueTracksPlayedPartialMatch(artistName)
-                val listeningDates = statsDao.getArtistListeningDatesPartialMatch(artistName)
-                val peakHour = statsDao.getArtistPeakListeningHourPartialMatch(artistName)
-                val country = statsDao.getArtistCountry(artistName) // Already uses partial match
-                val topAlbums = statsDao.getTopAlbumsForArtistPartialMatch(artistName, 5)
+                val uniqueAlbums = statsDao.getArtistUniqueAlbumsPlayedPartialMatch(effectiveLookupName, startTime, endTime)
+                val uniqueTracks = statsDao.getArtistUniqueTracksPlayedPartialMatch(effectiveLookupName, startTime, endTime)
+                val listeningDates = statsDao.getArtistListeningDatesPartialMatch(effectiveLookupName, startTime, endTime)
+                val firstDiscovery = listeningDates?.first_listened?.let { FirstListen(effectiveLookupName, it, "artist") }
+                val peakHour = statsDao.getArtistPeakListeningHourPartialMatch(effectiveLookupName, startTime, endTime)
+                val country = statsDao.getArtistCountry(effectiveLookupName) // Already uses partial match
+                val topAlbums = statsDao.getTopAlbumsForArtistPartialMatch(effectiveLookupName, 5, startTime, endTime)
                 
                 // Get image URL with fallback strategy
-                val imageUrl = getArtistImageUrlWithFallback(artistName)
+                val imageUrl = getArtistImageUrlWithFallback(effectiveLookupName)
                 
                 // Create a synthetic Artist entity for artists not in the database
                 val syntheticArtist = Artist(
                     id = 0, // Synthetic ID (not persisted)
-                    name = artistName,
+                    name = effectiveLookupName,
                     imageUrl = imageUrl,
                     genres = emptyList(),
                     musicbrainzId = null,
@@ -2283,7 +2339,7 @@ class RoomStatsRepository @Inject constructor(
                 ArtistDetails(
                     artist = syntheticArtist,
                     listenersCount = null,
-                    personalPlayCount = playCount,
+                    personalPlayCount = rangePlayCount,
                     personalTotalTimeMs = totalTime,
                     firstDiscovery = firstDiscovery,
                     topSongs = topSongs,
@@ -2303,16 +2359,17 @@ class RoomStatsRepository @Inject constructor(
     
 
 
-    override suspend fun getAlbumDetails(albumId: Long): AlbumDetails {
-        val key = "album_details_$albumId"
+    override suspend fun getAlbumDetails(albumId: Long, timeRange: TimeRange): AlbumDetails {
+        val key = "album_details_${albumId}_${timeRange.name}"
         return getCached(key) {
             val album = albumDao.getAlbumById(albumId) ?: throw NoSuchElementException("Album not found")
             val artist = artistDao.getArtistById(album.artistId) ?: throw NoSuchElementException("Artist not found")
             
-            val playCount = statsDao.getAlbumPlayCount(album.title, artist.name, artist.id)
-            val totalTime = statsDao.getAlbumTotalTime(album.title, artist.name, artist.id)
+            val (startTime, endTime) = detailBounds(timeRange)
+            val playCount = statsDao.getAlbumPlayCount(album.title, artist.name, artist.id, startTime, endTime)
+            val totalTime = statsDao.getAlbumTotalTime(album.title, artist.name, artist.id, startTime, endTime)
             
-            val rawTracks = statsDao.getTracksForAlbumWithStats(album.title, artist.name, artist.id)
+            val rawTracks = statsDao.getTracksForAlbumWithStats(album.title, artist.name, artist.id, startTime, endTime)
             val tracks = rawTracks.map { 
                 TrackWithStats(it.track, it.play_count, it.total_time_ms) 
             }

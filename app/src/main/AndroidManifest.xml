@@ -107,7 +107,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.service.notification.default_filter_types"
-                android:value="alerting|ongoing" />
+                android:value="alerting|ongoing|silent" />
         </service>
 
         <!-- WorkManager's SystemForegroundService for background workers -->
@@ -116,7 +116,7 @@
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
 
-        <!-- Boot Receiver for auto-restart -->
+        <!-- Boot & package-update Receiver for auto-restart -->
         <receiver
             android:name="me.avinas.tempo.receiver.BootReceiver"
             android:exported="true"
@@ -124,7 +124,9 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
                 <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 

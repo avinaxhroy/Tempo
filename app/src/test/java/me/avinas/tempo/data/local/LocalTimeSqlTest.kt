@@ -2,10 +2,12 @@ package me.avinas.tempo.data.local
 
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import java.sql.Connection
 import java.sql.DriverManager
+import java.time.Instant
 
 /**
  * Verifies the query fragments in [LocalTimeSql] bucket a play by the zone it was recorded in.
@@ -27,7 +29,17 @@ class LocalTimeSqlTest {
     fun setUp() {
         connection = DriverManager.getConnection("jdbc:sqlite::memory:")
         connection.createStatement().use { stmt ->
-            stmt.execute("CREATE TABLE listening_events (id INTEGER PRIMARY KEY, track_id INTEGER, timestamp INTEGER, tz_offset_minutes INTEGER DEFAULT NULL)")
+            stmt.execute(
+                "CREATE TABLE listening_events (" +
+                    "id INTEGER PRIMARY KEY, " +
+                    "track_id INTEGER, " +
+                    "timestamp INTEGER, " +
+                    "playDuration INTEGER NOT NULL DEFAULT 0, " +
+                    "was_interrupted INTEGER NOT NULL DEFAULT 0, " +
+                    "end_timestamp INTEGER DEFAULT NULL, " +
+                    "tz_offset_minutes INTEGER DEFAULT NULL" +
+                    ")",
+            )
             stmt.execute("CREATE TABLE tracks (id INTEGER PRIMARY KEY, artist TEXT)")
         }
     }
@@ -60,13 +72,88 @@ class LocalTimeSqlTest {
     }
 
     @Test
-    fun `an implausible stored offset cannot make a day query fail`() {
-        // Offsets are written by the app, but the date arithmetic must never throw and take a
-        // statistics query down with it. The anchor lookup validates the range separately.
+    fun `an implausible stored offset cannot shift a row out of its local day`() {
+        // Out-of-range offsets (outside +/-1080 minutes) must fall back to the row's localtime
+        // rather than shifting the timestamp decades or weeks into the future.
         insertEvent(timestamp = eveningInTheUk, offsetMinutes = 99_999)
+        insertEvent(timestamp = eveningInTheUk, offsetMinutes = -99_999)
 
-        val day = strings("SELECT ${LocalTimeSql.LOCAL_DAY} FROM listening_events").single()
-        assertEquals("expected a YYYY-MM-DD day key, got '$day'", 10, day.length)
+        val expectedDeviceDay = strings("SELECT date(${eveningInTheUk / 1000}, 'unixepoch', 'localtime')").single()
+        assertEquals(listOf(expectedDeviceDay, expectedDeviceDay), strings("SELECT ${LocalTimeSql.LOCAL_DAY} FROM listening_events"))
+    }
+
+    @Test
+    fun `streak days query credits midnight-spanning play but excludes interrupted recovery and 12h+ spans`() {
+        // 23:55 UTC to 00:05 UTC (uninterrupted, 10m): credits both 2024-03-01 and 2024-03-02
+        val startMidnight = Instant.parse("2024-03-01T23:55:00Z").toEpochMilli()
+        val endMidnight = Instant.parse("2024-03-02T00:05:00Z").toEpochMilli()
+        insertFullEvent(timestamp = startMidnight, playDuration = 600_000L, wasInterrupted = 0, endTimestamp = endMidnight, offsetMinutes = 0)
+
+        // Interrupted recovery session crossing midnight: only start day counts
+        val startInterrupted = Instant.parse("2024-03-05T23:50:00Z").toEpochMilli()
+        val endInterrupted = Instant.parse("2024-03-06T09:00:00Z").toEpochMilli()
+        insertFullEvent(timestamp = startInterrupted, playDuration = 300_000L, wasInterrupted = 1, endTimestamp = endInterrupted, offsetMinutes = 0)
+
+        // Uninterrupted span > 12h: only start day counts
+        val startLongSpan = Instant.parse("2024-03-10T10:00:00Z").toEpochMilli()
+        val endLongSpan = Instant.parse("2024-03-11T01:00:00Z").toEpochMilli()
+        insertFullEvent(timestamp = startLongSpan, playDuration = 100_000L, wasInterrupted = 0, endTimestamp = endLongSpan, offsetMinutes = 0)
+
+        // Epoch <= 0 is ignored
+        insertFullEvent(timestamp = 0L, playDuration = 100_000L, wasInterrupted = 0, endTimestamp = null, offsetMinutes = 0)
+
+        val days = strings(LocalTimeSql.STREAK_DAYS_QUERY)
+        assertEquals(listOf("2024-03-10", "2024-03-05", "2024-03-02", "2024-03-01"), days)
+    }
+
+    @Test
+    fun `streak days query correlates first and last offsets with min and max timestamps`() {
+        val early = Instant.parse("2024-03-03T01:00:00Z").toEpochMilli() // 10:00 in +540
+        val middleNull = Instant.parse("2024-03-03T12:00:00Z").toEpochMilli()
+        val late = Instant.parse("2024-03-03T20:00:00Z").toEpochMilli() // 12:00 in -480
+        insertEvent(timestamp = early, offsetMinutes = 540)
+        insertEvent(timestamp = middleNull, offsetMinutes = null)
+        insertEvent(timestamp = late, offsetMinutes = -480)
+
+        connection.createStatement().executeQuery(LocalTimeSql.STREAK_DAYS_QUERY).use { rs ->
+            val rows = mutableListOf<Triple<String, Int?, Int?>>()
+            while (rs.next()) {
+                val first = rs.getObject("first_offset")?.let { (it as Number).toInt() }
+                val last = rs.getObject("last_offset")?.let { (it as Number).toInt() }
+                rows.add(Triple(rs.getString("listen_date"), first, last))
+            }
+            val march3 = rows.firstOrNull { it.first == "2024-03-03" }
+            assertEquals(Triple("2024-03-03", 540, -480), march3)
+        }
+    }
+
+    @Test
+    fun `latest valid offset query reads only the newest non-future row and returns null on invalid or missing offset`() {
+        val now = Instant.parse("2024-03-10T12:00:00Z").toEpochMilli()
+        insertEvent(timestamp = now - 10_000L, offsetMinutes = 330)
+        insertEvent(timestamp = now, offsetMinutes = 99_999) // newest non-future has corrupt offset
+        insertEvent(timestamp = now + 86_400_000L * 10, offsetMinutes = 540) // far future
+
+        val maxTs = now + 86_400_000L
+        val query = LocalTimeSql.LATEST_VALID_OFFSET_QUERY.replace(":maxTimestampMs", maxTs.toString())
+        val corruptResult = connection.createStatement().executeQuery(query).use { rs ->
+            if (rs.next()) rs.getObject(1)?.let { (it as Number).toInt() } else null
+        }
+        // Must return NULL (fall back to device zone) rather than walking back to the stale +330 trip
+        assertNull(corruptResult)
+
+        // When the newest non-future row is valid, return it while still ignoring the far-future row
+        insertEvent(timestamp = now + 1_000L, offsetMinutes = -480)
+        val validResult = connection.createStatement().executeQuery(query).use { rs ->
+            if (rs.next()) rs.getObject(1)?.let { (it as Number).toInt() } else null
+        }
+        assertEquals(-480, validResult)
+
+        val emptyQuery = LocalTimeSql.LATEST_VALID_OFFSET_QUERY.replace(":maxTimestampMs", (now - 20_000L).toString())
+        val none = connection.createStatement().executeQuery(emptyQuery).use { rs ->
+            if (rs.next()) rs.getObject(1)?.let { (it as Number).toInt() } else null
+        }
+        assertNull(none)
     }
 
     @Test
@@ -103,13 +190,34 @@ class LocalTimeSqlTest {
         offsetMinutes: Int?,
         trackId: Long = 1,
     ) {
+        insertFullEvent(
+            timestamp = timestamp,
+            playDuration = 1000L,
+            wasInterrupted = 0,
+            endTimestamp = null,
+            offsetMinutes = offsetMinutes,
+            trackId = trackId,
+        )
+    }
+
+    private fun insertFullEvent(
+        timestamp: Long,
+        playDuration: Long,
+        wasInterrupted: Int,
+        endTimestamp: Long?,
+        offsetMinutes: Int?,
+        trackId: Long = 1,
+    ) {
         connection
             .prepareStatement(
-                "INSERT INTO listening_events (track_id, timestamp, tz_offset_minutes) VALUES (?, ?, ?)",
+                "INSERT INTO listening_events (track_id, timestamp, playDuration, was_interrupted, end_timestamp, tz_offset_minutes) VALUES (?, ?, ?, ?, ?, ?)",
             ).use { ps ->
                 ps.setLong(1, trackId)
                 ps.setLong(2, timestamp)
-                if (offsetMinutes == null) ps.setNull(3, java.sql.Types.INTEGER) else ps.setInt(3, offsetMinutes)
+                ps.setLong(3, playDuration)
+                ps.setInt(4, wasInterrupted)
+                if (endTimestamp == null) ps.setNull(5, java.sql.Types.INTEGER) else ps.setLong(5, endTimestamp)
+                if (offsetMinutes == null) ps.setNull(6, java.sql.Types.INTEGER) else ps.setInt(6, offsetMinutes)
                 ps.executeUpdate()
             }
     }

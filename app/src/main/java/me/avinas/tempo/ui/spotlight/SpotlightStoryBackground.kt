@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -31,9 +34,11 @@ fun SpotlightStoryBackground(
     secondaryColor: Color,
     tertiaryColor: Color,
     modifier: Modifier = Modifier,
+    paused: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val staticVisuals = rememberReducedMotion() || LocalInCaptureContext.current || LocalStoryStaticPreview.current
+    val motionPaused = staticVisuals || paused || LocalStoryMotionPaused.current
 
     val animatedPrimary: Color
     val animatedSecondary: Color
@@ -50,6 +55,12 @@ fun SpotlightStoryBackground(
     val rangeSX = with(density) { 48.dp.toPx() }
     val rangeSY = with(density) { 32.dp.toPx() }
     val rangeTX = with(density) { 28.dp.toPx() }
+
+    var heldPX by remember { mutableFloatStateOf(0f) }
+    var heldPY by remember { mutableFloatStateOf(0f) }
+    var heldSX by remember { mutableFloatStateOf(0f) }
+    var heldSY by remember { mutableFloatStateOf(0f) }
+    var heldTX by remember { mutableFloatStateOf(0f) }
 
     if (staticVisuals) {
         animatedPrimary = primaryColor
@@ -77,52 +88,65 @@ fun SpotlightStoryBackground(
             label = "tertiaryColor",
         ).value
 
-        val infiniteTransition = rememberInfiniteTransition(label = "SpotlightBg")
-        driftPX = infiniteTransition.animateFloat(
-            initialValue = -rangePX,
-            targetValue = rangePX,
-            animationSpec = infiniteRepeatable(
-                animation = tween(8000, easing = EaseInOutSine),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "DriftPX",
-        ).value
-        driftPY = infiniteTransition.animateFloat(
-            initialValue = -rangePY,
-            targetValue = rangePY,
-            animationSpec = infiniteRepeatable(
-                animation = tween(11000, easing = EaseInOutSine),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "DriftPY",
-        ).value
-        driftSX = infiniteTransition.animateFloat(
-            initialValue = rangeSX,
-            targetValue = -rangeSX,
-            animationSpec = infiniteRepeatable(
-                animation = tween(13000, easing = EaseInOutSine),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "DriftSX",
-        ).value
-        driftSY = infiniteTransition.animateFloat(
-            initialValue = rangeSY,
-            targetValue = -rangeSY,
-            animationSpec = infiniteRepeatable(
-                animation = tween(9000, easing = EaseInOutSine),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "DriftSY",
-        ).value
-        driftTX = infiniteTransition.animateFloat(
-            initialValue = -rangeTX,
-            targetValue = rangeTX,
-            animationSpec = infiniteRepeatable(
-                animation = tween(10500, easing = EaseInOutSine),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "DriftTX",
-        ).value
+        if (motionPaused) {
+            driftPX = heldPX
+            driftPY = heldPY
+            driftSX = heldSX
+            driftSY = heldSY
+            driftTX = heldTX
+        } else {
+            val infiniteTransition = rememberInfiniteTransition(label = "SpotlightBg")
+            driftPX = infiniteTransition.animateFloat(
+                initialValue = -rangePX,
+                targetValue = rangePX,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(8000, easing = EaseInOutSine),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "DriftPX",
+            ).value
+            driftPY = infiniteTransition.animateFloat(
+                initialValue = -rangePY,
+                targetValue = rangePY,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(11000, easing = EaseInOutSine),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "DriftPY",
+            ).value
+            driftSX = infiniteTransition.animateFloat(
+                initialValue = rangeSX,
+                targetValue = -rangeSX,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(13000, easing = EaseInOutSine),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "DriftSX",
+            ).value
+            driftSY = infiniteTransition.animateFloat(
+                initialValue = rangeSY,
+                targetValue = -rangeSY,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(9000, easing = EaseInOutSine),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "DriftSY",
+            ).value
+            driftTX = infiniteTransition.animateFloat(
+                initialValue = -rangeTX,
+                targetValue = rangeTX,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(10500, easing = EaseInOutSine),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "DriftTX",
+            ).value
+            heldPX = driftPX
+            heldPY = driftPY
+            heldSX = driftSX
+            heldSY = driftSY
+            heldTX = driftTX
+        }
     }
 
     Box(

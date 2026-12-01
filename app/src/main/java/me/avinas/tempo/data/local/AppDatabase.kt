@@ -25,6 +25,7 @@ import me.avinas.tempo.data.local.entities.DesktopPairingSession
         ArtistAlias::class, // Artist merge aliases
         AppPreference::class, // User-controlled app tracking preferences
         LastFmImportMetadata::class, // Last.fm import session tracking
+        ListenBrainzImportMetadata::class, // ListenBrainz import session tracking
         ScrobbleArchive::class, // Compressed archive for long-tail scrobbles
         UserLevel::class, // Gamification: user level & XP
         Badge::class, // Gamification: achievement badges
@@ -32,8 +33,9 @@ import me.avinas.tempo.data.local.entities.DesktopPairingSession
         DailyChallenge::class, // Gamification: daily challenges
         DesktopPairingSession::class, // Desktop Satellite pairing sessions
         DetectedApp::class, // Default-deny inbox: media apps rejected as unrecognized
+        TrackSegmentReplay::class, // Per-track 5s bucket replay counts
     ],
-    version = 59,
+    version = 61,
     exportSchema = true, // Schema exported to app/schemas/ — commit these files so migration gaps are caught at build time
 )
 @TypeConverters(Converters::class)
@@ -64,6 +66,8 @@ abstract class AppDatabase : RoomDatabase() {
 
     abstract fun lastFmImportMetadataDao(): LastFmImportMetadataDao // Last.fm import tracking
 
+    abstract fun listenBrainzImportMetadataDao(): ListenBrainzImportMetadataDao // ListenBrainz import tracking
+
     abstract fun scrobbleArchiveDao(): ScrobbleArchiveDao // Scrobble archive DAO
 
     abstract fun gamificationDao(): GamificationDao // Gamification: levels & badges
@@ -74,11 +78,13 @@ abstract class AppDatabase : RoomDatabase() {
 
     abstract fun detectedAppDao(): DetectedAppDao // Default-deny inbox for rejected apps
 
+    abstract fun trackSegmentReplayDao(): TrackSegmentReplayDao // Replayed song-segment buckets
+
     companion object {
         private const val TAG = "AppDatabase"
 
         /** Current Room schema version — keep in sync with the @Database(version = ...) annotation. */
-        const val VERSION = 59
+        const val VERSION = 61
 
         /**
          * Migration from version 6 to 7: Add enhanced tracking columns to listening_events.
@@ -2688,6 +2694,100 @@ abstract class AppDatabase : RoomDatabase() {
             }
 
         /**
+         * 59 -> 60: ListenBrainz import metadata table + ListenBrainz preferences on user_preferences.
+         */
+        val MIGRATION_59_60 =
+            object : Migration(59, 60) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    Log.i(TAG, "Starting migration from version 59 to 60")
+
+                    db.execSQL(
+                        """
+                        CREATE TABLE IF NOT EXISTS `listenbrainz_import_metadata` (
+                            `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                            `listenbrainz_username` TEXT NOT NULL,
+                            `import_mode` TEXT NOT NULL,
+                            `import_tier` TEXT NOT NULL,
+                            `active_track_threshold` INTEGER NOT NULL,
+                            `recent_months_included` INTEGER NOT NULL,
+                            `total_listens_found` INTEGER NOT NULL,
+                            `earliest_listen` INTEGER,
+                            `latest_listen` INTEGER,
+                            `status` TEXT NOT NULL,
+                            `current_max_ts` INTEGER,
+                            `pages_fetched` INTEGER NOT NULL,
+                            `listens_processed` INTEGER NOT NULL,
+                            `events_imported` INTEGER NOT NULL,
+                            `tracks_created` INTEGER NOT NULL,
+                            `artists_created` INTEGER NOT NULL,
+                            `listens_archived` INTEGER NOT NULL,
+                            `duplicates_skipped` INTEGER NOT NULL,
+                            `last_sync_cursor` INTEGER,
+                            `last_sync_timestamp` INTEGER,
+                            `import_started_at` INTEGER NOT NULL,
+                            `import_completed_at` INTEGER,
+                            `error_message` TEXT
+                        )
+                        """.trimIndent(),
+                    )
+
+                    if (!db.hasColumn("user_preferences", "listenbrainzUsername")) {
+                        db.execSQL(
+                            "ALTER TABLE `user_preferences` ADD COLUMN `listenbrainzUsername` TEXT DEFAULT NULL",
+                        )
+                    }
+                    if (!db.hasColumn("user_preferences", "listenbrainzConnected")) {
+                        db.execSQL(
+                            "ALTER TABLE `user_preferences` ADD COLUMN `listenbrainzConnected` INTEGER NOT NULL DEFAULT 0",
+                        )
+                    }
+                    if (!db.hasColumn("user_preferences", "listenbrainzSyncFrequency")) {
+                        db.execSQL(
+                            "ALTER TABLE `user_preferences` ADD COLUMN `listenbrainzSyncFrequency` TEXT NOT NULL DEFAULT 'NONE'",
+                        )
+                    }
+
+                    db.execSQL("DROP INDEX IF EXISTS `index_tracks_title_lower`")
+
+                    Log.i(TAG, "Migration from version 59 to 60 completed successfully")
+                }
+            }
+
+        /**
+         * Migration from version 60 to 61: Add track_segment_replays table for segment-level
+         * replay heatmaps (favorite chorus/section replays without inflating full-song plays).
+         */
+        val MIGRATION_60_61 =
+            object : Migration(60, 61) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        """
+                        CREATE TABLE IF NOT EXISTS `track_segment_replays` (
+                            `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                            `track_id` INTEGER NOT NULL,
+                            `start_ms` INTEGER NOT NULL,
+                            `end_ms` INTEGER NOT NULL,
+                            `replay_count` INTEGER NOT NULL DEFAULT 1,
+                            `session_count` INTEGER NOT NULL DEFAULT 1,
+                            `last_replayed_at` INTEGER NOT NULL DEFAULT 0,
+                            FOREIGN KEY(`track_id`) REFERENCES `tracks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                        )
+                        """.trimIndent(),
+                    )
+                    db.execSQL(
+                        "CREATE INDEX IF NOT EXISTS `index_track_segment_replays_track_id` " +
+                            "ON `track_segment_replays` (`track_id`)",
+                    )
+                    db.execSQL(
+                        "CREATE INDEX IF NOT EXISTS `index_track_segment_replays_track_id_replay_count` " +
+                            "ON `track_segment_replays` (`track_id`, `replay_count`)",
+                    )
+                    db.execSQL("DROP INDEX IF EXISTS `index_tracks_title_lower`")
+                    Log.i(TAG, "Migration from version 60 to 61 completed successfully")
+                }
+            }
+
+        /**
          * All migrations in order.
          */
         val ALL_MIGRATIONS =
@@ -2746,6 +2846,8 @@ abstract class AppDatabase : RoomDatabase() {
                 // shipped. See MIGRATION_55_58.
                 MIGRATION_55_58, // detected_apps inbox + per-play tz offset + hide-streaks pref
                 MIGRATION_58_59, // Artist artwork source + drop the undeclared tracks title index
+                MIGRATION_59_60, // ListenBrainz import metadata + preferences
+                MIGRATION_60_61, // Per-track segment replay heatmap buckets
             )
     }
 }

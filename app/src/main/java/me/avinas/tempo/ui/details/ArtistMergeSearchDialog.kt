@@ -11,7 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -26,6 +26,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import me.avinas.tempo.data.local.entities.Artist
 import me.avinas.tempo.ui.components.CachedAsyncImage
+import me.avinas.tempo.ui.components.NeoSearchBar
+import me.avinas.tempo.ui.components.NeoSearchEmptyState
 import me.avinas.tempo.ui.components.TempoDialogButtonRow
 import me.avinas.tempo.ui.components.TempoDialogShape
 import me.avinas.tempo.ui.theme.*
@@ -112,21 +114,10 @@ fun ArtistMergeSearchDialog(
             Spacer(modifier = Modifier.height(14.dp))
 
             // Search Input
-            OutlinedTextField(
-                value = uiState.query,
-                onValueChange = viewModel::onQueryChange,
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Search for target artist...", color = TextTertiary) },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TextTertiary) },
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary,
-                    cursorColor = TempoPrimary,
-                    focusedBorderColor = TempoPrimary,
-                    unfocusedBorderColor = TextQuaternary
-                )
+            NeoSearchBar(
+                query = uiState.query,
+                onQueryChange = viewModel::onQueryChange,
+                placeholder = "Search for target artist...",
             )
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -142,24 +133,19 @@ fun ArtistMergeSearchDialog(
                     }
                 }
                 uiState.searchResults.isEmpty() && uiState.query.length >= 2 -> {
-                    Box(
+                    NeoSearchEmptyState(
+                        title = "No artists found",
+                        compact = true,
                         modifier = Modifier.fillMaxWidth().weight(1f),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("No artists found", color = TextTertiary, style = MaterialTheme.typography.bodyMedium)
-                    }
+                    )
                 }
                 uiState.searchResults.isEmpty() -> {
-                    Box(
+                    NeoSearchEmptyState(
+                        title = "Type to search for artists",
+                        icon = Icons.Rounded.Search,
+                        compact = true,
                         modifier = Modifier.fillMaxWidth().weight(1f),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Type to search for artists",
-                            color = TextTertiary,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
+                    )
                 }
                 else -> {
                     LazyColumn(

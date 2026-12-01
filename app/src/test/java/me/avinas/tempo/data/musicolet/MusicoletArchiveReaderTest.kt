@@ -170,4 +170,83 @@ class MusicoletArchiveReaderTest {
         // Nothing was created outside the working directory.
         assertEquals(0, root.listFiles()!!.count { it.isFile })
     }
+
+    @Test
+    fun `duplicate period members in one zip do not overwrite each other`() {
+        val songDb = temp.newFile("songs-dup.db")
+        MusicoletFixtures.writeSongDatabase(
+            songDb,
+            listOf(MusicoletFixtures.SongRow(title = "Song A", artist = "Artist", logPath = "/storage/emulated/0/a.mp3")),
+        )
+        val firstMonth = temp.newFile("m1.db")
+        MusicoletFixtures.writePeriodDatabase(firstMonth, listOf("/storage/emulated/0/a.mp3" to 3L))
+        val secondMonth = temp.newFile("m2.db")
+        MusicoletFixtures.writePeriodDatabase(secondMonth, listOf("/storage/emulated/0/a.mp3" to 4L))
+
+        val backup = temp.newFile("dup_periods.zip")
+        MusicoletFixtures.zip(
+            backup,
+            mapOf(
+                "DB_SONGS_LOG" to MusicoletFixtures.encrypt(songDb.readBytes()),
+                "dir1/PCs_M_2026.6" to MusicoletFixtures.encrypt(firstMonth.readBytes()),
+                "dir2/PCs_M_2026.6" to MusicoletFixtures.encrypt(secondMonth.readBytes()),
+            ),
+        )
+
+        val workDir = temp.newFolder("work-dup")
+        val archive = MusicoletArchiveReader.readFile(backup, backup.name, workDir)
+        assertEquals(2, archive.periodFiles.size)
+        assertTrue(archive.periodFiles[0].file != archive.periodFiles[1].file)
+
+        val parsed = MusicoletBackupParser(opener).parse(archive)
+        assertEquals(7L, parsed.periodPlays.single().plays)
+    }
+
+    @Test
+    fun `bare database renamed with backup extension is still read by magic bytes`() {
+        val songDb = temp.newFile("songs-bare-ext.db")
+        MusicoletFixtures.writeSongDatabase(songDb, listOf(MusicoletFixtures.SongRow(title = "Solo", artist = "A")))
+        val bare = temp.newFile("DB_SONGS_LOG.backup")
+        bare.writeBytes(MusicoletFixtures.encrypt(songDb.readBytes()))
+
+        val workDir = temp.newFolder("work-bare-ext")
+        val archive = MusicoletArchiveReader.readFile(bare, bare.name, workDir)
+        assertNotNull(archive.songLog)
+        assertEquals(1, opener.openSingleTable(archive.songLog!!)!!.rows.size)
+    }
+
+    @Test
+    fun `seekable zip skips redundant weekly and full-year files before decrypting`() {
+        val songDb = temp.newFile("songs-multi.db")
+        MusicoletFixtures.writeSongDatabase(
+            songDb,
+            listOf(MusicoletFixtures.SongRow(title = "Song", artist = "Artist", logPath = "/storage/emulated/0/a.mp3")),
+        )
+        val periodDb = temp.newFile("p.db")
+        MusicoletFixtures.writePeriodDatabase(periodDb, listOf("/storage/emulated/0/a.mp3" to 1L))
+        val encPeriod = MusicoletFixtures.encrypt(periodDb.readBytes())
+
+        val entries = LinkedHashMap<String, ByteArray>()
+        entries["DB_SONGS_LOG"] = MusicoletFixtures.encrypt(songDb.readBytes())
+        // Full 12 months of 2025 + redundant year file + 52 weekly files.
+        for (m in 1..12) entries["PCs_M_2025.$m"] = encPeriod
+        entries["PCs_Y_2025"] = encPeriod
+        for (w in 1..52) entries["PCs_W_2025.$w"] = encPeriod
+        // 2020 has only a year file -> must be kept.
+        entries["PCs_Y_2020"] = encPeriod
+        // 2019 has only weekly files -> must be kept.
+        entries["PCs_W_2019.10"] = encPeriod
+
+        val backup = temp.newFile("multi_year.zip")
+        MusicoletFixtures.zip(backup, entries)
+
+        val workDir = temp.newFolder("work-multi")
+        val archive = MusicoletArchiveReader.readFile(backup, backup.name, workDir)
+        // 12 months of 2025 + 1 year of 2020 + 1 week of 2019 = 14 (skipping 52 weeks + redundant 2025 year).
+        assertEquals(14, archive.periodFiles.size)
+        assertTrue(archive.periodFiles.none { it.year == 2025 && it.kind == MusicoletPeriodKind.WEEK })
+        assertTrue(archive.periodFiles.none { it.year == 2025 && it.kind == MusicoletPeriodKind.YEAR })
+        assertTrue(archive.periodFiles.any { it.year == 2020 && it.kind == MusicoletPeriodKind.YEAR })
+        assertTrue(archive.periodFiles.any { it.year == 2019 && it.kind == MusicoletPeriodKind.WEEK })
+    }
 }

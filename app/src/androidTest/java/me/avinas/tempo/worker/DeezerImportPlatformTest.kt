@@ -36,6 +36,7 @@ class DeezerImportPlatformTest {
         assertEquals(
             setOf(
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "application/zip",
                 "application/octet-stream",
                 "*/*",
             ),

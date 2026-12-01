@@ -24,7 +24,7 @@ class DesktopMdnsManager @Inject constructor(
         private const val TAG = "DesktopMdnsManager"
         private const val SERVICE_TYPE = "_tempo._tcp."
         private const val SERVICE_NAME = "Tempo-Phone"
-        private const val RE_REGISTER_INTERVAL_MS = 120_000L
+        private const val RE_REGISTER_INTERVAL_MS = 10 * 60_000L
     }
 
     private val nsdManager: NsdManager by lazy {

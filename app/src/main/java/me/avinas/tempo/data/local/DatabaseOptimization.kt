@@ -103,8 +103,11 @@ class DatabaseOptimization @Inject constructor(
      */
     suspend fun checkpointWal() = withContext(Dispatchers.IO) {
         try {
-            database.openHelper.writableDatabase.execSQL("PRAGMA wal_checkpoint(PASSIVE)")
-            Log.d(TAG, "WAL checkpoint completed")
+            database.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(PASSIVE)").use { cursor ->
+                if (cursor.moveToFirst()) {
+                    Log.d(TAG, "WAL checkpoint completed (busy=${cursor.getInt(0)}, log=${cursor.getInt(1)}, checkpointed=${cursor.getInt(2)})")
+                }
+            }
         } catch (e: Exception) {
             Log.w(TAG, "WAL checkpoint failed", e)
         }

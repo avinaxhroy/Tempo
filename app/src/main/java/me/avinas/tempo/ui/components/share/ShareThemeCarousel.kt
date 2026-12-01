@@ -304,7 +304,7 @@ private fun ShareEdgeHints(
     modifier: Modifier = Modifier,
     side: Dp,
 ) {
-    val drift by
+    val drift =
         rememberInfiniteTransition(label = "share-edge-hint").animateFloat(
             initialValue = 0f,
             targetValue = 1f,
@@ -318,7 +318,7 @@ private fun ShareEdgeHints(
     Box(modifier = modifier) {
         EdgeChevron(
             icon = Icons.Default.ChevronLeft,
-            alpha = 0.22f + 0.2f * drift,
+            alpha = { 0.22f + 0.2f * drift.value },
             modifier =
                 Modifier
                     .align(Alignment.CenterStart)
@@ -328,7 +328,7 @@ private fun ShareEdgeHints(
             icon = Icons.Default.ChevronRight,
             // Opposite phase: the two arrows breathe away from each other, which
             // is the shape a two-way swipe makes.
-            alpha = 0.22f + 0.2f * (1f - drift),
+            alpha = { 0.22f + 0.2f * (1f - drift.value) },
             modifier =
                 Modifier
                     .align(Alignment.CenterEnd)
@@ -340,7 +340,7 @@ private fun ShareEdgeHints(
 @Composable
 private fun EdgeChevron(
     icon: ImageVector,
-    alpha: Float,
+    alpha: () -> Float,
     modifier: Modifier = Modifier,
 ) {
     Icon(
@@ -348,8 +348,8 @@ private fun EdgeChevron(
         // Not a control: the cards underneath it are the touch targets, so this
         // is decoration and must not become a second stop for TalkBack.
         contentDescription = null,
-        tint = Color.White.copy(alpha = alpha),
-        modifier = modifier.size(22.dp),
+        tint = Color.White,
+        modifier = modifier.size(22.dp).graphicsLayer { this.alpha = alpha() },
     )
 }
 

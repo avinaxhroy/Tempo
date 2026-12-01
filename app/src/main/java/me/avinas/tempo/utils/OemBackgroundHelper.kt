@@ -1,5 +1,7 @@
 package me.avinas.tempo.utils
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
@@ -12,12 +14,116 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 
 /**
- * OEM background process management helpers for battery-restriction bypasses.
- * Reference: https://dontkillmyapp.com/xiaomi
+ * OEM background process management helpers for battery-restriction bypasses across
+ * Xiaomi/MIUI/HyperOS, Samsung, OnePlus, Oppo/Realme, Vivo/iQOO, Huawei/Honor, ASUS,
+ * and standard Android devices.
+ * Reference: https://dontkillmyapp.com/
  */
 object OemBackgroundHelper {
     
     private const val TAG = "OemBackgroundHelper"
+
+    enum class OemVendor(
+        val displayName: String,
+        val dontKillSlug: String,
+        val isAggressiveOem: Boolean
+    ) {
+        XIAOMI("Xiaomi / MIUI / HyperOS", "xiaomi", true),
+        SAMSUNG("Samsung One UI", "samsung", true),
+        ONEPLUS("OnePlus OxygenOS", "oneplus", true),
+        OPPO_REALME("Oppo / Realme ColorOS", "oppo", true),
+        VIVO("Vivo / iQOO FuntouchOS", "vivo", true),
+        HUAWEI_HONOR("Huawei / Honor", "huawei", true),
+        ASUS("ASUS ZenUI", "asus", true),
+        OTHER("Android", "", false)
+    }
+
+    /**
+     * Detect the device OEM family for tailored background protection steps and deep links.
+     */
+    fun detectVendor(
+        manufacturer: String = Build.MANUFACTURER,
+        brand: String = Build.BRAND,
+        model: String = Build.MODEL
+    ): OemVendor {
+        val m = manufacturer.lowercase()
+        val b = brand.lowercase()
+        val mod = model.lowercase()
+        val combined = "$m $b $mod"
+
+        return when {
+            m in listOf("xiaomi", "redmi", "poco", "blackshark") ||
+                b in listOf("xiaomi", "redmi", "poco", "blackshark") ||
+                mod.startsWith("redmi") || mod.startsWith("poco") -> OemVendor.XIAOMI
+            m == "samsung" || b == "samsung" -> OemVendor.SAMSUNG
+            m == "oneplus" || b == "oneplus" -> OemVendor.ONEPLUS
+            m in listOf("oppo", "realme", "oplus") || b in listOf("oppo", "realme", "oplus") -> OemVendor.OPPO_REALME
+            m in listOf("vivo", "iqoo") || b in listOf("vivo", "iqoo") -> OemVendor.VIVO
+            m in listOf("huawei", "honor") || b in listOf("huawei", "honor") || combined.contains("huawei") -> OemVendor.HUAWEI_HONOR
+            m == "asus" || b == "asus" -> OemVendor.ASUS
+            else -> OemVendor.OTHER
+        }
+    }
+
+    fun getDeviceDisplayName(): String {
+        if (isXiaomiDevice()) {
+            return getOsDisplayName() ?: "Xiaomi"
+        }
+        val vendor = detectVendor()
+        val rawManufacturer = Build.MANUFACTURER.orEmpty().trim()
+        val niceManufacturer = rawManufacturer.replaceFirstChar { it.uppercaseChar() }
+        return when {
+            vendor != OemVendor.OTHER -> vendor.displayName
+            niceManufacturer.isNotBlank() -> "$niceManufacturer (Android ${Build.VERSION.RELEASE})"
+            else -> "Android ${Build.VERSION.RELEASE}"
+        }
+    }
+
+    fun isBatteryOptimizationExempt(context: Context): Boolean =
+        PermissionUtils.isBatteryOptimizationDisabled(context)
+
+    fun isBackgroundRestricted(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+        return try {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            am?.isBackgroundRestricted == true
+        } catch (e: Exception) {
+            Log.d(TAG, "isBackgroundRestricted check failed: ${e.message}")
+            false
+        }
+    }
+
+    fun getLastProcessExitReason(context: Context): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        return runCatching {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val info = am?.getHistoricalProcessExitReasons(context.packageName, 0, 1)?.firstOrNull()
+                ?: return@runCatching null
+            when (info.reason) {
+                ApplicationExitInfo.REASON_LOW_MEMORY -> "LOW_MEMORY"
+                ApplicationExitInfo.REASON_USER_REQUESTED -> "USER_REQUESTED"
+                ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "EXCESSIVE_RESOURCE_USAGE"
+                ApplicationExitInfo.REASON_CRASH -> "CRASH"
+                ApplicationExitInfo.REASON_CRASH_NATIVE -> "CRASH_NATIVE"
+                ApplicationExitInfo.REASON_ANR -> "ANR"
+                ApplicationExitInfo.REASON_SIGNALED -> "SIGNALED"
+                ApplicationExitInfo.REASON_USER_STOPPED -> "USER_STOPPED"
+                ApplicationExitInfo.REASON_FREEZER -> "FREEZER"
+                ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "INIT_FAILURE"
+                ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "PERMISSION_CHANGE"
+                ApplicationExitInfo.REASON_EXIT_SELF -> "EXIT_SELF"
+                ApplicationExitInfo.REASON_OTHER -> "OTHER"
+                else -> "REASON_${info.reason}"
+            }
+        }.getOrNull()
+    }
+
+    fun needsBackgroundAttention(context: Context): Boolean {
+        if (!isBatteryOptimizationExempt(context)) return true
+        if (isBackgroundRestricted(context)) return true
+        if (isXiaomiDevice() && getAutostartState(context) == AutostartState.DISABLED) return true
+        return false
+    }
     
     // Device Detection
     
@@ -290,9 +396,148 @@ object OemBackgroundHelper {
      * Open dontkillmyapp.com Xiaomi page in browser.
      */
     fun openDontKillMyAppPage(context: Context) {
+        openDontKillMyAppForDevice(context)
+    }
+
+    fun openSamsungBatterySettings(context: Context): Boolean {
+        val intents = listOf(
+            Intent().apply {
+                component = ComponentName(
+                    "com.samsung.android.lool",
+                    "com.samsung.android.sm.battery.ui.BatteryActivity"
+                )
+            },
+            Intent().apply {
+                component = ComponentName(
+                    "com.samsung.android.lool",
+                    "com.samsung.android.sm.ui.battery.BatteryActivity"
+                )
+            },
+            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        )
+        return tryLaunchIntents(context, intents)
+    }
+
+    fun openOemAutostartSettings(context: Context): Boolean {
+        return when (detectVendor()) {
+            OemVendor.XIAOMI -> openAutostartSettings(context)
+            OemVendor.OPPO_REALME -> tryLaunchIntents(
+                context,
+                listOf(
+                    Intent().setComponent(
+                        ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity")
+                    ),
+                    Intent().setComponent(
+                        ComponentName("com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity")
+                    ),
+                    Intent().setComponent(
+                        ComponentName("com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity")
+                    )
+                )
+            )
+            OemVendor.ONEPLUS -> tryLaunchIntents(
+                context,
+                listOf(
+                    Intent().setComponent(
+                        ComponentName("com.oneplus.security", "com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity")
+                    ),
+                    Intent().setComponent(
+                        ComponentName("com.oplus.battery", "com.oplus.powermanager.fuelgaue.PowerControlActivity")
+                    )
+                )
+            )
+            OemVendor.VIVO -> tryLaunchIntents(
+                context,
+                listOf(
+                    Intent().setComponent(
+                        ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity")
+                    ),
+                    Intent().setComponent(
+                        ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity")
+                    ),
+                    Intent().setComponent(
+                        ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager")
+                    )
+                )
+            )
+            OemVendor.HUAWEI_HONOR -> tryLaunchIntents(
+                context,
+                listOf(
+                    Intent().setComponent(
+                        ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity")
+                    ),
+                    Intent().setComponent(
+                        ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.appcontrol.activity.StartupAppControlActivity")
+                    ),
+                    Intent().setComponent(
+                        ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity")
+                    )
+                )
+            )
+            OemVendor.ASUS -> tryLaunchIntents(
+                context,
+                listOf(
+                    Intent().setComponent(
+                        ComponentName("com.asus.mobilemanager", "com.asus.mobilemanager.autostart.AutoStartActivity")
+                    ),
+                    Intent().setComponent(
+                        ComponentName("com.asus.mobilemanager", "com.asus.mobilemanager.entry.FunctionActivity")
+                    )
+                )
+            )
+            OemVendor.SAMSUNG -> openSamsungBatterySettings(context)
+            OemVendor.OTHER -> openAppBatterySettings(context)
+        }
+    }
+
+    fun openOemBatterySettings(context: Context): Boolean {
+        return when (detectVendor()) {
+            OemVendor.XIAOMI -> openBatterySaverSettings(context)
+            OemVendor.SAMSUNG -> openSamsungBatterySettings(context)
+            OemVendor.OPPO_REALME, OemVendor.ONEPLUS -> tryLaunchIntents(
+                context,
+                listOf(
+                    Intent().setComponent(
+                        ComponentName("com.oplus.battery", "com.oplus.powermanager.fuelgaue.PowerUsageModelActivity")
+                    ),
+                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                )
+            )
+            OemVendor.VIVO -> tryLaunchIntents(
+                context,
+                listOf(
+                    Intent().setComponent(
+                        ComponentName("com.vivo.abe", "com.vivo.applicationbehaviorengine.ui.ExcessivePowerManagerActivity")
+                    ),
+                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                )
+            )
+            OemVendor.HUAWEI_HONOR -> tryLaunchIntents(
+                context,
+                listOf(
+                    Intent().setComponent(
+                        ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.power.ui.HwPowerManagerActivity")
+                    ),
+                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                )
+            )
+            else -> {
+                PermissionUtils.requestBatteryOptimizationExemption(context)
+                true
+            }
+        }
+    }
+
+    fun openDontKillMyAppForDevice(context: Context) {
+        val slug = detectVendor().dontKillSlug
+        val url = if (slug.isNotEmpty()) {
+            "https://dontkillmyapp.com/$slug"
+        } else {
+            "https://dontkillmyapp.com/"
+        }
         try {
             val intent = Intent(Intent.ACTION_VIEW).apply {
-                data = Uri.parse("https://dontkillmyapp.com/xiaomi")
+                data = Uri.parse(url)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)

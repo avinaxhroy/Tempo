@@ -44,6 +44,9 @@ class ServiceHealthWorker @AssistedInject constructor(
         private const val TAG = "ServiceHealthWorker"
         private const val WORK_NAME = "service_health_check"
         private const val WORK_NAME_ON_OPEN = "service_health_check_on_open"
+        private const val KEY_TRIGGERED_ON_OPEN = "triggered_on_open"
+        private const val REBIND_CONFIRM_TIMEOUT_MS = 3_000L
+        private const val REBIND_CONFIRM_POLL_MS = 250L
         private const val NOTIFICATION_CHANNEL_ID = "service_health_worker"
         private const val NOTIFICATION_ID = 3007 // Distinct from ChallengeWorker (3005) and NotificationWorker challenge (3006)
 
@@ -106,7 +109,9 @@ class ServiceHealthWorker @AssistedInject constructor(
         fun enqueueCheckNow(context: Context) {
             // No constraints: this is a few local reads plus, at worst, one rebind, and it only
             // ever runs because the app is already in the foreground.
-            val workRequest = OneTimeWorkRequestBuilder<ServiceHealthWorker>().build()
+            val workRequest = OneTimeWorkRequestBuilder<ServiceHealthWorker>()
+                .setInputData(workDataOf(KEY_TRIGGERED_ON_OPEN to true))
+                .build()
 
             WorkManager.getInstance(context).enqueueUniqueWork(
                 WORK_NAME_ON_OPEN,
@@ -163,19 +168,52 @@ class ServiceHealthWorker @AssistedInject constructor(
             return Result.success() // Don't retry, user action needed
         }
 
+        // Fast in-process + binder-token liveness check first.
+        val liveHealthy = if (TrackingServiceHeartbeat.isListenerConnectedInProcess) {
+            MusicTrackingService.verifyLiveConnection()
+        } else {
+            false
+        }
+        if (liveHealthy) {
+            Log.d(TAG, "Tracking listener live in process")
+            return Result.success()
+        }
+
         val heartbeat = TrackingServiceHeartbeat.snapshot(applicationContext)
-        if (heartbeat.shouldRequestRebind()) {
-            Log.w(TAG, "Tracking listener heartbeat stale: $heartbeat")
-            if (heartbeat.shouldForceRestartAfterRebind()) {
-                Log.w(TAG, "Previous rebind did not refresh heartbeat, forcing component restart")
+        if (heartbeat.shouldRequestRebindInProcess(inProcessListenerConnected = false)) {
+            Log.w(TAG, "Tracking listener disconnected/stale: $heartbeat")
+            requestListenerRebind(componentName)
+
+            // Wait briefly for the system to bind in-process before deciding whether to escalate.
+            var waited = 0L
+            while (waited < REBIND_CONFIRM_TIMEOUT_MS && !TrackingServiceHeartbeat.isListenerConnectedInProcess) {
+                kotlinx.coroutines.delay(REBIND_CONFIRM_POLL_MS)
+                waited += REBIND_CONFIRM_POLL_MS
+            }
+
+            if (TrackingServiceHeartbeat.isListenerConnectedInProcess) {
+                Log.i(TAG, "Listener rebound cleanly within ${waited}ms")
+                reportStaleTracking(heartbeat, RecoveryAction.REBIND)
+                return Result.success()
+            }
+
+            val isOnOpen = inputData.getBoolean(KEY_TRIGGERED_ON_OPEN, false)
+            val cooldown = if (isOnOpen) {
+                TrackingServiceHeartbeat.FORCE_RESTART_ON_OPEN_COOLDOWN_MS
+            } else {
+                TrackingServiceHeartbeat.FORCE_RESTART_COOLDOWN_MS
+            }
+
+            if (heartbeat.canAttemptForceRestart(cooldownMs = cooldown)) {
+                Log.w(TAG, "Rebind did not connect within ${REBIND_CONFIRM_TIMEOUT_MS}ms, forcing component restart")
                 reportStaleTracking(heartbeat, RecoveryAction.FORCE_RESTART)
                 restartService(componentName)
             } else {
+                Log.d(TAG, "Skipping component toggle (force-restart cooldown active)")
                 reportStaleTracking(heartbeat, RecoveryAction.REBIND)
-                requestListenerRebind(componentName)
             }
         } else {
-            Log.d(TAG, "Tracking listener heartbeat healthy: $heartbeat")
+            Log.d(TAG, "Tracking listener heartbeat healthy / awaiting initial bind: $heartbeat")
         }
 
         return Result.success()
@@ -251,7 +289,7 @@ class ServiceHealthWorker @AssistedInject constructor(
                     android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                     android.content.pm.PackageManager.DONT_KILL_APP
                 )
-                kotlinx.coroutines.delay(100)
+                kotlinx.coroutines.delay(250)
             } finally {
                 pm.setComponentEnabledSetting(
                     componentName,
@@ -271,8 +309,13 @@ class ServiceHealthWorker @AssistedInject constructor(
                 )
             }
 
-            TrackingServiceHeartbeat.markRebindRequested(applicationContext)
-            Log.i(TAG, "Service restart requested via component toggle")
+            try {
+                NotificationListenerService.requestRebind(componentName)
+            } catch (e: Exception) {
+                Log.w(TAG, "requestRebind after component toggle failed", e)
+            }
+            TrackingServiceHeartbeat.markForceRestartRequested(applicationContext)
+            Log.i(TAG, "Service restart requested via component toggle + rebind")
         } catch (e: Exception) {
             Log.e(TAG, "Failed to restart service", e)
             // Last resort: make sure we never leave the component disabled.
