@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -73,6 +75,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -108,7 +111,6 @@ import kotlin.math.sin
 @Composable
 fun DiscoveryCountPage(page: SpotlightStoryPage.DiscoveryCount) {
     val cyanAccent = Color(0xFF22D3EE)
-    val mintAccent = Color(0xFF34D399)
     val skipMotion = shouldSkipStoryMotion()
 
     val artistsAnim = remember(page.uniqueArtists, skipMotion) {
@@ -122,12 +124,8 @@ fun DiscoveryCountPage(page: SpotlightStoryPage.DiscoveryCount) {
             artistsAnim.snapTo(page.uniqueArtists.toFloat())
             tracksAnim.snapTo(page.uniqueTracks.toFloat())
         } else {
-            launch {
-                artistsAnim.animateTo(page.uniqueArtists.toFloat(), tween(900, easing = FastOutSlowInEasing))
-            }
-            launch {
-                tracksAnim.animateTo(page.uniqueTracks.toFloat(), tween(1050, easing = FastOutSlowInEasing))
-            }
+            launch { artistsAnim.animateTo(page.uniqueArtists.toFloat(), tween(900, easing = FastOutSlowInEasing)) }
+            launch { tracksAnim.animateTo(page.uniqueTracks.toFloat(), tween(1050, easing = FastOutSlowInEasing)) }
         }
     }
 
@@ -147,10 +145,9 @@ fun DiscoveryCountPage(page: SpotlightStoryPage.DiscoveryCount) {
         val dimens = rememberSpotlightDimens(maxHeight, maxWidth)
         val ringInk = storyAdaptiveAccent(cyanAccent)
 
-        // Subtle orbital backdrop rings
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width * 0.5f, size.height * 0.44f)
-            val baseR = size.minDimension * 0.28f * ringPulse
+            val baseR = minOf(size.width, size.height) * 0.28f * ringPulse
             listOf(1f to 0.08f, 1.38f to 0.055f, 1.76f to 0.035f).forEach { (mult, alpha) ->
                 drawCircle(
                     color = ringInk.copy(alpha = alpha),
@@ -161,17 +158,7 @@ fun DiscoveryCountPage(page: SpotlightStoryPage.DiscoveryCount) {
             }
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(
-                    top = dimens.screenTopPadding,
-                    start = dimens.horizontalPadding,
-                    end = dimens.horizontalPadding,
-                    bottom = dimens.screenBottomPadding,
-                ),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        ResponsiveStoryStage(dimens = dimens, minNaturalHeight = 410.dp) { isCompactFallback ->
             EnterAnimation(delay = 0) {
                 StorySectionHeader(
                     text = stringResource(R.string.spotlight_music_universe),
@@ -180,26 +167,24 @@ fun DiscoveryCountPage(page: SpotlightStoryPage.DiscoveryCount) {
                 )
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            if (isCompactFallback) {
+                Spacer(modifier = Modifier.height(dimens.spacerMedium))
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
+            }
 
-            // Side-by-side Discovery Stat Cards
+            // Swiss Grid high-contrast split: Left = Solid Invert Plaque, Right = Architectural Wireframe
             EnterAnimation(delay = 140) {
-                val (leftBg, leftBorder) = storyTintedCardColors(cyanAccent)
-                val (rightBg, rightBorder) = storyTintedCardColors(mintAccent)
-                val adaptedCyan = storyAdaptiveAccent(cyanAccent)
-                val adaptedMint = storyAdaptiveAccent(mintAccent)
-
+                val plaqueTint = storyAdaptiveAccent(cyanAccent)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp * dimens.scale),
                 ) {
-                    StorySurfaceCard(
+                    StorySolidPlaque(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(dimens.cardCornerRadius),
-                        backgroundColor = leftBg,
-                        borderColor = leftBorder,
-                        contentPadding = PaddingValues(vertical = 20.dp * dimens.scale, horizontal = 10.dp * dimens.scale),
-                    ) {
+                        contentPadding = PaddingValues(vertical = 22.dp * dimens.scale, horizontal = 10.dp * dimens.scale),
+                    ) { plaqueInk ->
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             AutoFitStoryText(
                                 text = formatStoryInteger(artistsAnim.value.roundToInt()),
@@ -207,7 +192,7 @@ fun DiscoveryCountPage(page: SpotlightStoryPage.DiscoveryCount) {
                                 minFontSize = 22.sp,
                                 maxLines = 1,
                                 baseStyle = MaterialTheme.typography.displayMedium,
-                                color = adaptedCyan,
+                                color = plaqueInk,
                             )
                             Spacer(modifier = Modifier.height(6.dp * dimens.scale))
                             Text(
@@ -215,20 +200,20 @@ fun DiscoveryCountPage(page: SpotlightStoryPage.DiscoveryCount) {
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontSize = (14f * dimens.scale).coerceAtLeast(12f).sp,
                                 ),
-                                fontWeight = FontWeight.SemiBold,
-                                color = storyInk(0.84f),
+                                fontWeight = FontWeight.Bold,
+                                color = plaqueInk.copy(alpha = 0.78f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
 
-                    StorySurfaceCard(
+                    StoryOutlinedFrame(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(dimens.cardCornerRadius),
-                        backgroundColor = rightBg,
-                        borderColor = rightBorder,
-                        contentPadding = PaddingValues(vertical = 20.dp * dimens.scale, horizontal = 10.dp * dimens.scale),
+                        borderColor = storyInk(0.32f),
+                        borderWidth = 1.5.dp,
+                        contentPadding = PaddingValues(vertical = 22.dp * dimens.scale, horizontal = 10.dp * dimens.scale),
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             AutoFitStoryText(
@@ -237,7 +222,7 @@ fun DiscoveryCountPage(page: SpotlightStoryPage.DiscoveryCount) {
                                 minFontSize = 22.sp,
                                 maxLines = 1,
                                 baseStyle = MaterialTheme.typography.displayMedium,
-                                color = adaptedMint,
+                                color = plaqueTint,
                             )
                             Spacer(modifier = Modifier.height(6.dp * dimens.scale))
                             Text(
@@ -258,7 +243,7 @@ fun DiscoveryCountPage(page: SpotlightStoryPage.DiscoveryCount) {
             if (page.newArtistsThisPeriod > 0) {
                 Spacer(modifier = Modifier.height(dimens.spacerMedium))
                 EnterAnimation(delay = 340) {
-                    StoryAccentPill(darkAccent = cyanAccent) { fg ->
+                    StorySolidPill(darkAccent = cyanAccent) { fg ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Default.Explore,
@@ -275,7 +260,7 @@ fun DiscoveryCountPage(page: SpotlightStoryPage.DiscoveryCount) {
                                     page.timeRangeLabel,
                                 ),
                                 style = MaterialTheme.typography.labelLarge.copy(fontSize = dimens.textBody),
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                                 color = fg,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -309,7 +294,9 @@ fun DiscoveryCountPage(page: SpotlightStoryPage.DiscoveryCount) {
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            if (!isCompactFallback) {
+                Spacer(modifier = Modifier.weight(1f))
+            }
         }
     }
 }
@@ -349,17 +336,7 @@ fun WeekdayVsWeekendPage(page: SpotlightStoryPage.WeekdayVsWeekend) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val dimens = rememberSpotlightDimens(maxHeight, maxWidth)
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(
-                    top = dimens.screenTopPadding,
-                    start = dimens.horizontalPadding,
-                    end = dimens.horizontalPadding,
-                    bottom = dimens.screenBottomPadding,
-                ),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        ResponsiveStoryStage(dimens = dimens, minNaturalHeight = 445.dp) { isCompactFallback ->
             EnterAnimation(delay = 0) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     StorySectionHeader(
@@ -369,7 +346,7 @@ fun WeekdayVsWeekendPage(page: SpotlightStoryPage.WeekdayVsWeekend) {
                     )
                     if (isBalanced) {
                         Spacer(modifier = Modifier.height(8.dp * dimens.scale))
-                        StoryAccentPill(
+                        StorySolidPill(
                             darkAccent = balancedAccent,
                             horizontalPadding = 12.dp * dimens.scale,
                             verticalPadding = 5.dp * dimens.scale,
@@ -377,7 +354,7 @@ fun WeekdayVsWeekendPage(page: SpotlightStoryPage.WeekdayVsWeekend) {
                             Text(
                                 text = stringResource(R.string.story_balanced_schedule),
                                 style = MaterialTheme.typography.labelLarge.copy(fontSize = dimens.textLabel),
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                                 color = fg,
                             )
                         }
@@ -385,132 +362,160 @@ fun WeekdayVsWeekendPage(page: SpotlightStoryPage.WeekdayVsWeekend) {
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            if (isCompactFallback) {
+                Spacer(modifier = Modifier.height(dimens.spacerMedium))
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
+            }
 
-            // Side-by-side comparison cards
+            // Dominant side uses Solid High-Contrast Plaque; subordinate side uses Outlined Wireframe
             EnterAnimation(delay = 140) {
-                val (wkTintBg, wkTintBorder) = storyTintedCardColors(weekdayAccent)
-                val (weTintBg, weTintBorder) = storyTintedCardColors(weekendAccent)
-                val weekdayHighlight = !isWeekend || isBalanced
-                val weekendHighlight = isWeekend || isBalanced
-
+                val corner = RoundedCornerShape(dimens.cardCornerRadius)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp * dimens.scale),
                 ) {
-                    StorySurfaceCard(
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(dimens.cardCornerRadius),
-                        backgroundColor = if (weekdayHighlight) wkTintBg else storySurface(),
-                        borderColor = if (weekdayHighlight) wkTintBorder else storyBorder(),
-                        borderWidth = if (!isWeekend && !isBalanced) 1.5.dp else 1.dp,
-                        contentPadding = PaddingValues(14.dp * dimens.scale),
+                    @Composable
+                    fun DayBlock(
+                        modifier: Modifier,
+                        isDominant: Boolean,
+                        icon: ImageVector,
+                        title: String,
+                        minutes: Int,
+                        subtitle: String,
+                        tintColor: Color,
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.WorkOutline,
-                                contentDescription = null,
-                                tint = adaptedWeekday,
-                                modifier = Modifier.size(20.dp * dimens.scale),
-                            )
-                            Spacer(modifier = Modifier.height(4.dp * dimens.scale))
-                            Text(
-                                text = stringResource(R.string.spotlight_weekdays),
-                                style = MaterialTheme.typography.labelMedium.copy(fontSize = dimens.textLabel),
-                                fontWeight = FontWeight.Bold,
-                                color = adaptedWeekday,
-                                maxLines = 1,
-                            )
-                            Spacer(modifier = Modifier.height(4.dp * dimens.scale))
-                            AutoFitStoryText(
-                                text = formatStoryInteger(page.weekdayAvgMinutes),
-                                maxFontSize = (36f * dimens.scale).sp,
-                                minFontSize = 20.sp,
-                                maxLines = 1,
-                                baseStyle = MaterialTheme.typography.displayMedium,
-                                color = storyInk(),
-                            )
-                            Text(
-                                text = stringResource(R.string.spotlight_min_per_day),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = dimens.textLabel),
-                                color = storyInk(0.65f),
-                                maxLines = 1,
-                            )
-                            Spacer(modifier = Modifier.height(6.dp * dimens.scale))
-                            AutoFitStoryText(
-                                text = page.weekdayLabel,
-                                maxFontSize = dimens.textLabel,
-                                minFontSize = 11.sp,
-                                maxLines = 1,
-                                baseStyle = MaterialTheme.typography.labelMedium,
-                                color = adaptedWeekday,
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                        if (isDominant) {
+                            StorySolidPlaque(
+                                modifier = modifier,
+                                shape = corner,
+                                contentPadding = PaddingValues(14.dp * dimens.scale),
+                            ) { plaqueInk ->
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        tint = plaqueInk,
+                                        modifier = Modifier.size(20.dp * dimens.scale),
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp * dimens.scale))
+                                    Text(
+                                        text = title,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontSize = dimens.textLabel),
+                                        fontWeight = FontWeight.Bold,
+                                        color = plaqueInk.copy(alpha = 0.85f),
+                                        maxLines = 1,
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp * dimens.scale))
+                                    AutoFitStoryText(
+                                        text = formatStoryInteger(minutes),
+                                        maxFontSize = (36f * dimens.scale).sp,
+                                        minFontSize = 20.sp,
+                                        maxLines = 1,
+                                        baseStyle = MaterialTheme.typography.displayMedium,
+                                        color = plaqueInk,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.spotlight_min_per_day),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = dimens.textLabel),
+                                        color = plaqueInk.copy(alpha = 0.68f),
+                                        maxLines = 1,
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp * dimens.scale))
+                                    AutoFitStoryText(
+                                        text = subtitle,
+                                        maxFontSize = dimens.textLabel,
+                                        minFontSize = 11.sp,
+                                        maxLines = 1,
+                                        baseStyle = MaterialTheme.typography.labelMedium,
+                                        color = plaqueInk,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        } else {
+                            StoryOutlinedFrame(
+                                modifier = modifier,
+                                shape = corner,
+                                borderColor = storyInk(0.28f),
+                                borderWidth = 1.4.dp,
+                                contentPadding = PaddingValues(14.dp * dimens.scale),
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        tint = tintColor,
+                                        modifier = Modifier.size(20.dp * dimens.scale),
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp * dimens.scale))
+                                    Text(
+                                        text = title,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontSize = dimens.textLabel),
+                                        fontWeight = FontWeight.Bold,
+                                        color = tintColor,
+                                        maxLines = 1,
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp * dimens.scale))
+                                    AutoFitStoryText(
+                                        text = formatStoryInteger(minutes),
+                                        maxFontSize = (36f * dimens.scale).sp,
+                                        minFontSize = 20.sp,
+                                        maxLines = 1,
+                                        baseStyle = MaterialTheme.typography.displayMedium,
+                                        color = storyInk(),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.spotlight_min_per_day),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = dimens.textLabel),
+                                        color = storyInk(0.65f),
+                                        maxLines = 1,
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp * dimens.scale))
+                                    AutoFitStoryText(
+                                        text = subtitle,
+                                        maxFontSize = dimens.textLabel,
+                                        minFontSize = 11.sp,
+                                        maxLines = 1,
+                                        baseStyle = MaterialTheme.typography.labelMedium,
+                                        color = tintColor,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
                         }
                     }
 
-                    StorySurfaceCard(
+                    DayBlock(
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(dimens.cardCornerRadius),
-                        backgroundColor = if (weekendHighlight) weTintBg else storySurface(),
-                        borderColor = if (weekendHighlight) weTintBorder else storyBorder(),
-                        borderWidth = if (isWeekend) 1.5.dp else 1.dp,
-                        contentPadding = PaddingValues(14.dp * dimens.scale),
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Weekend,
-                                contentDescription = null,
-                                tint = adaptedWeekend,
-                                modifier = Modifier.size(20.dp * dimens.scale),
-                            )
-                            Spacer(modifier = Modifier.height(4.dp * dimens.scale))
-                            Text(
-                                text = stringResource(R.string.spotlight_weekends),
-                                style = MaterialTheme.typography.labelMedium.copy(fontSize = dimens.textLabel),
-                                fontWeight = FontWeight.Bold,
-                                color = adaptedWeekend,
-                                maxLines = 1,
-                            )
-                            Spacer(modifier = Modifier.height(4.dp * dimens.scale))
-                            AutoFitStoryText(
-                                text = formatStoryInteger(page.weekendAvgMinutes),
-                                maxFontSize = (36f * dimens.scale).sp,
-                                minFontSize = 20.sp,
-                                maxLines = 1,
-                                baseStyle = MaterialTheme.typography.displayMedium,
-                                color = storyInk(),
-                            )
-                            Text(
-                                text = stringResource(R.string.spotlight_min_per_day),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = dimens.textLabel),
-                                color = storyInk(0.65f),
-                                maxLines = 1,
-                            )
-                            Spacer(modifier = Modifier.height(6.dp * dimens.scale))
-                            AutoFitStoryText(
-                                text = page.weekendLabel,
-                                maxFontSize = dimens.textLabel,
-                                minFontSize = 11.sp,
-                                maxLines = 1,
-                                baseStyle = MaterialTheme.typography.labelMedium,
-                                color = adaptedWeekend,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
+                        isDominant = !isWeekend || isBalanced,
+                        icon = Icons.Default.WorkOutline,
+                        title = stringResource(R.string.spotlight_weekdays),
+                        minutes = page.weekdayAvgMinutes,
+                        subtitle = page.weekdayLabel,
+                        tintColor = adaptedWeekday,
+                    )
+                    DayBlock(
+                        modifier = Modifier.weight(1f),
+                        isDominant = isWeekend || isBalanced,
+                        icon = Icons.Default.Weekend,
+                        title = stringResource(R.string.spotlight_weekends),
+                        minutes = page.weekendAvgMinutes,
+                        subtitle = page.weekendLabel,
+                        tintColor = adaptedWeekend,
+                    )
                 }
             }
 
             Spacer(modifier = Modifier.height(dimens.spacerMedium))
 
-            // 7-day equal-width bar chart
+            // Open unboxed 7-day bar equalizer seated directly on a baseline hairline rule
             EnterAnimation(delay = 280) {
                 val dayLabels = listOf(
                     stringResource(R.string.spotlight_day_mon),
@@ -521,62 +526,58 @@ fun WeekdayVsWeekendPage(page: SpotlightStoryPage.WeekdayVsWeekend) {
                     stringResource(R.string.spotlight_day_sat),
                     stringResource(R.string.spotlight_day_sun),
                 )
-                StorySurfaceCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(dimens.cardCornerRadius),
-                    contentPadding = PaddingValues(horizontal = 16.dp * dimens.scale, vertical = 14.dp * dimens.scale),
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(86.dp * dimens.scale),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp * dimens.scale),
-                            verticalAlignment = Alignment.Bottom,
-                        ) {
-                            barAnims.forEachIndexed { index, anim ->
-                                val isWknd = index >= 5
-                                val barColor = if (isWknd) adaptedWeekend else adaptedWeekday
-                                val trackColor = storyInk(0.08f)
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight()
-                                        .drawBehind {
-                                            val frac = anim.value.coerceIn(0.08f, 1f)
-                                            val radius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
-                                            drawRoundRect(
-                                                color = trackColor,
-                                                cornerRadius = radius,
-                                            )
-                                            val barH = size.height * frac
-                                            drawRoundRect(
-                                                color = barColor,
-                                                topLeft = Offset(0f, size.height - barH),
-                                                size = Size(size.width, barH),
-                                                cornerRadius = radius,
-                                            )
-                                        },
-                                )
-                            }
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height((84.dp * dimens.scale).coerceIn(58.dp, 102.dp)),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp * dimens.scale),
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        barAnims.forEachIndexed { index, anim ->
+                            val isWknd = index >= 5
+                            val barColor = if (isWknd) adaptedWeekend else adaptedWeekday
+                            val trackColor = storyInk(0.08f)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .drawBehind {
+                                        val frac = anim.value.coerceIn(0.08f, 1f)
+                                        val radius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
+                                        drawRoundRect(
+                                            color = trackColor,
+                                            cornerRadius = radius,
+                                        )
+                                        val barH = size.height * frac
+                                        drawRoundRect(
+                                            color = barColor,
+                                            topLeft = Offset(0f, size.height - barH),
+                                            size = Size(size.width, barH),
+                                            cornerRadius = radius,
+                                        )
+                                    },
+                            )
                         }
-                        Spacer(modifier = Modifier.height(6.dp * dimens.scale))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp * dimens.scale),
-                        ) {
-                            dayLabels.forEachIndexed { index, label ->
-                                val isWknd = index >= 5
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = dimens.textLabel),
-                                    fontWeight = if (isWknd) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isWknd) adaptedWeekend else storyInk(0.65f),
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 1,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    StoryHairlineRule()
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp * dimens.scale),
+                    ) {
+                        dayLabels.forEachIndexed { index, label ->
+                            val isWknd = index >= 5
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = dimens.textLabel),
+                                fontWeight = if (isWknd) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isWknd) adaptedWeekend else storyInk(0.68f),
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f),
+                            )
                         }
                     }
                 }
@@ -592,7 +593,9 @@ fun WeekdayVsWeekendPage(page: SpotlightStoryPage.WeekdayVsWeekend) {
                 )
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            if (!isCompactFallback) {
+                Spacer(modifier = Modifier.weight(1f))
+            }
         }
     }
 }
@@ -633,7 +636,7 @@ fun BingeSessionPage(page: SpotlightStoryPage.BingeSession) {
 
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width * 0.5f, size.height * 0.43f)
-            val baseR = size.minDimension * 0.25f * rippleScale
+            val baseR = minOf(size.width, size.height) * 0.25f * rippleScale
             listOf(1f to 0.09f, 1.38f to 0.06f, 1.75f to 0.03f).forEach { (mult, alpha) ->
                 drawCircle(
                     color = adaptedCrimson.copy(alpha = alpha),
@@ -644,17 +647,7 @@ fun BingeSessionPage(page: SpotlightStoryPage.BingeSession) {
             }
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(
-                    top = dimens.screenTopPadding,
-                    start = dimens.horizontalPadding,
-                    end = dimens.horizontalPadding,
-                    bottom = dimens.screenBottomPadding,
-                ),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        ResponsiveStoryStage(dimens = dimens, minNaturalHeight = 415.dp) { isCompactFallback ->
             EnterAnimation(delay = 0) {
                 StorySectionHeader(
                     text = stringResource(R.string.spotlight_longest_binge),
@@ -663,18 +656,20 @@ fun BingeSessionPage(page: SpotlightStoryPage.BingeSession) {
                 )
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            if (isCompactFallback) {
+                Spacer(modifier = Modifier.height(dimens.spacerMedium))
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
+            }
 
-            // Artist hero card with optional avatar
+            // Classic Solid Ticket / Stamp Hero Plaque
             EnterAnimation(delay = 140) {
-                val (heroBg, heroBorder) = storyTintedCardColors(crimsonAccent)
-                StorySurfaceCard(
+                StorySolidPlaque(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(dimens.cardCornerRadius),
-                    backgroundColor = heroBg,
-                    borderColor = heroBorder,
-                    contentPadding = PaddingValues(horizontal = 20.dp * dimens.scale, vertical = 20.dp * dimens.scale),
-                ) {
+                    contentPadding = PaddingValues(horizontal = 20.dp * dimens.scale, vertical = 22.dp * dimens.scale),
+                ) { plaqueInk ->
+                    val ticketAccent = if (isStoryDark()) Color(0xFFBE123C) else Color(0xFFFB7185)
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.fillMaxWidth(),
@@ -682,26 +677,26 @@ fun BingeSessionPage(page: SpotlightStoryPage.BingeSession) {
                         if (!page.artistImageUrl.isNullOrBlank()) {
                             HeroCoverWithFallback(
                                 imageUrl = page.artistImageUrl,
-                                size = 76.dp * dimens.scale,
+                                size = (74.dp * dimens.scale).coerceIn(58.dp, 88.dp),
                                 shape = CircleShape,
                                 borderWidth = 2.dp,
-                                borderColor = adaptedCrimson.copy(alpha = 0.45f),
+                                borderColor = ticketAccent.copy(alpha = 0.65f),
                             )
                             Spacer(modifier = Modifier.height(10.dp * dimens.scale))
                         } else {
                             Box(
                                 modifier = Modifier
-                                    .size(48.dp * dimens.scale)
+                                    .size((46.dp * dimens.scale).coerceIn(38.dp, 54.dp))
                                     .clip(CircleShape)
-                                    .background(adaptedCrimson.copy(alpha = 0.14f))
-                                    .border(1.dp, adaptedCrimson.copy(alpha = 0.35f), CircleShape),
+                                    .background(ticketAccent.copy(alpha = 0.14f))
+                                    .border(1.2.dp, ticketAccent.copy(alpha = 0.45f), CircleShape),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Repeat,
                                     contentDescription = null,
-                                    tint = adaptedCrimson,
-                                    modifier = Modifier.size(24.dp * dimens.scale),
+                                    tint = ticketAccent,
+                                    modifier = Modifier.size(22.dp * dimens.scale),
                                 )
                             }
                             Spacer(modifier = Modifier.height(8.dp * dimens.scale))
@@ -713,39 +708,43 @@ fun BingeSessionPage(page: SpotlightStoryPage.BingeSession) {
                             minFontSize = 18.sp,
                             maxLines = 2,
                             baseStyle = MaterialTheme.typography.headlineLarge,
-                            color = storyInk(),
+                            color = plaqueInk,
                         )
                         Spacer(modifier = Modifier.height(4.dp * dimens.scale))
                         Text(
                             text = stringResource(R.string.spotlight_marathon_session),
                             style = MaterialTheme.typography.labelLarge.copy(fontSize = dimens.textBody),
-                            fontWeight = FontWeight.Medium,
-                            color = adaptedCrimson,
+                            fontWeight = FontWeight.Bold,
+                            color = ticketAccent,
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp * dimens.scale))
+            Spacer(modifier = Modifier.height(dimens.spacerMedium))
 
-            // Side-by-side stat cards with auto-fit text so durations never truncate
+            // Open dual hairline-split marathon readout (no twin glass boxes)
             EnterAnimation(delay = 280) {
                 val formattedDuration = remember(page.totalBingeMinutes, context) {
                     formatStoryMinutes(context, page.totalBingeMinutes)
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp * dimens.scale),
-                ) {
-                    StorySurfaceCard(
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(dimens.cardCornerRadius),
-                        contentPadding = PaddingValues(vertical = 16.dp * dimens.scale, horizontal = 10.dp * dimens.scale),
+                val hairline = LocalStoryInk.current.hairline
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    StoryHairlineRule(color = hairline)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min)
+                            .padding(vertical = 14.dp * dimens.scale),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                        ) {
                             AutoFitStoryText(
                                 text = formatStoryInteger(countAnim.value.roundToInt()),
-                                maxFontSize = (36f * dimens.scale).sp,
+                                maxFontSize = (38f * dimens.scale).sp,
                                 minFontSize = 20.sp,
                                 maxLines = 1,
                                 baseStyle = MaterialTheme.typography.displayMedium,
@@ -755,23 +754,27 @@ fun BingeSessionPage(page: SpotlightStoryPage.BingeSession) {
                             Text(
                                 text = stringResource(R.string.spotlight_tracks_in_a_row),
                                 style = MaterialTheme.typography.labelMedium.copy(fontSize = dimens.textLabel),
-                                color = storyInk(0.70f),
+                                color = storyInk(0.72f),
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                    }
 
-                    StorySurfaceCard(
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(dimens.cardCornerRadius),
-                        contentPadding = PaddingValues(vertical = 16.dp * dimens.scale, horizontal = 10.dp * dimens.scale),
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .fillMaxHeight()
+                                .background(hairline),
+                        )
+
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                        ) {
                             AutoFitStoryText(
                                 text = formattedDuration,
-                                maxFontSize = (32f * dimens.scale).sp,
+                                maxFontSize = (36f * dimens.scale).sp,
                                 minFontSize = 18.sp,
                                 maxLines = 1,
                                 baseStyle = MaterialTheme.typography.displayMedium,
@@ -781,13 +784,14 @@ fun BingeSessionPage(page: SpotlightStoryPage.BingeSession) {
                             Text(
                                 text = stringResource(R.string.spotlight_straight),
                                 style = MaterialTheme.typography.labelMedium.copy(fontSize = dimens.textLabel),
-                                color = storyInk(0.70f),
+                                color = storyInk(0.72f),
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
+                    StoryHairlineRule(color = hairline)
                 }
             }
 
@@ -801,7 +805,9 @@ fun BingeSessionPage(page: SpotlightStoryPage.BingeSession) {
                 )
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            if (!isCompactFallback) {
+                Spacer(modifier = Modifier.weight(1f))
+            }
         }
     }
 }
@@ -873,18 +879,9 @@ fun TimeOfDayVibesPage(page: SpotlightStoryPage.TimeOfDayVibes) {
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val dimens = rememberSpotlightDimens(maxHeight, maxWidth)
+        val hairline = LocalStoryInk.current.hairline
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(
-                    top = dimens.screenTopPadding,
-                    start = dimens.horizontalPadding,
-                    end = dimens.horizontalPadding,
-                    bottom = dimens.screenBottomPadding,
-                ),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        ResponsiveStoryStage(dimens = dimens, minNaturalHeight = 435.dp) { isCompactFallback ->
             EnterAnimation(delay = 0) {
                 StorySectionHeader(
                     text = stringResource(R.string.spotlight_when_you_listen),
@@ -896,7 +893,7 @@ fun TimeOfDayVibesPage(page: SpotlightStoryPage.TimeOfDayVibes) {
             Spacer(modifier = Modifier.height(dimens.spacerSmall))
 
             EnterAnimation(delay = 100) {
-                StoryAccentPill(darkAccent = dominantBar.rawColor) { fg ->
+                StorySolidPill(darkAccent = dominantBar.rawColor) { fg ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = dominantBar.icon,
@@ -915,78 +912,88 @@ fun TimeOfDayVibesPage(page: SpotlightStoryPage.TimeOfDayVibes) {
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            if (isCompactFallback) {
+                Spacer(modifier = Modifier.height(dimens.spacerMedium))
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
+            }
 
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp * dimens.scale),
-            ) {
+            // Open hairline-ruled timeline ledger (replaces 4 stacked glass cards)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                StoryHairlineRule(color = hairline)
                 bars.forEachIndexed { index, item ->
                     val isDominant = item.key == dominantBar.key
-                    val (tintBg, tintBorder) = storyTintedCardColors(item.rawColor)
                     EnterAnimation(delay = 180 + index * 70) {
-                        StorySurfaceCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp * dimens.scale),
-                            backgroundColor = if (isDominant) tintBg else storySurface(),
-                            borderColor = if (isDominant) tintBorder else storyBorder(),
-                            borderWidth = if (isDominant) 1.5.dp else 1.dp,
-                            contentPadding = PaddingValues(horizontal = 14.dp * dimens.scale, vertical = 12.dp * dimens.scale),
-                            contentAlignment = Alignment.CenterStart,
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (isDominant) {
+                                        Modifier.background(item.adaptedColor.copy(alpha = if (isStoryDark()) 0.12f else 0.08f))
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .padding(horizontal = 12.dp * dimens.scale, vertical = 12.dp * dimens.scale),
                         ) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = item.icon,
-                                            contentDescription = null,
-                                            tint = item.adaptedColor,
-                                            modifier = Modifier.size(18.dp * dimens.scale),
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (isDominant) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(3.dp)
+                                                .height(18.dp * dimens.scale)
+                                                .clip(RoundedCornerShape(50))
+                                                .background(item.adaptedColor),
                                         )
                                         Spacer(modifier = Modifier.width(8.dp * dimens.scale))
-                                        Text(
-                                            text = item.label,
-                                            style = MaterialTheme.typography.titleSmall.copy(
-                                                fontSize = dimens.textBody,
-                                            ),
-                                            fontWeight = if (isDominant) FontWeight.Bold else FontWeight.SemiBold,
-                                            color = storyInk(),
-                                        )
                                     }
+                                    Icon(
+                                        imageVector = item.icon,
+                                        contentDescription = null,
+                                        tint = item.adaptedColor,
+                                        modifier = Modifier.size(18.dp * dimens.scale),
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp * dimens.scale))
                                     Text(
-                                        text = "${item.percent}%",
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontSize = dimens.textBody,
-                                        ),
-                                        fontWeight = FontWeight.Bold,
-                                        color = item.adaptedColor,
+                                        text = item.label,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontSize = dimens.textBody),
+                                        fontWeight = if (isDominant) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                        color = storyInk(),
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(8.dp * dimens.scale))
-                                val track = storyInk(0.08f)
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(8.dp * dimens.scale)
-                                        .clip(RoundedCornerShape(50))
-                                        .background(track)
-                                        .drawBehind {
-                                            val frac = barAnims[index].value.coerceIn(0f, 1f)
-                                            if (frac > 0f) {
-                                                drawRoundRect(
-                                                    color = item.adaptedColor,
-                                                    size = Size(size.width * frac, size.height),
-                                                    cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
-                                                )
-                                            }
-                                        },
+                                Text(
+                                    text = "${item.percent}%",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontSize = dimens.textBody),
+                                    fontWeight = FontWeight.Black,
+                                    color = item.adaptedColor,
                                 )
                             }
+                            Spacer(modifier = Modifier.height(7.dp * dimens.scale))
+                            val track = storyInk(0.09f)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp * dimens.scale)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(track)
+                                    .drawBehind {
+                                        val frac = barAnims[index].value.coerceIn(0f, 1f)
+                                        if (frac > 0f) {
+                                            drawRoundRect(
+                                                color = item.adaptedColor,
+                                                size = Size(size.width * frac, size.height),
+                                                cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+                                            )
+                                        }
+                                    },
+                            )
                         }
+                        StoryHairlineRule(color = hairline)
                     }
                 }
             }
@@ -1001,7 +1008,9 @@ fun TimeOfDayVibesPage(page: SpotlightStoryPage.TimeOfDayVibes) {
                 )
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            if (!isCompactFallback) {
+                Spacer(modifier = Modifier.weight(1f))
+            }
         }
     }
 }
@@ -1042,9 +1051,7 @@ fun AudioMoodPage(page: SpotlightStoryPage.AudioMood) {
             page.acousticnessPercent.coerceIn(0, 100) / 100f,
         )
     }
-    val radarAnim = remember(axes, skipMotion) {
-        Animatable(if (skipMotion) 1f else 0f)
-    }
+    val radarAnim = remember(axes, skipMotion) { Animatable(if (skipMotion) 1f else 0f) }
     LaunchedEffect(axes, skipMotion) {
         if (skipMotion) {
             radarAnim.snapTo(1f)
@@ -1056,19 +1063,10 @@ fun AudioMoodPage(page: SpotlightStoryPage.AudioMood) {
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val dimens = rememberSpotlightDimens(maxHeight, maxWidth)
-        val radarSize = (minOf(maxHeight * 0.21f, 162.dp)).coerceIn(124.dp, 168.dp)
+        val radarSize = minOf(dimens.usableHeight * 0.30f, dimens.usableWidth * 0.48f, 168.dp).coerceIn(112.dp, 168.dp)
+        val hairline = LocalStoryInk.current.hairline
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(
-                    top = dimens.screenTopPadding,
-                    start = dimens.horizontalPadding,
-                    end = dimens.horizontalPadding,
-                    bottom = dimens.screenBottomPadding,
-                ),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        ResponsiveStoryStage(dimens = dimens, minNaturalHeight = 445.dp) { isCompactFallback ->
             // Anchored header with testTag to assert zero vertical jump during entrance
             Box(modifier = Modifier.testTag("story_mood_header")) {
                 EnterAnimation(delay = 0) {
@@ -1083,7 +1081,11 @@ fun AudioMoodPage(page: SpotlightStoryPage.AudioMood) {
             Spacer(modifier = Modifier.height(6.dp * dimens.scale))
 
             EnterAnimation(delay = 100) {
-                StoryAccentPill(darkAccent = rawMoodColor) { fg ->
+                StorySolidPill(
+                    darkAccent = rawMoodColor,
+                    horizontalPadding = 18.dp * dimens.scale,
+                    verticalPadding = 7.dp * dimens.scale,
+                ) { fg ->
                     Text(
                         text = page.dominantMood,
                         style = MaterialTheme.typography.titleMedium.copy(fontSize = dimens.textTitle),
@@ -1095,12 +1097,16 @@ fun AudioMoodPage(page: SpotlightStoryPage.AudioMood) {
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            if (isCompactFallback) {
+                Spacer(modifier = Modifier.height(dimens.spacerSmall))
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
+            }
 
             // 4-axis diamond radar visualization
             EnterAnimation(delay = 180) {
-                val gridLine = storyInk(0.14f)
-                val axisAngles = remember { listOf(-90f, 0f, 90f, 180f) } // Top, Right, Bottom, Left
+                val gridLine = storyInk(0.16f)
+                val axisAngles = remember { listOf(-90f, 0f, 90f, 180f) }
                 val axisColors = listOf(
                     storyAdaptiveAccent(Color(0xFFF97316)),
                     storyAdaptiveAccent(Color(0xFFFBBF24)),
@@ -1108,13 +1114,10 @@ fun AudioMoodPage(page: SpotlightStoryPage.AudioMood) {
                     storyAdaptiveAccent(Color(0xFF38BDF8)),
                 )
 
-                Canvas(
-                    modifier = Modifier.size(radarSize),
-                ) {
+                Canvas(modifier = Modifier.size(radarSize)) {
                     val center = Offset(size.width / 2f, size.height / 2f)
                     val maxRadius = size.minDimension * 0.44f
 
-                    // Concentric diamond guide rings
                     listOf(0.35f, 0.68f, 1f).forEach { ring ->
                         val ringPath = Path()
                         axisAngles.forEachIndexed { idx, deg ->
@@ -1129,7 +1132,6 @@ fun AudioMoodPage(page: SpotlightStoryPage.AudioMood) {
                         drawPath(ringPath, color = gridLine, style = Stroke(width = 1.dp.toPx()))
                     }
 
-                    // Crosshair axes
                     axisAngles.forEach { deg ->
                         val rad = Math.toRadians(deg.toDouble())
                         val end = Offset(
@@ -1139,7 +1141,6 @@ fun AudioMoodPage(page: SpotlightStoryPage.AudioMood) {
                         drawLine(color = gridLine, start = center, end = end, strokeWidth = 1.dp.toPx())
                     }
 
-                    // Filled listener polygon
                     val t = radarAnim.value
                     val valuePath = Path()
                     val vertices = axisAngles.mapIndexed { idx, deg ->
@@ -1165,7 +1166,7 @@ fun AudioMoodPage(page: SpotlightStoryPage.AudioMood) {
 
             Spacer(modifier = Modifier.height(dimens.spacerSmall))
 
-            // 2x2 audio metric cards
+            // Open hairline spec sheet 2x2 table (like hi-fi amplifier specs, zero rounded box clutter)
             val metricItems = listOf(
                 Triple(stringResource(R.string.spotlight_mood_energy), page.energyPercent, Color(0xFFF97316)),
                 Triple(stringResource(R.string.spotlight_mood_positivity), page.valencePercent, Color(0xFFFBBF24)),
@@ -1173,49 +1174,51 @@ fun AudioMoodPage(page: SpotlightStoryPage.AudioMood) {
                 Triple(stringResource(R.string.spotlight_mood_acoustic), page.acousticnessPercent, Color(0xFF38BDF8)),
             )
             EnterAnimation(delay = 320) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp * dimens.scale)) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    StoryHairlineRule(color = hairline)
                     metricItems.chunked(2).forEach { pair ->
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp * dimens.scale),
+                            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            pair.forEach { (label, pct, rawTint) ->
+                            pair.forEachIndexed { idx, (label, pct, rawTint) ->
                                 val adapted = storyAdaptiveAccent(rawTint)
-                                val (bg, border) = storyTintedCardColors(rawTint)
-                                StorySurfaceCard(
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(14.dp * dimens.scale),
-                                    backgroundColor = bg,
-                                    borderColor = border,
-                                    contentPadding = PaddingValues(horizontal = 12.dp * dimens.scale, vertical = 10.dp * dimens.scale),
-                                    contentAlignment = Alignment.CenterStart,
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(horizontal = 12.dp * dimens.scale, vertical = 10.dp * dimens.scale),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelLarge.copy(fontSize = dimens.textLabel),
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = storyInk(0.84f),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            text = "$pct%",
-                                            style = MaterialTheme.typography.titleSmall.copy(fontSize = dimens.textBody),
-                                            fontWeight = FontWeight.Bold,
-                                            color = adapted,
-                                            maxLines = 1,
-                                        )
-                                    }
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontSize = dimens.textLabel),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = storyInk(0.84f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "$pct%",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontSize = dimens.textBody),
+                                        fontWeight = FontWeight.Black,
+                                        color = adapted,
+                                        maxLines = 1,
+                                    )
+                                }
+                                if (idx == 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(1.dp)
+                                            .fillMaxHeight()
+                                            .background(hairline),
+                                    )
                                 }
                             }
                         }
+                        StoryHairlineRule(color = hairline)
                     }
                 }
             }
@@ -1230,7 +1233,9 @@ fun AudioMoodPage(page: SpotlightStoryPage.AudioMood) {
                 )
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            if (!isCompactFallback) {
+                Spacer(modifier = Modifier.weight(1f))
+            }
         }
     }
 }
@@ -1258,10 +1263,9 @@ fun PersonalityPage(page: SpotlightStoryPage.Personality) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val dimens = rememberSpotlightDimens(maxHeight, maxWidth)
 
-        // Centered ambient radial glow using actual canvas pixel dimensions (never Offset(0.5f, 0.3f))
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width * 0.5f, size.height * 0.38f)
-            val radius = size.minDimension * 0.52f
+            val radius = minOf(size.width, size.height) * 0.52f
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
@@ -1277,17 +1281,7 @@ fun PersonalityPage(page: SpotlightStoryPage.Personality) {
             )
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(
-                    top = dimens.screenTopPadding,
-                    start = dimens.horizontalPadding,
-                    end = dimens.horizontalPadding,
-                    bottom = dimens.screenBottomPadding,
-                ),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        ResponsiveStoryStage(dimens = dimens, minNaturalHeight = 425.dp) { isCompactFallback ->
             EnterAnimation(delay = 0) {
                 StorySectionHeader(
                     text = stringResource(R.string.spotlight_listening_personality),
@@ -1296,19 +1290,21 @@ fun PersonalityPage(page: SpotlightStoryPage.Personality) {
                 )
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            if (isCompactFallback) {
+                Spacer(modifier = Modifier.height(dimens.spacerMedium))
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
+            }
 
-            // Dual seamless orbiting halo + badge
+            // Dual seamless orbiting halo + crisp solid medallion center
             EnterAnimation(delay = 140) {
-                val (badgeBg, badgeBorder) = storyTintedCardColors(rawColor)
-                val badgeOuterSize = (132.dp * dimens.scale).coerceIn(106.dp, 150.dp)
-                val badgeInnerSize = badgeOuterSize * 0.78f
+                val badgeOuterSize = minOf(132.dp * dimens.scale, dimens.usableHeight * 0.28f).coerceIn(92.dp, 150.dp)
+                val badgeInnerSize = badgeOuterSize * 0.74f
 
                 Box(
                     modifier = Modifier.size(badgeOuterSize),
                     contentAlignment = Alignment.Center,
                 ) {
-                    // Seamless outer sweep halo (matching 0f & 1f Transparent stops to prevent a 3 o'clock seam)
                     Canvas(
                         modifier = Modifier
                             .fillMaxSize()
@@ -1330,37 +1326,33 @@ fun PersonalityPage(page: SpotlightStoryPage.Personality) {
                         )
                     }
 
-                    // Counter-rotating dotted inner ring
                     Canvas(
                         modifier = Modifier
-                            .size(badgeOuterSize * 0.88f)
+                            .size(badgeOuterSize * 0.86f)
                             .graphicsLayer { rotationZ = -rotation * 0.6f },
                     ) {
                         val center = Offset(size.width / 2f, size.height / 2f)
                         val r = size.minDimension / 2f - 2.dp.toPx()
                         drawCircle(
-                            color = adaptedColor.copy(alpha = 0.28f),
+                            color = adaptedColor.copy(alpha = 0.30f),
                             radius = r,
                             center = center,
                             style = Stroke(
                                 width = 1.5.dp.toPx(),
-                                pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 12f), 0f),
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 12f), 0f),
                             ),
                         )
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .size(badgeInnerSize)
-                            .clip(CircleShape)
-                            .background(badgeBg)
-                            .border(1.5.dp, badgeBorder, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
+                    StorySolidPlaque(
+                        modifier = Modifier.size(badgeInnerSize),
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(0.dp),
+                    ) { plaqueInk ->
                         Icon(
                             imageVector = personalityIcon,
                             contentDescription = null,
-                            tint = adaptedColor,
+                            tint = plaqueInk,
                             modifier = Modifier.size(badgeInnerSize * 0.48f),
                         )
                     }
@@ -1381,13 +1373,13 @@ fun PersonalityPage(page: SpotlightStoryPage.Personality) {
                 )
             }
 
-            Spacer(modifier = Modifier.height(dimens.spacerSmall))
+            Spacer(modifier = Modifier.height(dimens.spacerMedium))
 
+            // Classic magazine left-rule manifesto block (instead of boxed glass card)
             EnterAnimation(delay = 400) {
-                StorySurfaceCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(dimens.cardCornerRadius),
-                    contentPadding = PaddingValues(horizontal = 18.dp * dimens.scale, vertical = 14.dp * dimens.scale),
+                StoryPullQuoteBlock(
+                    accentColor = rawColor,
+                    modifier = Modifier.fillMaxWidth(0.92f),
                 ) {
                     Text(
                         text = page.description,
@@ -1395,8 +1387,8 @@ fun PersonalityPage(page: SpotlightStoryPage.Personality) {
                             fontSize = dimens.textBody,
                             lineHeight = (dimens.textBody.value * 1.42f).sp,
                         ),
-                        color = storyInk(0.86f),
-                        textAlign = TextAlign.Center,
+                        color = storyInk(0.88f),
+                        textAlign = TextAlign.Start,
                         maxLines = 4,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1413,7 +1405,9 @@ fun PersonalityPage(page: SpotlightStoryPage.Personality) {
                 )
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            if (!isCompactFallback) {
+                Spacer(modifier = Modifier.weight(1f))
+            }
         }
     }
 }
@@ -1478,7 +1472,7 @@ fun BadgesEarnedPage(page: SpotlightStoryPage.BadgesEarned) {
 
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width * 0.5f, size.height * 0.22f)
-            val r = size.minDimension * 0.42f
+            val r = minOf(size.width, size.height) * 0.42f
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(adaptedTrophy.copy(alpha = 0.22f * shimmer), Color.Transparent),
@@ -1490,17 +1484,7 @@ fun BadgesEarnedPage(page: SpotlightStoryPage.BadgesEarned) {
             )
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(
-                    top = dimens.screenTopPadding,
-                    start = dimens.horizontalPadding,
-                    end = dimens.horizontalPadding,
-                    bottom = dimens.screenBottomPadding,
-                ),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        ResponsiveStoryStage(dimens = dimens, minNaturalHeight = 450.dp) { isCompactFallback ->
             EnterAnimation(delay = 0) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1520,11 +1504,19 @@ fun BadgesEarnedPage(page: SpotlightStoryPage.BadgesEarned) {
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            if (isCompactFallback) {
+                Spacer(modifier = Modifier.height(dimens.spacerSmall))
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
+            }
 
-            // 2-column trophy grid using real BadgeEmblem silhouettes
+            // Crisp opaque matte trophy plaques with top metallic trim (replaces muddy glass boxes)
             EnterAnimation(delay = 140) {
-                val cardMinHeight = if (visibleBadges.size > 4) 98.dp * dimens.scale else 118.dp * dimens.scale
+                val cardMinHeight = if (visibleBadges.size > 4) {
+                    (92.dp * dimens.scale).coerceIn(78.dp, 108.dp)
+                } else {
+                    (114.dp * dimens.scale).coerceIn(90.dp, 130.dp)
+                }
                 val indexedBadges = visibleBadges.mapIndexed { idx, entry -> idx to entry }
 
                 Column(
@@ -1538,8 +1530,7 @@ fun BadgesEarnedPage(page: SpotlightStoryPage.BadgesEarned) {
                         ) {
                             row.forEach { (globalIndex, entry) ->
                                 val rawAccent = categoryColor(entry.category)
-                                val adapted = storyAdaptiveAccent(rawAccent)
-                                val (cardBg, cardBorder) = storyTintedCardColors(rawAccent)
+                                val adaptedCat = storyAdaptiveAccent(rawAccent)
                                 val resolvedId = remember(entry) { resolveStoryBadgeId(entry) }
                                 val modelBadge = remember(entry, resolvedId) {
                                     Badge(
@@ -1553,36 +1544,39 @@ fun BadgesEarnedPage(page: SpotlightStoryPage.BadgesEarned) {
                                     )
                                 }
 
-                                StorySurfaceCard(
+                                StoryMatteCard(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(cardMinHeight),
-                                    shape = RoundedCornerShape(16.dp * dimens.scale),
-                                    backgroundColor = cardBg,
-                                    borderColor = cardBorder,
-                                    contentPadding = PaddingValues(
-                                        horizontal = 10.dp * dimens.scale,
-                                        vertical = 8.dp * dimens.scale,
-                                    ),
+                                    shape = RoundedCornerShape(14.dp * dimens.scale),
+                                    contentPadding = PaddingValues(0.dp),
                                 ) {
                                     Box(modifier = Modifier.fillMaxSize()) {
+                                        // Crisp top category accent bar
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopCenter)
+                                                .fillMaxWidth()
+                                                .height(3.dp)
+                                                .background(adaptedCat),
+                                        )
+
                                         if (entry.isNewThisPeriod) {
-                                            val newAccent = storyAdaptiveAccent(Color(0xFF34D399))
-                                            Box(
+                                            StorySolidPill(
+                                                darkAccent = Color(0xFF10B981),
+                                                horizontalPadding = 6.dp,
+                                                verticalPadding = 2.dp,
                                                 modifier = Modifier
                                                     .align(Alignment.TopEnd)
-                                                    .clip(RoundedCornerShape(50))
-                                                    .background(newAccent.copy(alpha = 0.18f))
-                                                    .border(0.8.dp, newAccent.copy(alpha = 0.45f), RoundedCornerShape(50))
-                                                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                                            ) {
+                                                    .padding(top = 6.dp, end = 6.dp),
+                                            ) { newFg ->
                                                 Text(
                                                     text = stringResource(R.string.story_new_badge),
                                                     style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontSize = 11.sp,
+                                                        fontSize = 10.sp,
                                                         fontWeight = FontWeight.ExtraBold,
                                                     ),
-                                                    color = newAccent,
+                                                    color = newFg,
                                                 )
                                             }
                                         }
@@ -1590,13 +1584,15 @@ fun BadgesEarnedPage(page: SpotlightStoryPage.BadgesEarned) {
                                         Column(
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.Center,
-                                            modifier = Modifier.fillMaxSize(),
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(horizontal = 8.dp, vertical = 6.dp),
                                         ) {
                                             BadgeEmblem(
                                                 badge = modelBadge,
                                                 intrinsicColor = getUniqueBadgeColor(resolvedId),
                                                 modifier = Modifier
-                                                    .size((38.dp * dimens.scale).coerceIn(30.dp, 44.dp))
+                                                    .size((36.dp * dimens.scale).coerceIn(28.dp, 44.dp))
                                                     .testTag("story_badge_emblem_$globalIndex"),
                                             )
                                             Spacer(modifier = Modifier.height(4.dp * dimens.scale))
@@ -1639,7 +1635,7 @@ fun BadgesEarnedPage(page: SpotlightStoryPage.BadgesEarned) {
             Spacer(modifier = Modifier.height(dimens.spacerSmall))
 
             EnterAnimation(delay = 340) {
-                StoryAccentPill(darkAccent = trophyAccent) { fg ->
+                StorySolidPill(darkAccent = trophyAccent) { fg ->
                     Text(
                         text = stringResource(R.string.spotlight_badges_count, page.totalEarned, page.totalPossible),
                         style = MaterialTheme.typography.labelLarge.copy(fontSize = dimens.textBody),
@@ -1660,7 +1656,9 @@ fun BadgesEarnedPage(page: SpotlightStoryPage.BadgesEarned) {
                 )
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            if (!isCompactFallback) {
+                Spacer(modifier = Modifier.weight(1f))
+            }
         }
     }
 }
@@ -1697,9 +1695,7 @@ fun LevelUpPage(page: SpotlightStoryPage.LevelUp) {
             levelAnim.snapTo(page.currentLevel.toFloat())
             progressAnim.snapTo(page.levelProgress.coerceIn(0f, 1f))
         } else {
-            launch {
-                levelAnim.animateTo(page.currentLevel.toFloat(), tween(900, easing = FastOutSlowInEasing))
-            }
+            launch { levelAnim.animateTo(page.currentLevel.toFloat(), tween(900, easing = FastOutSlowInEasing)) }
             launch {
                 delay(280)
                 progressAnim.animateTo(page.levelProgress.coerceIn(0f, 1f), tween(850, easing = FastOutSlowInEasing))
@@ -1712,7 +1708,7 @@ fun LevelUpPage(page: SpotlightStoryPage.LevelUp) {
 
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width * 0.5f, size.height * 0.42f)
-            val r = size.minDimension * 0.48f
+            val r = minOf(size.width, size.height) * 0.48f
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(adaptedAccent.copy(alpha = 0.22f), Color.Transparent),
@@ -1724,17 +1720,7 @@ fun LevelUpPage(page: SpotlightStoryPage.LevelUp) {
             )
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(
-                    top = dimens.screenTopPadding,
-                    start = dimens.horizontalPadding,
-                    end = dimens.horizontalPadding,
-                    bottom = dimens.screenBottomPadding,
-                ),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        ResponsiveStoryStage(dimens = dimens, minNaturalHeight = 420.dp) { isCompactFallback ->
             EnterAnimation(delay = 0) {
                 StorySectionHeader(
                     text = stringResource(R.string.spotlight_level_up),
@@ -1743,9 +1729,13 @@ fun LevelUpPage(page: SpotlightStoryPage.LevelUp) {
                 )
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            if (isCompactFallback) {
+                Spacer(modifier = Modifier.height(dimens.spacerMedium))
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
+            }
 
-            // Hero Level Display
+            // Open monumental level figure + Solid tier badge
             EnterAnimation(delay = 140) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
@@ -1766,7 +1756,11 @@ fun LevelUpPage(page: SpotlightStoryPage.LevelUp) {
                         color = storyInk(),
                     )
                     Spacer(modifier = Modifier.height(6.dp * dimens.scale))
-                    StoryAccentPill(darkAccent = rawAccent) { fg ->
+                    StorySolidPill(
+                        darkAccent = rawAccent,
+                        horizontalPadding = 16.dp * dimens.scale,
+                        verticalPadding = 7.dp * dimens.scale,
+                    ) { fg ->
                         Text(
                             text = page.currentTitle,
                             style = MaterialTheme.typography.titleMedium.copy(fontSize = dimens.textBody),
@@ -1779,14 +1773,13 @@ fun LevelUpPage(page: SpotlightStoryPage.LevelUp) {
 
             Spacer(modifier = Modifier.height(dimens.spacerLarge))
 
-            // XP Progress Bar Card
+            // Outlined architectural XP ruler plaque (replaces soft pastel box)
             EnterAnimation(delay = 280) {
-                val (cardBg, cardBorder) = storyTintedCardColors(rawAccent)
-                StorySurfaceCard(
+                StoryOutlinedFrame(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(dimens.cardCornerRadius),
-                    backgroundColor = cardBg,
-                    borderColor = cardBorder,
+                    borderColor = storyInk(0.28f),
+                    borderWidth = 1.4.dp,
                     contentPadding = PaddingValues(horizontal = 18.dp * dimens.scale, vertical = 16.dp * dimens.scale),
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -1808,12 +1801,13 @@ fun LevelUpPage(page: SpotlightStoryPage.LevelUp) {
                             Text(
                                 text = "${(page.levelProgress.coerceIn(0f, 1f) * 100).roundToInt()}%",
                                 style = MaterialTheme.typography.labelLarge.copy(fontSize = dimens.textBody),
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Black,
                                 color = adaptedAccent,
                             )
                         }
                         Spacer(modifier = Modifier.height(10.dp * dimens.scale))
-                        val track = storyInk(0.10f)
+                        val track = storyInk(0.12f)
+                        val tickColor = storyInk(0.24f)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1827,6 +1821,16 @@ fun LevelUpPage(page: SpotlightStoryPage.LevelUp) {
                                             color = adaptedAccent,
                                             size = Size(size.width * frac, size.height),
                                             cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+                                        )
+                                    }
+                                    // Quarter tick marks along the XP track
+                                    listOf(0.25f, 0.50f, 0.75f).forEach { stop ->
+                                        val x = size.width * stop
+                                        drawLine(
+                                            color = tickColor,
+                                            start = Offset(x, 0f),
+                                            end = Offset(x, size.height),
+                                            strokeWidth = 1.dp.toPx(),
                                         )
                                     }
                                 },
@@ -1859,7 +1863,9 @@ fun LevelUpPage(page: SpotlightStoryPage.LevelUp) {
                 )
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            if (!isCompactFallback) {
+                Spacer(modifier = Modifier.weight(1f))
+            }
         }
     }
 }
@@ -1915,18 +1921,9 @@ fun TitleEarnedPage(page: SpotlightStoryPage.TitleEarned) {
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val dimens = rememberSpotlightDimens(maxHeight, maxWidth)
+        val hairline = LocalStoryInk.current.hairline
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(
-                    top = dimens.screenTopPadding,
-                    start = dimens.horizontalPadding,
-                    end = dimens.horizontalPadding,
-                    bottom = dimens.screenBottomPadding,
-                ),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        ResponsiveStoryStage(dimens = dimens, minNaturalHeight = 435.dp) { isCompactFallback ->
             EnterAnimation(delay = 0) {
                 StorySectionHeader(
                     text = stringResource(R.string.spotlight_new_title),
@@ -1935,13 +1932,19 @@ fun TitleEarnedPage(page: SpotlightStoryPage.TitleEarned) {
                 )
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            if (isCompactFallback) {
+                Spacer(modifier = Modifier.height(dimens.spacerMedium))
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
+            }
 
             if (page.previousTitle != page.newTitle) {
                 EnterAnimation(delay = 100) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        StorySurfaceCard(
+                        StoryOutlinedFrame(
                             shape = RoundedCornerShape(50),
+                            borderColor = storyInk(0.24f),
+                            borderWidth = 1.dp,
                             contentPadding = PaddingValues(horizontal = 16.dp * dimens.scale, vertical = 6.dp * dimens.scale),
                         ) {
                             Text(
@@ -1950,7 +1953,7 @@ fun TitleEarnedPage(page: SpotlightStoryPage.TitleEarned) {
                                     fontSize = dimens.textBody,
                                     textDecoration = TextDecoration.LineThrough,
                                 ),
-                                color = storyInk(0.55f),
+                                color = storyInk(0.58f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -1967,8 +1970,8 @@ fun TitleEarnedPage(page: SpotlightStoryPage.TitleEarned) {
                 Spacer(modifier = Modifier.height(dimens.spacerSmall))
             }
 
-            // Dedicated title reveal area with contained non-overlapping halo
-            val revealHeight = (156.dp * dimens.scale).coerceIn(132.dp, 180.dp)
+            // Ceremonial Solid Invert Banner Plaque + Contained Halo (disjoint from Lv row below)
+            val revealHeight = (152.dp * dimens.scale).coerceIn(112.dp, 178.dp)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1976,9 +1979,6 @@ fun TitleEarnedPage(page: SpotlightStoryPage.TitleEarned) {
                     .clipToBounds(),
                 contentAlignment = Alignment.Center,
             ) {
-                val (cardBg, cardBorder) = storyTintedCardColors(rawColor)
-
-                // Bounded subtle halo (strictly within reveal box, never colliding with stats row below)
                 Canvas(
                     modifier = Modifier
                         .size(revealHeight * 0.92f)
@@ -2003,15 +2003,9 @@ fun TitleEarnedPage(page: SpotlightStoryPage.TitleEarned) {
                         radius = radius,
                         center = center,
                     )
-                    drawCircle(
-                        color = adaptedColor.copy(alpha = 0.30f),
-                        radius = radius - 3.dp.toPx(),
-                        center = center,
-                        style = Stroke(width = 1.5.dp.toPx()),
-                    )
                 }
 
-                StorySurfaceCard(
+                StorySolidPlaque(
                     modifier = Modifier
                         .fillMaxWidth()
                         .graphicsLayer {
@@ -2019,40 +2013,41 @@ fun TitleEarnedPage(page: SpotlightStoryPage.TitleEarned) {
                             translationY = newTitleOffset.value
                         },
                     shape = RoundedCornerShape(dimens.cardCornerRadius),
-                    backgroundColor = cardBg,
-                    borderColor = cardBorder,
-                    borderWidth = 1.5.dp,
+                    borderColor = adaptedColor.copy(alpha = 0.45f),
                     contentPadding = PaddingValues(horizontal = 20.dp * dimens.scale, vertical = 22.dp * dimens.scale),
-                ) {
+                ) { plaqueInk ->
                     AutoFitStoryText(
                         text = page.newTitle,
                         maxFontSize = (34f * dimens.scale).sp,
                         minFontSize = 20.sp,
                         maxLines = 2,
                         baseStyle = MaterialTheme.typography.headlineLarge,
-                        color = adaptedColor,
+                        color = plaqueInk,
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(dimens.spacerMedium))
 
-            // Side-by-side milestone context cards (strictly separated below title box)
+            // Open hairline-split milestone strip (replaces boxed stat cards)
             EnterAnimation(delay = 340) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp * dimens.scale),
-                ) {
-                    StorySurfaceCard(
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(16.dp * dimens.scale),
-                        contentPadding = PaddingValues(vertical = 12.dp * dimens.scale, horizontal = 10.dp * dimens.scale),
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    StoryHairlineRule(color = hairline)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min)
+                            .padding(vertical = 12.dp * dimens.scale),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.weight(1f),
+                        ) {
                             Text(
                                 text = stringResource(R.string.spotlight_lv_format, page.currentLevel),
                                 style = MaterialTheme.typography.titleLarge.copy(fontSize = dimens.textTitle),
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Black,
                                 color = adaptedColor,
                                 maxLines = 1,
                             )
@@ -2063,20 +2058,25 @@ fun TitleEarnedPage(page: SpotlightStoryPage.TitleEarned) {
                                 maxLines = 1,
                             )
                         }
-                    }
 
-                    StorySurfaceCard(
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(16.dp * dimens.scale),
-                        contentPadding = PaddingValues(vertical = 12.dp * dimens.scale, horizontal = 10.dp * dimens.scale),
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .fillMaxHeight()
+                                .background(hairline),
+                        )
+
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.weight(1f),
+                        ) {
                             AutoFitStoryText(
                                 text = formatStoryInteger(page.uniqueArtists),
                                 maxFontSize = dimens.textTitle,
                                 minFontSize = 16.sp,
                                 maxLines = 1,
                                 baseStyle = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Black,
                                 color = storyInk(),
                             )
                             Text(
@@ -2088,6 +2088,7 @@ fun TitleEarnedPage(page: SpotlightStoryPage.TitleEarned) {
                             )
                         }
                     }
+                    StoryHairlineRule(color = hairline)
                 }
             }
 
@@ -2101,7 +2102,9 @@ fun TitleEarnedPage(page: SpotlightStoryPage.TitleEarned) {
                 )
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            if (!isCompactFallback) {
+                Spacer(modifier = Modifier.weight(1f))
+            }
         }
     }
 }
@@ -2127,6 +2130,7 @@ fun ConclusionPage(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val dimens = rememberSpotlightDimens(maxHeight, maxWidth)
+        val hairline = LocalStoryInk.current.hairline
 
         Box(
             modifier = Modifier
@@ -2139,7 +2143,7 @@ fun ConclusionPage(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            FitToHeight {
+            FitToHeight(modifier = Modifier.widthIn(max = dimens.contentMaxWidth).fillMaxWidth()) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -2154,19 +2158,20 @@ fun ConclusionPage(
 
                     Spacer(modifier = Modifier.height(if (itemCount <= 3) dimens.spacerMedium else dimens.spacerSmall))
 
-                    // Time & Personality Summary Cards
+                    // Editorial Contrast Pair: Left Wireframe Minutes + Right Solid Plaque Personality
                     EnterAnimation(delay = 100) {
-                        val (personalityBg, personalityBorder) = storyTintedCardColors(rawPersonalityColor)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp * dimens.scale),
                         ) {
-                            StorySurfaceCard(
+                            StoryOutlinedFrame(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(74.dp * dimens.scale),
+                                    .height((74.dp * dimens.scale).coerceIn(60.dp, 86.dp)),
                                 shape = RoundedCornerShape(16.dp * dimens.scale),
-                                contentPadding = PaddingValues(horizontal = 10.dp * dimens.scale, vertical = 10.dp * dimens.scale),
+                                borderColor = storyInk(0.28f),
+                                borderWidth = 1.4.dp,
+                                contentPadding = PaddingValues(horizontal = 10.dp * dimens.scale, vertical = 8.dp * dimens.scale),
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     AutoFitStoryText(
@@ -2180,26 +2185,24 @@ fun ConclusionPage(
                                     Text(
                                         text = stringResource(R.string.spotlight_conclusion_min),
                                         style = MaterialTheme.typography.labelMedium.copy(fontSize = dimens.textLabel),
-                                        color = storyInk(0.66f),
+                                        color = storyInk(0.68f),
                                         maxLines = 1,
                                     )
                                 }
                             }
 
-                            StorySurfaceCard(
+                            StorySolidPlaque(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(74.dp * dimens.scale),
+                                    .height((74.dp * dimens.scale).coerceIn(60.dp, 86.dp)),
                                 shape = RoundedCornerShape(16.dp * dimens.scale),
-                                backgroundColor = personalityBg,
-                                borderColor = personalityBorder,
-                                contentPadding = PaddingValues(horizontal = 10.dp * dimens.scale, vertical = 10.dp * dimens.scale),
-                            ) {
+                                contentPadding = PaddingValues(horizontal = 10.dp * dimens.scale, vertical = 8.dp * dimens.scale),
+                            ) { plaqueInk ->
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Icon(
                                         imageVector = personalityIcon,
                                         contentDescription = null,
-                                        tint = adaptedPersonality,
+                                        tint = plaqueInk,
                                         modifier = Modifier.size(18.dp * dimens.scale),
                                     )
                                     Spacer(modifier = Modifier.height(3.dp * dimens.scale))
@@ -2209,14 +2212,13 @@ fun ConclusionPage(
                                         minFontSize = 11.sp,
                                         maxLines = 1,
                                         baseStyle = MaterialTheme.typography.titleSmall,
-                                        color = adaptedPersonality,
+                                        color = plaqueInk,
                                     )
                                 }
                             }
                         }
                     }
 
-                    // Top Genres strip (surfaced when non-empty)
                     if (genres.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(8.dp * dimens.scale))
                         EnterAnimation(delay = 160) {
@@ -2247,7 +2249,7 @@ fun ConclusionPage(
                         }
                     }
 
-                    // Conditional Top Artists / Top Songs columns (hides empty side cleanly)
+                    // Matte Program Columns with subtle hairline after #1 (replaces frosted glass boxes)
                     if (artists.isNotEmpty() || songs.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(10.dp * dimens.scale))
                         EnterAnimation(delay = 220) {
@@ -2262,9 +2264,9 @@ fun ConclusionPage(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp * dimens.scale),
                             ) {
                                 if (artists.isNotEmpty()) {
-                                    StorySurfaceCard(
+                                    StoryMatteCard(
                                         modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(16.dp * dimens.scale),
+                                        shape = RoundedCornerShape(14.dp * dimens.scale),
                                         contentPadding = PaddingValues(
                                             horizontal = 10.dp * dimens.scale,
                                             vertical = (if (isDenseList) 10.dp else 12.dp) * dimens.scale,
@@ -2305,15 +2307,18 @@ fun ConclusionPage(
                                                         modifier = Modifier.weight(1f),
                                                     )
                                                 }
+                                                if (idx == 0 && artists.size > 1) {
+                                                    StoryHairlineRule(color = hairline)
+                                                }
                                             }
                                         }
                                     }
                                 }
 
                                 if (songs.isNotEmpty()) {
-                                    StorySurfaceCard(
+                                    StoryMatteCard(
                                         modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(16.dp * dimens.scale),
+                                        shape = RoundedCornerShape(14.dp * dimens.scale),
                                         contentPadding = PaddingValues(
                                             horizontal = 10.dp * dimens.scale,
                                             vertical = (if (isDenseList) 10.dp else 12.dp) * dimens.scale,
@@ -2354,6 +2359,9 @@ fun ConclusionPage(
                                                         modifier = Modifier.weight(1f),
                                                     )
                                                 }
+                                                if (idx == 0 && songs.size > 1) {
+                                                    StoryHairlineRule(color = hairline)
+                                                }
                                             }
                                         }
                                     }
@@ -2362,7 +2370,7 @@ fun ConclusionPage(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(if (itemCount <= 3) 20.dp * dimens.scale else 12.dp * dimens.scale))
+                    Spacer(modifier = Modifier.height(if (itemCount <= 3) 22.dp * dimens.scale else 16.dp * dimens.scale))
 
                     EnterAnimation(delay = 360) {
                         val closingResId = remember(page.timeRange) {
@@ -2377,12 +2385,7 @@ fun ConclusionPage(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(0.28f)
-                                    .height(1.dp)
-                                    .background(storyInk(0.24f)),
-                            )
+                            StoryHairlineRule(modifier = Modifier.fillMaxWidth(0.28f), color = adaptedPersonality.copy(alpha = 0.45f))
                             Spacer(modifier = Modifier.height(8.dp * dimens.scale))
                             Text(
                                 text = stringResource(closingResId),

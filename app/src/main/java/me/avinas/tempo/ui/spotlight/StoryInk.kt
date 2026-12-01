@@ -78,6 +78,35 @@ data class StoryInk(
         }
     }
 
+    /**
+     * Returns (background, content) colors for a solid high-contrast accent tag/pill.
+     */
+    fun solidBadgeColors(darkAccent: Color): Pair<Color, Color> {
+        val bg = if (isDark) darkAccent else adaptiveAccent(darkAccent)
+        val fg = if (bg.luminance() > 0.18f) Color(0xFF141210) else Color.White
+        return bg to fg
+    }
+
+    /** Classic editorial solid invert plaque background (ivory on dark, deep ink on light paper). */
+    val plaqueBackground: Color
+        get() = if (isDark) Color(0xFFFAF7F2) else Color(0xFF1C1917)
+
+    /** Classic editorial solid invert plaque foreground. */
+    val plaqueContent: Color
+        get() = if (isDark) Color(0xFF161412) else Color(0xFFFAF7F2)
+
+    /** Clean opaque matte card fill without uniform glassmorphism fog. */
+    val matteSurface: Color
+        get() = if (isDark) Color(0xFF141720).copy(alpha = 0.86f) else Color.White.copy(alpha = 0.96f)
+
+    /** Crisp hairline rule border for matte/outlined editorial blocks. */
+    val matteBorder: Color
+        get() = if (isDark) Color.White.copy(alpha = 0.16f) else Color(0xFF1C1917).copy(alpha = 0.14f)
+
+    /** Fine typographic rule / hairline divider ink. */
+    val hairline: Color
+        get() = if (isDark) Color.White.copy(alpha = 0.18f) else Color(0xFF1C1917).copy(alpha = 0.15f)
+
     companion object {
         val Dark = StoryInk(
             ink = Color.White,

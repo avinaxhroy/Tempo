@@ -219,6 +219,100 @@ class StoryPageScreenshotTest {
         compose.onNodeWithTag(chromeTag).captureRoboImage("build/outputs/roborazzi/story_player_chrome_conclusion.png")
     }
 
+    @Test
+    @Config(sdk = [35], qualifiers = "w320dp-h568dp-xhdpi", application = android.app.Application::class)
+    fun storySmallPhoneResponsive() {
+        val pages = listOf(topSongsPage(), badgesEarnedPage(), listeningClockPage())
+        val activeIndex = mutableStateOf(0)
+        val tag = "story_small_phone"
+
+        compose.setContent {
+            TempoTheme {
+                val idx = activeIndex.value
+                val pagerState = rememberPagerState(initialPage = 0, pageCount = { pages.size })
+                androidx.compose.runtime.LaunchedEffect(idx) {
+                    if (pagerState.currentPage != idx) pagerState.scrollToPage(idx)
+                }
+                Box(Modifier.width(320.dp).height(568.dp).testTag(tag)) {
+                    CompositionLocalProvider(LocalInCaptureContext provides true) {
+                        SpotlightStoryPlayerChrome(
+                            storyPages = pages,
+                            pagerState = pagerState,
+                            seenPages = null,
+                            currentProgress = { 0.6f },
+                            storyColors = spotlightStoryColors(pages[idx]),
+                            isHoldPaused = false,
+                            isDraggingToDismiss = false,
+                            isSharing = false,
+                            isMuted = false,
+                            showMuteButton = true,
+                            conclusionItemCount = 5,
+                            onToggleMute = {},
+                            onClose = {},
+                            onShare = {},
+                            onReplay = {},
+                            onSelectPage = {},
+                        )
+                    }
+                }
+            }
+        }
+
+        val slugs = listOf("small_phone_top_songs", "small_phone_badges", "small_phone_clock")
+        slugs.forEachIndexed { index, slug ->
+            if (activeIndex.value != index) compose.runOnIdle { activeIndex.value = index }
+            compose.waitForIdle()
+            compose.onNodeWithTag(tag).captureRoboImage("build/outputs/roborazzi/story_$slug.png")
+        }
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w800dp-h1100dp-xhdpi", application = android.app.Application::class)
+    fun storyTabletResponsive() {
+        val pages = listOf(topSongsPage(), discoveryCountPage(), conclusionPage())
+        val activeIndex = mutableStateOf(0)
+        val tag = "story_tablet"
+
+        compose.setContent {
+            TempoTheme {
+                val idx = activeIndex.value
+                val pagerState = rememberPagerState(initialPage = 0, pageCount = { pages.size })
+                androidx.compose.runtime.LaunchedEffect(idx) {
+                    if (pagerState.currentPage != idx) pagerState.scrollToPage(idx)
+                }
+                Box(Modifier.width(800.dp).height(1100.dp).testTag(tag)) {
+                    CompositionLocalProvider(LocalInCaptureContext provides true) {
+                        SpotlightStoryPlayerChrome(
+                            storyPages = pages,
+                            pagerState = pagerState,
+                            seenPages = null,
+                            currentProgress = { 0.6f },
+                            storyColors = spotlightStoryColors(pages[idx]),
+                            isHoldPaused = false,
+                            isDraggingToDismiss = false,
+                            isSharing = false,
+                            isMuted = false,
+                            showMuteButton = true,
+                            conclusionItemCount = 5,
+                            onToggleMute = {},
+                            onClose = {},
+                            onShare = {},
+                            onReplay = {},
+                            onSelectPage = {},
+                        )
+                    }
+                }
+            }
+        }
+
+        val slugs = listOf("tablet_top_songs", "tablet_discovery", "tablet_conclusion")
+        slugs.forEachIndexed { index, slug ->
+            if (activeIndex.value != index) compose.runOnIdle { activeIndex.value = index }
+            compose.waitForIdle()
+            compose.onNodeWithTag(tag).captureRoboImage("build/outputs/roborazzi/story_$slug.png")
+        }
+    }
+
     private enum class Frame(
         val slug: String,
         val page: SpotlightStoryPage,

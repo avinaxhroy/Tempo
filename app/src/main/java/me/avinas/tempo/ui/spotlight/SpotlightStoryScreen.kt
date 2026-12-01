@@ -18,6 +18,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -532,15 +533,8 @@ internal fun SpotlightStoryPlayerChrome(
     val currentPage = storyPages.getOrNull(pagerState.currentPage)
     val isLastSlide = pagerState.currentPage == storyPages.lastIndex
 
-    // Safe insets derived directly from real window bars + HUD footprint so slides never overlap
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val playerFrame = remember(statusTop, navBottom) {
-        StoryCardFrame(
-            top = statusTop + 92.dp,
-            bottom = navBottom + 114.dp,
-        )
-    }
 
     // Fade out chrome cleanly during hold-to-pause so the user can inspect art unobstructed
     val hudAlpha by animateFloatAsState(
@@ -549,7 +543,18 @@ internal fun SpotlightStoryPlayerChrome(
         label = "hudAlpha",
     )
 
-    Box(modifier = shellModifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = shellModifier.fillMaxSize()) {
+        val isCompactViewport = maxHeight < 640.dp || maxWidth < 340.dp
+        val chromeMaxWidth = if (maxWidth >= 560.dp) 540.dp else maxWidth
+        val playerFrame = remember(statusTop, navBottom, isCompactViewport) {
+            StoryCardFrame(
+                top = statusTop + if (isCompactViewport) 76.dp else 92.dp,
+                bottom = navBottom + if (isCompactViewport) 88.dp else 112.dp,
+            )
+        }
+        val actionBottomPad = if (isCompactViewport) 30.dp else 44.dp
+        val actionButtonHeight = if (isCompactViewport) 44.dp else 50.dp
+        val watermarkBottomPad = if (isCompactViewport) 8.dp else 14.dp
         // 1. Visible Content (Background + Pager + Watermark)
         SpotlightStoryBackground(
             primaryColor = storyColors.primary,
@@ -598,7 +603,7 @@ internal fun SpotlightStoryPlayerChrome(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
-                        .padding(bottom = 14.dp)
+                        .padding(bottom = watermarkBottomPad)
                         .graphicsLayer { alpha = hudAlpha },
                 )
             }
@@ -647,9 +652,10 @@ internal fun SpotlightStoryPlayerChrome(
         // 4. Top Chrome (Progress Segments + Now Playing Pill + Controls)
         Column(
             modifier = Modifier
+                .widthIn(max = chromeMaxWidth)
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(top = 10.dp, start = 16.dp, end = 16.dp)
+                .padding(top = if (isCompactViewport) 6.dp else 10.dp, start = 16.dp, end = 16.dp)
                 .align(Alignment.TopCenter)
                 .graphicsLayer { alpha = hudAlpha },
         ) {
@@ -729,12 +735,13 @@ internal fun SpotlightStoryPlayerChrome(
             }
         }
 
-        // 5. Bottom Actions (Share + Replay on final slide)
+        // 5. Bottom Actions (Solid Ivory Share CTA + Dark Matte Replay on final slide)
         Row(
             modifier = Modifier
+                .widthIn(max = chromeMaxWidth)
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 44.dp, start = 20.dp, end = 20.dp)
+                .padding(bottom = actionBottomPad, start = 20.dp, end = 20.dp)
                 .graphicsLayer { alpha = hudAlpha },
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -745,18 +752,20 @@ internal fun SpotlightStoryPlayerChrome(
                     shape = RoundedCornerShape(50),
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = Color.Black.copy(alpha = 0.25f),
+                        containerColor = Color(0xFF14161D).copy(alpha = 0.72f),
                         contentColor = Color.White,
                     ),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
-                    modifier = Modifier.height(50.dp),
+                    contentPadding = PaddingValues(horizontal = if (isCompactViewport) 12.dp else 16.dp, vertical = 0.dp),
+                    modifier = Modifier.height(actionButtonHeight),
                 ) {
-                    Icon(Icons.Default.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(Icons.Default.Replay, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = stringResource(R.string.story_replay),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
@@ -765,20 +774,21 @@ internal fun SpotlightStoryPlayerChrome(
                 onClick = onShare,
                 enabled = !isSharing,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color.White.copy(alpha = 0.2f),
-                    contentColor = Color.White,
+                    containerColor = Color(0xFFFAF7F2),
+                    contentColor = Color(0xFF161412),
                 ),
                 shape = RoundedCornerShape(50),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.32f)),
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 0.dp),
-                modifier = Modifier.height(50.dp),
+                contentPadding = PaddingValues(horizontal = if (isCompactViewport) 16.dp else 24.dp, vertical = 0.dp),
+                modifier = Modifier.height(actionButtonHeight),
             ) {
-                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(10.dp))
+                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(if (isCompactViewport) 6.dp else 10.dp))
                 Text(
                     text = stringResource(R.string.spotlight_share_your_story),
-                    style = MaterialTheme.typography.titleSmall,
+                    style = if (isCompactViewport) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }

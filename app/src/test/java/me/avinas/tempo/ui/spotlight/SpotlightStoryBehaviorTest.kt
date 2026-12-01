@@ -2,8 +2,10 @@ package me.avinas.tempo.ui.spotlight
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -14,6 +16,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import coil3.ColorImage
@@ -352,4 +355,89 @@ class SpotlightStoryBehaviorTest {
         compose.onNodeWithText("Top Artists").assertIsDisplayed()
         assertTrue(compose.onAllNodesWithText("Top Songs").fetchSemanticsNodes().isEmpty())
     }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w320dp-h568dp-xxhdpi", application = android.app.Application::class)
+    fun `compact small phone 320x568 fits dense top songs inside player chrome without clipping`() {
+        val denseSongs = SpotlightStoryPage.TopSongs(
+            conversationalText = "Stuck on repeat.",
+            topSongTitle = "Nobody",
+            topSongArtist = "Mitski",
+            topSongImageUrl = null,
+            playCount = 128,
+            totalTimeMs = 6L * 60 * 60 * 1000,
+            topSongs = (1..10).map { rank ->
+                SpotlightStoryPage.TopSongs.SongEntry(rank, "Song Title $rank", "Artist $rank", 128 - rank, null)
+            },
+            previewUrl = null,
+        )
+        compose.setContent {
+            TempoTheme {
+                val pages = listOf(denseSongs)
+                val pagerState = rememberPagerState(initialPage = 0, pageCount = { pages.size })
+                Box(Modifier.width(320.dp).height(568.dp).testTag("small_root")) {
+                    CompositionLocalProvider(LocalInCaptureContextCompat provides true) {
+                        SpotlightStoryPlayerChrome(
+                            storyPages = pages,
+                            pagerState = pagerState,
+                            seenPages = null,
+                            currentProgress = { 0.5f },
+                            storyColors = spotlightStoryColors(denseSongs),
+                            isHoldPaused = false,
+                            isDraggingToDismiss = false,
+                            isSharing = false,
+                            isMuted = false,
+                            showMuteButton = true,
+                            conclusionItemCount = 5,
+                            onToggleMute = {},
+                            onClose = {},
+                            onShare = {},
+                            onReplay = {},
+                            onSelectPage = {},
+                        )
+                    }
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(2_500)
+        compose.waitForIdle()
+
+        val rootBounds = compose.onNodeWithTag("small_root").fetchSemanticsNode().boundsInRoot
+        val rank10Bounds = firstBounds("Song Title 10")
+        assertTrue(
+            "Rank 10 clipped vertically on 320x568: rank10=$rank10Bounds root=$rootBounds",
+            rank10Bounds.bottom <= rootBounds.bottom + 2f && rank10Bounds.height > 0f,
+        )
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w800dp-h1100dp-xhdpi", application = android.app.Application::class)
+    fun `large tablet 800x1100 centers slide stage cleanly within max editorial measure`() {
+        compose.setContent {
+            TempoTheme {
+                Box(Modifier.width(800.dp).height(1100.dp)) {
+                    DiscoveryCountPage(
+                        SpotlightStoryPage.DiscoveryCount(
+                            conversationalText = "Your universe.",
+                            uniqueArtists = 184,
+                            uniqueTracks = 1246,
+                            newArtistsThisPeriod = 47,
+                            timeRangeLabel = "this year",
+                        )
+                    )
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.waitForIdle()
+
+        val artistsCard = firstBounds("184")
+        val tracksCard = firstBounds("1,246")
+        assertTrue(
+            "Discovery split stretched too wide on 800dp tablet: left=$artistsCard right=$tracksCard",
+            tracksCard.right - artistsCard.left < 560f * ApplicationProvider.getApplicationContext<android.content.Context>().resources.displayMetrics.density,
+        )
+    }
 }
+
+private val LocalInCaptureContextCompat = me.avinas.tempo.ui.components.LocalInCaptureContext
