@@ -76,6 +76,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -85,10 +86,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -99,7 +103,9 @@ import me.avinas.tempo.data.stats.TimeRange
 import me.avinas.tempo.ui.components.FitToHeight
 import me.avinas.tempo.ui.profile.BadgeEmblem
 import me.avinas.tempo.ui.profile.getUniqueBadgeColor
+import me.avinas.tempo.ui.theme.DisplayFontFamily
 import me.avinas.tempo.ui.theme.LevelTier
+import me.avinas.tempo.ui.theme.StorySerifFamily
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -1485,6 +1491,10 @@ fun BadgesEarnedPage(page: SpotlightStoryPage.BadgesEarned) {
         }
 
         ResponsiveStoryStage(dimens = dimens, minNaturalHeight = 450.dp) { isCompactFallback ->
+            if (!isCompactFallback) {
+                Spacer(modifier = Modifier.weight(0.45f))
+            }
+
             EnterAnimation(delay = 0) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1504,18 +1514,14 @@ fun BadgesEarnedPage(page: SpotlightStoryPage.BadgesEarned) {
                 }
             }
 
-            if (isCompactFallback) {
-                Spacer(modifier = Modifier.height(dimens.spacerSmall))
-            } else {
-                Spacer(modifier = Modifier.weight(1f))
-            }
+            Spacer(modifier = Modifier.height(if (isCompactFallback) dimens.spacerSmall else dimens.spacerMedium * 1.1f))
 
-            // Crisp opaque matte trophy plaques with top metallic trim (replaces muddy glass boxes)
+            // Strip-free matte trophy cards with tinted circular medallion wells and clear descender breathing room
             EnterAnimation(delay = 140) {
                 val cardMinHeight = if (visibleBadges.size > 4) {
-                    (92.dp * dimens.scale).coerceIn(78.dp, 108.dp)
+                    (101.dp * dimens.scale).coerceIn(90.dp, 118.dp)
                 } else {
-                    (114.dp * dimens.scale).coerceIn(90.dp, 130.dp)
+                    (120.dp * dimens.scale).coerceIn(98.dp, 136.dp)
                 }
                 val indexedBadges = visibleBadges.mapIndexed { idx, entry -> idx to entry }
 
@@ -1530,7 +1536,6 @@ fun BadgesEarnedPage(page: SpotlightStoryPage.BadgesEarned) {
                         ) {
                             row.forEach { (globalIndex, entry) ->
                                 val rawAccent = categoryColor(entry.category)
-                                val adaptedCat = storyAdaptiveAccent(rawAccent)
                                 val resolvedId = remember(entry) { resolveStoryBadgeId(entry) }
                                 val modelBadge = remember(entry, resolvedId) {
                                     Badge(
@@ -1548,24 +1553,17 @@ fun BadgesEarnedPage(page: SpotlightStoryPage.BadgesEarned) {
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(cardMinHeight),
-                                    shape = RoundedCornerShape(14.dp * dimens.scale),
+                                    shape = RoundedCornerShape(16.dp * dimens.scale),
+                                    borderColor = Color.Transparent,
+                                    borderWidth = 0.dp,
                                     contentPadding = PaddingValues(0.dp),
                                 ) {
                                     Box(modifier = Modifier.fillMaxSize()) {
-                                        // Crisp top category accent bar
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.TopCenter)
-                                                .fillMaxWidth()
-                                                .height(3.dp)
-                                                .background(adaptedCat),
-                                        )
-
                                         if (entry.isNewThisPeriod) {
                                             StorySolidPill(
                                                 darkAccent = Color(0xFF10B981),
-                                                horizontalPadding = 6.dp,
-                                                verticalPadding = 2.dp,
+                                                horizontalPadding = 5.dp,
+                                                verticalPadding = 1.5.dp,
                                                 modifier = Modifier
                                                     .align(Alignment.TopEnd)
                                                     .padding(top = 6.dp, end = 6.dp),
@@ -1573,7 +1571,7 @@ fun BadgesEarnedPage(page: SpotlightStoryPage.BadgesEarned) {
                                                 Text(
                                                     text = stringResource(R.string.story_new_badge),
                                                     style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontSize = 10.sp,
+                                                        fontSize = 9.sp,
                                                         fontWeight = FontWeight.ExtraBold,
                                                     ),
                                                     color = newFg,
@@ -1586,20 +1584,40 @@ fun BadgesEarnedPage(page: SpotlightStoryPage.BadgesEarned) {
                                             verticalArrangement = Arrangement.Center,
                                             modifier = Modifier
                                                 .fillMaxSize()
-                                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                                                .padding(top = 14.dp, bottom = 8.dp, start = 8.dp, end = 8.dp),
                                         ) {
-                                            BadgeEmblem(
-                                                badge = modelBadge,
-                                                intrinsicColor = getUniqueBadgeColor(resolvedId),
+                                            val medallionSize = if (dimens.isCompactWidth) {
+                                                35.dp
+                                            } else {
+                                                (44.dp * dimens.scale).coerceIn(36.dp, 54.dp)
+                                            }
+                                            val emblemSize = if (dimens.isCompactWidth) {
+                                                23.dp
+                                            } else {
+                                                (30.dp * dimens.scale).coerceIn(24.dp, 38.dp)
+                                            }
+                                            Box(
+                                                contentAlignment = Alignment.Center,
                                                 modifier = Modifier
-                                                    .size((36.dp * dimens.scale).coerceIn(28.dp, 44.dp))
-                                                    .testTag("story_badge_emblem_$globalIndex"),
-                                            )
-                                            Spacer(modifier = Modifier.height(4.dp * dimens.scale))
+                                                    .size(medallionSize)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        rawAccent.copy(alpha = if (isStoryDark()) 0.13f else 0.16f),
+                                                    ),
+                                            ) {
+                                                BadgeEmblem(
+                                                    badge = modelBadge,
+                                                    intrinsicColor = getUniqueBadgeColor(resolvedId),
+                                                    modifier = Modifier
+                                                        .size(emblemSize)
+                                                        .testTag("story_badge_emblem_$globalIndex"),
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.height(5.dp * dimens.scale))
                                             Text(
                                                 text = entry.name,
                                                 style = MaterialTheme.typography.labelLarge.copy(
-                                                    fontSize = (12.5f * dimens.scale).coerceAtLeast(11.5f).sp,
+                                                    fontSize = (12f * dimens.scale).coerceIn(11f, 14f).sp,
                                                 ),
                                                 fontWeight = FontWeight.Bold,
                                                 color = storyInk(),
@@ -1607,6 +1625,7 @@ fun BadgesEarnedPage(page: SpotlightStoryPage.BadgesEarned) {
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
+                                            Spacer(modifier = Modifier.height(3.dp * dimens.scale))
                                             Row(
                                                 horizontalArrangement = Arrangement.Center,
                                                 verticalAlignment = Alignment.CenterVertically,
@@ -1632,7 +1651,7 @@ fun BadgesEarnedPage(page: SpotlightStoryPage.BadgesEarned) {
                 }
             }
 
-            Spacer(modifier = Modifier.height(dimens.spacerSmall))
+            Spacer(modifier = Modifier.height(if (isCompactFallback) dimens.spacerSmall else dimens.spacerMedium * 1.15f))
 
             EnterAnimation(delay = 340) {
                 StorySolidPill(darkAccent = trophyAccent) { fg ->
@@ -1645,7 +1664,7 @@ fun BadgesEarnedPage(page: SpotlightStoryPage.BadgesEarned) {
                 }
             }
 
-            Spacer(modifier = Modifier.height(dimens.spacerSmall))
+            Spacer(modifier = Modifier.height(if (isCompactFallback) dimens.spacerSmall else dimens.spacerMedium * 0.9f))
 
             EnterAnimation(delay = 440) {
                 StoryNarrativeQuote(
@@ -1657,7 +1676,7 @@ fun BadgesEarnedPage(page: SpotlightStoryPage.BadgesEarned) {
             }
 
             if (!isCompactFallback) {
-                Spacer(modifier = Modifier.weight(1f))
+                Spacer(modifier = Modifier.weight(0.55f))
             }
         }
     }
@@ -2116,130 +2135,257 @@ fun ConclusionPage(
     itemCount: Int = 5,
 ) {
     val context = LocalContext.current
+    val ink = LocalStoryInk.current
     val (personalityIcon, rawPersonalityColor) = remember(page.personalityKey) {
         getPersonalityAssets(page.personalityKey)
     }
-    val adaptedPersonality = storyAdaptiveAccent(rawPersonalityColor)
     val artists = page.topArtists.take(itemCount)
     val songs = page.topSongs.take(itemCount)
     val genres = page.topGenres.take(3)
     val headingText = remember(page.timeRange, context) {
         SpotlightPoetry.getHeading(context, page.timeRange)
     }
+    val closingResId = remember(page.timeRange) {
+        when (page.timeRange) {
+            TimeRange.THIS_WEEK -> R.string.spotlight_conclusion_closing_week
+            TimeRange.THIS_MONTH -> R.string.spotlight_conclusion_closing_month
+            TimeRange.ALL_TIME -> R.string.spotlight_conclusion_closing_all_time
+            else -> R.string.spotlight_conclusion_closing
+        }
+    }
     val isDenseList = itemCount > 5
+    val emerald = storyAdaptiveAccent(Color(0xFF34D399))
+    val gold = storyAdaptiveAccent(Color(0xFFFBBF24))
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val dimens = rememberSpotlightDimens(maxHeight, maxWidth)
-        val hairline = LocalStoryInk.current.hairline
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(
-                    top = dimens.screenTopPadding,
-                    start = dimens.horizontalPadding,
-                    end = dimens.horizontalPadding,
-                    bottom = dimens.screenBottomPadding,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            FitToHeight(modifier = Modifier.widthIn(max = dimens.contentMaxWidth).fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    EnterAnimation(delay = 0) {
-                        StorySectionHeader(
+        ResponsiveStoryStage(
+            dimens = dimens,
+            minNaturalHeight = if (isDenseList) 500.dp else 455.dp,
+        ) { isCompactFallback ->
+            Column(
+                modifier = if (isCompactFallback) {
+                    Modifier.fillMaxWidth()
+                } else {
+                    Modifier.fillMaxSize()
+                },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (!isCompactFallback) {
+                    Spacer(modifier = Modifier.weight(0.32f))
+                }
+
+                // 1. Top Hero: Title + Main-Character Minutes + Listener Personality Badge
+                EnterAnimation(delay = 0) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
                             text = headingText,
-                            dimens = dimens,
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontSize = ((if (isDenseList) 18f else 20f) * dimens.scale).coerceIn(16f, 25f).sp,
+                            ),
+                            fontWeight = FontWeight.Bold,
+                            color = storyInk(0.86f),
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                    }
 
-                    Spacer(modifier = Modifier.height(if (itemCount <= 3) dimens.spacerMedium else dimens.spacerSmall))
+                        Spacer(modifier = Modifier.height((if (isDenseList) 4.dp else 6.dp) * dimens.scale))
 
-                    // Editorial Contrast Pair: Left Wireframe Minutes + Right Solid Plaque Personality
-                    EnterAnimation(delay = 100) {
+                        AutoFitStoryText(
+                            text = formatStoryInteger(page.totalMinutes),
+                            maxFontSize = ((if (isDenseList) 34f else 42f) * dimens.scale).coerceIn(28f, 52f).sp,
+                            minFontSize = 24.sp,
+                            maxLines = 1,
+                            baseStyle = MaterialTheme.typography.displaySmall.copy(
+                                fontFamily = DisplayFontFamily,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            fontWeight = FontWeight.Black,
+                            color = storyInk(),
+                        )
+
+                        Text(
+                            text = stringResource(R.string.spotlight_listened_minutes),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = ((if (isDenseList) 11.5f else 12.5f) * dimens.scale).coerceAtLeast(10.5f).sp,
+                            ),
+                            fontWeight = FontWeight.Medium,
+                            color = storyInk(0.72f),
+                            maxLines = 1,
+                        )
+
+                        Spacer(modifier = Modifier.height((if (isDenseList) 8.dp else 10.dp) * dimens.scale))
+
+                        // Two-tone Personality Specimen Tag (accent icon tab + matte label block)
+                        val badgeShape = RoundedCornerShape((10f * dimens.scale).dp)
+                        val (accentBg, accentFg) = ink.solidBadgeColors(rawPersonalityColor)
+                        val labelBg = if (ink.isDark) Color(0xFF161D28) else Color.White.copy(alpha = 0.96f)
+                        val badgeBorder = if (ink.isDark) {
+                            accentBg.copy(alpha = 0.34f)
+                        } else {
+                            ink.ink.copy(alpha = 0.16f)
+                        }
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp * dimens.scale),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .height(IntrinsicSize.Min)
+                                .clip(badgeShape)
+                                .background(labelBg)
+                                .border(0.9.dp, badgeBorder, badgeShape),
                         ) {
-                            StoryOutlinedFrame(
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height((74.dp * dimens.scale).coerceIn(60.dp, 86.dp)),
-                                shape = RoundedCornerShape(16.dp * dimens.scale),
-                                borderColor = storyInk(0.28f),
-                                borderWidth = 1.4.dp,
-                                contentPadding = PaddingValues(horizontal = 10.dp * dimens.scale, vertical = 8.dp * dimens.scale),
+                                    .fillMaxHeight()
+                                    .background(accentBg)
+                                    .padding(
+                                        horizontal = 10.dp * dimens.scale,
+                                        vertical = 6.dp * dimens.scale,
+                                    ),
                             ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    AutoFitStoryText(
-                                        text = formatStoryInteger(page.totalMinutes),
-                                        maxFontSize = (26f * dimens.scale).sp,
-                                        minFontSize = 15.sp,
-                                        maxLines = 1,
-                                        baseStyle = MaterialTheme.typography.titleLarge,
-                                        color = storyInk(),
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.spotlight_conclusion_min),
-                                        style = MaterialTheme.typography.labelMedium.copy(fontSize = dimens.textLabel),
-                                        color = storyInk(0.68f),
-                                        maxLines = 1,
-                                    )
-                                }
+                                Icon(
+                                    imageVector = personalityIcon,
+                                    contentDescription = null,
+                                    tint = accentFg,
+                                    modifier = Modifier.size((14.5f * dimens.scale).coerceAtLeast(12.5f).dp),
+                                )
                             }
-
-                            StorySolidPlaque(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height((74.dp * dimens.scale).coerceIn(60.dp, 86.dp)),
-                                shape = RoundedCornerShape(16.dp * dimens.scale),
-                                contentPadding = PaddingValues(horizontal = 10.dp * dimens.scale, vertical = 8.dp * dimens.scale),
-                            ) { plaqueInk ->
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Icon(
-                                        imageVector = personalityIcon,
-                                        contentDescription = null,
-                                        tint = plaqueInk,
-                                        modifier = Modifier.size(18.dp * dimens.scale),
-                                    )
-                                    Spacer(modifier = Modifier.height(3.dp * dimens.scale))
-                                    AutoFitStoryText(
-                                        text = page.personalityType,
-                                        maxFontSize = (14f * dimens.scale).coerceAtLeast(12f).sp,
-                                        minFontSize = 11.sp,
-                                        maxLines = 1,
-                                        baseStyle = MaterialTheme.typography.titleSmall,
-                                        color = plaqueInk,
-                                    )
-                                }
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(
+                                    horizontal = 12.dp * dimens.scale,
+                                    vertical = 6.dp * dimens.scale,
+                                ),
+                            ) {
+                                Text(
+                                    text = page.personalityType,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontSize = ((if (isDenseList) 11.5f else 12.5f) * dimens.scale).coerceAtLeast(10.5f).sp,
+                                    ),
+                                    fontWeight = FontWeight.Bold,
+                                    color = storyInk(),
+                                    maxLines = 1,
+                                )
                             }
                         }
                     }
+                }
 
-                    if (genres.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(8.dp * dimens.scale))
-                        EnterAnimation(delay = 160) {
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp * dimens.scale, Alignment.CenterHorizontally),
-                                verticalArrangement = Arrangement.spacedBy(6.dp * dimens.scale),
+                Spacer(
+                    modifier = Modifier.height(
+                        ((if (isDenseList) 11.dp else 16.dp) * dimens.scale).coerceIn(9.dp, 22.dp),
+                    ),
+                )
+
+                // 2. Unified Dual-Tone Collector Poster Card: Cover-Backed Lists + Cream Genre Footer
+                EnterAnimation(delay = 140) {
+                    val cardShape = RoundedCornerShape((20f * dimens.scale).dp)
+                    val upperSurface = if (ink.isDark) Color(0xFF131822).copy(alpha = 0.94f) else Color.White.copy(alpha = 0.98f)
+                    val outerEdge = if (ink.isDark) Color.White.copy(alpha = 0.13f) else ink.ink.copy(alpha = 0.17f)
+                    val footerBg = if (ink.isDark) Color(0xFFF1ECE2) else Color(0xFF1C1917)
+                    val footerInk = if (ink.isDark) Color(0xFF161412) else Color(0xFFF6F2EA)
+                    val cardHPad = (if (isDenseList) 11.dp else 13.dp) * dimens.scale
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(cardShape)
+                            .border(0.9.dp, outerEdge, cardShape),
+                    ) {
+                        if (artists.isNotEmpty() || songs.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(upperSurface)
+                                    .padding(
+                                        horizontal = cardHPad,
+                                        vertical = (if (isDenseList) 11.dp else 14.dp) * dimens.scale,
+                                    ),
                             ) {
-                                genres.forEach { genre ->
-                                    StoryAccentPill(
-                                        darkAccent = Color(0xFF34D399),
-                                        horizontalPadding = 10.dp * dimens.scale,
-                                        verticalPadding = 4.dp * dimens.scale,
-                                    ) { fg ->
+                                val rowSpacing = when {
+                                    itemCount <= 3 -> 10.dp * dimens.scale
+                                    isDenseList -> 4.5.dp * dimens.scale
+                                    else -> 7.5.dp * dimens.scale
+                                }
+                                val columnGap = (if (isDenseList) 10.dp else 11.dp) * dimens.scale
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(columnGap),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    if (artists.isNotEmpty()) {
+                                        val artistItems = remember(artists) { artists.map { it.name to it.imageUrl } }
+                                        ConclusionRankedListColumn(
+                                            heading = stringResource(R.string.spotlight_conclusion_top_artists),
+                                            items = artistItems,
+                                            accentColor = emerald,
+                                            isCircularArt = true,
+                                            isDenseList = isDenseList,
+                                            itemCount = itemCount,
+                                            rowSpacing = rowSpacing,
+                                            dimens = dimens,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    if (songs.isNotEmpty()) {
+                                        val songItems = remember(songs) { songs.map { it.title to it.imageUrl } }
+                                        ConclusionRankedListColumn(
+                                            heading = stringResource(R.string.spotlight_conclusion_top_songs),
+                                            items = songItems,
+                                            accentColor = gold,
+                                            isCircularArt = false,
+                                            isDenseList = isDenseList,
+                                            itemCount = itemCount,
+                                            rowSpacing = rowSpacing,
+                                            dimens = dimens,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (genres.isNotEmpty()) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(footerBg)
+                                    .padding(
+                                        horizontal = cardHPad,
+                                        vertical = (if (isDenseList) 10.dp else 13.dp) * dimens.scale,
+                                    ),
+                            ) {
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp * dimens.scale, Alignment.CenterHorizontally),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp * dimens.scale),
+                                ) {
+                                    genres.forEachIndexed { idx, genre ->
+                                        if (idx > 0) {
+                                            Text(
+                                                text = "\u2022",
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontSize = (11.5f * dimens.scale).coerceAtLeast(10f).sp,
+                                                ),
+                                                fontWeight = FontWeight.Bold,
+                                                color = footerInk.copy(alpha = 0.42f),
+                                            )
+                                        }
                                         Text(
                                             text = genre,
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontSize = dimens.textLabel,
-                                                fontWeight = FontWeight.SemiBold,
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontSize = ((if (isDenseList) 11.5f else 12.5f) * dimens.scale).coerceAtLeast(10.5f).sp,
                                             ),
-                                            color = fg,
+                                            fontWeight = FontWeight.Bold,
+                                            color = footerInk,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -2248,156 +2394,134 @@ fun ConclusionPage(
                             }
                         }
                     }
+                }
 
-                    // Matte Program Columns with subtle hairline after #1 (replaces frosted glass boxes)
-                    if (artists.isNotEmpty() || songs.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(10.dp * dimens.scale))
-                        EnterAnimation(delay = 220) {
-                            val rowSpacing = (if (isDenseList) 5.dp else 7.dp) * dimens.scale
-                            val coverSize = (if (isDenseList) 21.dp else 26.dp) * dimens.scale
-                            val itemTextSize = (if (isDenseList) 12f else 13f) * dimens.scale
-                            val emerald = storyAdaptiveAccent(Color(0xFF34D399))
-                            val gold = storyAdaptiveAccent(Color(0xFFFBBF24))
+                Spacer(
+                    modifier = Modifier.height(
+                        ((if (isDenseList) 11.dp else 16.dp) * dimens.scale).coerceIn(9.dp, 22.dp),
+                    ),
+                )
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp * dimens.scale),
-                            ) {
-                                if (artists.isNotEmpty()) {
-                                    StoryMatteCard(
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(14.dp * dimens.scale),
-                                        contentPadding = PaddingValues(
-                                            horizontal = 10.dp * dimens.scale,
-                                            vertical = (if (isDenseList) 10.dp else 12.dp) * dimens.scale,
-                                        ),
-                                        contentAlignment = Alignment.TopStart,
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalArrangement = Arrangement.spacedBy(rowSpacing),
-                                        ) {
-                                            Text(
-                                                text = stringResource(R.string.spotlight_conclusion_top_artists),
-                                                style = MaterialTheme.typography.labelLarge.copy(fontSize = dimens.textLabel),
-                                                fontWeight = FontWeight.Bold,
-                                                color = emerald,
-                                                maxLines = 1,
-                                            )
-                                            artists.forEachIndexed { idx, entry ->
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                ) {
-                                                    ListCover(
-                                                        imageUrl = entry.imageUrl,
-                                                        size = coverSize,
-                                                        shape = CircleShape,
-                                                    )
-                                                    Spacer(modifier = Modifier.width(6.dp * dimens.scale))
-                                                    Text(
-                                                        text = entry.name,
-                                                        style = MaterialTheme.typography.bodySmall.copy(
-                                                            fontSize = itemTextSize.coerceAtLeast(11.5f).sp,
-                                                        ),
-                                                        fontWeight = if (idx == 0) FontWeight.Bold else FontWeight.Medium,
-                                                        color = storyInk(),
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.weight(1f),
-                                                    )
-                                                }
-                                                if (idx == 0 && artists.size > 1) {
-                                                    StoryHairlineRule(color = hairline)
-                                                }
-                                            }
-                                        }
-                                    }
+                // 3. Editorial Serif Colophon
+                EnterAnimation(delay = 280) {
+                    Text(
+                        text = stringResource(closingResId),
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontFamily = StorySerifFamily,
+                            fontStyle = FontStyle.Italic,
+                            fontSize = (dimens.textBody.value * 1.06f).sp,
+                        ),
+                        color = storyInk(0.84f),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                if (!isCompactFallback) {
+                    Spacer(modifier = Modifier.weight(0.48f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConclusionRankedListColumn(
+    heading: String,
+    items: List<Pair<String, String?>>,
+    accentColor: Color,
+    isCircularArt: Boolean,
+    isDenseList: Boolean,
+    itemCount: Int,
+    rowSpacing: Dp,
+    dimens: SpotlightDimens,
+    modifier: Modifier = Modifier,
+) {
+    val ink = LocalStoryInk.current
+    val rankWidth = if (isDenseList) 13.dp else 9.dp
+    val coverSize = when {
+        itemCount <= 3 -> 25.dp * dimens.scale
+        isDenseList -> 17.dp * dimens.scale
+        else -> 21.dp * dimens.scale
+    }
+    val artShape = if (isCircularArt) {
+        CircleShape
+    } else {
+        RoundedCornerShape(if (isDenseList) 4.dp else 5.dp)
+    }
+    val titleSize = ((if (isDenseList) 10.6f else 11.6f) * dimens.scale).coerceAtLeast(10.2f).sp
+    val firstSize = ((if (isDenseList) 11.0f else 12.1f) * dimens.scale).coerceAtLeast(10.6f).sp
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.Start,
+    ) {
+        Text(
+            text = heading,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontSize = (if (isDenseList) 11f else 12f * dimens.scale).coerceAtLeast(10.5f).sp,
+            ),
+            fontWeight = FontWeight.Bold,
+            color = accentColor,
+            maxLines = 1,
+        )
+
+        Spacer(modifier = Modifier.height((if (isDenseList) 7.dp else 9.dp) * dimens.scale))
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(rowSpacing),
+        ) {
+            items.forEachIndexed { idx, (label, imageUrl) ->
+                val isFirst = idx == 0
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "${idx + 1}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = (if (isDenseList) 9.5f else 10.5f).sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        fontWeight = if (isFirst) FontWeight.Black else FontWeight.SemiBold,
+                        color = if (isFirst) accentColor else storyInk(if (ink.isDark) 0.64f else 0.68f),
+                        textAlign = TextAlign.Start,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.width(rankWidth),
+                    )
+                    Spacer(modifier = Modifier.width(if (isDenseList) 3.dp else 4.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(coverSize)
+                            .then(
+                                if (isFirst) {
+                                    Modifier.border(1.2.dp, accentColor.copy(alpha = 0.78f), artShape)
+                                } else {
+                                    Modifier
                                 }
-
-                                if (songs.isNotEmpty()) {
-                                    StoryMatteCard(
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(14.dp * dimens.scale),
-                                        contentPadding = PaddingValues(
-                                            horizontal = 10.dp * dimens.scale,
-                                            vertical = (if (isDenseList) 10.dp else 12.dp) * dimens.scale,
-                                        ),
-                                        contentAlignment = Alignment.TopStart,
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalArrangement = Arrangement.spacedBy(rowSpacing),
-                                        ) {
-                                            Text(
-                                                text = stringResource(R.string.spotlight_conclusion_top_songs),
-                                                style = MaterialTheme.typography.labelLarge.copy(fontSize = dimens.textLabel),
-                                                fontWeight = FontWeight.Bold,
-                                                color = gold,
-                                                maxLines = 1,
-                                            )
-                                            songs.forEachIndexed { idx, entry ->
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                ) {
-                                                    ListCover(
-                                                        imageUrl = entry.imageUrl,
-                                                        size = coverSize,
-                                                        shape = RoundedCornerShape(5.dp),
-                                                    )
-                                                    Spacer(modifier = Modifier.width(6.dp * dimens.scale))
-                                                    Text(
-                                                        text = entry.title,
-                                                        style = MaterialTheme.typography.bodySmall.copy(
-                                                            fontSize = itemTextSize.coerceAtLeast(11.5f).sp,
-                                                        ),
-                                                        fontWeight = if (idx == 0) FontWeight.Bold else FontWeight.Medium,
-                                                        color = storyInk(),
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.weight(1f),
-                                                    )
-                                                }
-                                                if (idx == 0 && songs.size > 1) {
-                                                    StoryHairlineRule(color = hairline)
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ListCover(
+                            imageUrl = imageUrl,
+                            size = coverSize,
+                            shape = artShape,
+                        )
                     }
-
-                    Spacer(modifier = Modifier.height(if (itemCount <= 3) 22.dp * dimens.scale else 16.dp * dimens.scale))
-
-                    EnterAnimation(delay = 360) {
-                        val closingResId = remember(page.timeRange) {
-                            when (page.timeRange) {
-                                TimeRange.THIS_WEEK -> R.string.spotlight_conclusion_closing_week
-                                TimeRange.THIS_MONTH -> R.string.spotlight_conclusion_closing_month
-                                TimeRange.ALL_TIME -> R.string.spotlight_conclusion_closing_all_time
-                                else -> R.string.spotlight_conclusion_closing
-                            }
-                        }
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            StoryHairlineRule(modifier = Modifier.fillMaxWidth(0.28f), color = adaptedPersonality.copy(alpha = 0.45f))
-                            Spacer(modifier = Modifier.height(8.dp * dimens.scale))
-                            Text(
-                                text = stringResource(closingResId),
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = dimens.textBody,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                                color = storyInk(0.86f),
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                    }
+                    Spacer(modifier = Modifier.width(if (isDenseList) 5.dp else 6.dp))
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = if (isFirst) firstSize else titleSize,
+                        ),
+                        fontWeight = if (isFirst) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isFirst) storyInk() else storyInk(0.92f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }

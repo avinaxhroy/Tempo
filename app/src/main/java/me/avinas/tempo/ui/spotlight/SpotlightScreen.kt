@@ -266,9 +266,19 @@ fun SpotlightScreen(
 
             // Fullscreen Story Overlay
             // Trigger analytics once when story playback starts.
-            val storyPlaying = showStory && !awaitingInitialRange && !uiState.storyLoading && uiState.storyPages.isNotEmpty()
+            val hideStreaks = me.avinas.tempo.ui.components.LocalHideStreaks.current
+            val visibleStoryPages = remember(uiState.storyPages, hideStreaks, uiState.isGamificationEnabled) {
+                filterVisibleStoryPages(
+                    pages = uiState.storyPages,
+                    hideStreaks = hideStreaks,
+                    isGamificationEnabled = uiState.isGamificationEnabled,
+                )
+            }
+            val storyPlaying = showStory && !awaitingInitialRange && !uiState.storyLoading && visibleStoryPages.isNotEmpty()
             LaunchedEffect(storyPlaying) {
-                if (storyPlaying) viewModel.trackStoryOpened()
+                if (storyPlaying) {
+                    viewModel.trackStoryOpened(markMilestones = uiState.isGamificationEnabled)
+                }
             }
             AnimatedVisibility(
                 visible = showStory,
@@ -317,15 +327,8 @@ fun SpotlightScreen(
                         }
                     }
                 } else {
-                    // The streak page is generated with the rest of the story; it is dropped here
-                    // rather than at generation so turning the setting off needs no regeneration.
-                    val storyPages = filterVisibleStoryPages(
-                        pages = uiState.storyPages,
-                        hideStreaks = me.avinas.tempo.ui.components.LocalHideStreaks.current,
-                        isGamificationEnabled = uiState.isGamificationEnabled,
-                    )
                     SpotlightStoryScreen(
-                        storyPages = storyPages,
+                        storyPages = visibleStoryPages,
                         onClose = { showStory = false }
                     )
                 }

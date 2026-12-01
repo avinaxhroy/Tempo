@@ -4,6 +4,29 @@
     <string name="story_replay">Replay</string>
     <string name="story_audio_preview_cd">Playing preview: %1$s</string>
     <string name="story_segment_cd">Jump to slide %1$d of %2$d</string>
+    <string name="spotlight_story_slide_progress">Slide %1$d of %2$d</string>
+    <string name="spotlight_story_action_next">Next slide</string>
+    <string name="spotlight_story_action_previous">Previous slide</string>
+    <string name="spotlight_story_action_pause">Pause story</string>
+    <string name="spotlight_story_action_resume">Resume story</string>
+    <string name="spotlight_story_mute">Mute preview audio</string>
+    <string name="spotlight_story_unmute">Unmute preview audio</string>
+
+    <!-- Spotlight hub & lock states -->
+    <string name="spotlight_story_preview_cd">Story preview</string>
+    <string name="spotlight_story_locked">Story Locked</string>
+    <string name="spotlight_unlocks_end_of_period">Unlocks at the end of the period</string>
+    <string name="spotlight_composing_story">Composing your story…</string>
+    <string name="spotlight_tap_to_play_story">Tap to play your interactive story</string>
+    <string name="spotlight_analyzing_period">Analyzing %1$s…</string>
+    <string name="spotlight_building_cards_subtitle">Building your personalized music cards and story</string>
+    <string name="spotlight_no_insights_for">No Insights for %1$s</string>
+    <string name="spotlight_no_insights_subtitle">Keep listening to your favorite tracks or switch time periods below to see your music visualized.</string>
+    <string name="spotlight_lock_monthly">Your %1$s Wrapped arrives on %2$s %3$d</string>
+    <string name="spotlight_lock_yearly">Your %1$d Wrapped arrives on Dec 1st</string>
+    <string name="spotlight_lock_all_time_unlocks">Needs 6 months of data. Unlocks on %1$s</string>
+    <string name="spotlight_lock_all_time_empty">Start listening to unlock your All Time story</string>
+    <string name="spotlight_lock_weekly">Your Weekly Wrapped arrives on Sunday</string>
 
     <!-- Listening Minutes equivalences -->
     <plurals name="story_hours_of_music">

@@ -1803,15 +1803,42 @@ class RoomStatsRepository @Inject constructor(
         }
     }
 
-    // Spotify Audio Features (Deprecated - Nov 2024)
+    // Audio Features & Tag-Based Mood Aggregates
 
-    /**
-     * @deprecated Spotify's audio-features API was deprecated in November 2024.
-     * Use TagBasedMoodAnalyzer with MusicBrainz tags and getTrackEngagement() 
-     * for mood/energy insights based on user behavior patterns.
-     */
     override suspend fun getAudioFeaturesStats(timeRange: TimeRange, withLeeway: Boolean): AudioFeaturesStats? {
-        return null
+        val key = "audio_features_${timeRange.name}_leeway${if (withLeeway) 1 else 0}"
+        return getCached(key) {
+            val (startTime, endTime) = getTimeRangeBounds(timeRange, withLeeway)
+            val moodRawList = statsDao.getMoodRawData(startTime, endTime)
+            val mood = calculateMoodAggregates(moodRawList) ?: return@getCached null
+
+            val energy = mood.avg_energy ?: return@getCached null
+            val valence = mood.avg_valence ?: return@getCached null
+            val danceability = mood.avg_danceability ?: 0.5f
+            val acousticness = mood.avg_acousticness ?: 0.3f
+
+            val dominantMood = when {
+                valence >= 0.6f && energy >= 0.6f -> "Upbeat & Happy"
+                valence >= 0.6f -> "Happy & Relaxed"
+                energy >= 0.6f -> "Energetic"
+                valence <= 0.4f && energy <= 0.4f -> "Melancholic"
+                else -> "Balanced"
+            }
+
+            AudioFeaturesStats(
+                averageEnergy = energy,
+                averageDanceability = danceability,
+                averageValence = valence,
+                averageTempo = mood.avg_tempo ?: 0f,
+                averageAcousticness = acousticness,
+                averageInstrumentalness = 0f,
+                averageSpeechiness = 0f,
+                averageLoudness = 0f,
+                tracksWithFeatures = mood.sample_size,
+                dominantMood = dominantMood,
+                energyTrend = "stable",
+            )
+        }
     }
 
     // Kept for reference but no longer called - API deprecated

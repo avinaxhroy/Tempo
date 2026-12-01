@@ -72,16 +72,28 @@ class SpotlightViewModel @Inject constructor(
     init {
         observeDataChanges()
         observeSyncStatus()
-        observeGamificationSetting()
+        observeStoryVisibilitySettings()
     }
 
-    private fun observeGamificationSetting() {
+    private fun observeStoryVisibilitySettings() {
         viewModelScope.launch {
+            var initialized = false
             preferencesRepository.preferences()
-                .map { it?.isGamificationEnabled ?: true }
+                .map { (it?.hideStreaks ?: false) to (it?.isGamificationEnabled ?: true) }
                 .distinctUntilChanged()
-                .collect { enabled ->
-                    _uiState.value = _uiState.value.copy(isGamificationEnabled = enabled)
+                .collect { (hideStreaks, gamificationEnabled) ->
+                    _uiState.value = _uiState.value.copy(
+                        hideStreaks = hideStreaks,
+                        isGamificationEnabled = gamificationEnabled,
+                    )
+                    if (initialized &&
+                        lastLoadedRange == _uiState.value.selectedTimeRange &&
+                        cardsJob?.isActive != true &&
+                        !_uiState.value.isStoryLocked
+                    ) {
+                        loadStory(_uiState.value.selectedTimeRange)
+                    }
+                    initialized = true
                 }
         }
     }
@@ -139,15 +151,18 @@ class SpotlightViewModel @Inject constructor(
             isLoading = true,
             storyPages = emptyList(),
             storyLoading = true,
+            isStoryLocked = false,
+            storyLockMessage = "",
         )
     }
 
     /**
-     * Records a single spotlight feature usage event and marks story milestones as seen
-     * when story playback actually starts.
+     * Records a single spotlight feature usage event and, when gamification is enabled,
+     * marks story milestones as seen when story playback actually starts.
      */
-    fun trackStoryOpened() {
+    fun trackStoryOpened(markMilestones: Boolean = true) {
         tracker.track(FeatureFirstUsed(TempoFeature.SPOTLIGHT))
+        if (!markMilestones) return
         viewModelScope.launch {
             cardGenerator.markStoryMilestonesSeen()
         }
@@ -217,7 +232,9 @@ class SpotlightViewModel @Inject constructor(
                 )
                 
                 // Story loads in background only when unlocked - skip wasted DB work for locked periods
-                if (!isLocked) {
+                if (isLocked) {
+                    storyJob?.cancel()
+                } else {
                     loadStory(timeRange)
                 }
             } catch (e: CancellationException) {
@@ -272,10 +289,19 @@ class SpotlightViewModel @Inject constructor(
      */
     private fun loadStory(timeRange: TimeRange) {
         storyJob?.cancel()
+        if (_uiState.value.isStoryLocked || _uiState.value.selectedTimeRange != timeRange) return
+        _uiState.value = _uiState.value.copy(storyLoading = true)
         storyJob = viewModelScope.launch {
             try {
-                val storyPages = cardGenerator.generateStory(timeRange)
-                if (_uiState.value.selectedTimeRange != timeRange) return@launch
+                val prefs = preferencesRepository.preferences().first()
+                val hideStreaks = prefs?.hideStreaks ?: _uiState.value.hideStreaks
+                val gamificationEnabled = prefs?.isGamificationEnabled ?: _uiState.value.isGamificationEnabled
+                val storyPages = cardGenerator.generateStory(
+                    timeRange = timeRange,
+                    hideStreaks = hideStreaks,
+                    isGamificationEnabled = gamificationEnabled,
+                )
+                if (_uiState.value.selectedTimeRange != timeRange || _uiState.value.isStoryLocked) return@launch
                 _uiState.value = _uiState.value.copy(
                     storyPages = storyPages,
                     storyLoading = false
@@ -356,6 +382,7 @@ data class SpotlightUiState(
     val selectedTimeRange: TimeRange = TimeRange.THIS_MONTH,
     val isStoryLocked: Boolean = false,
     val storyLockMessage: String = "",
+    val hideStreaks: Boolean = false,
     val isGamificationEnabled: Boolean = true
 )
 

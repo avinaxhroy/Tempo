@@ -730,11 +730,25 @@ class InsightCardGenerator @Inject constructor(
     
     // Story Generation (Optimized with parallel data fetching)
     
-    suspend fun generateStory(timeRange: TimeRange): List<SpotlightStoryPage> = kotlinx.coroutines.coroutineScope {
+    suspend fun generateStory(
+        timeRange: TimeRange,
+        hideStreaks: Boolean = false,
+        isGamificationEnabled: Boolean = true,
+        now: java.time.LocalDate = java.time.LocalDate.now(),
+    ): List<SpotlightStoryPage> = kotlinx.coroutines.coroutineScope {
         val storyPages = mutableListOf<SpotlightStoryPage>()
         // Collects eligible optional slides; 2–4 are selected per session via seeded random.
         // LevelUp / TitleEarned are inserted directly into storyPages (milestone-triggered permanent).
         val optionalPool = mutableListOf<SpotlightStoryPage>()
+
+        val nowDateTime = if (now == java.time.LocalDate.now()) {
+            java.time.LocalDateTime.now()
+        } else {
+            now.atTime(23, 59, 59)
+        }
+        val zone = java.time.ZoneId.systemDefault()
+        val periodStartMs = timeRange.getStartTimestamp(now = nowDateTime, zone = zone)
+        val periodEndMs = timeRange.getEndTimestamp(now = nowDateTime, zone = zone)
 
         // PARALLEL DATA FETCH: All repository calls run concurrently
         val topTracksDeferred = async { 
@@ -746,12 +760,17 @@ class InsightCardGenerator @Inject constructor(
         }
         val topGenresDeferred = async { repository.getTopGenres(timeRange, limit = 5) }
         // NEW: Additional parallel fetches for new pages
-        val streakDeferred = async { repository.getListeningStreak() }
+        val streakDeferred = if (!hideStreaks) async { repository.getListeningStreak() } else null
         val hourlyDistDeferred = async { repository.getHourlyDistribution(timeRange) }
         val topAlbumsDeferred = async { repository.getTopAlbums(timeRange, pageSize = 5) }
         val discoveryStatsDeferred = async { repository.getDiscoveryStats(timeRange) }
         val audioFeaturesDeferred = async { repository.getAudioFeaturesStats(timeRange) }
         val dayOfWeekDistDeferred = async { repository.getDayOfWeekDistribution(timeRange) }
+        val earliestTimestampDeferred = async {
+            try { repository.getEarliestDataTimestamp() }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { null }
+        }
         
         // Await all data in parallel
         val topTracksResult = topTracksDeferred.await()
@@ -759,19 +778,24 @@ class InsightCardGenerator @Inject constructor(
         val topArtistsResult = topArtistsDeferred.await()
         val topGenres = topGenresDeferred.await()
         // NEW: Await additional data
-        val streak = try { streakDeferred.await() } catch (e: Exception) { null }
-        val hourlyDist = try { hourlyDistDeferred.await() } catch (e: Exception) { emptyList() }
-        val topAlbumsList = try { topAlbumsDeferred.await().items } catch (e: Exception) { emptyList() }
-        val discoveryStats = try { discoveryStatsDeferred.await() } catch (e: Exception) { null }
-        val audioFeatures = try { audioFeaturesDeferred.await() } catch (e: Exception) { null }
-        val dayOfWeekDist = try { dayOfWeekDistDeferred.await() } catch (e: Exception) { emptyList() }
+        val streak = try { streakDeferred?.await() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+        val hourlyDist = try { hourlyDistDeferred.await() } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
+        val topAlbumsList = try { topAlbumsDeferred.await().items } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
+        val discoveryStats = try { discoveryStatsDeferred.await() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+        val audioFeatures = try { audioFeaturesDeferred.await() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+        val dayOfWeekDist = try { dayOfWeekDistDeferred.await() } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
+        val earliestTimestamp = earliestTimestampDeferred.await()
+
+        if (overview.totalPlayCount == 0 && overview.totalListeningTimeMs == 0L) {
+            return@coroutineScope emptyList()
+        }
         
         val topTracksList = topTracksResult.items
         
-        // "Soundtrack Pool": Tracks that strictly HAVE a previewUrl.
+        // "Soundtrack Pool": Tracks that strictly HAVE a non-blank previewUrl.
         // Prioritize iTunes (stable URLs) over Deezer (expire quickly with auth tokens).
         val soundtrackList = topTracksList
-            .filter { it.previewUrl != null }
+            .filter { !it.previewUrl.isNullOrBlank() }
             .sortedBy { if (it.previewUrl!!.contains("itunes.apple.com")) 0 else 1 }
         
         // Critical: The "Reveal" MUST be the actual #1 track (visuals), even if it has no audio.
@@ -793,7 +817,7 @@ class InsightCardGenerator @Inject constructor(
                 conversationalText = minutesText,
                 totalMinutes = totalMinutes,
                 userName = "User",
-                year = java.time.LocalDate.now().year,
+                year = SpotlightPeriodFormatter.effectivePeriodStart(timeRange, now).year,
                 timeRange = timeRange,
                 comparativeText = when {
                     totalMinutes > 50000 -> context.getString(R.string.spotlight_compare_top_percent, 99)
@@ -807,7 +831,7 @@ class InsightCardGenerator @Inject constructor(
         )
 
         // 1b. Listening Streak (fire-themed, right after minutes)
-        if (streak != null && streak.currentStreakDays >= 1) {
+        if (!hideStreaks && streak != null && streak.currentStreakDays >= 1) {
             val streakText = when {
                 streak.currentStreakDays >= 30 -> context.getString(R.string.story_streak_text_30)
                 streak.currentStreakDays >= 14 -> context.getString(R.string.story_streak_text_14)
@@ -904,18 +928,44 @@ class InsightCardGenerator @Inject constructor(
 
         // 1d. Weekday vs Weekend (from pre-fetched day-of-week distribution)
         if (dayOfWeekDist.isNotEmpty()) {
+            val rangeEndDate = java.time.Instant.ofEpochMilli(periodEndMs).atZone(zone).toLocalDate()
+            val earliestDate = earliestTimestamp?.let {
+                java.time.Instant.ofEpochMilli(it).atZone(zone).toLocalDate()
+            }
+            val rangeStartDate = if (timeRange == TimeRange.ALL_TIME) {
+                earliestDate ?: rangeEndDate
+            } else {
+                java.time.Instant.ofEpochMilli(periodStartMs).atZone(zone).toLocalDate()
+            }
+            val spanStart = if (earliestDate != null && earliestDate.isAfter(rangeStartDate) && !earliestDate.isAfter(rangeEndDate)) {
+                earliestDate
+            } else {
+                rangeStartDate
+            }
+            val dayCounts = countDaysByDayOfWeek(spanStart, rangeEndDate)
             val weekdayEntries = dayOfWeekDist.filter { it.dayOfWeek in 1..5 }
             val weekendEntries = dayOfWeekDist.filter { it.dayOfWeek in 6..7 }
-            val weekdayAvg = if (weekdayEntries.isNotEmpty())
-                (weekdayEntries.sumOf { it.totalTimeMs / 60_000L } / weekdayEntries.size).toInt() else 0
-            val weekendAvg = if (weekendEntries.isNotEmpty())
-                (weekendEntries.sumOf { it.totalTimeMs / 60_000L } / weekendEntries.size).toInt() else 0
+            val weekdayTotalMins = weekdayEntries.sumOf { it.totalTimeMs } / 60_000L
+            val weekendTotalMins = weekendEntries.sumOf { it.totalTimeMs } / 60_000L
+            val weekdayDenom = maxOf(
+                (1..5).sumOf { dayCounts[it] },
+                weekdayEntries.count { it.playCount > 0 },
+            )
+            val weekendDenom = maxOf(
+                (6..7).sumOf { dayCounts[it] },
+                weekendEntries.count { it.playCount > 0 },
+            )
+            val weekdayAvg = if (weekdayDenom > 0) (weekdayTotalMins / weekdayDenom).toInt() else 0
+            val weekendAvg = if (weekendDenom > 0) (weekendTotalMins / weekendDenom).toInt() else 0
             if (weekdayAvg > 0 || weekendAvg > 0) {
-                val maxMinutes = dayOfWeekDist.maxOfOrNull { it.totalTimeMs / 60_000L }?.toFloat() ?: 1f
-                val intensities = (1..7).map { d ->
+                val dailyAvgByDay = (1..7).map { d ->
                     val entry = dayOfWeekDist.find { it.dayOfWeek == d }
-                    ((entry?.totalTimeMs?.toFloat()?.div(60_000f) ?: 0f) / maxMinutes * 100).toInt()
+                    val mins = (entry?.totalTimeMs ?: 0L) / 60_000.0
+                    val denom = maxOf(dayCounts[d], if ((entry?.playCount ?: 0) > 0) 1 else 0)
+                    if (denom > 0) mins / denom else 0.0
                 }
+                val maxDailyAvg = dailyAvgByDay.maxOrNull()?.takeIf { it > 0.0 } ?: 1.0
+                val intensities = dailyAvgByDay.map { avg -> ((avg / maxDailyAvg) * 100.0).toInt() }
                 val dominant = when {
                     weekendAvg > weekdayAvg -> "weekend"
                     weekdayAvg > weekendAvg -> "weekday"
@@ -1163,7 +1213,7 @@ class InsightCardGenerator @Inject constructor(
             if (topGenreNames.isNotEmpty()) {
                  determineMusicalPersonality(0.5f, 0.5f, 0.5f, topGenreNames, discoveryStats?.newArtistsCount ?: 0, varietyScore)
             } else {
-                 "The Melophile" to Triple("The Melophile", "You simply love music in all its forms.", "Good music is good music, period.")
+                 "The Melophile" to getDynamicPersonalityText("The Melophile")
             }
         }
 
@@ -1226,6 +1276,7 @@ class InsightCardGenerator @Inject constructor(
         )
 
         // 5b. Gamification Pages (Badges, Level, Title)
+        if (isGamificationEnabled) {
         try {
             // Parallelize gamification + DataStore reads
             val userLevelDeferred = async { gamificationRepository.getUserLevel() }
@@ -1240,6 +1291,12 @@ class InsightCardGenerator @Inject constructor(
             val lastSeenLevel = prefs[LAST_STORY_LEVEL_KEY] ?: -1
             val lastSeenTitle = prefs[LAST_STORY_TITLE_KEY] ?: ""
             val currentTitle = GamificationEngine.computeTitle(userLevel.currentLevel, uniqueArtists)
+
+            val newBadgeCutoffMs = if (timeRange == TimeRange.ALL_TIME) {
+                periodEndMs - 30L * 24 * 60 * 60 * 1000
+            } else {
+                periodStartMs
+            }
 
             val recentlyEarned = allBadges
                 .filter { it.isEarned }
@@ -1264,7 +1321,7 @@ class InsightCardGenerator @Inject constructor(
                                 iconName = badge.iconName,
                                 category = badge.category,
                                 stars = badge.stars,
-                                isNewThisPeriod = badge.earnedAt > 0,
+                                isNewThisPeriod = badge.earnedAt in newBadgeCutoffMs..periodEndMs,
                                 badgeId = badge.badgeId,
                             )
                         },
@@ -1333,6 +1390,7 @@ class InsightCardGenerator @Inject constructor(
         } catch (e: Exception) {
             android.util.Log.w(TAG, "Gamification pages skipped: ${e.message}")
         }
+        }
 
         // 6. Conclusion
         storyPages.add(
@@ -1355,16 +1413,9 @@ class InsightCardGenerator @Inject constructor(
             )
         )
 
-        // Deterministic slide selection seeded by period key: consistent within same period,
-        // updates when the period rolls over.
-        val now = java.time.LocalDate.now()
-        val periodKey: Long = when (timeRange) {
-            TimeRange.THIS_WEEK  -> now.year * 100L + now.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR)
-            TimeRange.THIS_MONTH -> now.year * 100L + now.monthValue
-            TimeRange.THIS_YEAR  -> now.year.toLong()
-            else                 -> now.year.toLong() // ALL_TIME: stable per year
-        }
-        val seed = timeRange.ordinal * 10_000L + periodKey
+        // Deterministic slide selection seeded by effective period key: consistent across
+        // leeway windows, avoids ISO week-year collisions, and rotates ALL_TIME monthly.
+        val seed = computeStorySeed(timeRange, now)
         val rng = kotlin.random.Random(seed)
         val maxOptionalCount = rng.nextInt(3) + 2
         val selectedOptional = optionalPool.shuffled(rng).take(maxOptionalCount)
@@ -1401,39 +1452,63 @@ class InsightCardGenerator @Inject constructor(
         }
     }
 
+    internal fun computeStorySeed(
+        timeRange: TimeRange,
+        now: java.time.LocalDate = java.time.LocalDate.now(),
+    ): Long {
+        val effectiveStart = SpotlightPeriodFormatter.effectivePeriodStart(timeRange, now)
+        val periodKey: Long = when (timeRange) {
+            TimeRange.THIS_WEEK ->
+                effectiveStart.get(java.time.temporal.IsoFields.WEEK_BASED_YEAR) * 100L +
+                    effectiveStart.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR)
+            TimeRange.THIS_MONTH -> effectiveStart.year * 100L + effectiveStart.monthValue
+            TimeRange.THIS_YEAR -> effectiveStart.year.toLong()
+            else -> effectiveStart.year * 100L + effectiveStart.monthValue
+        }
+        return timeRange.ordinal * 1_000_000L + periodKey
+    }
+
     /**
-     * Returns the id of the permanent anchor slide that this optional slide should be inserted
-     * after, keeping the story's narrative arc intact regardless of which optional subset is shown.
+     * Returns the best available anchor id present in [presentIds] so optional slides are
+     * placed at their natural narrative position and never silently dropped when an optional
+     * permanent slide (e.g. `top_genres` or `top_artist`) is absent.
      */
-    private fun optionalSlideAnchorId(page: SpotlightStoryPage): String = when (page) {
-        // Intro-zone: right after the listening-minutes opener
-        is SpotlightStoryPage.ListeningStreak  -> "listening_minutes"
-        is SpotlightStoryPage.BingeSession     -> "listening_minutes"
-        is SpotlightStoryPage.ListeningClock   -> "listening_minutes"
-        is SpotlightStoryPage.WeekdayVsWeekend -> "listening_minutes"
-        // Artist-zone: after the TopArtist reveal (album is a natural follow-up)
-        is SpotlightStoryPage.TopAlbum         -> "top_artist"
-        // Discovery-zone: after TopGenres (thematically connected to breadth of taste)
-        is SpotlightStoryPage.DiscoveryCount   -> "top_genres"
-        is SpotlightStoryPage.TimeOfDayVibes   -> "top_genres"
-        is SpotlightStoryPage.AudioMood        -> "top_genres"
-        // Gamification-zone: after Personality (reward / celebration moment)
-        is SpotlightStoryPage.BadgesEarned     -> "personality"
-        else                                   -> "personality"
+    private fun resolveOptionalSlideAnchorId(
+        page: SpotlightStoryPage,
+        presentIds: Set<String>,
+    ): String {
+        val candidates = when (page) {
+            // Intro-zone: right after the listening-minutes opener
+            is SpotlightStoryPage.ListeningStreak,
+            is SpotlightStoryPage.BingeSession,
+            is SpotlightStoryPage.ListeningClock,
+            is SpotlightStoryPage.WeekdayVsWeekend -> listOf("listening_minutes")
+            // Artist-zone: after the TopArtist reveal (fall back to opener if artist slide absent)
+            is SpotlightStoryPage.TopAlbum -> listOf("top_artist", "listening_minutes")
+            // Discovery-zone: after TopGenres (fall back right before Personality if genres absent)
+            is SpotlightStoryPage.DiscoveryCount,
+            is SpotlightStoryPage.TimeOfDayVibes,
+            is SpotlightStoryPage.AudioMood -> listOf("top_genres", "top_songs", "top_artist", "listening_minutes")
+            // Gamification-zone: after Personality (reward / celebration moment)
+            is SpotlightStoryPage.BadgesEarned -> listOf("personality", "listening_minutes")
+            else -> listOf("personality", "listening_minutes")
+        }
+        return candidates.firstOrNull { it in presentIds } ?: presentIds.first()
     }
 
     /**
      * Inserts [selectedOptional] slides in-place into [permanentPages] immediately after their
-     * designated anchor slide (see [optionalSlideAnchorId]).  Multiple slides sharing the same
-     * anchor are inserted together, preserving their relative order from [selectedOptional].
+     * designated (or fallback) anchor slide. Multiple slides sharing an anchor preserve their
+     * selection order from [selectedOptional].
      */
-    private fun mergeOptionalIntoStory(
+    internal fun mergeOptionalIntoStory(
         permanentPages: MutableList<SpotlightStoryPage>,
         selectedOptional: List<SpotlightStoryPage>
     ) {
-        if (selectedOptional.isEmpty()) return
-        // Group by anchor id, preserving selection order within each group
-        val byAnchor = selectedOptional.groupBy { optionalSlideAnchorId(it) }
+        if (selectedOptional.isEmpty() || permanentPages.isEmpty()) return
+        val presentIds = permanentPages.map { it.id }.toSet()
+        // Group by resolved anchor id, preserving selection order within each group
+        val byAnchor = selectedOptional.groupBy { resolveOptionalSlideAnchorId(it, presentIds) }
         // Walk forward; track a running offset as earlier insertions shift later indices
         var offset = 0
         val originalSize = permanentPages.size
@@ -1545,7 +1620,7 @@ class InsightCardGenerator @Inject constructor(
      * - The #1 track is NEVER used outside TopTrackSetup/TopSongs (protects the reveal)
      * - No song repeats unless the pool is exhausted
      */
-    private fun assignPreviewUrlsDynamically(
+    internal fun assignPreviewUrlsDynamically(
         pages: MutableList<SpotlightStoryPage>,
         soundtrackPool: List<TopTrack>,
         trueTopTrack: TopTrack?,
@@ -1553,15 +1628,38 @@ class InsightCardGenerator @Inject constructor(
     ) {
         if (pages.isEmpty()) return
 
-        // Pool for general slides: EXCLUDE the #1 track to protect the reveal
-        val generalPool = soundtrackPool.filter { it.title != trueTopTrack?.title }
+        val validSoundtrackPool = soundtrackPool.filter { !it.previewUrl.isNullOrBlank() }
 
-        // Fallback URL: first track from the general pool (never the #1 track)
+        fun isTrueTopTrack(track: TopTrack): Boolean =
+            trueTopTrack != null &&
+                track.title.equals(trueTopTrack.title, ignoreCase = true) &&
+                track.artist.equals(trueTopTrack.artist, ignoreCase = true)
+
+        // Compute the reveal song ONCE for TopTrackSetup/TopSongs:
+        // 1. #1 track's own preview
+        // 2. Another track from #1's artist
+        // 3. Highest-ranked artist (from top tracks list) that has a preview
+        // 4. Fallback to first valid soundtrack
+        val revealSongUrl = trueTopTrack?.previewUrl?.takeIf { it.isNotBlank() }
+            ?: validSoundtrackPool.firstOrNull {
+                !isTrueTopTrack(it) && it.artist.equals(trueTopTrack?.artist ?: "", ignoreCase = true)
+            }?.previewUrl
+            ?: allTopTracks.firstOrNull {
+                !it.artist.equals(trueTopTrack?.artist, ignoreCase = true) && !it.previewUrl.isNullOrBlank()
+            }?.previewUrl
+            ?: validSoundtrackPool.firstOrNull()?.previewUrl
+
+        // Pool for general slides: EXCLUDE the #1 track (and the exact reveal URL) to protect the reveal
+        val generalPool = validSoundtrackPool.filter {
+            !isTrueTopTrack(it) && it.previewUrl != revealSongUrl
+        }
+
+        // Fallback URL: first track from the general pool (never the #1 track unless no other track exists)
         val fallbackUrl = generalPool.firstOrNull()?.previewUrl
-            ?: soundtrackPool.firstOrNull()?.previewUrl
+            ?: validSoundtrackPool.firstOrNull()?.previewUrl
 
-        // Build a map of artist -> tracks with previews (for contextual matching)
-        val tracksByArtist = soundtrackPool.groupBy { it.artist.lowercase() }
+        // Build a map of artist -> general-pool tracks with previews (never leaks #1 track)
+        val tracksByArtist = generalPool.groupBy { it.artist.lowercase() }
 
         // Helper: find a preview URL for a given artist, skipping already-used URLs
         fun findPreviewForArtist(artistName: String, skipUrls: Set<String?>): String? {
@@ -1570,42 +1668,31 @@ class InsightCardGenerator @Inject constructor(
                 ?.previewUrl
         }
 
-        // Compute the reveal song ONCE for TopTrackSetup/TopSongs:
-        // 1. #1 track's own preview
-        // 2. Another track from #1's artist
-        // 3. Highest-ranked artist (from top tracks list) that has a preview
-        // 4. Fallback to general pool
-        val revealSongUrl = trueTopTrack?.previewUrl
-            ?: findPreviewForArtist(trueTopTrack?.artist ?: "", emptySet())
-            ?: run {
-                allTopTracks
-                    .filter { it.artist != trueTopTrack?.artist && it.previewUrl != null }
-                    .firstOrNull()
-                    ?.previewUrl
-            }
-            ?: fallbackUrl
-
-        // Track used URLs to avoid repetition
+        // Track used URLs to avoid repetition and keep revealSongUrl reserved for reveal slides
         val usedUrls = mutableSetOf<String?>()
+        if (revealSongUrl != null) {
+            usedUrls.add(revealSongUrl)
+        }
 
         // Identify special vs normal pages
         val specialIndices = mutableListOf<Int>()
-        val normalIndices = mutableListOf<Int>()
-
         for (i in pages.indices) {
             when (pages[i]) {
                 is SpotlightStoryPage.TopTrackSetup,
                 is SpotlightStoryPage.TopSongs,
                 is SpotlightStoryPage.TopArtist,
                 is SpotlightStoryPage.TopAlbum -> specialIndices.add(i)
-                else -> normalIndices.add(i)
+                else -> Unit
             }
         }
+        val specialIndicesSet = specialIndices.toSet()
 
         // Track URL -> "Title · Artist" label so the Story player can display what's playing
         val labelByUrl = buildMap<String, String> {
-            trueTopTrack?.previewUrl?.let { put(it, "${trueTopTrack.title} · ${trueTopTrack.artist}") }
-            soundtrackPool.forEach { track ->
+            trueTopTrack?.previewUrl?.takeIf { it.isNotBlank() }?.let {
+                put(it, "${trueTopTrack.title} · ${trueTopTrack.artist}")
+            }
+            validSoundtrackPool.forEach { track ->
                 val url = track.previewUrl
                 if (!url.isNullOrBlank()) {
                     putIfAbsent(url, "${track.title} · ${track.artist}")
@@ -1619,54 +1706,73 @@ class InsightCardGenerator @Inject constructor(
             }
         }
 
-        // STEP 1: Assign special pages FIRST (contextual songs)
-        for (i in specialIndices) {
+        // STEP 1: Assign reveal slides first, then contextual TopArtist / TopAlbum
+        val orderedSpecial = specialIndices.sortedBy { i ->
+            when (pages[i]) {
+                is SpotlightStoryPage.TopTrackSetup,
+                is SpotlightStoryPage.TopSongs -> 0
+                else -> 1
+            }
+        }
+        for (i in orderedSpecial) {
             val page = pages[i]
             val assignedUrl = when (page) {
                 is SpotlightStoryPage.TopTrackSetup -> revealSongUrl
                 is SpotlightStoryPage.TopSongs -> revealSongUrl
                 is SpotlightStoryPage.TopArtist -> {
-                    val artistSong = findPreviewForArtist(page.topArtistName, usedUrls)
-                    
-                    if (artistSong != null) {
-                        artistSong // Found a song from this artist
-                    } else {
-                        // No songs from this artist — pick next available from pool
-                        generalPool.firstOrNull { it.previewUrl !in usedUrls }?.previewUrl
-                            ?: revealSongUrl // Absolute fallback if pool exhausted
-                    }
+                    findPreviewForArtist(page.topArtistName, usedUrls)
+                        ?: generalPool.firstOrNull { it.previewUrl !in usedUrls }?.previewUrl
+                        ?: fallbackUrl
                 }
                 is SpotlightStoryPage.TopAlbum -> {
-                    val albumTracks = soundtrackPool.filter {
-                        it.artist.lowercase() == page.artistName.lowercase() && it.title != trueTopTrack?.title
-                    }
-                    albumTracks.firstOrNull { it.previewUrl !in usedUrls }?.previewUrl
-                        ?: revealSongUrl
+                    val albumSpecific = generalPool.firstOrNull {
+                        it.album.equals(page.albumName, ignoreCase = true) &&
+                            it.artist.equals(page.artistName, ignoreCase = true) &&
+                            it.previewUrl !in usedUrls
+                    }?.previewUrl
+                    albumSpecific
+                        ?: findPreviewForArtist(page.artistName, usedUrls)
+                        ?: generalPool.firstOrNull { it.previewUrl !in usedUrls }?.previewUrl
+                        ?: fallbackUrl
                 }
                 else -> null
             }
-            if (assignedUrl != null) {
+            if (!assignedUrl.isNullOrBlank()) {
                 pages[i] = pages[i].copyWithPreview(assignedUrl, labelByUrl[assignedUrl])
                 usedUrls.add(assignedUrl)
             }
         }
 
-        // STEP 2: Assign normal pages from remaining pool (2 per song, cycling)
+        // STEP 2: Assign normal pages in contiguous pairs between special slides so a track
+        // never splits across special slides and restarts from 0:00 later.
         val availablePool = generalPool.filter { it.previewUrl !in usedUrls }
-        var poolIndex = 0
+        val normalPlaylist = if (availablePool.isNotEmpty()) {
+            availablePool + generalPool.filter { it.previewUrl in usedUrls }
+        } else {
+            generalPool
+        }
+        var songCursor = 0
+        var runCount = 0
 
-        for (i in normalIndices) {
-            val songIndex = poolIndex / 2
-            val url = if (availablePool.isNotEmpty()) {
-                val wrappedIndex = songIndex % availablePool.size
-                availablePool[wrappedIndex].previewUrl
+        for (i in pages.indices) {
+            if (i in specialIndicesSet) {
+                if (runCount > 0) {
+                    songCursor++
+                    runCount = 0
+                }
+                continue
+            }
+            val url = if (normalPlaylist.isNotEmpty()) {
+                normalPlaylist[songCursor % normalPlaylist.size].previewUrl
             } else {
-                // Pool exhausted — cycle through all general pool (repeats are OK now)
-                val wrappedIndex = if (generalPool.isNotEmpty()) songIndex % generalPool.size else 0
-                generalPool.getOrNull(wrappedIndex)?.previewUrl ?: fallbackUrl
+                fallbackUrl
             }
             pages[i] = pages[i].copyWithPreview(url, url?.let { labelByUrl[it] })
-            poolIndex++
+            runCount++
+            if (runCount >= 2) {
+                songCursor++
+                runCount = 0
+            }
         }
     }
 
@@ -1722,4 +1828,25 @@ class InsightCardGenerator @Inject constructor(
         "Newcomer" -> context.getString(R.string.story_title_newcomer)
         else -> key
     }
+}
+
+/**
+ * Counts how many calendar occurrences of each ISO day-of-week (`1..7`, Monday..Sunday)
+ * appear within the inclusive date span `[startDate, endDate]`. Index 0 is unused.
+ */
+internal fun countDaysByDayOfWeek(
+    startDate: java.time.LocalDate,
+    endDate: java.time.LocalDate,
+): IntArray {
+    val counts = IntArray(8)
+    if (endDate.isBefore(startDate)) return counts
+    val totalDays = java.time.temporal.ChronoUnit.DAYS.between(startDate, endDate) + 1L
+    val fullWeeks = (totalDays / 7L).toInt()
+    val remainder = (totalDays % 7L).toInt()
+    val startDow = startDate.dayOfWeek.value
+    for (d in 1..7) {
+        val offset = (d - startDow + 7) % 7
+        counts[d] = fullWeeks + if (offset < remainder) 1 else 0
+    }
+    return counts
 }

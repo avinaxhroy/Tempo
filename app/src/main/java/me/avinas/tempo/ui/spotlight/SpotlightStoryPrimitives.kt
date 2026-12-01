@@ -278,7 +278,13 @@ internal fun StoryMatteCard(
         modifier = modifier
             .clip(shape)
             .background(backgroundColor, shape)
-            .border(borderWidth, borderColor, shape)
+            .then(
+                if (borderWidth > 0.dp && borderColor != Color.Transparent) {
+                    Modifier.border(borderWidth, borderColor, shape)
+                } else {
+                    Modifier
+                }
+            )
             .padding(contentPadding),
         contentAlignment = contentAlignment,
     ) {
@@ -430,7 +436,13 @@ internal fun StorySurfaceCard(
         modifier = modifier
             .clip(shape)
             .background(backgroundColor, shape)
-            .border(borderWidth, borderColor, shape)
+            .then(
+                if (borderWidth > 0.dp && borderColor != Color.Transparent) {
+                    Modifier.border(borderWidth, borderColor, shape)
+                } else {
+                    Modifier
+                }
+            )
             .padding(contentPadding),
         contentAlignment = contentAlignment,
     ) {
