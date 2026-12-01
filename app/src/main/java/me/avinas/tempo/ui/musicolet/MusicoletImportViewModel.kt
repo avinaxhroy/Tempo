@@ -3,13 +3,16 @@ package me.avinas.tempo.ui.musicolet
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import me.avinas.tempo.data.musicolet.MusicoletImportOptions
 import me.avinas.tempo.data.musicolet.MusicoletImportService
 import me.avinas.tempo.worker.MusicoletImportWorker
@@ -39,9 +42,9 @@ class MusicoletImportViewModel
             // process death; this shared service's flow drives both the UI and the
             // worker's notification, so translate its states here.
             //
-            // Completed is honoured only while an import is in flight — a stale
-            // Completed from a run that finished while this screen was closed would
-            // otherwise flash its result and navigate back, blocking a new import.
+            // Completed and Error are honoured only while an import is in flight — a stale
+            // result from a run that finished while this screen was closed must not flash
+            // when reopening the screen for a new import.
             viewModelScope.launch {
                 musicoletImportService.importState.collect { state ->
                     when (state) {
@@ -58,16 +61,20 @@ class MusicoletImportViewModel
                                         MusicoletImportUiState.Completed(state.result)
                                     } else {
                                         MusicoletImportUiState.Error(
-                                            state.result.errors.joinToString("; ")
+                                            state.result.errors.take(5).joinToString("; ")
                                                 .ifBlank { "No Musicolet listening data found." },
                                         )
                                     }
                             }
                         }
 
-                        is MusicoletImportService.ImportState.Idle,
-                        is MusicoletImportService.ImportState.Error,
-                        -> Unit
+                        is MusicoletImportService.ImportState.Error -> {
+                            if (_uiState.value is MusicoletImportUiState.Importing) {
+                                _uiState.value = MusicoletImportUiState.Error(state.message)
+                            }
+                        }
+
+                        is MusicoletImportService.ImportState.Idle -> Unit
                     }
                 }
             }
@@ -80,28 +87,61 @@ class MusicoletImportViewModel
         fun importFile(
             context: Context,
             uri: Uri,
-        ) {
-            // No feature event here: the worker already reports `import_run` with
-            // `ImportProvider.MUSICOLET`, and every other importer reports the same way,
-            // so a first-use event would add a dimension that measures nothing new.
-            _uiState.value = MusicoletImportUiState.Importing
+        ) = importFiles(context, listOf(uri))
 
-            // Persist the SAF grant so the worker can still read the file if WorkManager
-            // restarts it after the process is killed.
-            try {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                )
-            } catch (_: SecurityException) {
-                // Not persistable — fine while the process lives.
+        fun importFiles(
+            context: Context,
+            uris: List<Uri>,
+        ) {
+            if (uris.isEmpty()) {
+                _uiState.value = MusicoletImportUiState.Error("No files selected")
+                return
             }
 
-            MusicoletImportWorker.enqueueImport(
-                context = context,
-                fileUri = uri.toString(),
-                options = MusicoletImportOptions(includeUndatedPlays = _includeUndatedPlays.value),
-            )
+            _uiState.value = MusicoletImportUiState.Importing
+
+            val appContext = context.applicationContext
+            uris.forEach { uri ->
+                // Persist the SAF grant when possible so the worker can still read the file
+                // if WorkManager restarts before staging finishes.
+                try {
+                    appContext.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                } catch (_: SecurityException) {
+                    // Not persistable — fine; the service stages the file on startup.
+                }
+            }
+
+            val options = MusicoletImportOptions(includeUndatedPlays = _includeUndatedPlays.value)
+            viewModelScope.launch {
+                try {
+                    val manifest =
+                        withContext(Dispatchers.IO) {
+                            musicoletImportService.writeImportManifest(appContext, uris)
+                        }
+                    val accepted =
+                        MusicoletImportWorker.enqueueImportManifest(
+                            context = appContext,
+                            manifestPath = manifest.absolutePath,
+                            options = options,
+                        )
+                    if (!accepted) {
+                        withContext(Dispatchers.IO) {
+                            musicoletImportService.cleanupImportManifest(appContext, manifest.absolutePath)
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.e("MusicoletImportVM", "Could not start Musicolet import", e)
+                    _uiState.value = MusicoletImportUiState.Error("Could not start Musicolet import.")
+                }
+            }
+        }
+
+        fun cancelImport(context: Context) {
+            MusicoletImportWorker.cancel(context.applicationContext)
+            resetState()
         }
 
         fun resetState() {

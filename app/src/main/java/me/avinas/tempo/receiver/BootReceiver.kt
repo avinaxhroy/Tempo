@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
 import android.util.Log
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.runBlocking
@@ -13,10 +14,12 @@ import me.avinas.tempo.data.analytics.RecoveryAction
 import me.avinas.tempo.data.analytics.RevivedBy
 import me.avinas.tempo.di.AnalyticsEntryPoint
 import me.avinas.tempo.service.MusicTrackingService
+import me.avinas.tempo.service.TrackingServiceHeartbeat
+import me.avinas.tempo.worker.ServiceHealthWorker
 
 /**
- * Re-enables MusicTrackingService after boot completes.
- * Ignores LOCKED_BOOT_COMPLETED to wait for credential decryption.
+ * Re-enables MusicTrackingService, requests a listener rebind, and schedules the health worker
+ * after boot or app update. Ignores LOCKED_BOOT_COMPLETED to wait for credential decryption.
  */
 class BootReceiver : BroadcastReceiver() {
     companion object {
@@ -30,14 +33,20 @@ class BootReceiver : BroadcastReceiver() {
         context: Context,
         intent: Intent,
     ) {
-        Log.i(TAG, "Boot completed: ${intent.action}")
+        Log.i(TAG, "Boot/package broadcast received: ${intent.action}")
 
         when (intent.action) {
             // Only handle BOOT_COMPLETED (not LOCKED_BOOT_COMPLETED) to avoid duplicate bindings
             Intent.ACTION_BOOT_COMPLETED,
             "android.intent.action.QUICKBOOT_POWERON",
+            "com.htc.intent.action.QUICKBOOT_POWERON",
             -> {
                 handleBootCompleted(context)
+            }
+
+            Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                // Package replacement always runs independent of the boot dedup guard.
+                ensureTrackingRestored(context, isPackageReplaced = true)
             }
 
             Intent.ACTION_LOCKED_BOOT_COMPLETED -> {
@@ -57,21 +66,24 @@ class BootReceiver : BroadcastReceiver() {
             }
             hasHandledBoot = true
         }
+        ensureTrackingRestored(context, isPackageReplaced = false)
+    }
+
+    private fun ensureTrackingRestored(context: Context, isPackageReplaced: Boolean) {
+        val componentName = ComponentName(context, MusicTrackingService::class.java)
 
         // Check if notification listener permission is granted
-        if (!isNotificationListenerEnabled(context)) {
-            Log.w(TAG, "Notification listener not enabled, skipping service start")
+        if (!isNotificationListenerEnabled(context, componentName)) {
+            Log.w(TAG, "Notification listener not enabled, skipping service restore")
             return
         }
 
-        Log.i(TAG, "Ensuring MusicTrackingService is enabled after boot")
+        Log.i(TAG, "Ensuring MusicTrackingService is enabled and bound (packageReplaced=$isPackageReplaced)")
 
         try {
-            val componentName = ComponentName(context, MusicTrackingService::class.java)
             val currentState = context.packageManager.getComponentEnabledSetting(componentName)
 
-            // Only re-enable if the component was disabled
-            // The system will automatically bind the NotificationListenerService when enabled
+            // Re-enable if the component was left disabled (e.g., process killed mid-toggle)
             if (currentState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
                 context.packageManager.setComponentEnabledSetting(
                     componentName,
@@ -84,18 +96,34 @@ class BootReceiver : BroadcastReceiver() {
                 Log.d(TAG, "MusicTrackingService component already enabled (state=$currentState)")
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to check/enable service after boot", e)
+            Log.e(TAG, "Failed to check/enable service", e)
+        }
+
+        try {
+            NotificationListenerService.requestRebind(componentName)
+            TrackingServiceHeartbeat.markRebindRequested(context)
+            Log.i(TAG, "Requested NotificationListenerService rebind")
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to request listener rebind", e)
+        }
+
+        try {
+            ServiceHealthWorker.schedule(context)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to schedule ServiceHealthWorker", e)
         }
     }
 
-    private fun isNotificationListenerEnabled(context: Context): Boolean {
-        val packageName = context.packageName
+    private fun isNotificationListenerEnabled(context: Context, componentName: ComponentName): Boolean {
         val flat =
             Settings.Secure.getString(
                 context.contentResolver,
                 "enabled_notification_listeners",
-            )
-        return flat?.contains(packageName) == true
+            ) ?: return false
+        val expected = componentName.flattenToString()
+        val expectedShort = componentName.flattenToShortString()
+        val matchesExact = flat.split(':').any { it == expected || it == expectedShort }
+        return matchesExact || flat.contains(context.packageName)
     }
 
     /**

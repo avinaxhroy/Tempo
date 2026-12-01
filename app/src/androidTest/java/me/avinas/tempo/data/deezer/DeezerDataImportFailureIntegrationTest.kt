@@ -8,6 +8,8 @@ import java.lang.reflect.Proxy
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.runBlocking
 import me.avinas.tempo.data.local.AppDatabase
+import me.avinas.tempo.data.local.DatabaseOptimization
+import me.avinas.tempo.data.local.RoomDatabaseTransactionRunner
 import me.avinas.tempo.data.local.entities.Track
 import me.avinas.tempo.data.repository.ArtistLinkingService
 import me.avinas.tempo.data.repository.RoomTrackRepository
@@ -51,24 +53,15 @@ class DeezerDataImportFailureIntegrationTest {
                 database.enrichedMetadataDao(),
             )
         val expectedFailure = OutOfMemoryError("synthetic import OOM")
-        var failNextTrackRead = false
 
         val faultingTrackRepository =
             object : TrackRepository by realTrackRepository {
                 override suspend fun insert(track: Track): Long {
                     val id = realTrackRepository.insert(track)
                     if (id > 0L) {
-                        failNextTrackRead = true
-                    }
-                    return id
-                }
-
-                override fun getById(id: Long): Flow<Track?> {
-                    if (failNextTrackRead) {
-                        failNextTrackRead = false
                         throw expectedFailure
                     }
-                    return realTrackRepository.getById(id)
+                    return id
                 }
             }
 
@@ -87,6 +80,10 @@ class DeezerDataImportFailureIntegrationTest {
                 enrichedMetadataDao = database.enrichedMetadataDao(),
                 trackRepository = faultingTrackRepository,
                 statsRepository = unusedStatsRepository(),
+                trackDao = database.trackDao(),
+                trackAliasDao = database.trackAliasDao(),
+                transactionRunner = RoomDatabaseTransactionRunner(database),
+                databaseOptimization = DatabaseOptimization(database),
             )
 
         val parsed =

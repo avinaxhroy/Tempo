@@ -252,7 +252,7 @@ interface StatsRepository {
      * Get engagement metrics for a specific track based on user behavior.
      * This replaces audio features with behavior-based insights.
      */
-    suspend fun getTrackEngagement(trackId: Long): TrackEngagement?
+    suspend fun getTrackEngagement(trackId: Long, timeRange: TimeRange = TimeRange.ALL_TIME): TrackEngagement?
 
     /**
      * Get engagement overview for a time period.
@@ -384,23 +384,23 @@ interface StatsRepository {
     /**
      * Get detailed stats for a track.
      */
-    suspend fun getTrackDetails(trackId: Long): TrackDetails
+    suspend fun getTrackDetails(trackId: Long, timeRange: TimeRange = TimeRange.ALL_TIME): TrackDetails
 
     /**
      * Get detailed stats for an artist by ID.
      */
-    suspend fun getArtistDetails(artistId: Long): ArtistDetails
+    suspend fun getArtistDetails(artistId: Long, timeRange: TimeRange = TimeRange.ALL_TIME): ArtistDetails
 
     /**
      * Get detailed stats for an artist by name.
      * This supports individual artists from split multi-artist entries.
      */
-    suspend fun getArtistDetailsByName(artistName: String): ArtistDetails?
+    suspend fun getArtistDetailsByName(artistName: String, timeRange: TimeRange = TimeRange.ALL_TIME): ArtistDetails?
 
     /**
      * Get detailed stats for an album.
      */
-    suspend fun getAlbumDetails(albumId: Long): AlbumDetails
+    suspend fun getAlbumDetails(albumId: Long, timeRange: TimeRange = TimeRange.ALL_TIME): AlbumDetails
 
     /**
      * Get listening history for a specific track (for trends chart).

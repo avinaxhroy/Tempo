@@ -123,4 +123,57 @@ class ArchiveTimestampCodecTest {
         val ancient = blob(1L, count = 1)
         assertEquals(listOf(1L), ArchiveTimestampCodec.decompress(ancient))
     }
+
+    @Test
+    fun `zero or negative count header degrades to empty list`() {
+        assertTrue(ArchiveTimestampCodec.decompress(blob(1_700_000_000_000L, count = 0)).isEmpty())
+        assertTrue(ArchiveTimestampCodec.decompress(blob(1_700_000_000_000L, count = -5)).isEmpty())
+    }
+
+    @Test
+    fun `span exceeding Int seconds clamps instead of overflowing negative and wiping history`() {
+        // 80-year span exceeds Int.MAX_VALUE seconds (~68 years). Without clamping, the delta
+        // wraps negative and decompress() returns emptyList(), destroying the entire track's archive.
+        val t0 = 1_000L
+        val t1 = t0 + 80L * 365 * 24 * 3600 * 1000
+        val decoded = ArchiveTimestampCodec.decompress(ArchiveTimestampCodec.compress(listOf(t0, t1)))
+        assertEquals(2, decoded.size)
+        assertEquals(t0, decoded[0])
+        assertTrue(decoded[1] > t0)
+    }
+
+    @Test
+    fun `primitive LongArray compress matches List compress byte for byte`() {
+        val list = listOf(1_600_000_000_000L, 1_600_000_060_000L, 1_600_003_720_000L)
+        val arr = longArrayOf(1_600_000_000_000L, 1_600_000_060_000L, 1_600_003_720_000L, 999L)
+        val fromList = ArchiveTimestampCodec.compress(list)
+        val fromArr = ArchiveTimestampCodec.compress(arr, count = 3)
+        assertTrue(fromList.contentEquals(fromArr))
+    }
+
+    @Test
+    fun `zero-allocation forEachTimestamp and countInRange match decompress`() {
+        val list =
+            listOf(
+                1_600_000_000_000L,
+                1_600_000_060_000L,
+                1_600_000_120_000L,
+                1_600_000_300_000L,
+            )
+        val blob = ArchiveTimestampCodec.compress(list)
+
+        val visited = mutableListOf<Long>()
+        ArchiveTimestampCodec.forEachTimestamp(blob) { visited.add(it) }
+        assertEquals(list, visited)
+
+        assertEquals(2, ArchiveTimestampCodec.countInRange(blob, 1_600_000_050_000L, 1_600_000_200_000L))
+        assertEquals(0, ArchiveTimestampCodec.countInRange(blob, 1_700_000_000_000L, 1_800_000_000_000L))
+
+        // Corrupt negative delta emits nothing and counts 0
+        val forged = blob(1_700_000_000_000L, count = 2, -60)
+        val forgedVisited = mutableListOf<Long>()
+        ArchiveTimestampCodec.forEachTimestamp(forged) { forgedVisited.add(it) }
+        assertTrue(forgedVisited.isEmpty())
+        assertEquals(0, ArchiveTimestampCodec.countInRange(forged, Long.MIN_VALUE, Long.MAX_VALUE))
+    }
 }

@@ -486,7 +486,9 @@ data class TrackDetails(
     // Album art fallback system
     // enrichedArtUrl in track.albumArtUrl = hotlink from API (try first)
     // localBackupArtUrl = local file saved from MediaSession (use if hotlink fails)
-    val localBackupArtUrl: String? = null
+    val localBackupArtUrl: String? = null,
+    // Plays across all time regardless of the selected range; playCount follows the range.
+    val lifetimePlayCount: Int = playCount
 ) {
     val totalTimeMinutes: Long get() = totalTimeMs / 60_000
 }

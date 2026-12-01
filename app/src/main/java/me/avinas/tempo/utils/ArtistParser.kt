@@ -503,6 +503,30 @@ object ArtistParser {
             .trim()
     }
 
+    /**
+     * Split a user-entered artist credit mechanically, intentionally ignoring
+     * KNOWN_COMPLEX_BANDS. Rename-time fragment detection must see the raw
+     * pieces even when the user is deliberately correcting the split into one
+     * complex band name.
+     */
+    internal fun splitMechanicallyForRenameDetection(artistString: String): List<String> {
+        val cleaned = artistString.trim()
+        if (cleaned.isBlank()) return emptyList()
+
+        val splitPatterns = FEATURING_PATTERNS + SAFE_SPLIT_PATTERNS +
+            COMPLEX_SPLIT_PATTERNS + listOf(AMPERSAND_SPLIT_PATTERN)
+
+        var parts = listOf(cleaned)
+        for (pattern in splitPatterns) {
+            parts = parts.flatMap { it.split(pattern) }
+        }
+
+        return parts
+            .map { normalizeArtistName(it) }
+            .filter { it.isNotBlank() }
+            .distinct()
+    }
+
     /** Fuzzy match: true when two artist strings likely name the same artist. */
     fun isSameArtist(artist1: String, artist2: String): Boolean {
         val norm1 = normalizeForSearch(artist1)
@@ -626,6 +650,68 @@ object ArtistParser {
         "unknown", "official video", "official audio", "official music video",
         "music video"
     )
+
+    private val UNSAFE_ARTIST_ALIAS_NAMES = setOf(
+        "untitled", "untitled artist", "no artist", "none", "n/a", "na",
+        "null", "undefined", "audio", "track", "music", "podcast",
+        "local", "local file", "download", "downloads", "recording", "voice memo"
+    )
+
+    private val GENERIC_TRACK_TITLES = setOf(
+        "untitled", "unknown", "unknown title", "unknown track", "unknown song",
+        "<unknown>", "no title", "none", "n/a", "na", "null", "undefined",
+        "audio", "audio track", "recording", "voice memo", "music", "song", "track"
+    )
+
+    private val GENERIC_TRACK_NUMBER_REGEX = Regex("^track\\s*#?\\d+$", RegexOption.IGNORE_CASE)
+
+    private val EXPLICIT_FEATURING_SEPARATOR_REGEX = Regex(
+        "\\s+(?:feat\\.?|ft\\.?|featuring)\\s+",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * True when [name] is a generic/placeholder label (e.g. "Untitled", "Unknown",
+     * "Unknown Artist", "Various Artists", "Release") that must never become an
+     * artist alias, because aliasing it would hijack future unrelated songs.
+     */
+    fun isUnsafeArtistAliasName(name: String): Boolean {
+        val normalized = name.trim().lowercase()
+        return name.isBlank() ||
+            isUnknownArtist(name) ||
+            isPlaceholderArtistName(name) ||
+            normalized in UNSAFE_ARTIST_ALIAS_NAMES
+    }
+
+    /**
+     * True when [title] is a generic placeholder title (e.g. "Untitled", "Unknown",
+     * "Track 1") shared by unrelated files/streams.
+     */
+    fun isGenericTrackTitle(title: String): Boolean {
+        val normalized = title.trim().lowercase()
+        return normalized.isEmpty() ||
+            normalized in GENERIC_TRACK_TITLES ||
+            GENERIC_TRACK_NUMBER_REGEX.matches(normalized)
+    }
+
+    /**
+     * True when creating a `TrackAlias` for ([title], [artist]) would risk
+     * hijacking unrelated future tracks.
+     */
+    fun isUnsafeTrackAlias(title: String, artist: String): Boolean {
+        return isGenericTrackTitle(title) ||
+            (isUnsafeArtistAliasName(artist) && title.trim().length <= 2)
+    }
+
+    /**
+     * True when a renamed artist name should be stored in `user_known_artists`
+     * so [parse] treats it as one atomic band rather than splitting it.
+     */
+    fun shouldPersistAsUserKnownBand(name: String): Boolean {
+        return !isUnsafeArtistAliasName(name) &&
+            !EXPLICIT_FEATURING_SEPARATOR_REGEX.containsMatchIn(name) &&
+            splitMechanicallyForRenameDetection(name).size > 1
+    }
 
     /** Removes embedded "feat. Artist" and version markers (Remaster, Deluxe, Radio Edit). */
     fun cleanTrackTitle(title: String): String {

@@ -437,7 +437,8 @@ class StoryPageScreenshotTest {
                 hourlyLevels = listOf(88, 64, 32, 12, 5, 8, 18, 30, 42, 48, 52, 58, 60, 54, 48, 55, 62, 70, 78, 84, 92, 96, 100, 94),
                 peakHour = 22,
                 peakHourLabel = "10 PM",
-                listenerType = "Night Owl 🦉",
+                listenerType = "Night Owl",
+                listenerKey = "night_owl",
             )
 
         private fun topArtistsPage(): SpotlightStoryPage.TopArtist =
@@ -527,7 +528,7 @@ class StoryPageScreenshotTest {
                 weekdayAvgMinutes = 52,
                 weekendAvgMinutes = 98,
                 weekdayLabel = "Work Soundtrack",
-                weekendLabel = "Weekend Binger 🎉",
+                weekendLabel = "Weekend Binger",
                 dominantSide = "weekend",
                 dailyIntensity = listOf(45, 58, 50, 62, 74, 100, 88),
             )

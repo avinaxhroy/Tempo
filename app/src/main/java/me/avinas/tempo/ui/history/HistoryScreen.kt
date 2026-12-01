@@ -1,68 +1,205 @@
 package me.avinas.tempo.ui.history
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FilterAltOff
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material3.*
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.runtime.*
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import kotlinx.coroutines.launch
 import me.avinas.tempo.R
 import me.avinas.tempo.data.local.dao.HistoryItem
-import me.avinas.tempo.ui.components.*
-import me.avinas.tempo.ui.theme.*
+import me.avinas.tempo.ui.components.CachedAsyncImage
+import me.avinas.tempo.ui.components.DeepOceanBackground
+import me.avinas.tempo.ui.components.GlassCard
+import me.avinas.tempo.ui.components.GlassCardVariant
+import me.avinas.tempo.ui.components.LocalWalkthroughController
+import me.avinas.tempo.ui.components.NeoSearchBar
+import me.avinas.tempo.ui.components.NeoSearchDiscButton
+import me.avinas.tempo.ui.components.NeoSearchEmptyState
+import me.avinas.tempo.ui.components.TactileActionButton
+import me.avinas.tempo.ui.components.TempoDialogBody
+import me.avinas.tempo.ui.components.TempoDialogDangerButton
+import me.avinas.tempo.ui.components.TempoDialogIcon
+import me.avinas.tempo.ui.components.TempoDialogPrimaryButton
+import me.avinas.tempo.ui.components.TempoDialogSecondaryButton
+import me.avinas.tempo.ui.components.TempoDialogSurface
+import me.avinas.tempo.ui.components.TempoDialogTitle
+import me.avinas.tempo.ui.components.TempoDropdownMenu
+import me.avinas.tempo.ui.components.TempoDropdownMenuItem
+import me.avinas.tempo.ui.components.TempoIcons
+import me.avinas.tempo.ui.components.TempoMenuDivider
+import me.avinas.tempo.ui.components.TempoMenuKicker
+import me.avinas.tempo.ui.components.TempoSnackbar
+import me.avinas.tempo.ui.components.TempoTactileSwitch
+import me.avinas.tempo.ui.components.WalkthroughStep
+import me.avinas.tempo.ui.theme.AppFontFamily
+import me.avinas.tempo.ui.theme.GlassBorderMedium
+import me.avinas.tempo.ui.theme.GlassBorderSoft
+import me.avinas.tempo.ui.theme.GlassFrostMedium
+import me.avinas.tempo.ui.theme.GoldDark
+import me.avinas.tempo.ui.theme.GoldLight
+import me.avinas.tempo.ui.theme.GoldenAmber
+import me.avinas.tempo.ui.theme.InsightMood
+import me.avinas.tempo.ui.theme.KickerSmall
+import me.avinas.tempo.ui.theme.TempoAccentBright
+import me.avinas.tempo.ui.theme.TempoCyan
+import me.avinas.tempo.ui.theme.TempoDarkBackground
+import me.avinas.tempo.ui.theme.TempoDarkSurfaceElevated
+import me.avinas.tempo.ui.theme.TempoDarkSurfaceSunken
+import me.avinas.tempo.ui.theme.TempoError
+import me.avinas.tempo.ui.theme.TempoErrorDeep
+import me.avinas.tempo.ui.theme.TempoPrimary
+import me.avinas.tempo.ui.theme.TempoPrimaryDeep
+import me.avinas.tempo.ui.theme.TempoSurfaceCard
+import me.avinas.tempo.ui.theme.TextOnAccent
+import me.avinas.tempo.ui.theme.TextPrimary
+import me.avinas.tempo.ui.theme.TextSecondary
+import me.avinas.tempo.ui.theme.TextTertiary
+import me.avinas.tempo.ui.theme.innerShadow
+import me.avinas.tempo.ui.theme.premiumClickable
+import me.avinas.tempo.ui.theme.rememberReducedMotion
+import me.avinas.tempo.utils.ArtistParser
 import java.time.Instant
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
-private val RelativeDateFormatter = java.time.format.DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+private val ShortTimeFormatter = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+private val GroupCornerRadius = 20.dp
+private val GroupCardFillBrush = Brush.verticalGradient(
+    colors = listOf(TempoDarkSurfaceElevated.copy(alpha = 0.92f), TempoSurfaceCard.copy(alpha = 0.96f))
+)
+private val ArchiveCardFillBrush = Brush.verticalGradient(
+    colors = listOf(TempoDarkSurfaceElevated.copy(alpha = 0.78f), TempoSurfaceCard.copy(alpha = 0.88f))
+)
+
+private enum class GroupRowPosition {
+    SINGLE,
+    FIRST,
+    MIDDLE,
+    LAST;
+
+    val isFirst: Boolean get() = this == SINGLE || this == FIRST
+    val isLast: Boolean get() = this == SINGLE || this == LAST
+}
+
+private fun groupRowPosition(index: Int, totalCount: Int): GroupRowPosition = when {
+    totalCount <= 1 -> GroupRowPosition.SINGLE
+    index == 0 -> GroupRowPosition.FIRST
+    index == totalCount - 1 -> GroupRowPosition.LAST
+    else -> GroupRowPosition.MIDDLE
+}
+
+private fun groupRowShape(position: GroupRowPosition): RoundedCornerShape = when (position) {
+    GroupRowPosition.SINGLE -> RoundedCornerShape(GroupCornerRadius)
+    GroupRowPosition.FIRST -> RoundedCornerShape(topStart = GroupCornerRadius, topEnd = GroupCornerRadius)
+    GroupRowPosition.MIDDLE -> RoundedCornerShape(0.dp)
+    GroupRowPosition.LAST -> RoundedCornerShape(bottomStart = GroupCornerRadius, bottomEnd = GroupCornerRadius)
+}
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -71,16 +208,14 @@ fun HistoryScreen(
     onNavigateToTrack: (Long) -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    // New search = new list: reset scroll synchronously via state recreation
-    // (parent remember includes searchQuery). No manual scroll-to-item here:
-    // issuing a scroll request mid-fling fights the fling's own remeasure and
-    // was itself a trigger for the subcompose IllegalArgumentException.
-    val listState = remember(uiState.viewMode, uiState.startDate, uiState.endDate, uiState.showSkips, uiState.searchQuery) { LazyListState() }
+    // New search/filter/mode = new list: reset scroll synchronously via state recreation.
+    val listState = remember(uiState.viewMode, uiState.startDate, uiState.endDate, uiState.showSkips, uiState.searchQuery) {
+        LazyListState()
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
-    
-    // Show feedback snackbar when message is set
+
     LaunchedEffect(uiState.feedbackMessage) {
         uiState.feedbackMessage?.let { message ->
             snackbarHostState.showSnackbar(
@@ -90,8 +225,7 @@ fun HistoryScreen(
             viewModel.clearFeedbackMessage()
         }
     }
-    
-    // Pagination — prefetch 4 items before end to prevent scrolling stalls and avoid per-pixel offset recalculation
+
     val isAtBottom by remember {
         derivedStateOf {
             val layoutInfo = listState.layoutInfo
@@ -104,14 +238,20 @@ fun HistoryScreen(
         }
     }
 
-    val sheetState = rememberModalBottomSheetState()
-    var showFilterSheet by remember { mutableStateOf(false) }
-
     LaunchedEffect(isAtBottom) {
         if (isAtBottom) {
             viewModel.loadMore()
         }
     }
+
+    val isScrolled by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+        }
+    }
+
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var showFilterSheet by remember { mutableStateOf(false) }
 
     if (showFilterSheet) {
         ModalBottomSheet(
@@ -119,6 +259,7 @@ fun HistoryScreen(
             sheetState = sheetState,
             containerColor = TempoDarkSurfaceElevated,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
             dragHandle = {
                 Box(
                     modifier = Modifier
@@ -132,7 +273,6 @@ fun HistoryScreen(
             HistoryFilterSheetContent(
                 currentShowSkips = uiState.showSkips,
                 currentStartDate = uiState.startDate,
-                currentEndDate = uiState.endDate,
                 onApply = { start, end, skips ->
                     viewModel.onFilterChanged(start, end, skips)
                     showFilterSheet = false
@@ -145,233 +285,393 @@ fun HistoryScreen(
         }
     }
 
+    val hasImportHistory = uiState.recentBoundaryDate != null ||
+        uiState.hasArchiveData ||
+        uiState.lastFmGroupedItems.isNotEmpty()
+    val isFilterActive = uiState.startDate != null || !uiState.showSkips
+
     DeepOceanBackground {
         Box(modifier = Modifier.fillMaxSize()) {
-            PullToRefreshBox(
-                isRefreshing = uiState.isRefreshing,
-                onRefresh = {
-                    scope.launch {
-                        viewModel.refresh()
-                    }
-                },
-                modifier = Modifier.fillMaxSize()
-            ) {
-                // List Content
-                HistoryListContent(
-                    // Recent Activity section
-                    groupedItems = uiState.groupedItems,
-                    isLoading = uiState.isLoading,
-                    isLoadingMore = uiState.isLoadingMore,
-                    showCoachMark = uiState.showCoachMark,
-                    listState = listState,
-                    onLoadMore = viewModel::loadMore,
-                    viewModel = viewModel,
-                    onNavigateToTrack = onNavigateToTrack,
-                    onDismissCoachMark = viewModel::dismissCoachMark,
-                    // Last.fm History section
-                    viewMode = uiState.viewMode,
-                    hasArchiveData = uiState.hasArchiveData,
-                    lastFmGroupedItems = uiState.lastFmGroupedItems,
-                    archiveItems = uiState.archiveItems,
-                    archiveTrackCount = uiState.archiveTrackCount,
-                    archiveTotalPlays = uiState.archiveTotalPlays,
-                    isLoadingMoreLastFm = uiState.isLoadingMoreLastFm,
-                    hasMoreLastFm = uiState.hasMoreLastFm,
-                    onLoadMoreLastFm = viewModel::loadMoreLastFmHistory,
-                    onViewModeChange = viewModel::setViewMode,
+            Column(modifier = Modifier.fillMaxSize()) {
+                HistoryTopChrome(
+                    isScrolled = isScrolled,
                     searchQuery = uiState.searchQuery,
-                    onClearSearch = { viewModel.onSearchQueryChanged("") }
+                    onSearchQueryChange = viewModel::onSearchQueryChanged,
+                    isFilterActive = isFilterActive,
+                    startDate = uiState.startDate,
+                    showSkips = uiState.showSkips,
+                    onOpenFilterSheet = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        showFilterSheet = true
+                    },
+                    onClearDateFilter = {
+                        viewModel.onFilterChanged(null, null, uiState.showSkips)
+                    },
+                    onClearSkipsFilter = {
+                        viewModel.onFilterChanged(uiState.startDate, uiState.endDate, true)
+                    },
+                    onResetAllFilters = {
+                        viewModel.onFilterChanged(null, null, true)
+                    },
+                    showViewModeToggle = hasImportHistory,
+                    viewMode = uiState.viewMode,
+                    onViewModeChange = viewModel::setViewMode
                 )
 
-                // Snackbar for feedback messages
-                SnackbarHost(
-                    hostState = snackbarHostState,
+                PullToRefreshBox(
+                    isRefreshing = uiState.isRefreshing,
+                    onRefresh = {
+                        scope.launch {
+                            viewModel.refresh()
+                        }
+                    },
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 100.dp), // Above nav bar
-                    snackbar = { snackbarData ->
-                        TempoSnackbar(snackbarData)
-                    }
-                )
-                
-                // Loading overlay when marking content
-                if (uiState.isMarking) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.45f))
-                            .clickable(enabled = false) { }, // Block clicks
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(
-                            color = TempoPrimary,
-                            modifier = Modifier.size(36.dp),
-                            strokeWidth = 3.dp
-                        )
-                    }
-                }
-            } // end PullToRefreshBox
-
-            // Top Bar with scroll-aware elevation and studio glass styling
-            val isScrolled by remember {
-                derivedStateOf {
-                    listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    HistoryListContent(
+                        groupedItems = uiState.groupedItems,
+                        isLoading = uiState.isLoading,
+                        isLoadingMore = uiState.isLoadingMore,
+                        error = uiState.error,
+                        listState = listState,
+                        viewModel = viewModel,
+                        onNavigateToTrack = onNavigateToTrack,
+                        onRetry = {
+                            scope.launch { viewModel.refresh() }
+                        },
+                        viewMode = uiState.viewMode,
+                        hasArchiveData = uiState.hasArchiveData,
+                        archiveItems = uiState.archiveItems,
+                        archiveTrackCount = uiState.archiveTrackCount,
+                        archiveTotalPlays = uiState.archiveTotalPlays,
+                        lastFmGroupedItems = uiState.lastFmGroupedItems,
+                        isLoadingMoreLastFm = uiState.isLoadingMoreLastFm,
+                        hasMoreLastFm = uiState.hasMoreLastFm,
+                        onLoadMoreLastFm = viewModel::loadMoreLastFmHistory,
+                        searchQuery = uiState.searchQuery,
+                        isFilterActive = isFilterActive,
+                        onClearSearch = { viewModel.onSearchQueryChanged("") },
+                        onResetFilters = { viewModel.onFilterChanged(null, null, true) }
+                    )
                 }
             }
-            val headerAlpha by animateFloatAsState(
-                targetValue = if (isScrolled) 1f else 0f,
-                label = "historyHeaderAlpha"
+
+            // Soft bottom scrim so scrolling rows fade cleanly beneath the floating nav bar
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(112.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color(0xFF080A0A).copy(alpha = 0.88f),
+                                Color(0xFF080A0A)
+                            )
+                        )
+                    )
             )
 
-            Surface(
-                color = TempoDarkBackground.copy(alpha = 0.95f * headerAlpha),
+            SnackbarHost(
+                hostState = snackbarHostState,
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .zIndex(10f)
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            // Search Bar with obsidian glass styling
-                            GlassCard(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp),
-                                shape = RoundedCornerShape(24.dp),
-                                contentPadding = PaddingValues(horizontal = 14.dp),
-                                backgroundColor = TempoDarkSurfaceSunken.copy(alpha = 0.85f),
-                                variant = GlassCardVariant.LowProminence,
-                                borderColor = GlassBorderSoft,
-                                borderWidth = 1.dp
-                            ) {
-                                val focusManager = LocalFocusManager.current
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxSize()
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Search,
-                                        contentDescription = stringResource(R.string.history_search),
-                                        tint = if (uiState.searchQuery.isNotBlank()) TempoPrimary else TextTertiary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Box(modifier = Modifier.weight(1f)) {
-                                        if (uiState.searchQuery.isEmpty()) {
-                                            Text(
-                                                text = stringResource(R.string.history_search_hint),
-                                                color = TextTertiary,
-                                                style = MaterialTheme.typography.bodyMedium
-                                            )
-                                        }
-                                        BasicTextField(
-                                            value = uiState.searchQuery,
-                                            onValueChange = viewModel::onSearchQueryChanged,
-                                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary),
-                                            singleLine = true,
-                                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                                            cursorBrush = SolidColor(TempoPrimary),
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                    }
-                                    if (uiState.searchQuery.isNotEmpty()) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(36.dp)
-                                                .clip(CircleShape)
-                                                .premiumClickable(onClick = { viewModel.onSearchQueryChanged("") }),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Close,
-                                                contentDescription = stringResource(R.string.stats_search_clear),
-                                                tint = TextSecondary,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 100.dp),
+                snackbar = { snackbarData ->
+                    TempoSnackbar(snackbarData)
+                }
+            )
 
-                            // Filter Button
-                            val isFilterActive = uiState.startDate != null || !uiState.showSkips
-
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .then(
-                                        if (isFilterActive) {
-                                            Modifier
-                                                .background(
-                                                    Brush.verticalGradient(
-                                                        listOf(
-                                                            TempoPrimary.copy(alpha = 0.25f),
-                                                            TempoPrimaryDeep.copy(alpha = 0.35f)
-                                                        )
-                                                    )
-                                                )
-                                                .border(1.dp, TempoPrimary.copy(alpha = 0.6f), CircleShape)
-                                        } else {
-                                            Modifier
-                                                .background(TempoDarkSurfaceElevated.copy(alpha = 0.85f))
-                                                .border(0.8.dp, GlassBorderSoft, CircleShape)
-                                        }
-                                    )
-                                    .premiumClickable(
-                                        onClick = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            showFilterSheet = true
-                                        },
-                                        pressedScale = 0.94f
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.List,
-                                    contentDescription = stringResource(R.string.history_title),
-                                    tint = if (isFilterActive) TempoPrimary else TextSecondary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-
-                                // Active indicator dot
-                                if (isFilterActive) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(top = 4.dp, end = 4.dp)
-                                            .size(7.dp)
-                                            .clip(CircleShape)
-                                            .background(TempoAccentBright)
-                                            .border(1.dp, TempoDarkBackground, CircleShape)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (isScrolled) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(0.8.dp)
-                                .background(GlassBorderSoft.copy(alpha = 0.6f * headerAlpha))
-                        )
-                    }
+            if (uiState.isMarking) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .clickable(enabled = false) { },
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        color = TempoPrimary,
+                        modifier = Modifier.size(36.dp),
+                        strokeWidth = 3.dp
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun HistoryTopChrome(
+    isScrolled: Boolean,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
+    isFilterActive: Boolean,
+    startDate: Long?,
+    showSkips: Boolean,
+    onOpenFilterSheet: () -> Unit,
+    onClearDateFilter: () -> Unit,
+    onClearSkipsFilter: () -> Unit,
+    onResetAllFilters: () -> Unit,
+    showViewModeToggle: Boolean,
+    viewMode: HistoryViewMode,
+    onViewModeChange: (HistoryViewMode) -> Unit
+) {
+    val reducedMotion = rememberReducedMotion()
+    val headerAlpha by animateFloatAsState(
+        targetValue = if (isScrolled) 1f else 0f,
+        animationSpec = tween(if (reducedMotion) 0 else 180),
+        label = "historyHeaderAlpha"
+    )
+
+    Surface(
+        color = TempoDarkBackground.copy(alpha = 0.94f * headerAlpha),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 12.dp, bottom = 10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(R.string.nav_history),
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = AppFontFamily,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    if (showViewModeToggle) {
+                        HistoryViewModeToggle(
+                            selectedMode = viewMode,
+                            onModeSelected = onViewModeChange
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    NeoSearchBar(
+                        query = searchQuery,
+                        onQueryChange = onSearchQueryChange,
+                        placeholder = stringResource(R.string.history_search_hint),
+                        modifier = Modifier.weight(1f),
+                        clearContentDescription = stringResource(R.string.stats_search_clear),
+                    )
+
+                    NeoSearchDiscButton(
+                        icon = Icons.Rounded.Tune,
+                        contentDescription = stringResource(R.string.history_filter_title),
+                        active = isFilterActive,
+                        showActiveDot = true,
+                        size = 48.dp,
+                        iconSize = 20.dp,
+                        onClick = onOpenFilterSheet,
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = isFilterActive,
+                    enter = fadeIn(tween(if (reducedMotion) 0 else 160)) +
+                        expandVertically(tween(if (reducedMotion) 0 else 180)),
+                    exit = fadeOut(tween(if (reducedMotion) 0 else 120)) +
+                        shrinkVertically(tween(if (reducedMotion) 0 else 160))
+                ) {
+                    ActiveFilterChipsRow(
+                        startDate = startDate,
+                        showSkips = showSkips,
+                        onClearDate = onClearDateFilter,
+                        onClearSkips = onClearSkipsFilter,
+                        onResetAll = onResetAllFilters,
+                        modifier = Modifier.padding(top = 10.dp)
+                    )
+                }
+            }
+
+            HorizontalDivider(
+                thickness = 0.8.dp,
+                color = GlassBorderSoft.copy(alpha = 0.7f * headerAlpha)
+            )
+        }
+    }
+}
+
+@Composable
+private fun HistoryViewModeToggle(
+    selectedMode: HistoryViewMode,
+    onModeSelected: (HistoryViewMode) -> Unit
+) {
+    val haptics = LocalHapticFeedback.current
+    val options = listOf(
+        HistoryViewMode.SEPARATED to stringResource(R.string.history_view_mode_separated),
+        HistoryViewMode.UNIFIED to stringResource(R.string.history_view_mode_unified)
+    )
+
+    Box(
+        modifier = Modifier
+            .height(36.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(TempoDarkSurfaceSunken)
+            .border(1.dp, GlassBorderSoft, RoundedCornerShape(18.dp))
+            .padding(3.dp)
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            options.forEach { (mode, label) ->
+                val isSelected = selectedMode == mode
+                val textColor by animateColorAsState(
+                    targetValue = if (isSelected) TextOnAccent else TextSecondary,
+                    label = "historyViewModeColor"
+                )
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .then(
+                            if (isSelected) {
+                                Modifier
+                                    .clip(RoundedCornerShape(15.dp))
+                                    .background(TempoPrimary)
+                            } else {
+                                Modifier.clip(RoundedCornerShape(15.dp))
+                            }
+                        )
+                        .clickable(role = Role.Tab) {
+                            if (!isSelected) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onModeSelected(mode)
+                            }
+                        }
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = textColor,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActiveFilterChipsRow(
+    startDate: Long?,
+    showSkips: Boolean,
+    onClearDate: () -> Unit,
+    onClearSkips: () -> Unit,
+    onResetAll: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptics = LocalHapticFeedback.current
+    val dateRangeLabel = when (getRangeLabel(startDate)) {
+        "Last 7 Days" -> stringResource(R.string.history_last_7_days)
+        "Last 30 Days" -> stringResource(R.string.history_last_30_days)
+        else -> null
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (dateRangeLabel != null) {
+            DismissibleFilterChip(
+                label = dateRangeLabel,
+                onDismiss = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClearDate()
+                }
+            )
+        }
+        if (!showSkips) {
+            DismissibleFilterChip(
+                label = stringResource(R.string.history_filter_completed_only),
+                onDismiss = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClearSkips()
+                }
+            )
+        }
+        if (dateRangeLabel != null && !showSkips) {
+            Box(
+                modifier = Modifier
+                    .heightIn(min = 32.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onResetAll()
+                    }
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = stringResource(R.string.history_reset),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TempoPrimary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DismissibleFilterChip(
+    label: String,
+    onDismiss: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .heightIn(min = 32.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(TempoPrimary.copy(alpha = 0.12f))
+            .border(0.8.dp, TempoPrimary.copy(alpha = 0.30f), RoundedCornerShape(16.dp))
+            .clickable(onClick = onDismiss)
+            .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = TempoAccentBright,
+            maxLines = 1
+        )
+        Icon(
+            imageVector = Icons.Rounded.Close,
+            contentDescription = stringResource(R.string.stats_search_clear),
+            tint = TempoAccentBright,
+            modifier = Modifier.size(14.dp)
+        )
     }
 }
 
@@ -380,13 +680,13 @@ fun HistoryScreen(
 fun HistoryFilterSheetContent(
     currentShowSkips: Boolean,
     currentStartDate: Long?,
-    currentEndDate: Long?,
     onApply: (Long?, Long?, Boolean) -> Unit,
     onReset: () -> Unit
 ) {
     var showSkips by remember { mutableStateOf(currentShowSkips) }
     var selectedRange by remember { mutableStateOf(getRangeLabel(currentStartDate)) }
     val haptics = LocalHapticFeedback.current
+    val hasChanges = selectedRange != "All Time" || !showSkips
 
     Column(
         modifier = Modifier
@@ -395,7 +695,6 @@ fun HistoryFilterSheetContent(
             .padding(bottom = 28.dp)
             .navigationBarsPadding()
     ) {
-        // Header row
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -407,36 +706,38 @@ fun HistoryFilterSheetContent(
                 fontWeight = FontWeight.Bold,
                 color = TextPrimary
             )
-            Text(
-                text = stringResource(R.string.history_reset),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = if (selectedRange != "All Time" || !showSkips) TempoPrimary else TextTertiary,
+            Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable {
+                    .heightIn(min = 40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(enabled = hasChanges) {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         selectedRange = "All Time"
                         showSkips = true
                         onReset()
                     }
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            )
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = stringResource(R.string.history_reset),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (hasChanges) TempoPrimary else TextTertiary
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        // Time Range Kicker
         Text(
             text = stringResource(R.string.history_time_range).uppercase(Locale.getDefault()),
             style = KickerSmall,
-            fontWeight = FontWeight.Bold,
             color = TextSecondary,
             letterSpacing = 1.sp
         )
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Segmented Pill Bar for Time Range
         val ranges = listOf(
             "All Time" to stringResource(R.string.history_all_time),
             "Last 7 Days" to stringResource(R.string.history_7_days_abbr),
@@ -535,13 +836,11 @@ fun HistoryFilterSheetContent(
             }
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(22.dp))
 
-        // Playback Kicker
         Text(
             text = stringResource(R.string.history_playback).uppercase(Locale.getDefault()),
             style = KickerSmall,
-            fontWeight = FontWeight.Bold,
             color = TextSecondary,
             letterSpacing = 1.sp
         )
@@ -550,13 +849,13 @@ fun HistoryFilterSheetContent(
         GlassCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(18.dp))
                 .clickable {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     showSkips = !showSkips
                 },
-            shape = RoundedCornerShape(16.dp),
-            backgroundColor = TempoDarkSurfaceSunken.copy(alpha = 0.7f),
+            shape = RoundedCornerShape(18.dp),
+            backgroundColor = TempoDarkSurfaceSunken.copy(alpha = 0.75f),
             variant = GlassCardVariant.LowProminence,
             borderColor = GlassBorderSoft,
             borderWidth = 0.8.dp,
@@ -570,81 +869,31 @@ fun HistoryFilterSheetContent(
                     Text(
                         text = stringResource(R.string.history_show_skipped),
                         color = TextPrimary,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Medium
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Include songs skipped during playback",
-                        color = TextTertiary,
+                        text = stringResource(R.string.history_filter_skipped_desc),
+                        color = TextSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
-                Switch(
-                    checked = showSkips,
-                    onCheckedChange = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        showSkips = it
-                    },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = TextOnAccent,
-                        checkedTrackColor = TempoPrimary,
-                        uncheckedThumbColor = TextTertiary,
-                        uncheckedTrackColor = TempoDarkSurfaceElevated
-                    )
-                )
+                Spacer(modifier = Modifier.width(12.dp))
+                TempoTactileSwitch(checked = showSkips)
             }
         }
 
-        Spacer(modifier = Modifier.height(32.dp))
+        Spacer(modifier = Modifier.height(28.dp))
 
-        // Apply Button
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .shadow(
-                    elevation = 6.dp,
-                    shape = RoundedCornerShape(24.dp),
-                    spotColor = TempoPrimary.copy(alpha = 0.4f)
-                )
-                .clip(RoundedCornerShape(24.dp))
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            TempoAccentBright,
-                            TempoPrimary,
-                            TempoPrimaryDeep
-                        )
-                    )
-                )
-                .border(
-                    1.dp,
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.45f),
-                            Color.Transparent
-                        )
-                    ),
-                    RoundedCornerShape(24.dp)
-                )
-                .premiumClickable(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        val (start, end) = getRangeBounds(selectedRange)
-                        onApply(start, end, showSkips)
-                    },
-                    pressedScale = 0.98f
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = stringResource(R.string.history_apply_filters),
-                color = TextOnAccent,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold
-            )
-        }
+        TempoDialogPrimaryButton(
+            text = stringResource(R.string.history_apply_filters),
+            onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                val (start, end) = getRangeBounds(selectedRange)
+                onApply(start, end, showSkips)
+            }
+        )
     }
 }
 
@@ -668,26 +917,521 @@ fun getRangeBounds(label: String): Pair<Long?, Long?> {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun HistoryListContent(
+    groupedItems: Map<String, List<HistoryItem>>,
+    isLoading: Boolean,
+    isLoadingMore: Boolean,
+    error: String?,
+    listState: LazyListState,
+    viewModel: HistoryViewModel,
+    onNavigateToTrack: (Long) -> Unit,
+    onRetry: () -> Unit,
+    viewMode: HistoryViewMode,
+    hasArchiveData: Boolean,
+    archiveItems: List<ArchiveHistoryItem>,
+    archiveTrackCount: Int,
+    archiveTotalPlays: Long,
+    lastFmGroupedItems: Map<String, List<HistoryItem>>,
+    isLoadingMoreLastFm: Boolean,
+    hasMoreLastFm: Boolean,
+    onLoadMoreLastFm: () -> Unit,
+    searchQuery: String,
+    isFilterActive: Boolean,
+    onClearSearch: () -> Unit,
+    onResetFilters: () -> Unit
+) {
+    val allEmpty = groupedItems.isEmpty() && lastFmGroupedItems.isEmpty() && archiveItems.isEmpty()
+
+    LazyColumn(
+        state = listState,
+        contentPadding = PaddingValues(top = 4.dp, bottom = 120.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        if (isLoading && allEmpty) {
+            item(key = "loading_skeleton") {
+                HistoryLoadingSkeleton()
+            }
+        } else if (!isLoading && error != null && allEmpty) {
+            item(key = "error_state") {
+                NeoSearchEmptyState(
+                    title = stringResource(R.string.history_error_title),
+                    subtitle = error,
+                    icon = Icons.Rounded.ErrorOutline,
+                    actionLabel = stringResource(R.string.common_retry),
+                    onAction = onRetry,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp)
+                )
+            }
+        } else if (!isLoading && allEmpty) {
+            item(key = "empty_state") {
+                when {
+                    searchQuery.isNotBlank() -> {
+                        NeoSearchEmptyState(
+                            title = stringResource(R.string.history_search_empty_title),
+                            subtitle = stringResource(R.string.history_search_empty_subtitle, searchQuery),
+                            actionLabel = stringResource(R.string.stats_search_clear),
+                            onAction = onClearSearch,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp)
+                        )
+                    }
+                    isFilterActive -> {
+                        NeoSearchEmptyState(
+                            title = stringResource(R.string.history_filter_empty_title),
+                            subtitle = stringResource(R.string.history_filter_empty_subtitle),
+                            icon = Icons.Rounded.FilterAltOff,
+                            actionLabel = stringResource(R.string.history_reset_filters),
+                            onAction = onResetFilters,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp)
+                        )
+                    }
+                    else -> {
+                        NeoSearchEmptyState(
+                            title = stringResource(R.string.history_empty_title),
+                            subtitle = stringResource(R.string.history_empty_message),
+                            icon = Icons.Rounded.History,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // SECTION 1: Recent Activity (or Unified Timeline)
+        if (viewMode == HistoryViewMode.SEPARATED && groupedItems.isNotEmpty()) {
+            item(key = "recent_activity_header") {
+                HistorySourceSectionHeader(
+                    title = stringResource(R.string.history_recent_activity),
+                    subtitle = stringResource(R.string.history_recent_activity_subtitle),
+                    accentColor = TempoPrimary
+                )
+            }
+        }
+
+        groupedItems.entries.forEachIndexed { groupIndex, (header, itemsList) ->
+            stickyHeader(key = "header_$header") {
+                HistoryDayHeader(
+                    title = header,
+                    playCount = itemsList.size,
+                    isLastFmSection = false
+                )
+            }
+
+            itemsIndexed(
+                items = itemsList,
+                key = { _, item -> item.id },
+                contentType = { _, _ -> "history_item" }
+            ) { index, item ->
+                val position = groupRowPosition(index, itemsList.size)
+                val isFirstItem = groupIndex == 0 && index == 0
+                val walkthroughController = LocalWalkthroughController.current
+
+                if (isFirstItem) {
+                    LaunchedEffect(Unit) {
+                        walkthroughController.checkAndTrigger(WalkthroughStep.HISTORY_FILTER)
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (isFirstItem) {
+                                Modifier.onGloballyPositioned { coordinates ->
+                                    walkthroughController.registerTarget(
+                                        WalkthroughStep.HISTORY_FILTER,
+                                        coordinates
+                                    )
+                                }
+                            } else Modifier
+                        )
+                ) {
+                    SwipeToDeleteHistoryItem(
+                        item = item,
+                        groupHeader = header,
+                        position = position,
+                        onDelete = { viewModel.deleteListeningEvent(item.id) },
+                        onClick = { onNavigateToTrack(item.track_id) },
+                        onMarkContent = viewModel::markContent,
+                        onMarkArtist = viewModel::markArtistContent
+                    )
+                }
+            }
+        }
+
+        if (isLoadingMore) {
+            item(key = "loading_more_recent") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        color = TempoPrimary,
+                        modifier = Modifier.size(24.dp),
+                        strokeWidth = 2.5.dp
+                    )
+                }
+            }
+        }
+
+        // SECTION 2: Last.fm History (in SEPARATED mode)
+        if (viewMode == HistoryViewMode.SEPARATED && (lastFmGroupedItems.isNotEmpty() || archiveItems.isNotEmpty())) {
+            item(key = "lastfm_history_header") {
+                val subtitle = if (hasArchiveData) {
+                    stringResource(
+                        R.string.history_archive_summary,
+                        archiveTotalPlays.formatNumber(),
+                        archiveTrackCount
+                    )
+                } else {
+                    stringResource(R.string.history_lastfm_subtitle)
+                }
+                HistorySourceSectionHeader(
+                    title = stringResource(R.string.history_lastfm_history),
+                    subtitle = subtitle,
+                    accentColor = GoldLight,
+                    modifier = Modifier.padding(top = if (groupedItems.isNotEmpty()) 12.dp else 0.dp)
+                )
+            }
+
+            lastFmGroupedItems.entries.forEach { (header, itemsList) ->
+                stickyHeader(key = "lastfm_header_$header") {
+                    HistoryDayHeader(
+                        title = header,
+                        playCount = itemsList.size,
+                        isLastFmSection = true
+                    )
+                }
+
+                itemsIndexed(
+                    items = itemsList,
+                    key = { _, item -> "lastfm_${item.id}" },
+                    contentType = { _, _ -> "history_item" }
+                ) { index, item ->
+                    val position = groupRowPosition(index, itemsList.size)
+                    SwipeToDeleteHistoryItem(
+                        item = item,
+                        groupHeader = header,
+                        position = position,
+                        onDelete = { viewModel.deleteListeningEvent(item.id) },
+                        onClick = { onNavigateToTrack(item.track_id) },
+                        onMarkContent = viewModel::markContent,
+                        onMarkArtist = viewModel::markArtistContent
+                    )
+                }
+            }
+
+            if (isLoadingMoreLastFm) {
+                item(key = "loading_more_lastfm") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            color = GoldDark,
+                            modifier = Modifier.size(24.dp),
+                            strokeWidth = 2.5.dp
+                        )
+                    }
+                }
+            } else if (hasMoreLastFm && lastFmGroupedItems.isNotEmpty()) {
+                item(key = "load_more_lastfm_action") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        TactileActionButton(
+                            text = stringResource(R.string.history_load_more_lastfm),
+                            onClick = onLoadMoreLastFm
+                        )
+                    }
+                }
+            }
+
+            if (archiveItems.isNotEmpty()) {
+                stickyHeader(key = "archive_sub_header") {
+                    ArchiveDayHeader(
+                        itemCount = archiveItems.size,
+                        totalTracks = archiveTrackCount
+                    )
+                }
+
+                itemsIndexed(
+                    items = archiveItems,
+                    key = { _, item -> "archive_sep_${item.archiveId}" },
+                    contentType = { _, _ -> "archive_item" }
+                ) { index, archiveItem ->
+                    ArchiveHistoryListItem(
+                        item = archiveItem,
+                        position = groupRowPosition(index, archiveItems.size)
+                    )
+                }
+            }
+        }
+
+        // UNIFIED MODE: Archive section at bottom
+        if (viewMode == HistoryViewMode.UNIFIED && archiveItems.isNotEmpty()) {
+            stickyHeader(key = "archive_header") {
+                ArchiveDayHeader(
+                    itemCount = archiveItems.size,
+                    totalTracks = archiveTrackCount
+                )
+            }
+
+            itemsIndexed(
+                items = archiveItems,
+                key = { _, item -> "archive_uni_${item.archiveId}" },
+                contentType = { _, _ -> "archive_item" }
+            ) { index, archiveItem ->
+                ArchiveHistoryListItem(
+                    item = archiveItem,
+                    position = groupRowPosition(index, archiveItems.size)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistorySourceSectionHeader(
+    title: String,
+    subtitle: String,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 10.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(accentColor)
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary
+            )
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary,
+            modifier = Modifier.padding(start = 15.dp)
+        )
+    }
+}
+
+@Composable
+private fun HistoryDayHeader(
+    title: String,
+    playCount: Int,
+    isLastFmSection: Boolean = false
+) {
+    val accentColor = if (isLastFmSection) GoldLight else TempoPrimary
+    val isToday = title == "Today"
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF0C1010))
+            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            if (isToday || isLastFmSection) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(accentColor)
+                )
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = if (isLastFmSection) GoldLight else TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Text(
+            text = pluralStringResource(R.plurals.history_day_plays, playCount, playCount),
+            style = MaterialTheme.typography.labelSmall,
+            color = TextTertiary,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+private fun ArchiveDayHeader(
+    itemCount: Int,
+    totalTracks: Int
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF0C1010))
+            .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(GoldLight)
+            )
+            Text(
+                text = stringResource(R.string.history_from_archive),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = GoldLight
+            )
+        }
+
+        Text(
+            text = stringResource(R.string.history_archive_showing_count, itemCount, totalTracks),
+            style = MaterialTheme.typography.labelSmall,
+            color = TextTertiary,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+private fun HistoryGroupRowContainer(
+    position: GroupRowPosition,
+    fillBrush: Brush = GroupCardFillBrush,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val shape = remember(position) { groupRowShape(position) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(fillBrush, shape)
+            .drawBehind {
+                val strokeWidth = 0.8.dp.toPx()
+                val half = strokeWidth / 2f
+                val r = GroupCornerRadius.toPx()
+                val w = size.width
+                val h = size.height
+                val borderColor = GlassBorderSoft
+
+                when (position) {
+                    GroupRowPosition.SINGLE -> {
+                        drawRoundRect(
+                            color = borderColor,
+                            topLeft = androidx.compose.ui.geometry.Offset(half, half),
+                            size = androidx.compose.ui.geometry.Size(w - strokeWidth, h - strokeWidth),
+                            cornerRadius = CornerRadius(r, r),
+                            style = Stroke(width = strokeWidth)
+                        )
+                    }
+                    GroupRowPosition.FIRST -> {
+                        val path = Path().apply {
+                            moveTo(half, h)
+                            lineTo(half, r)
+                            arcTo(Rect(half, half, 2 * r - half, 2 * r - half), 180f, 90f, false)
+                            lineTo(w - r, half)
+                            arcTo(Rect(w - 2 * r + half, half, w - half, 2 * r - half), 270f, 90f, false)
+                            lineTo(w - half, h)
+                        }
+                        drawPath(path, color = borderColor, style = Stroke(width = strokeWidth))
+                    }
+                    GroupRowPosition.MIDDLE -> {
+                        drawLine(
+                            color = borderColor,
+                            start = androidx.compose.ui.geometry.Offset(half, 0f),
+                            end = androidx.compose.ui.geometry.Offset(half, h),
+                            strokeWidth = strokeWidth
+                        )
+                        drawLine(
+                            color = borderColor,
+                            start = androidx.compose.ui.geometry.Offset(w - half, 0f),
+                            end = androidx.compose.ui.geometry.Offset(w - half, h),
+                            strokeWidth = strokeWidth
+                        )
+                    }
+                    GroupRowPosition.LAST -> {
+                        val path = Path().apply {
+                            moveTo(half, 0f)
+                            lineTo(half, h - r)
+                            arcTo(Rect(half, h - 2 * r + half, 2 * r - half, h - half), 180f, -90f, false)
+                            lineTo(w - r, h - half)
+                            arcTo(Rect(w - 2 * r + half, h - 2 * r + half, w - half, h - half), 90f, -90f, false)
+                            lineTo(w - half, 0f)
+                        }
+                        drawPath(path, color = borderColor, style = Stroke(width = strokeWidth))
+                    }
+                }
+            }
+    ) {
+        content()
+        if (!position.isLast) {
+            HorizontalDivider(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 76.dp, end = 16.dp),
+                thickness = 0.6.dp,
+                color = GlassBorderSoft
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SwipeToDeleteHistoryItem(
+private fun SwipeToDeleteHistoryItem(
     item: HistoryItem,
-    index: Int,
+    groupHeader: String,
+    position: GroupRowPosition,
     onDelete: () -> Unit,
     onClick: () -> Unit,
     onMarkContent: ((Long, String, Boolean) -> Unit)? = null,
     onMarkArtist: ((Long, String, Boolean) -> Unit)? = null
 ) {
-    // Use item.id as key for all state to prevent state reuse when items shift
     var showDeleteDialog by remember(item.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
-    
-    // Reset dismiss state when item.id changes (item was deleted and a new one appeared)
+    val shape = remember(position) { groupRowShape(position) }
+
     val dismissState = key(item.id) {
         rememberSwipeToDismissBoxState()
     }
-    
+
     LaunchedEffect(dismissState.currentValue) {
         if (dismissState.currentValue == SwipeToDismissBoxValue.EndToStart) {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -695,10 +1439,9 @@ fun SwipeToDeleteHistoryItem(
         }
     }
 
-    // Delete confirmation dialog
     if (showDeleteDialog) {
-        Dialog(onDismissRequest = { 
-            showDeleteDialog = false 
+        Dialog(onDismissRequest = {
+            showDeleteDialog = false
             scope.launch { dismissState.snapTo(SwipeToDismissBoxValue.Settled) }
         }) {
             TempoDialogSurface {
@@ -732,504 +1475,375 @@ fun SwipeToDeleteHistoryItem(
         }
     }
 
-    SwipeToDismissBox(
-        state = dismissState,
-        backgroundContent = {
-            val isDismissing = dismissState.targetValue == SwipeToDismissBoxValue.EndToStart ||
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = if (position.isLast) 10.dp else 0.dp)
+    ) {
+        SwipeToDismissBox(
+            state = dismissState,
+            modifier = Modifier.clip(shape),
+            backgroundContent = {
+                val isDismissing = dismissState.targetValue == SwipeToDismissBoxValue.EndToStart ||
                     dismissState.currentValue == SwipeToDismissBoxValue.EndToStart
 
-            if (isDismissing) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    Color.Transparent,
-                                    TempoErrorDeep.copy(alpha = 0.6f),
-                                    TempoError.copy(alpha = 0.95f)
-                                )
-                            )
-                        ),
-                    contentAlignment = Alignment.CenterEnd
-                ) {
-                    Icon(
-                        imageVector = TempoIcons.Trash,
-                        contentDescription = stringResource(R.string.history_delete_button),
-                        tint = Color.White,
+                if (isDismissing) {
+                    Box(
                         modifier = Modifier
-                            .padding(end = 24.dp)
-                            .size(22.dp)
-                    )
+                            .fillMaxSize()
+                            .clip(shape)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        Color.Transparent,
+                                        TempoErrorDeep.copy(alpha = 0.65f),
+                                        TempoError.copy(alpha = 0.95f)
+                                    )
+                                )
+                            ),
+                        contentAlignment = Alignment.CenterEnd
+                    ) {
+                        Icon(
+                            imageVector = TempoIcons.Trash,
+                            contentDescription = stringResource(R.string.history_delete_button),
+                            tint = Color.White,
+                            modifier = Modifier
+                                .padding(end = 22.dp)
+                                .size(20.dp)
+                        )
+                    }
                 }
+            },
+            enableDismissFromStartToEnd = false,
+            enableDismissFromEndToStart = true
+        ) {
+            HistoryGroupRowContainer(position = position) {
+                HistoryRowContent(
+                    item = item,
+                    groupHeader = groupHeader,
+                    onClick = onClick,
+                    onDeleteClick = { showDeleteDialog = true },
+                    onMarkContent = { type, delete -> onMarkContent?.invoke(item.track_id, type, delete) },
+                    onMarkArtist = { type, delete -> onMarkArtist?.invoke(item.track_id, type, delete) }
+                )
             }
-        },
-        enableDismissFromStartToEnd = false,
-        enableDismissFromEndToStart = true
-    ) {
-        HistoryListItem(
-            item = item, 
-            index = index, 
-            onClick = onClick,
-            onDeleteClick = { showDeleteDialog = true },
-            onMarkContent = { type, delete -> onMarkContent?.invoke(item.track_id, type, delete) },
-            onMarkArtist = { type, delete -> onMarkArtist?.invoke(item.track_id, type, delete) }
-        )
+        }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun HistoryListContent(
-    // Recent Activity section (live tracking, source != fm.last.import)
-    groupedItems: Map<String, List<HistoryItem>>,
-    isLoading: Boolean,
-    isLoadingMore: Boolean,
-    showCoachMark: Boolean,
-    listState: LazyListState,
-    onLoadMore: () -> Unit,
-    viewModel: HistoryViewModel,
-    onNavigateToTrack: (Long) -> Unit,
-    onDismissCoachMark: () -> Unit,
-    // View mode and archive data
-    viewMode: HistoryViewMode = HistoryViewMode.UNIFIED,
-    hasArchiveData: Boolean = false,
-    archiveItems: List<ArchiveHistoryItem> = emptyList(),
-    archiveTrackCount: Int = 0,
-    archiveTotalPlays: Long = 0,
-    // Last.fm History section (source == fm.last.import)
-    lastFmGroupedItems: Map<String, List<HistoryItem>> = emptyMap(),
-    isLoadingMoreLastFm: Boolean = false,
-    hasMoreLastFm: Boolean = false,
-    onLoadMoreLastFm: () -> Unit = {},
-    onViewModeChange: (HistoryViewMode) -> Unit = {},
-    searchQuery: String = "",
-    onClearSearch: () -> Unit = {}
+private fun HistoryRowContent(
+    item: HistoryItem,
+    groupHeader: String,
+    onClick: () -> Unit,
+    onDeleteClick: () -> Unit,
+    onMarkContent: ((String, Boolean) -> Unit)? = null,
+    onMarkArtist: ((String, Boolean) -> Unit)? = null
 ) {
-    // NOTE: no manual scroll-to-item clamp here. The previous workaround
-    // computed its own item count and issued requestScrollToItem() mid-fling,
-    // fighting the fling's remeasure and triggering the subcompose
-    // IllegalArgumentException it was meant to prevent. With stable item keys
-    // Lazy clamps an out-of-range index internally; filter/search resets
-    // recreate listState (see HistoryScreen remember keys) so the index is 0.
+    var showMenu by remember { mutableStateOf(false) }
+    val walkthroughController = LocalWalkthroughController.current
+    val haptics = LocalHapticFeedback.current
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        LazyColumn(
-            state = listState,
-            // Top padding for persistent search bar (status bar + 48dp bar + paddings), bottom for bottom nav
-            contentPadding = PaddingValues(top = 96.dp, bottom = 120.dp),
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            // View Mode Toggle Banner (only show if user has archive data in SEPARATED mode)
-            if (hasArchiveData && viewMode == HistoryViewMode.SEPARATED) {
-                item(key = "view_mode_banner") {
-                    SeparatedModeInfoBanner(
-                        archiveTrackCount = archiveTrackCount,
-                        archiveTotalPlays = archiveTotalPlays
-                    )
-                }
-            }
-            
-            // Empty State
-            val allEmpty = groupedItems.isEmpty() && lastFmGroupedItems.isEmpty() && archiveItems.isEmpty()
-            if (!isLoading && allEmpty) {
-                item(key = "empty_state") {
-                    if (searchQuery.isNotBlank()) {
-                        SearchEmptyState(
-                            query = searchQuery,
-                            onClear = onClearSearch
-                        )
-                    } else {
-                        HistoryEmptyState()
-                    }
-                }
-            }
-
-            // SECTION 1: Recent Activity (Live Tracking)
-            // In SEPARATED mode, show section header
-            if (viewMode == HistoryViewMode.SEPARATED && groupedItems.isNotEmpty()) {
-                item(key = "recent_activity_header") {
-                    SectionDividerHeader(
-                        title = stringResource(R.string.history_recent_activity),
-                        subtitle = stringResource(R.string.history_recent_activity_subtitle),
-                        icon = Icons.Default.PlayCircle,
-                        iconTint = TempoPrimary
-                    )
-                }
-            }
-            
-            groupedItems.entries.forEachIndexed { groupIndex, (header, itemsList) ->
-                stickyHeader(key = "header_$header") {
-                    HistorySectionHeader(header)
-                }
-
-                // itemsIndexed with an item-derived key (never items(count) with
-                // itemsList[index] lookup): index-lookup keys resolve to a
-                // different id when pagination/live inserts swap the list
-                // mid-fling, reusing a slot twice -> subcompose
-                // IllegalArgumentException (play-store crash).
-                itemsIndexed(
-                    items = itemsList,
-                    key = { _, item -> item.id },
-                    contentType = { _, _ -> "history_item" }
-                ) { index, item ->
-                    val isFirstItem = groupIndex == 0 && index == 0
-                    
-                    // Walkthrough Integration
-                    val walkthroughController = me.avinas.tempo.ui.components.LocalWalkthroughController.current
-                    
-                    if (isFirstItem) {
-                        LaunchedEffect(Unit) {
-                            walkthroughController.checkAndTrigger(me.avinas.tempo.ui.components.WalkthroughStep.HISTORY_FILTER)
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(
-                                if (isFirstItem) {
-                                    Modifier.onGloballyPositioned { coordinates ->
-                                        walkthroughController.registerTarget(
-                                            me.avinas.tempo.ui.components.WalkthroughStep.HISTORY_FILTER, 
-                                            coordinates
-                                        )
-                                    }
-                                } else Modifier
-                            )
-                    ) {
-                        SwipeToDeleteHistoryItem(
-                            item = item,
-                            index = index,
-                            onDelete = { viewModel.deleteListeningEvent(item.id) },
-                            onClick = { onNavigateToTrack(item.track_id) },
-                            onMarkContent = viewModel::markContent,
-                            onMarkArtist = viewModel::markArtistContent
-                        )
-                    }
-                }
-            }
-
-            // Loading more indicator for Recent Activity
-            if (isLoadingMore) {
-                item(key = "loading_more_recent") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(
-                            color = TempoPrimary,
-                            modifier = Modifier.size(24.dp),
-                            strokeWidth = 2.5.dp
-                        )
-                    }
-                }
-            }
-            
-            // SECTION 2: Last.fm History (only in SEPARATED mode)
-            if (viewMode == HistoryViewMode.SEPARATED && (lastFmGroupedItems.isNotEmpty() || archiveItems.isNotEmpty())) {
-                // Section header for Last.fm History
-                item(key = "lastfm_history_header") {
-                    SectionDividerHeader(
-                        title = stringResource(R.string.history_lastfm_history),
-                        subtitle = stringResource(R.string.history_lastfm_subtitle),
-                        icon = Icons.Default.History,
-                        iconTint = GoldDark
-                    )
-                }
-                
-                // Last.fm imported events from listening_events table
-                lastFmGroupedItems.entries.forEachIndexed { groupIndex, (header, itemsList) ->
-                    stickyHeader(key = "lastfm_header_$header") {
-                        HistorySectionHeader(header, isLastFmSection = true)
-                    }
-
-                    itemsIndexed(
-                        items = itemsList,
-                        key = { _, item -> "lastfm_${item.id}" },
-                        contentType = { _, _ -> "history_item" }
-                    ) { index, item ->
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            SwipeToDeleteHistoryItem(
-                                item = item,
-                                index = index,
-                                onDelete = { viewModel.deleteListeningEvent(item.id) },
-                                onClick = { onNavigateToTrack(item.track_id) },
-                                onMarkContent = viewModel::markContent,
-                                onMarkArtist = viewModel::markArtistContent
-                            )
-                        }
-                    }
-                }
-                
-                // Loading more indicator for Last.fm section
-                if (isLoadingMoreLastFm) {
-                    item(key = "loading_more_lastfm") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(
-                                color = GoldDark,
-                                modifier = Modifier.size(24.dp),
-                                strokeWidth = 2.5.dp
-                            )
-                        }
-                    }
-                }
-                
-                // Archive items (long-tail tracks)
-                if (archiveItems.isNotEmpty()) {
-                    item(key = "archive_sub_header") {
-                        ArchiveSectionHeader(
-                            itemCount = archiveItems.size,
-                            totalTracks = archiveTrackCount
-                        )
-                    }
-                    
-                    itemsIndexed(
-                        items = archiveItems,
-                        key = { _, item -> "archive_sep_${item.archiveId}" },
-                        contentType = { _, _ -> "archive_item" }
-                    ) { _, archiveItem ->
-                        ArchiveHistoryListItem(item = archiveItem)
-                    }
-                }
-            }
-            
-            // UNIFIED MODE: Archive section at bottom
-            if (viewMode == HistoryViewMode.UNIFIED && archiveItems.isNotEmpty()) {
-                item(key = "archive_header") {
-                    ArchiveSectionHeader(
-                        itemCount = archiveItems.size,
-                        totalTracks = archiveTrackCount
-                    )
-                }
-                
-                itemsIndexed(
-                    items = archiveItems,
-                    key = { _, item -> "archive_uni_${item.archiveId}" },
-                    contentType = { _, _ -> "archive_item" }
-                ) { _, archiveItem ->
-                    ArchiveHistoryListItem(item = archiveItem)
-                }
-            }
-        }
+    val badgeSpec: Pair<String, Color>? = when {
+        item.content_type == "PODCAST" -> stringResource(R.string.history_tag_podcast) to TempoCyan
+        item.content_type == "AUDIOBOOK" -> stringResource(R.string.history_tag_audiobook) to GoldenAmber
+        item.source.startsWith("desktop:") -> stringResource(R.string.history_tag_desktop) to InsightMood
+        item.completionPercentage < 30 && item.source != "fm.last.import" ->
+            stringResource(R.string.history_tag_skipped) to TextSecondary
+        else -> null
     }
-}
 
-/**
- * Info banner shown in SEPARATED mode to explain the two-section layout.
- */
-@Composable
-fun SeparatedModeInfoBanner(
-    archiveTrackCount: Int,
-    archiveTotalPlays: Long
-) {
-    GlassCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        backgroundColor = TempoDarkSurfaceElevated.copy(alpha = 0.75f),
-        accentColor = GoldDark,
-        shape = RoundedCornerShape(16.dp),
-        contentPadding = PaddingValues(14.dp),
-        variant = GlassCardVariant.QuietGlass
-    ) {
+    Box(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(GoldDark.copy(alpha = 0.15f))
-                    .border(0.8.dp, GoldDark.copy(alpha = 0.3f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Info,
-                    contentDescription = null,
-                    tint = GoldLight,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.history_lastfm_imported),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TextPrimary
-                )
-                Text(
-                    text = "${archiveTotalPlays.formatNumber()} plays • $archiveTrackCount tracks archived",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
-                )
-            }
-        }
-    }
-}
-
-/**
- * Section divider header for Recent Activity / Last.fm History sections.
- */
-@Composable
-fun SectionDividerHeader(
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    iconTint: Color
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(iconTint.copy(alpha = 0.14f))
-                    .border(0.8.dp, iconTint.copy(alpha = 0.3f), RoundedCornerShape(10.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(10.dp))
-        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(0.8.dp)
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            iconTint.copy(alpha = 0.4f),
-                            iconTint.copy(alpha = 0.1f),
-                            Color.Transparent
-                        )
-                    )
+                .combinedClickable(
+                    onClick = {
+                        walkthroughController.dismiss()
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onClick()
+                    },
+                    onLongClick = {
+                        walkthroughController.dismiss()
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        showMenu = true
+                    }
                 )
-        )
-    }
-}
-
-/**
- * Header for the archive section in history.
- */
-@Composable
-fun ArchiveSectionHeader(
-    itemCount: Int,
-    totalTracks: Int
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(start = 14.dp, end = 4.dp, top = 11.dp, bottom = 11.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(GoldDark.copy(alpha = 0.15f)),
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(0.5.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Default.History,
-                    contentDescription = null,
-                    tint = GoldLight,
-                    modifier = Modifier.size(16.dp)
+                val artFallback: @Composable () -> Unit = {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(TempoDarkSurfaceSunken),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = when (item.content_type) {
+                                "PODCAST" -> TempoIcons.Podcast
+                                "AUDIOBOOK" -> TempoIcons.Audiobook
+                                else -> Icons.Rounded.MusicNote
+                            },
+                            contentDescription = null,
+                            tint = TextTertiary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+
+                if (item.album_art_url.isNullOrBlank()) {
+                    artFallback()
+                } else {
+                    artFallback()
+                    CachedAsyncImage(
+                        imageUrl = item.album_art_url,
+                        contentDescription = "Album art for ${item.title}",
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                        targetSizeDp = 48,
+                        placeholder = artFallback,
+                        error = artFallback
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(14.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(modifier = Modifier.height(2.dp))
+
+                Text(
+                    text = item.artist,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Text(
-                text = stringResource(R.string.history_from_archive).uppercase(Locale.getDefault()),
-                style = KickerSmall,
-                fontWeight = FontWeight.Bold,
-                color = GoldLight,
-                letterSpacing = 1.sp
-            )
+
+            Spacer(modifier = Modifier.width(10.dp))
+
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = formatHistoryTimestamp(item.timestamp, groupHeader),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextTertiary,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1
+                )
+
+                if (badgeSpec != null) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    val (label, color) = badgeSpec
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(color.copy(alpha = 0.12f))
+                            .border(0.6.dp, color.copy(alpha = 0.28f), RoundedCornerShape(5.dp))
+                            .padding(horizontal = 6.dp, vertical = 1.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = color,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            Box {
+                IconButton(
+                    onClick = {
+                        walkthroughController.dismiss()
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        showMenu = true
+                    },
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = stringResource(R.string.history_more_options),
+                        tint = TextTertiary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                TempoDropdownMenu(
+                    expanded = showMenu,
+                    onDismissRequest = { showMenu = false }
+                ) {
+                    TempoMenuKicker(text = stringResource(R.string.tracking_always_music))
+                    TempoDropdownMenuItem(
+                        title = stringResource(R.string.history_always_music_track),
+                        leadingIcon = Icons.Rounded.MusicNote,
+                        leadingIconTint = TempoPrimary,
+                        onClick = {
+                            onMarkContent?.invoke("ALWAYS_MUSIC", false)
+                            showMenu = false
+                        }
+                    )
+                    TempoDropdownMenuItem(
+                        title = stringResource(R.string.history_always_music_artist, item.artist),
+                        leadingIcon = Icons.Rounded.MusicNote,
+                        leadingIconTint = TempoPrimary,
+                        enabled = !ArtistParser.isUnknownArtist(item.artist),
+                        onClick = {
+                            onMarkArtist?.invoke("ALWAYS_MUSIC", false)
+                            showMenu = false
+                        }
+                    )
+
+                    TempoMenuDivider()
+
+                    TempoMenuKicker(text = stringResource(R.string.history_block_track))
+                    TempoDropdownMenuItem(
+                        title = stringResource(R.string.history_its_a_podcast),
+                        subtitle = stringResource(R.string.history_remove_and_block),
+                        leadingIcon = TempoIcons.Podcast,
+                        leadingIconTint = TempoCyan,
+                        onClick = {
+                            onMarkContent?.invoke("PODCAST", true)
+                            showMenu = false
+                        }
+                    )
+                    TempoDropdownMenuItem(
+                        title = stringResource(R.string.history_its_an_audiobook),
+                        subtitle = stringResource(R.string.history_remove_and_block),
+                        leadingIcon = TempoIcons.Audiobook,
+                        leadingIconTint = GoldenAmber,
+                        onClick = {
+                            onMarkContent?.invoke("AUDIOBOOK", true)
+                            showMenu = false
+                        }
+                    )
+                    TempoDropdownMenuItem(
+                        title = stringResource(R.string.history_video_non_music_track),
+                        subtitle = stringResource(R.string.history_video_non_music_track_description),
+                        leadingIcon = Icons.Default.PlayCircle,
+                        leadingIconTint = TempoError,
+                        isDestructive = true,
+                        onClick = {
+                            onMarkContent?.invoke("NON_MUSIC", true)
+                            showMenu = false
+                        }
+                    )
+
+                    TempoMenuDivider()
+
+                    TempoMenuKicker(
+                        text = stringResource(R.string.history_block_entire_artist),
+                        color = TempoError.copy(alpha = 0.8f)
+                    )
+                    TempoDropdownMenuItem(
+                        title = stringResource(R.string.history_artist_is_podcast, item.artist),
+                        subtitle = stringResource(R.string.history_remove_all_from_source),
+                        leadingIcon = TempoIcons.Podcast,
+                        leadingIconTint = TempoError,
+                        isDestructive = true,
+                        onClick = {
+                            onMarkArtist?.invoke("PODCAST", true)
+                            showMenu = false
+                        }
+                    )
+                    TempoDropdownMenuItem(
+                        title = stringResource(R.string.history_artist_is_audiobook, item.artist),
+                        subtitle = stringResource(R.string.history_remove_all_from_source),
+                        leadingIcon = TempoIcons.Audiobook,
+                        leadingIconTint = TempoError,
+                        isDestructive = true,
+                        onClick = {
+                            onMarkArtist?.invoke("AUDIOBOOK", true)
+                            showMenu = false
+                        }
+                    )
+                    TempoDropdownMenuItem(
+                        title = stringResource(R.string.history_video_non_music_artist, item.artist),
+                        subtitle = stringResource(R.string.history_video_non_music_artist_description),
+                        leadingIcon = Icons.Default.Close,
+                        leadingIconTint = TempoError,
+                        isDestructive = true,
+                        onClick = {
+                            onMarkArtist?.invoke("NON_MUSIC", true)
+                            showMenu = false
+                        }
+                    )
+
+                    TempoMenuDivider()
+
+                    TempoDropdownMenuItem(
+                        title = stringResource(R.string.history_delete_button),
+                        leadingIcon = TempoIcons.Trash,
+                        leadingIconTint = TempoError,
+                        isDestructive = true,
+                        onClick = {
+                            showMenu = false
+                            onDeleteClick()
+                        }
+                    )
+                }
+            }
         }
-        Text(
-            text = "Showing $itemCount of $totalTracks archived tracks",
-            style = MaterialTheme.typography.bodySmall,
-            color = TextTertiary,
-            modifier = Modifier.padding(start = 36.dp, top = 2.dp)
-        )
     }
 }
 
-/**
- * Display item for archived scrobbles.
- * Visually distinct with gold telemetry accents.
- */
 @Composable
-fun ArchiveHistoryListItem(item: ArchiveHistoryItem) {
-    GlassCard(
+private fun ArchiveHistoryListItem(
+    item: ArchiveHistoryItem,
+    position: GroupRowPosition
+) {
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        backgroundColor = TempoDarkSurfaceElevated.copy(alpha = 0.5f),
-        accentColor = GoldDark,
-        shape = RoundedCornerShape(16.dp),
-        contentPadding = PaddingValues(12.dp),
-        variant = GlassCardVariant.LowProminence,
-        borderColor = GlassBorderSoft,
-        borderWidth = 0.8.dp
+            .padding(horizontal = 16.dp)
+            .padding(bottom = if (position.isLast) 10.dp else 0.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
+        HistoryGroupRowContainer(
+            position = position,
+            fillBrush = ArchiveCardFillBrush
         ) {
-            Box {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 11.dp)
+            ) {
                 CachedAsyncImage(
                     imageUrl = item.albumArtUrl,
                     contentDescription = "Album art for ${item.trackTitle}",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(52.dp)
+                        .size(48.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .border(0.5.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp)),
-                    targetSizeDp = 52,
+                    targetSizeDp = 48,
                     placeholder = {
                         Box(
                             modifier = Modifier
-                                .size(52.dp)
+                                .size(48.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(TempoDarkSurfaceSunken),
                             contentAlignment = Alignment.Center
@@ -1243,70 +1857,126 @@ fun ArchiveHistoryListItem(item: ArchiveHistoryItem) {
                         }
                     }
                 )
-                // Archive play count badge
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .offset(x = 4.dp, y = 4.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(GoldDark)
-                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                    contentAlignment = Alignment.Center
-                ) {
+
+                Spacer(modifier = Modifier.width(14.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${item.playCount}x",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextOnAccent
+                        text = item.trackTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = item.artistName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-            }
 
-            Spacer(modifier = Modifier.width(14.dp))
+                Spacer(modifier = Modifier.width(10.dp))
 
-            // Track Info
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = item.trackTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = item.artistName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            // Play count pill
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(GoldDark.copy(alpha = 0.12f))
-                    .border(0.8.dp, GoldDark.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = "${item.playCount} plays",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = GoldLight,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(GoldDark.copy(alpha = 0.12f))
+                        .border(0.8.dp, GoldDark.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = pluralStringResource(R.plurals.history_archive_track_plays, item.playCount, item.playCount),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = GoldLight,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
     }
 }
 
-/**
- * Format large numbers with K/M suffixes.
- */
+@Composable
+private fun HistoryLoadingSkeleton() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+    ) {
+        repeat(2) { groupIndex ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                HistorySkeletonBlock(modifier = Modifier.size(width = 76.dp, height = 14.dp), cornerRadius = 6.dp)
+                HistorySkeletonBlock(modifier = Modifier.size(width = 48.dp, height = 12.dp), cornerRadius = 6.dp)
+            }
+
+            val rowCount = if (groupIndex == 0) 4 else 3
+            repeat(rowCount) { rowIndex ->
+                val position = groupRowPosition(rowIndex, rowCount)
+                HistoryGroupRowContainer(position = position) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        HistorySkeletonBlock(modifier = Modifier.size(48.dp), cornerRadius = 10.dp)
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            HistorySkeletonBlock(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.65f)
+                                    .height(14.dp),
+                                cornerRadius = 6.dp
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            HistorySkeletonBlock(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.40f)
+                                    .height(12.dp),
+                                cornerRadius = 5.dp
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        HistorySkeletonBlock(modifier = Modifier.size(width = 40.dp, height = 12.dp), cornerRadius = 5.dp)
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+    }
+}
+
+@Composable
+private fun HistorySkeletonBlock(modifier: Modifier, cornerRadius: Dp) {
+    val reducedMotion = rememberReducedMotion()
+    val pulse = rememberInfiniteTransition(label = "historySkeleton").animateFloat(
+        initialValue = 0.40f,
+        targetValue = 0.85f,
+        animationSpec = infiniteRepeatable(
+            tween(900, easing = FastOutSlowInEasing),
+            RepeatMode.Reverse,
+        ),
+        label = "historySkeletonAlpha",
+    )
+    Box(
+        modifier
+            .graphicsLayer { alpha = if (reducedMotion) 0.65f else pulse.value }
+            .clip(RoundedCornerShape(cornerRadius))
+            .background(GlassFrostMedium)
+            .border(0.8.dp, GlassBorderSoft, RoundedCornerShape(cornerRadius))
+    )
+}
+
 private fun Long.formatNumber(): String {
     return when {
         this >= 1_000_000 -> String.format(Locale.US, "%.1fM", this / 1_000_000.0)
@@ -1315,497 +1985,17 @@ private fun Long.formatNumber(): String {
     }
 }
 
-@Composable
-fun HistorySectionHeader(title: String, isLastFmSection: Boolean = false) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(TempoDarkBackground.copy(alpha = 0.95f))
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(
-                        if (isLastFmSection) GoldDark.copy(alpha = 0.14f)
-                        else TempoPrimary.copy(alpha = 0.12f)
-                    )
-                    .border(
-                        0.8.dp,
-                        if (isLastFmSection) GoldDark.copy(alpha = 0.35f)
-                        else TempoPrimary.copy(alpha = 0.3f),
-                        RoundedCornerShape(8.dp)
-                    )
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = title.uppercase(Locale.getDefault()),
-                    style = KickerSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = if (isLastFmSection) GoldLight else TempoAccentBright,
-                    letterSpacing = 1.2.sp
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(0.8.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                if (isLastFmSection) GoldDark.copy(alpha = 0.3f)
-                                else GlassBorderMedium,
-                                Color.Transparent
-                            )
-                        )
-                    )
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun HistoryListItem(
-    item: HistoryItem, 
-    index: Int, 
-    onClick: () -> Unit,
-    onDeleteClick: () -> Unit,
-    onMarkContent: ((String, Boolean) -> Unit)? = null, // type, deleteFromHistory
-    onMarkArtist: ((String, Boolean) -> Unit)? = null // type, deleteFromHistory - artist level
-) {
-    var showMenu by remember { mutableStateOf(false) }
-    val walkthroughController = me.avinas.tempo.ui.components.LocalWalkthroughController.current
-    val haptics = LocalHapticFeedback.current
-
-    Box {
-        GlassCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .combinedClickable(
-                    onClick = { 
-                        walkthroughController.dismiss()
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onClick() 
-                    },
-                    onLongClick = { 
-                        walkthroughController.dismiss()
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        showMenu = true 
-                    }
-                ),
-            shape = RoundedCornerShape(16.dp),
-            backgroundColor = TempoDarkSurfaceElevated.copy(alpha = 0.6f),
-            contentPadding = PaddingValues(12.dp),
-            variant = GlassCardVariant.LowProminence,
-            borderColor = GlassBorderSoft,
-            borderWidth = 0.8.dp
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .border(0.5.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (item.album_art_url.isNullOrBlank()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(TempoDarkSurfaceSunken),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.MusicNote,
-                                contentDescription = null,
-                                tint = TextTertiary,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    } else {
-                        CachedAsyncImage(
-                            imageUrl = item.album_art_url,
-                            contentDescription = "Album art for ${item.title}",
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop,
-                            targetSizeDp = 52
-                        )
-                    }
-                    
-                    // Visual Badge for Non-Music Content on Art
-                    if (item.content_type != "MUSIC") {
-                        val badgeColor = when(item.content_type) {
-                            "PODCAST" -> TempoCyan
-                            "AUDIOBOOK" -> GoldenAmber
-                            else -> TextTertiary
-                        }
-                        
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(2.dp)
-                                .clip(CircleShape)
-                                .background(badgeColor)
-                                .size(16.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (item.content_type == "PODCAST") 
-                                    TempoIcons.Podcast 
-                                else 
-                                    TempoIcons.Audiobook,
-                                contentDescription = item.content_type,
-                                tint = TextOnAccent,
-                                modifier = Modifier.size(10.dp)
-                            )
-                        }
-                    }
-                }
-                
-                Spacer(modifier = Modifier.width(14.dp))
-                
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = item.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        
-                        // Inline Badge Text
-                        if (item.content_type != "MUSIC") {
-                            val badgeColor = when(item.content_type) {
-                                "PODCAST" -> TempoCyan
-                                "AUDIOBOOK" -> GoldenAmber
-                                else -> TextTertiary
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(badgeColor.copy(alpha = 0.14f))
-                                    .border(0.8.dp, badgeColor.copy(alpha = 0.35f), RoundedCornerShape(4.dp))
-                                    .padding(horizontal = 5.dp, vertical = 1.dp)
-                            ) {
-                                Text(
-                                    text = item.content_type.take(1),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontSize = 9.sp,
-                                    color = badgeColor,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                        
-                        // Desktop source tag
-                        if (item.source.startsWith("desktop:")) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(Color(0xFF8B5CF6).copy(alpha = 0.14f))
-                                    .border(0.8.dp, Color(0xFF8B5CF6).copy(alpha = 0.35f), RoundedCornerShape(4.dp))
-                                    .padding(horizontal = 5.dp, vertical = 1.dp)
-                            ) {
-                                Text(
-                                    text = "DESK",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontSize = 9.sp,
-                                    color = Color(0xFFA78BFA),
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = item.artist,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                
-                Spacer(modifier = Modifier.width(10.dp))
-    
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.height(52.dp)
-                ) {
-                    Text(
-                        text = formatRelativeTime(item.timestamp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextTertiary,
-                        fontWeight = FontWeight.Medium
-                    )
-                    
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .premiumClickable(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onDeleteClick()
-                                },
-                                pressedScale = 0.88f
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = TempoIcons.Trash,
-                            contentDescription = stringResource(R.string.history_delete_button),
-                            tint = TextTertiary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-            }
-        }
-        
-        // Context Menu for Blocking Content
-        TempoDropdownMenu(
-            expanded = showMenu,
-            onDismissRequest = { showMenu = false }
-        ) {
-            TempoMenuKicker(text = stringResource(R.string.tracking_always_music))
-            TempoDropdownMenuItem(
-                title = stringResource(R.string.history_always_music_track),
-                leadingIcon = Icons.Rounded.MusicNote,
-                leadingIconTint = TempoPrimary,
-                onClick = {
-                    onMarkContent?.invoke("ALWAYS_MUSIC", false)
-                    showMenu = false
-                }
-            )
-            TempoDropdownMenuItem(
-                title = stringResource(R.string.history_always_music_artist, item.artist),
-                leadingIcon = Icons.Rounded.MusicNote,
-                leadingIconTint = TempoPrimary,
-                enabled = !me.avinas.tempo.utils.ArtistParser.isUnknownArtist(item.artist),
-                onClick = {
-                    onMarkArtist?.invoke("ALWAYS_MUSIC", false)
-                    showMenu = false
-                }
-            )
-
-            TempoMenuDivider()
-
-            TempoMenuKicker(text = stringResource(R.string.history_block_track))
-            TempoDropdownMenuItem(
-                title = stringResource(R.string.history_its_a_podcast),
-                subtitle = stringResource(R.string.history_remove_and_block),
-                leadingIcon = TempoIcons.Podcast,
-                leadingIconTint = TempoCyan,
-                onClick = {
-                    onMarkContent?.invoke("PODCAST", true)
-                    showMenu = false
-                }
-            )
-            TempoDropdownMenuItem(
-                title = stringResource(R.string.history_its_an_audiobook),
-                subtitle = stringResource(R.string.history_remove_and_block),
-                leadingIcon = TempoIcons.Audiobook,
-                leadingIconTint = GoldenAmber,
-                onClick = {
-                    onMarkContent?.invoke("AUDIOBOOK", true)
-                    showMenu = false
-                }
-            )
-            TempoDropdownMenuItem(
-                title = stringResource(R.string.history_video_non_music_track),
-                subtitle = stringResource(R.string.history_video_non_music_track_description),
-                leadingIcon = Icons.Default.PlayCircle,
-                leadingIconTint = TempoError,
-                isDestructive = true,
-                onClick = {
-                    onMarkContent?.invoke("NON_MUSIC", true)
-                    showMenu = false
-                }
-            )
-
-            TempoMenuDivider()
-
-            TempoMenuKicker(
-                text = stringResource(R.string.history_block_entire_artist),
-                color = TempoError.copy(alpha = 0.8f)
-            )
-            TempoDropdownMenuItem(
-                title = stringResource(R.string.history_artist_is_podcast, item.artist),
-                subtitle = stringResource(R.string.history_remove_all_from_source),
-                leadingIcon = TempoIcons.Podcast,
-                leadingIconTint = TempoError,
-                isDestructive = true,
-                onClick = {
-                    onMarkArtist?.invoke("PODCAST", true)
-                    showMenu = false
-                }
-            )
-            TempoDropdownMenuItem(
-                title = stringResource(R.string.history_artist_is_audiobook, item.artist),
-                subtitle = stringResource(R.string.history_remove_all_from_source),
-                leadingIcon = TempoIcons.Audiobook,
-                leadingIconTint = TempoError,
-                isDestructive = true,
-                onClick = {
-                    onMarkArtist?.invoke("AUDIOBOOK", true)
-                    showMenu = false
-                }
-            )
-            TempoDropdownMenuItem(
-                title = stringResource(R.string.history_video_non_music_artist, item.artist),
-                subtitle = stringResource(R.string.history_video_non_music_artist_description),
-                leadingIcon = Icons.Default.Close,
-                leadingIconTint = TempoError,
-                isDestructive = true,
-                onClick = {
-                    onMarkArtist?.invoke("NON_MUSIC", true)
-                    showMenu = false
-                }
-            )
-
-        }
-    }
-}
-
-fun formatRelativeTime(timestamp: Long): String {
-    val now = Instant.now()
+private fun formatHistoryTimestamp(timestamp: Long, groupHeader: String): String {
     val time = Instant.ofEpochMilli(timestamp)
-    val diff = ChronoUnit.MINUTES.between(time, now)
-
-    return when {
-        diff < 1 -> "Just now"
-        diff < 60 -> "${diff}m ago"
-        diff < 24 * 60 -> "${diff / 60}h ago"
-        else -> {
-            val date = time.atZone(ZoneId.systemDefault()).toLocalDate()
-            val today = now.atZone(ZoneId.systemDefault()).toLocalDate()
-            if (date.isEqual(today.minusDays(1))) "Yesterday"
-            else date.format(RelativeDateFormatter)
+    if (groupHeader == "Today") {
+        val now = Instant.now()
+        val diff = ChronoUnit.MINUTES.between(time, now)
+        return when {
+            diff < 1 -> "Just now"
+            diff < 60 -> "${diff}m ago"
+            diff < 24 * 60 -> "${diff / 60}h ago"
+            else -> time.atZone(ZoneId.systemDefault()).toLocalTime().format(ShortTimeFormatter)
         }
     }
-}
-
-@Composable
-fun HistoryEmptyState() {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 64.dp, horizontal = 32.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(80.dp)
-                    .clip(CircleShape)
-                    .background(TempoPrimary.copy(alpha = 0.08f))
-                    .border(1.dp, TempoPrimary.copy(alpha = 0.2f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.History,
-                    contentDescription = null,
-                    modifier = Modifier.size(36.dp),
-                    tint = TempoPrimary
-                )
-            }
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = stringResource(R.string.history_empty_title),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = stringResource(R.string.history_empty_message),
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary,
-                textAlign = TextAlign.Center
-            )
-        }
-    }
-}
-
-@Composable
-fun SearchEmptyState(query: String, onClear: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 64.dp, horizontal = 32.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(68.dp)
-                    .clip(CircleShape)
-                    .background(GlassFrostSoft)
-                    .border(1.dp, GlassBorderSoft, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Search,
-                    contentDescription = null,
-                    modifier = Modifier.size(30.dp),
-                    tint = TextTertiary
-                )
-            }
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = "No scrobbles found",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = TextPrimary
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "No matches for \"$query\"",
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(TempoPrimary.copy(alpha = 0.12f))
-                    .border(1.dp, TempoPrimary.copy(alpha = 0.3f), RoundedCornerShape(20.dp))
-                    .premiumClickable(onClick = onClear)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = stringResource(R.string.stats_search_clear),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = TempoPrimary
-                )
-            }
-        }
-    }
+    return time.atZone(ZoneId.systemDefault()).toLocalTime().format(ShortTimeFormatter)
 }

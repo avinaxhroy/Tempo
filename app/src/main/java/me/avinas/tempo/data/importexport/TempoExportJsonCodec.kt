@@ -13,6 +13,7 @@ import me.avinas.tempo.data.local.entities.Badge
 import me.avinas.tempo.data.local.entities.DailyChallenge
 import me.avinas.tempo.data.local.entities.EnrichedMetadata
 import me.avinas.tempo.data.local.entities.LastFmImportMetadata
+import me.avinas.tempo.data.local.entities.ListenBrainzImportMetadata
 import me.avinas.tempo.data.local.entities.ListeningEvent
 import me.avinas.tempo.data.local.entities.ManualContentMark
 import me.avinas.tempo.data.local.entities.ScrobbleArchive
@@ -58,6 +59,8 @@ internal class TempoExportJsonCodec(private val moshi: Moshi) {
     private val scrobbleArchiveAdapter: JsonAdapter<ScrobbleArchive> = moshi.adapter(ScrobbleArchive::class.java)
     private val lastFmImportMetadataAdapter: JsonAdapter<LastFmImportMetadata> =
         moshi.adapter(LastFmImportMetadata::class.java)
+    private val listenBrainzImportMetadataAdapter: JsonAdapter<ListenBrainzImportMetadata> =
+        moshi.adapter(ListenBrainzImportMetadata::class.java)
     private val stringMapAdapter: JsonAdapter<Map<String, String>> = moshi.adapter(
         Types.newParameterizedType(Map::class.java, String::class.java, String::class.java)
     )
@@ -130,6 +133,7 @@ internal class TempoExportJsonCodec(private val moshi: Moshi) {
         writer.endArray()
 
         writeArray(writer, "lastFmImportMetadata", lastFmImportMetadataAdapter, shell.lastFmImportMetadata)
+        writeArray(writer, "listenBrainzImportMetadata", listenBrainzImportMetadataAdapter, shell.listenBrainzImportMetadata)
         writer.name("localImageManifest").also { _ -> stringMapAdapter.toJson(writer, shell.localImageManifest) }
         // Per-element String adapter — passing a List<String> adapter here would
         // double-wrap the array ([["url"]]), producing backups the app itself
@@ -168,6 +172,7 @@ internal class TempoExportJsonCodec(private val moshi: Moshi) {
         var manualContentMarks = emptyList<ManualContentMark>()
         var appPreferences = emptyList<AppPreference>()
         var lastFmImportMetadata = emptyList<LastFmImportMetadata>()
+        var listenBrainzImportMetadata = emptyList<ListenBrainzImportMetadata>()
         var localImageManifest = emptyMap<String, String>()
         var hotlinkedUrls = emptyList<String>()
         var imageManifest = emptyMap<String, String>()
@@ -206,6 +211,8 @@ internal class TempoExportJsonCodec(private val moshi: Moshi) {
                     else reader.skipValue()
                 }
                 "lastFmImportMetadata" -> lastFmImportMetadata = readArray(reader, lastFmImportMetadataAdapter)
+                "listenBrainzImportMetadata" ->
+                    listenBrainzImportMetadata = readArray(reader, listenBrainzImportMetadataAdapter)
                 "localImageManifest" -> localImageManifest = nextMapOrDefault(reader, localImageManifest)
                 "hotlinkedUrls" -> hotlinkedUrls = readHotlinkedUrls(reader)
                 "imageManifest" -> imageManifest = nextMapOrDefault(reader, imageManifest)
@@ -238,6 +245,7 @@ internal class TempoExportJsonCodec(private val moshi: Moshi) {
             appPreferences = appPreferences,
             scrobbleArchive = emptyList(),
             lastFmImportMetadata = lastFmImportMetadata,
+            listenBrainzImportMetadata = listenBrainzImportMetadata,
             localImageManifest = localImageManifest,
             hotlinkedUrls = hotlinkedUrls,
             imageManifest = imageManifest

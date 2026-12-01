@@ -24,55 +24,105 @@ import me.avinas.tempo.utils.BatteryUtils
  * [MusicTrackingService] right after registration) signals that the initial delivery has been
  * absorbed and later deliveries are genuine level changes.
  */
-class BatteryStateReceiver : BroadcastReceiver() {
+class BatteryStateReceiver(
+    private val onBatteryRecovered: (() -> Unit)? = null,
+    private val onBatteryCritical: (() -> Unit)? = null,
+) : BroadcastReceiver() {
 
     companion object {
         private const val TAG = "BatteryStateReceiver"
     }
 
-    /** True once the first sticky [Intent.ACTION_BATTERY_CHANGED] delivery has been absorbed. */
+    /**
+     * Tracks whether the last seen level was at or below [BatteryUtils.CRITICAL_BATTERY_LEVEL].
+     * Starts `null` so the initial sticky [Intent.ACTION_BATTERY_CHANGED] delivery on
+     * registration seeds the baseline without triggering a spurious recovery.
+     */
     @Volatile
-    private var isReady: Boolean = false
+    private var lastKnownCritical: Boolean? = null
 
+    @Deprecated("No-op: sticky baseline is absorbed automatically on first delivery.")
     fun markReady() {
-        isReady = true
-        Log.d(TAG, "BatteryStateReceiver is now armed for threshold-crossing detection")
+        // Retained only if external callers still invoke it; baseline is tracked via lastKnownCritical.
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             Intent.ACTION_BATTERY_OKAY -> {
-                // Not sticky, so no spurious-delivery guard is needed here.
                 Log.i(TAG, "ACTION_BATTERY_OKAY received — instructing service to resume tracking scan")
+                lastKnownCritical = false
                 BatteryUtils.invalidateCache()
-                notifyService(context, MusicTrackingService.ACTION_BATTERY_RECOVERED)
+                dispatchRecovery(context)
+            }
+            Intent.ACTION_POWER_CONNECTED -> {
+                Log.i(TAG, "ACTION_POWER_CONNECTED received — resuming tracking if paused")
+                val previous = lastKnownCritical
+                lastKnownCritical = false
+                BatteryUtils.invalidateCache()
+                if (previous != false) {
+                    dispatchRecovery(context)
+                }
+            }
+            Intent.ACTION_POWER_DISCONNECTED -> {
+                BatteryUtils.invalidateCache()
+                val isNowCritical = BatteryUtils.isCriticalUnplugged(context, forceRefresh = true)
+                val previous = lastKnownCritical
+                lastKnownCritical = isNowCritical
+                if (isNowCritical && previous != true) {
+                    Log.i(TAG, "Power disconnected at critical battery — pausing tracking")
+                    onBatteryCritical?.invoke()
+                } else if (!isNowCritical && previous == true) {
+                    dispatchRecovery(context)
+                }
+            }
+            Intent.ACTION_BATTERY_LOW -> {
+                BatteryUtils.invalidateCache()
+                val isNowCritical = BatteryUtils.isCriticalUnplugged(context, forceRefresh = true)
+                val previous = lastKnownCritical
+                lastKnownCritical = isNowCritical
+                if (isNowCritical && previous != true) {
+                    Log.i(TAG, "ACTION_BATTERY_LOW received while unplugged — pausing tracking")
+                    onBatteryCritical?.invoke()
+                }
             }
             Intent.ACTION_BATTERY_CHANGED -> {
-                // Sticky: the first delivery on registration is the current level, not a change.
-                if (!isReady) {
-                    Log.d(TAG, "Ignoring initial sticky ACTION_BATTERY_CHANGED on registration")
-                    return
-                }
-
                 val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
                 val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
                 if (level < 0 || scale <= 0) return
 
                 val pct = level * 100 / scale
-                // Only act when we cross from low → normal to avoid constant noise.
-                // Read wasLow from the CACHED value (pre-invalidation) then refresh.
-                if (pct > BatteryUtils.CRITICAL_BATTERY_LEVEL) {
-                    val wasLow = BatteryUtils.isCriticalBattery(context) // uses cache
-                    if (wasLow) {
-                        BatteryUtils.invalidateCache()
-                        val isNowOkay = !BatteryUtils.isCriticalBattery(context, forceRefresh = true)
-                        if (isNowOkay) {
-                            Log.i(TAG, "Battery recovered ($pct%) — instructing service to resume tracking scan")
-                            notifyService(context, MusicTrackingService.ACTION_BATTERY_RECOVERED)
-                        }
-                    }
+                val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                val isCharging =
+                    status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    status == BatteryManager.BATTERY_STATUS_FULL
+                val isNowCritical = (pct <= BatteryUtils.CRITICAL_BATTERY_LEVEL) && !isCharging
+                val previous = lastKnownCritical
+                lastKnownCritical = isNowCritical
+
+                if (previous == null) {
+                    Log.d(TAG, "Absorbed initial sticky ACTION_BATTERY_CHANGED ($pct%, charging=$isCharging, critical=$isNowCritical)")
+                    return
+                }
+
+                if (previous && !isNowCritical) {
+                    BatteryUtils.invalidateCache()
+                    Log.i(TAG, "Battery recovered ($pct%, charging=$isCharging) — instructing service to resume tracking scan")
+                    dispatchRecovery(context)
+                } else if (!previous && isNowCritical) {
+                    // Invalidate cache immediately so low-battery pause takes effect without waiting for TTL.
+                    BatteryUtils.invalidateCache()
+                    Log.i(TAG, "Battery dropped to critical unplugged ($pct%) — invalidated battery cache")
+                    onBatteryCritical?.invoke()
                 }
             }
+        }
+    }
+
+    private fun dispatchRecovery(context: Context) {
+        if (onBatteryRecovered != null) {
+            onBatteryRecovered.invoke()
+        } else {
+            notifyService(context, MusicTrackingService.ACTION_BATTERY_RECOVERED)
         }
     }
 

@@ -166,16 +166,32 @@ data class ScrobbleArchive(
     }
     
     companion object {
+        private val HEX = "0123456789abcdef".toCharArray()
+
+        private val SHA_256: ThreadLocal<java.security.MessageDigest> =
+            object : ThreadLocal<java.security.MessageDigest>() {
+                override fun initialValue(): java.security.MessageDigest =
+                    java.security.MessageDigest.getInstance("SHA-256")
+            }
+
         /**
-         * Generate a track hash from artist and title.
+         * Generate a track hash from artist and title (byte-identical to the original SHA-256
+         * implementation, using a thread-local digest and hex lookup table to avoid per-row
+         * provider lookups and `String.format` overhead during bulk imports).
          */
         fun generateTrackHash(artistName: String, trackTitle: String): String {
-            val normalized = "${artistName.lowercase().trim()}|${trackTitle.lowercase().trim()}"
-            return normalized.hashCode().toString(16) + "_" + 
-                   java.security.MessageDigest.getInstance("SHA-256")
-                       .digest(normalized.toByteArray())
-                       .take(8)
-                       .joinToString("") { "%02x".format(it) }
+            val normalized =
+                "${artistName.lowercase(java.util.Locale.ROOT).trim()}|${trackTitle.lowercase(java.util.Locale.ROOT).trim()}"
+            val md = SHA_256.get() ?: java.security.MessageDigest.getInstance("SHA-256")
+            md.reset()
+            val digest = md.digest(normalized.toByteArray(Charsets.UTF_8))
+            val hexChars = CharArray(16)
+            for (i in 0 until 8) {
+                val v = digest[i].toInt() and 0xFF
+                hexChars[i * 2] = HEX[v ushr 4]
+                hexChars[i * 2 + 1] = HEX[v and 0x0F]
+            }
+            return normalized.hashCode().toString(16) + "_" + String(hexChars)
         }
     }
 }

@@ -1134,6 +1134,7 @@
     <string name="deezer_import_intro_desc">Selecione o arquivo XLSX de dados pessoais do Deezer. O Tempo lê apenas a planilha do histórico de audição; os dados da conta, IP e dispositivo são ignorados.</string>
     <string name="deezer_import_select_file">Selecionar XLSX do Deezer</string>
     <string name="deezer_import_file_selected">Exportação do Deezer selecionada</string>
+    <string name="deezer_import_files_selected">%1$d arquivos de exportação do Deezer selecionados</string>
     <string name="deezer_import_clear">Limpar</string>
     <string name="deezer_import_start">Iniciar importação</string>
     <string name="deezer_import_how_to_title">Como obter seus dados do Deezer</string>
@@ -1146,7 +1147,9 @@
     <string name="deezer_import_importing">Importando histórico do Deezer…</string>
     <string name="deezer_import_reading">Lendo %1$s…</string>
     <string name="deezer_import_progress">Importando %1$d/%2$d entradas\n%3$d faixas, %4$d eventos</string>
+    <string name="deezer_import_progress_streaming">Importando %1$d entradas\n%2$d faixas, %3$d eventos</string>
     <string name="deezer_import_preparing">Preparando…</string>
+    <string name="deezer_import_staging_hint">Preparando sua exportação do Deezer… Mantenha esta tela aberta por um momento.</string>
     <string name="deezer_import_complete">Importação do Deezer concluída</string>
     <string name="deezer_import_events_imported">%1$d eventos de audição importados</string>
     <string name="deezer_import_new_tracks">%1$d novas faixas</string>
@@ -1180,6 +1183,7 @@
     <string name="deezer_import_notification_channel_desc">Notificações de progresso da importação da exportação de dados do Deezer</string>
     <string name="deezer_import_notification_title">Importando dados do Deezer</string>
     <string name="deezer_import_notification_progress">Importando %1$d/%2$d entradas</string>
+    <string name="deezer_import_notification_progress_streaming">Importando %1$d entradas</string>
 
     <string name="details_change_cover">Alterar capa</string>
     <string name="details_change_cover_title">Escolher uma capa</string>

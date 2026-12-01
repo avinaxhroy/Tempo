@@ -6,6 +6,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import me.avinas.tempo.data.local.entities.ListeningEvent
@@ -21,7 +22,8 @@ import java.util.concurrent.atomic.AtomicLong
 class MusicTrackingManager(
     private val listeningRepository: ListeningRepository,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-    private val offlineEventStore: OfflineEventStore? = null
+    private val offlineEventStore: OfflineEventStore? = null,
+    private val onEventsPersisted: ((Long) -> Unit)? = null
 ) {
     companion object {
         private const val TAG = "MusicTrackingManager"
@@ -44,7 +46,10 @@ class MusicTrackingManager(
     
     // Event channel for batching
     private val eventChannel = Channel<PendingEvent>(Channel.BUFFERED)
-    
+
+    // Conflated wakeup signal for offline queue retries (avoids periodic polling when empty)
+    private val offlineQueueSignal = Channel<Unit>(Channel.CONFLATED)
+
     // Offline queue for events that couldn't be saved
     private val offlineQueue = ConcurrentHashMap<String, PendingEvent>()
     
@@ -61,6 +66,7 @@ class MusicTrackingManager(
     // Processing state
     private val isProcessing = MutableStateFlow(false)
     private val processingMutex = Mutex()
+    private val offlineQueueMutex = Mutex()
     private var batchJob: Job? = null
     
     init {
@@ -71,6 +77,7 @@ class MusicTrackingManager(
                 val restored = store.load()
                 if (restored.isNotEmpty()) {
                     restored.forEach { pending -> offlineQueue[pending.key()] = pending }
+                    offlineQueueSignal.trySend(Unit)
                     Log.i(TAG, "Restored ${restored.size} offline events from durable storage")
                 }
             } catch (e: Exception) {
@@ -136,8 +143,32 @@ class MusicTrackingManager(
     suspend fun saveEventImmediate(event: ListeningEvent): Result<Long> {
         if (!shouldPersistEvent(event)) return Result.success(0L)
 
-        // Deduplicate by (sessionId, trackId, timestamp) before inserting.
-        if (isSessionEventAlreadyPersisted(event, event.sessionId.orEmpty())) {
+        val result = withRetry(MAX_RETRIES, INITIAL_RETRY_DELAY_MS) {
+            processingMutex.withLock {
+                // Deduplicate by (sessionId, trackId, timestamp) before inserting.
+                if (isSessionEventAlreadyPersisted(event, event.sessionId.orEmpty())) {
+                    0L
+                } else {
+                    listeningRepository.insert(event)
+                }
+            }
+        }
+        if (result.isFailure) {
+            if (shouldPersistEvent(event)) {
+                handleFailedEvent(
+                    PendingEvent(
+                        event = event,
+                        sessionId = event.sessionId.orEmpty(),
+                        queuedAt = System.currentTimeMillis(),
+                        retryCount = 0,
+                    ),
+                )
+            }
+            return result
+        }
+
+        val id = result.getOrThrow()
+        if (id == 0L) {
             Log.w(
                 TAG,
                 "Skipped immediate save — session ${event.sessionId} already persisted " +
@@ -146,13 +177,6 @@ class MusicTrackingManager(
             updateMetrics { it.copy(duplicatesSkipped = it.duplicatesSkipped + 1) }
             return Result.success(0L)
         }
-
-        val result = withRetry(MAX_RETRIES, INITIAL_RETRY_DELAY_MS) {
-            listeningRepository.insert(event)
-        }
-        if (result.isFailure) return result
-
-        val id = result.getOrThrow()
         if (id > 0L && !shouldPersistEvent(event)) {
             // Covers a rule being committed while the insert itself was in flight.
             listeningRepository.deleteById(id)
@@ -162,6 +186,8 @@ class MusicTrackingManager(
 
         if (id > 0L) {
             updateMetrics { it.copy(eventsSaved = it.eventsSaved + 1) }
+            runCatching { onEventsPersisted?.invoke(event.timestamp) }
+                .onFailure { Log.w(TAG, "onEventsPersisted callback failed", it) }
         }
         return Result.success(id)
     }
@@ -216,8 +242,8 @@ class MusicTrackingManager(
         // Wait for batch processor to finish
         batchJob?.join()
 
-        // Process any remaining offline queue
-        processOfflineQueue()
+        // Process any remaining offline queue without waiting on retry backoff delays
+        processOfflineQueue(skipBackoffDelay = true)
 
         // Persist whatever could still not be saved so it survives process death
         persistOfflineQueue()
@@ -244,15 +270,18 @@ class MusicTrackingManager(
 
             try {
                 while (true) {
-                    // Wait for the next event, but never longer than the batch
-                    // timeout. The previous implementation only flushed when a NEW
-                    // event arrived, so the last events of a quiet period could sit
-                    // in memory indefinitely (and be lost on a process kill).
-                    val remaining = BATCH_TIMEOUT_MS - (System.currentTimeMillis() - lastFlushTime)
-                    val result = if (remaining > 0) {
-                        withTimeoutOrNull(remaining) { eventChannel.receiveCatching() }
+                    // When the batch is empty, suspend indefinitely until an event arrives so
+                    // an idle service causes zero background wakeups. Once a batch starts
+                    // accumulating, bound the wait to BATCH_TIMEOUT_MS so quiet tails flush.
+                    val result = if (batch.isEmpty()) {
+                        eventChannel.receiveCatching()
                     } else {
-                        null
+                        val remaining = BATCH_TIMEOUT_MS - (System.currentTimeMillis() - lastFlushTime)
+                        if (remaining > 0) {
+                            withTimeoutOrNull(remaining) { eventChannel.receiveCatching() }
+                        } else {
+                            null
+                        }
                     }
 
                     if (result == null) {
@@ -266,6 +295,9 @@ class MusicTrackingManager(
                     }
 
                     val event = result.getOrNull() ?: break // channel closed
+                    if (batch.isEmpty()) {
+                        lastFlushTime = System.currentTimeMillis()
+                    }
                     batch.add(event)
 
                     val now = System.currentTimeMillis()
@@ -284,9 +316,11 @@ class MusicTrackingManager(
                     processBatch(batch.toList())
                 }
             } catch (e: CancellationException) {
-                // Process remaining on cancellation
+                // Process remaining on cancellation inside NonCancellable so suspend DB writes complete
                 if (batch.isNotEmpty()) {
-                    processBatch(batch.toList())
+                    withContext(NonCancellable) {
+                        processBatch(batch.toList())
+                    }
                 }
                 throw e
             }
@@ -313,6 +347,8 @@ class MusicTrackingManager(
 
                 val ids = try {
                     listeningRepository.insertAll(candidates.map { it.event })
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Log.e(TAG, "Batch save failed, moving valid events to offline queue", e)
                     for (pending in candidates) {
@@ -323,6 +359,7 @@ class MusicTrackingManager(
                 }
 
                 var successCount = 0
+                var latestSavedTimestamp = 0L
                 candidates.forEachIndexed { index, pending ->
                     val id = ids.getOrNull(index) ?: -1L
                     if (id <= 0L) {
@@ -331,6 +368,9 @@ class MusicTrackingManager(
                         }
                     } else if (shouldPersistEvent(pending.event)) {
                         successCount++
+                        if (pending.event.timestamp > latestSavedTimestamp) {
+                            latestSavedTimestamp = pending.event.timestamp
+                        }
                     } else {
                         // Complements the pre-insert check. If NON_MUSIC was committed
                         // during insertAll(), remove the row that was just created.
@@ -344,6 +384,10 @@ class MusicTrackingManager(
                         eventsSaved = it.eventsSaved + successCount,
                         batchesProcessed = it.batchesProcessed + 1
                     ) 
+                }
+                if (successCount > 0 && latestSavedTimestamp > 0L) {
+                    runCatching { onEventsPersisted?.invoke(latestSavedTimestamp) }
+                        .onFailure { Log.w(TAG, "onEventsPersisted callback failed", it) }
                 }
                 Log.d(TAG, "Batch saved: $successCount/${candidates.size} valid events")
             } finally {
@@ -390,9 +434,11 @@ class MusicTrackingManager(
                 listeningRepository.getEventsBySessionId(sid).forEach { row ->
                     persistedKeys.add(Triple(sid, row.track_id, row.timestamp))
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                Log.w(TAG, "Session dedup lookup failed for $sid; letting batch through", e)
-                return candidates
+                Log.w(TAG, "Session dedup lookup failed for $sid; continuing with remaining sessions", e)
+                continue
             }
         }
 
@@ -437,6 +483,7 @@ class MusicTrackingManager(
         offlineQueue[pending.key()] = pending.copy(retryCount = pending.retryCount + 1)
         updateMetrics { it.copy(eventsInOfflineQueue = offlineQueue.size) }
         persistOfflineQueue()
+        offlineQueueSignal.trySend(Unit)
     }
 
     /** Mirror the in-memory offline queue to durable storage (best effort). */
@@ -450,88 +497,98 @@ class MusicTrackingManager(
     
     private fun startOfflineQueueProcessor() {
         scope.launch {
-            var consecutiveEmptyChecks = 0
             while (isActive) {
-                // Adaptive delay: check more frequently when we have items, less when empty
-                val checkInterval = if (offlineQueue.isEmpty()) {
-                    consecutiveEmptyChecks++
-                    // Exponential backoff up to 5 minutes when queue is persistently empty
-                    (60_000L * (1 shl consecutiveEmptyChecks.coerceAtMost(3))).coerceAtMost(300_000L)
-                } else {
-                    consecutiveEmptyChecks = 0
-                    60_000L // Check every minute when we have items
+                if (offlineQueue.isEmpty()) {
+                    // Suspend completely with zero periodic wakeups until a failed insert signals work.
+                    val signal = offlineQueueSignal.receiveCatching()
+                    if (signal.isClosed) break
                 }
-                
-                delay(checkInterval)
-                
-                // Only process if there are items
+
                 if (offlineQueue.isNotEmpty()) {
-                    processOfflineQueue()
+                    delay(60_000L)
+                    if (offlineQueue.isNotEmpty()) {
+                        processOfflineQueue()
+                    }
                 }
             }
         }
     }
     
-    private suspend fun processOfflineQueue() {
-        if (offlineQueue.isEmpty()) return
+    private suspend fun processOfflineQueue(skipBackoffDelay: Boolean = false) {
+        offlineQueueMutex.withLock {
+            if (offlineQueue.isEmpty()) return
 
-        Log.d(TAG, "Processing offline queue: ${offlineQueue.size} events")
+            Log.d(TAG, "Processing offline queue: ${offlineQueue.size} events")
 
-        // Crash-safe: remove each event from the queue (and durable storage) only
-        // AFTER it has been successfully inserted. A durable retry may outlive a later
-        // manual classification, so current persistence rules are re-checked as well.
-        val toProcess = offlineQueue.values.toList()
+            // Crash-safe: remove each event from the queue (and durable storage) only
+            // AFTER it has been successfully inserted. A durable retry may outlive a later
+            // manual classification, so current persistence rules are re-checked as well.
+            val toProcess = offlineQueue.values.toList()
+            var latestSavedTimestamp = 0L
 
-        for (pending in toProcess) {
-            try {
-                val delay = calculateRetryDelay(pending.retryCount)
-                delay(delay)
-
-                if (!shouldPersistEvent(pending.event)) {
-                    offlineQueue.remove(pending.key())
-                    Log.d(TAG, "Discarded offline event rejected by current rules: trackId=${pending.event.track_id}")
-                    continue
-                }
-
-                // Check whether the session was already written while queued offline.
-                val id =
-                    processingMutex.withLock {
-                        if (isSessionEventAlreadyPersisted(pending.event, pending.sessionId)) {
-                            Log.i(TAG, "Offline event already persisted for session ${pending.sessionId}; dropping duplicate")
-                            -1L
-                        } else {
-                            listeningRepository.insert(pending.event)
-                        }
+            for (pending in toProcess) {
+                try {
+                    if (!skipBackoffDelay) {
+                        val delayMs = calculateRetryDelay(pending.retryCount)
+                        delay(delayMs)
                     }
-                if (id == -1L) {
-                    offlineQueue.remove(pending.key())
-                    continue
-                }
-                if (id > 0L) {
+
                     if (!shouldPersistEvent(pending.event)) {
-                        listeningRepository.deleteById(id)
-                        Log.d(TAG, "Removed offline event rejected after persistence: trackId=${pending.event.track_id}")
-                    } else {
-                        updateMetrics { it.copy(eventsSaved = it.eventsSaved + 1) }
+                        offlineQueue.remove(pending.key())
+                        Log.d(TAG, "Discarded offline event rejected by current rules: trackId=${pending.event.track_id}")
+                        continue
                     }
-                    offlineQueue.remove(pending.key())
-                } else if (!shouldPersistEvent(pending.event)) {
-                    offlineQueue.remove(pending.key())
-                } else {
-                    handleFailedEvent(pending)
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Offline queue retry failed", e)
-                if (!shouldPersistEvent(pending.event)) {
-                    offlineQueue.remove(pending.key())
-                } else {
-                    handleFailedEvent(pending)
+
+                    var alreadyPersisted = false
+                    val id =
+                        processingMutex.withLock {
+                            if (isSessionEventAlreadyPersisted(pending.event, pending.sessionId)) {
+                                alreadyPersisted = true
+                                0L
+                            } else {
+                                listeningRepository.insert(pending.event)
+                            }
+                        }
+                    if (alreadyPersisted) {
+                        Log.i(TAG, "Offline event already persisted for session ${pending.sessionId}; dropping duplicate")
+                        offlineQueue.remove(pending.key())
+                        continue
+                    }
+                    if (id > 0L) {
+                        if (!shouldPersistEvent(pending.event)) {
+                            listeningRepository.deleteById(id)
+                            Log.d(TAG, "Removed offline event rejected after persistence: trackId=${pending.event.track_id}")
+                        } else {
+                            updateMetrics { it.copy(eventsSaved = it.eventsSaved + 1) }
+                            if (pending.event.timestamp > latestSavedTimestamp) {
+                                latestSavedTimestamp = pending.event.timestamp
+                            }
+                        }
+                        offlineQueue.remove(pending.key())
+                    } else if (!shouldPersistEvent(pending.event)) {
+                        offlineQueue.remove(pending.key())
+                    } else {
+                        handleFailedEvent(pending)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Offline queue retry failed", e)
+                    if (!shouldPersistEvent(pending.event)) {
+                        offlineQueue.remove(pending.key())
+                    } else {
+                        handleFailedEvent(pending)
+                    }
                 }
             }
-        }
 
-        updateMetrics { it.copy(eventsInOfflineQueue = offlineQueue.size) }
-        persistOfflineQueue()
+            updateMetrics { it.copy(eventsInOfflineQueue = offlineQueue.size) }
+            persistOfflineQueue()
+            if (latestSavedTimestamp > 0L) {
+                runCatching { onEventsPersisted?.invoke(latestSavedTimestamp) }
+                    .onFailure { Log.w(TAG, "onEventsPersisted callback failed after offline queue flush", it) }
+            }
+        }
     }
 
     /**
@@ -558,6 +615,8 @@ class MusicTrackingManager(
         repeat(maxRetries) { attempt ->
             try {
                 return Result.success(block())
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 lastException = e
                 Log.w(TAG, "Attempt ${attempt + 1}/$maxRetries failed", e)
@@ -587,10 +646,13 @@ class MusicTrackingManager(
     }
     
     private fun updateMetrics(updater: (TrackingMetrics) -> TrackingMetrics) {
-        _metrics.value = updater(_metrics.value)
+        _metrics.update { current ->
+            updater(current).copy(lastUpdated = System.currentTimeMillis())
+        }
     }
     
     fun shutdown() {
+        offlineQueueSignal.close()
         scope.cancel()
     }
 }

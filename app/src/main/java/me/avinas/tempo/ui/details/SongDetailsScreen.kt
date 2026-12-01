@@ -131,6 +131,8 @@ import me.avinas.tempo.data.stats.TrackEngagement
 import me.avinas.tempo.ui.components.AlbumArtImage
 import me.avinas.tempo.ui.components.ArtAtmosphereLayer
 import me.avinas.tempo.ui.components.DeepOceanBackground
+import me.avinas.tempo.ui.components.DetailTimeFilterBar
+import me.avinas.tempo.ui.components.DetailTimeFilterContentPadding
 import me.avinas.tempo.ui.components.GlassCard
 import me.avinas.tempo.ui.components.GlassCardVariant
 import me.avinas.tempo.ui.components.FrostedIconButton
@@ -344,13 +346,21 @@ fun SongDetailsContent(
                 tint = dominantColor,
             )
 
+            val contentAlpha by animateFloatAsState(
+                targetValue = if (uiState.isRangeLoading) 0.5f else 1f,
+                animationSpec = tween(180),
+                label = "rangeContentAlpha",
+            )
+
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = contentAlpha },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 contentPadding = PaddingValues(
                     top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 60.dp,
-                    bottom = 64.dp
+                    bottom = DetailTimeFilterContentPadding
                 ),
             ) {
                 // Hero stage (artwork, preview controls, metadata)
@@ -478,6 +488,11 @@ fun SongDetailsContent(
                     }
                 }
             }
+
+            DetailTimeFilterBar(
+                selectedRange = uiState.selectedTimeRange,
+                onRangeSelected = viewModel::onTimeRangeSelected,
+            )
 
             // Gradient scrim so scrolled content never collides with the
             // collapsed title; fades in with the title itself.
@@ -2746,7 +2761,7 @@ private fun DeleteSongConfirmDialog(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "• ${stringResource(R.string.details_delete_song_bullet_history, trackDetails.playCount)}",
+                        text = "• ${stringResource(R.string.details_delete_song_bullet_history, trackDetails.lifetimePlayCount)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )

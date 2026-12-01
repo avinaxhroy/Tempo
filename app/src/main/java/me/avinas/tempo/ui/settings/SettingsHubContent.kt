@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Analytics
+import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.HourglassBottom
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -33,10 +35,10 @@ import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.VolunteerActivism
@@ -51,10 +53,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -64,6 +66,9 @@ import me.avinas.tempo.R
 import me.avinas.tempo.ui.components.CachedAsyncImage
 import me.avinas.tempo.ui.components.GlassCard
 import me.avinas.tempo.ui.components.GlassCardVariant
+import me.avinas.tempo.ui.components.NeoSearchEmptyState
+import me.avinas.tempo.ui.components.NeoTactileSurface
+import me.avinas.tempo.ui.components.SettingsGroupCard
 import me.avinas.tempo.ui.components.SettingsHubRow
 import me.avinas.tempo.ui.components.SettingsInsetDivider
 import me.avinas.tempo.ui.components.SettingsOption
@@ -71,12 +76,13 @@ import me.avinas.tempo.ui.components.SettingsSearchBar
 import me.avinas.tempo.ui.components.SettingsSectionHeader
 import me.avinas.tempo.ui.components.SettingsStatusBanner
 import me.avinas.tempo.ui.components.SettingsSwitch
-import me.avinas.tempo.ui.theme.GlassBorderSoft
+import me.avinas.tempo.ui.components.TactileActionButton
+import me.avinas.tempo.ui.theme.Divider as ThemeDivider
+import me.avinas.tempo.ui.theme.GlassBorderMedium
+import me.avinas.tempo.ui.theme.TempoDarkSurfaceElevated
 import me.avinas.tempo.ui.theme.TempoDarkSurfaceSunken
 import me.avinas.tempo.ui.theme.TempoError
-import me.avinas.tempo.ui.theme.TempoInfo
 import me.avinas.tempo.ui.theme.TempoPrimary
-import me.avinas.tempo.ui.theme.TempoPrimaryDeep
 import me.avinas.tempo.ui.theme.TempoSuccess
 import me.avinas.tempo.ui.theme.TempoWarning
 import me.avinas.tempo.ui.theme.TextPrimary
@@ -85,8 +91,6 @@ import me.avinas.tempo.ui.theme.TextTertiary
 import me.avinas.tempo.utils.OemBackgroundHelper
 
 private val HubCardShape = RoundedCornerShape(20.dp)
-private val HubEditBadgeShape = RoundedCornerShape(10.dp)
-private val HubAvatarGradientBrush = Brush.linearGradient(listOf(TempoPrimary, TempoPrimaryDeep))
 
 @Immutable
 private sealed interface SearchResultEntry {
@@ -130,22 +134,32 @@ internal fun SettingsHubContent(
     notificationListenerEnabled: Boolean,
     isXiaomiDevice: Boolean,
     autostartState: OemBackgroundHelper.AutostartState,
+    needsBackgroundProtection: Boolean = false,
     batteryLevel: Int,
     isLowBattery: Boolean,
     isBatteryCritical: Boolean,
     currentLanguageName: String,
     selectedCoverSourceName: String,
     versionName: String,
+    minimumPlayDurationMs: Long,
+    defaultMaxMusicDurationMs: Long?,
+    overrideCount: Int,
+    trackUnrecognizedApps: Boolean,
     onOpenPage: (SettingsPage) -> Unit,
     onOpenProfileDialog: () -> Unit,
     onPickProfilePhoto: () -> Unit,
     onOpenNotificationListenerSettings: () -> Unit,
     onOpenSupportedApps: () -> Unit,
     onOpenBackgroundProtection: () -> Unit,
+    onMinimumPlayClick: () -> Unit,
+    onDefaultMaxClick: () -> Unit,
+    onOverridesClick: () -> Unit,
+    onTrackUnrecognizedChange: (Boolean) -> Unit,
     onOpenLanguageDialog: () -> Unit,
     onOpenCoverSourceDialog: () -> Unit,
     onOpenDesktop: () -> Unit,
     onOpenLastFmImport: () -> Unit,
+    onOpenListenBrainzImport: () -> Unit,
     onOpenSpotifyJsonImport: () -> Unit,
     onOpenDeezerImport: () -> Unit,
     onOpenAppleMusicImport: () -> Unit,
@@ -184,24 +198,35 @@ internal fun SettingsHubContent(
         if (searchQuery.isNotBlank()) {
             SettingsSearchResults(
                 query = searchQuery,
+                onClearSearch = { onSearchQueryChange("") },
                 uiState = uiState,
                 notificationListenerEnabled = notificationListenerEnabled,
                 isXiaomiDevice = isXiaomiDevice,
                 autostartState = autostartState,
+                needsBackgroundProtection = needsBackgroundProtection,
                 batteryLevel = batteryLevel,
                 isLowBattery = isLowBattery,
                 isBatteryCritical = isBatteryCritical,
                 currentLanguageName = currentLanguageName,
                 selectedCoverSourceName = selectedCoverSourceName,
                 versionName = versionName,
+                minimumPlayDurationMs = minimumPlayDurationMs,
+                defaultMaxMusicDurationMs = defaultMaxMusicDurationMs,
+                overrideCount = overrideCount,
+                trackUnrecognizedApps = trackUnrecognizedApps,
                 onOpenProfileDialog = onOpenProfileDialog,
                 onOpenNotificationListenerSettings = onOpenNotificationListenerSettings,
                 onOpenSupportedApps = onOpenSupportedApps,
                 onOpenBackgroundProtection = onOpenBackgroundProtection,
+                onMinimumPlayClick = onMinimumPlayClick,
+                onDefaultMaxClick = onDefaultMaxClick,
+                onOverridesClick = onOverridesClick,
+                onTrackUnrecognizedChange = onTrackUnrecognizedChange,
                 onOpenLanguageDialog = onOpenLanguageDialog,
                 onOpenCoverSourceDialog = onOpenCoverSourceDialog,
                 onOpenDesktop = onOpenDesktop,
                 onOpenLastFmImport = onOpenLastFmImport,
+                onOpenListenBrainzImport = onOpenListenBrainzImport,
                 onOpenSpotifyJsonImport = onOpenSpotifyJsonImport,
                 onOpenDeezerImport = onOpenDeezerImport,
                 onOpenAppleMusicImport = onOpenAppleMusicImport,
@@ -247,12 +272,24 @@ internal fun SettingsHubContent(
                     accentColor = TempoWarning,
                     onClick = onOpenNotificationListenerSettings,
                 )
-            } else if (isXiaomiDevice && autostartState == OemBackgroundHelper.AutostartState.DISABLED) {
+            } else if (needsBackgroundProtection) {
                 Spacer(modifier = Modifier.height(14.dp))
                 SettingsStatusBanner(
                     icon = Icons.Rounded.Security,
-                    title = stringResource(R.string.settings_banner_xiaomi_title),
-                    subtitle = stringResource(R.string.settings_banner_xiaomi_desc),
+                    title = stringResource(
+                        if (isXiaomiDevice && autostartState == OemBackgroundHelper.AutostartState.DISABLED) {
+                            R.string.settings_banner_xiaomi_title
+                        } else {
+                            R.string.settings_banner_bg_title
+                        },
+                    ),
+                    subtitle = stringResource(
+                        if (isXiaomiDevice && autostartState == OemBackgroundHelper.AutostartState.DISABLED) {
+                            R.string.settings_banner_xiaomi_desc
+                        } else {
+                            R.string.settings_banner_bg_desc
+                        },
+                    ),
                     actionLabel = stringResource(R.string.settings_banner_xiaomi_action),
                     accentColor = TempoWarning,
                     onClick = onOpenBackgroundProtection,
@@ -262,12 +299,10 @@ internal fun SettingsHubContent(
             Spacer(modifier = Modifier.height(22.dp))
 
             // Group 1: Core Experience
-            val trackingNeedsAttention = !notificationListenerEnabled ||
-                (isXiaomiDevice && autostartState == OemBackgroundHelper.AutostartState.DISABLED)
+            val trackingNeedsAttention = !notificationListenerEnabled || needsBackgroundProtection
             val trackingSubtitle = when {
                 !notificationListenerEnabled -> stringResource(R.string.settings_hub_tracking_permission_needed)
-                isXiaomiDevice && autostartState == OemBackgroundHelper.AutostartState.DISABLED ->
-                    stringResource(R.string.settings_hub_tracking_xiaomi_needed)
+                needsBackgroundProtection -> stringResource(R.string.settings_hub_tracking_bg_needed)
                 else -> {
                     val filterText = if (uiState.filterPodcasts || uiState.filterAudiobooks) {
                         stringResource(R.string.settings_hub_tracking_filters_on)
@@ -299,46 +334,42 @@ internal fun SettingsHubContent(
             val experienceSubtitle = "$currentLanguageName · $gamificationLabel"
 
             SettingsSectionHeader(stringResource(R.string.settings_group_core))
-            GlassCard(
-                contentPadding = PaddingValues(0.dp),
-                variant = GlassCardVariant.LowProminence,
-            ) {
-                Column {
-                    SettingsHubRow(
-                        icon = Icons.Rounded.GraphicEq,
-                        title = stringResource(R.string.settings_hub_tracking_title),
-                        subtitle = trackingSubtitle,
-                        iconTint = if (trackingNeedsAttention) TempoWarning else TempoPrimary,
-                        statusDotColor = if (trackingNeedsAttention) TempoWarning else TempoSuccess,
-                        onClick = { onOpenPage(SettingsPage.TRACKING) },
-                    )
-                    SettingsInsetDivider(hasLeadingIcon = true)
-                    SettingsHubRow(
-                        icon = Icons.Rounded.NotificationsNone,
-                        title = stringResource(R.string.settings_notifications),
-                        subtitle = notificationsSubtitle,
-                        iconTint = TempoInfo,
-                        onClick = { onOpenPage(SettingsPage.NOTIFICATIONS) },
-                    )
-                    SettingsInsetDivider(hasLeadingIcon = true)
-                    SettingsHubRow(
-                        icon = Icons.Rounded.Tune,
-                        title = stringResource(R.string.settings_hub_experience_title),
-                        subtitle = experienceSubtitle,
-                        iconTint = TempoPrimary,
-                        onClick = { onOpenPage(SettingsPage.EXPERIENCE) },
-                    )
-                }
+            SettingsGroupCard {
+                SettingsHubRow(
+                    icon = Icons.Rounded.GraphicEq,
+                    title = stringResource(R.string.settings_hub_tracking_title),
+                    subtitle = trackingSubtitle,
+                    iconTint = if (trackingNeedsAttention) TempoWarning else TextPrimary.copy(alpha = 0.85f),
+                    statusDotColor = if (trackingNeedsAttention) TempoWarning else TempoSuccess,
+                    onClick = { onOpenPage(SettingsPage.TRACKING) },
+                )
+                SettingsInsetDivider(hasLeadingIcon = true)
+                SettingsHubRow(
+                    icon = Icons.Rounded.NotificationsNone,
+                    title = stringResource(R.string.settings_notifications),
+                    subtitle = notificationsSubtitle,
+                    onClick = { onOpenPage(SettingsPage.NOTIFICATIONS) },
+                )
+                SettingsInsetDivider(hasLeadingIcon = true)
+                SettingsHubRow(
+                    icon = Icons.Rounded.Tune,
+                    title = stringResource(R.string.settings_hub_experience_title),
+                    subtitle = experienceSubtitle,
+                    onClick = { onOpenPage(SettingsPage.EXPERIENCE) },
+                )
             }
 
             Spacer(modifier = Modifier.height(22.dp))
 
             // Group 2: Connections & Import
-            val importSubtitle = if (uiState.isLastFmConnected && !uiState.lastFmUsername.isNullOrBlank()) {
-                stringResource(R.string.settings_hub_import_connected, uiState.lastFmUsername)
-            } else {
-                stringResource(R.string.settings_hub_import_default)
+            val importSubtitle = when {
+                uiState.isLastFmConnected && !uiState.lastFmUsername.isNullOrBlank() ->
+                    stringResource(R.string.settings_hub_import_connected, uiState.lastFmUsername)
+                uiState.isListenBrainzConnected && !uiState.listenBrainzUsername.isNullOrBlank() ->
+                    stringResource(R.string.settings_listenbrainz_connected, uiState.listenBrainzUsername)
+                else -> stringResource(R.string.settings_hub_import_default)
             }
+            val anyLiveSyncConnected = uiState.isLastFmConnected || uiState.isListenBrainzConnected
             val desktopBadgeText = when {
                 isBatteryCritical -> stringResource(R.string.settings_status_critical_battery, batteryLevel)
                 isLowBattery -> stringResource(R.string.settings_status_low_battery, batteryLevel)
@@ -347,46 +378,35 @@ internal fun SettingsHubContent(
             val desktopBadgeColor = if (isBatteryCritical) TempoError else TempoWarning
 
             SettingsSectionHeader(stringResource(R.string.settings_group_connections))
-            GlassCard(
-                contentPadding = PaddingValues(0.dp),
-                variant = GlassCardVariant.LowProminence,
-            ) {
-                Column {
-                    SettingsHubRow(
-                        icon = Icons.Rounded.CloudDownload,
-                        title = stringResource(R.string.settings_hub_import_title),
-                        subtitle = importSubtitle,
-                        iconTint = TempoPrimary,
-                        badgeText = if (uiState.isLastFmConnected) stringResource(R.string.settings_status_connected) else null,
-                        badgeColor = TempoSuccess,
-                        onClick = { onOpenPage(SettingsPage.IMPORT_HISTORY) },
-                    )
-                    SettingsInsetDivider(hasLeadingIcon = true)
-                    SettingsHubRow(
-                        icon = Icons.Rounded.Devices,
-                        title = stringResource(R.string.desktop_link_settings_title),
-                        subtitle = stringResource(R.string.desktop_link_settings_subtitle),
-                        iconTint = TempoInfo,
-                        badgeText = desktopBadgeText,
-                        badgeColor = desktopBadgeColor,
-                        onClick = onOpenDesktop,
-                    )
-                }
+            SettingsGroupCard {
+                SettingsHubRow(
+                    icon = Icons.Rounded.CloudDownload,
+                    title = stringResource(R.string.settings_hub_import_title),
+                    subtitle = importSubtitle,
+                    badgeText = if (anyLiveSyncConnected) stringResource(R.string.settings_status_connected) else null,
+                    badgeColor = TempoSuccess,
+                    onClick = { onOpenPage(SettingsPage.IMPORT_HISTORY) },
+                )
+                SettingsInsetDivider(hasLeadingIcon = true)
+                SettingsHubRow(
+                    icon = Icons.Rounded.Devices,
+                    title = stringResource(R.string.desktop_link_settings_title),
+                    subtitle = stringResource(R.string.desktop_link_settings_subtitle),
+                    badgeText = desktopBadgeText,
+                    badgeColor = desktopBadgeColor,
+                    onClick = onOpenDesktop,
+                )
             }
 
             Spacer(modifier = Modifier.height(22.dp))
 
             // Group 3: Data & Privacy
             SettingsSectionHeader(stringResource(R.string.settings_group_data_privacy))
-            GlassCard(
-                contentPadding = PaddingValues(0.dp),
-                variant = GlassCardVariant.LowProminence,
-            ) {
+            SettingsGroupCard {
                 SettingsHubRow(
                     icon = Icons.Rounded.Shield,
                     title = stringResource(R.string.settings_hub_data_title),
                     subtitle = stringResource(R.string.settings_hub_data_subtitle),
-                    iconTint = TempoSuccess,
                     onClick = { onOpenPage(SettingsPage.DATA_PRIVACY) },
                 )
             }
@@ -395,15 +415,11 @@ internal fun SettingsHubContent(
 
             // Group 4: Tempo
             SettingsSectionHeader(stringResource(R.string.settings_group_tempo))
-            GlassCard(
-                contentPadding = PaddingValues(0.dp),
-                variant = GlassCardVariant.LowProminence,
-            ) {
+            SettingsGroupCard {
                 SettingsHubRow(
                     icon = Icons.Rounded.Info,
                     title = stringResource(R.string.settings_hub_about_title),
                     subtitle = stringResource(R.string.settings_hub_about_subtitle, versionName),
-                    iconTint = TextSecondary,
                     onClick = { onOpenPage(SettingsPage.ABOUT) },
                 )
             }
@@ -434,54 +450,60 @@ private fun ProfileHeroCard(
             .clip(HubCardShape)
             .clickable(onClick = onCardClick),
         contentPadding = PaddingValues(16.dp),
-        variant = GlassCardVariant.LowProminence,
+        variant = GlassCardVariant.HighProminence,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                modifier = Modifier.size(56.dp),
+                modifier = Modifier.size(58.dp),
                 contentAlignment = Alignment.BottomEnd,
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(CircleShape)
-                        .clickable(onClick = onAvatarClick)
-                        .background(
-                            brush = HubAvatarGradientBrush,
-                            shape = CircleShape,
-                        ),
-                    contentAlignment = Alignment.Center,
+                        .background(TempoDarkSurfaceSunken, CircleShape)
+                        .border(1.dp, GlassBorderMedium, CircleShape)
+                        .padding(3.dp),
                 ) {
-                    if (profileImagePath.isNullOrBlank()) {
-                        Text(
-                            text = userName.firstOrNull()?.uppercase() ?: "U",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimary,
-                        )
-                    } else {
-                        CachedAsyncImage(
-                            imageUrl = profileImagePath,
-                            contentDescription = stringResource(R.string.settings_profile_photo),
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop,
-                        )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                            .clickable(onClick = onAvatarClick)
+                            .background(TempoDarkSurfaceElevated, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (profileImagePath.isNullOrBlank()) {
+                            Text(
+                                text = userName.firstOrNull()?.uppercase() ?: "U",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary,
+                            )
+                        } else {
+                            CachedAsyncImage(
+                                imageUrl = profileImagePath,
+                                contentDescription = stringResource(R.string.settings_profile_photo),
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                            )
+                        }
                     }
                 }
                 Surface(
                     shape = CircleShape,
                     color = TempoDarkSurfaceSunken,
-                    border = BorderStroke(1.dp, GlassBorderSoft),
+                    border = BorderStroke(1.dp, ThemeDivider),
                     modifier = Modifier.size(20.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.Edit,
                             contentDescription = stringResource(R.string.settings_change_photo),
-                            tint = TextPrimary,
+                            tint = TextSecondary,
                             modifier = Modifier.size(11.dp),
                         )
                     }
@@ -494,7 +516,7 @@ private fun ProfileHeroCard(
                 Text(
                     text = userName,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     color = TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -507,21 +529,12 @@ private fun ProfileHeroCard(
                 )
             }
 
-            Surface(
-                shape = HubEditBadgeShape,
-                color = TempoPrimary.copy(alpha = 0.12f),
-                border = BorderStroke(1.dp, TempoPrimary.copy(alpha = 0.22f)),
-                modifier = Modifier.size(34.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Edit,
-                        contentDescription = stringResource(R.string.settings_update_name),
-                        tint = TempoPrimary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            }
+            Spacer(modifier = Modifier.width(10.dp))
+
+            TactileActionButton(
+                text = stringResource(R.string.settings_edit),
+                onClick = onCardClick,
+            )
         }
     }
 }
@@ -529,24 +542,35 @@ private fun ProfileHeroCard(
 @Composable
 private fun SettingsSearchResults(
     query: String,
+    onClearSearch: () -> Unit,
     uiState: SettingsUiState,
     notificationListenerEnabled: Boolean,
     isXiaomiDevice: Boolean,
     autostartState: OemBackgroundHelper.AutostartState,
+    needsBackgroundProtection: Boolean = false,
     batteryLevel: Int,
     isLowBattery: Boolean,
     isBatteryCritical: Boolean,
     currentLanguageName: String,
     selectedCoverSourceName: String,
     versionName: String,
+    minimumPlayDurationMs: Long,
+    defaultMaxMusicDurationMs: Long?,
+    overrideCount: Int,
+    trackUnrecognizedApps: Boolean,
     onOpenProfileDialog: () -> Unit,
     onOpenNotificationListenerSettings: () -> Unit,
     onOpenSupportedApps: () -> Unit,
     onOpenBackgroundProtection: () -> Unit,
+    onMinimumPlayClick: () -> Unit,
+    onDefaultMaxClick: () -> Unit,
+    onOverridesClick: () -> Unit,
+    onTrackUnrecognizedChange: (Boolean) -> Unit,
     onOpenLanguageDialog: () -> Unit,
     onOpenCoverSourceDialog: () -> Unit,
     onOpenDesktop: () -> Unit,
     onOpenLastFmImport: () -> Unit,
+    onOpenListenBrainzImport: () -> Unit,
     onOpenSpotifyJsonImport: () -> Unit,
     onOpenDeezerImport: () -> Unit,
     onOpenAppleMusicImport: () -> Unit,
@@ -622,23 +646,77 @@ private fun SettingsSearchResults(
                 onClick = onOpenSupportedApps,
             ),
         )
-        if (isXiaomiDevice) {
-            add(
-                SearchResultEntry.Action(
-                    key = "xiaomi_bg",
-                    category = catTracking,
-                    title = if (autostartState == OemBackgroundHelper.AutostartState.DISABLED) {
-                        stringResource(R.string.settings_configure_required)
-                    } else {
-                        stringResource(R.string.settings_xiaomi_settings)
-                    },
-                    subtitle = stringResource(R.string.settings_prevent_killed),
-                    keywords = "xiaomi miui autostart battery background killed",
-                    icon = Icons.Rounded.Security,
-                    onClick = onOpenBackgroundProtection,
-                ),
-            )
-        }
+        add(
+            SearchResultEntry.Action(
+                key = "min_play_duration",
+                category = catTracking,
+                title = stringResource(R.string.tracking_count_listen_after),
+                subtitle = formatDuration(minimumPlayDurationMs),
+                keywords = "minimum listening time duration seconds scrobble threshold",
+                icon = Icons.Rounded.HourglassBottom,
+                onClick = onMinimumPlayClick,
+            ),
+        )
+        add(
+            SearchResultEntry.Action(
+                key = "default_max_duration",
+                category = catTracking,
+                title = stringResource(R.string.tracking_default_max_duration),
+                subtitle = defaultMaxMusicDurationMs?.let(::formatDuration)
+                    ?: stringResource(R.string.tracking_no_limit),
+                keywords = "maximum duration limit podcast length",
+                icon = Icons.Rounded.Timer,
+                onClick = onDefaultMaxClick,
+            ),
+        )
+        add(
+            SearchResultEntry.Action(
+                key = "content_exceptions",
+                category = catTracking,
+                title = stringResource(R.string.tracking_content_exceptions),
+                subtitle = if (overrideCount == 0) {
+                    stringResource(R.string.tracking_content_exception_types)
+                } else {
+                    pluralStringResource(R.plurals.tracking_saved_rules, overrideCount, overrideCount)
+                },
+                keywords = "exceptions overrides always music video non-music rules",
+                icon = Icons.Rounded.Tune,
+                onClick = onOverridesClick,
+            ),
+        )
+        add(
+            SearchResultEntry.Toggle(
+                key = "track_unrecognized",
+                category = catTracking,
+                title = stringResource(R.string.tracking_track_unrecognized_apps),
+                subtitle = stringResource(R.string.tracking_track_unrecognized_apps_desc),
+                keywords = "unrecognized apps default deny allowlist permissive",
+                icon = Icons.Rounded.Android,
+                checked = trackUnrecognizedApps,
+                onCheckedChange = onTrackUnrecognizedChange,
+            ),
+        )
+        add(
+            SearchResultEntry.Action(
+                key = "background_protection",
+                category = catTracking,
+                title = if (needsBackgroundProtection) {
+                    stringResource(R.string.settings_configure_required)
+                } else {
+                    stringResource(R.string.settings_background_protection)
+                },
+                subtitle = stringResource(R.string.settings_prevent_killed),
+                keywords = "background battery killed samsung xiaomi oneplus oppo vivo huawei autostart reconnect",
+                icon = Icons.Rounded.Security,
+                badgeText = if (needsBackgroundProtection) {
+                    stringResource(R.string.settings_status_action_needed)
+                } else {
+                    stringResource(R.string.settings_status_protected)
+                },
+                badgeColor = if (needsBackgroundProtection) TempoWarning else TempoSuccess,
+                onClick = onOpenBackgroundProtection,
+            ),
+        )
         add(
             SearchResultEntry.Toggle(
                 key = "filter_podcasts",
@@ -803,6 +881,21 @@ private fun SettingsSearchResults(
                 keywords = "lastfm scrobble import sync",
                 icon = Icons.Rounded.CloudDownload,
                 onClick = onOpenLastFmImport,
+            ),
+        )
+        add(
+            SearchResultEntry.Action(
+                key = "listenbrainz",
+                category = catImport,
+                title = if (uiState.isListenBrainzConnected) {
+                    stringResource(R.string.settings_listenbrainz_connected, uiState.listenBrainzUsername ?: "Connected")
+                } else {
+                    stringResource(R.string.settings_import_listenbrainz)
+                },
+                subtitle = stringResource(R.string.settings_import_listenbrainz_desc),
+                keywords = "listenbrainz musicbrainz jsonl zip scrobble import sync",
+                icon = Icons.Rounded.CloudDownload,
+                onClick = onOpenListenBrainzImport,
             ),
         )
         add(
@@ -1053,56 +1146,23 @@ private fun SettingsSearchResults(
     }
 
     if (grouped.isEmpty()) {
-        GlassCard(
-            contentPadding = PaddingValues(28.dp),
-            variant = GlassCardVariant.LowProminence,
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(TempoPrimary.copy(alpha = 0.10f))
-                        .border(1.dp, TempoPrimary.copy(alpha = 0.20f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SearchOff,
-                        contentDescription = null,
-                        tint = TempoPrimary,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = stringResource(R.string.settings_search_empty_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TextPrimary,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = stringResource(R.string.settings_search_empty_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        }
+        NeoSearchEmptyState(
+            title = stringResource(R.string.settings_search_empty_title),
+            subtitle = stringResource(R.string.settings_search_empty_desc),
+            actionLabel = stringResource(R.string.settings_search_clear),
+            onAction = onClearSearch,
+        )
     } else {
         grouped.entries.forEachIndexed { groupIndex, (category, items) ->
             if (groupIndex > 0) {
                 Spacer(modifier = Modifier.height(20.dp))
             }
             SettingsSectionHeader(category)
-            GlassCard(
+            NeoTactileSurface(
+                cornerRadius = 20.dp,
                 contentPadding = PaddingValues(0.dp),
-                variant = GlassCardVariant.LowProminence,
             ) {
-                Column {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     items.forEachIndexed { itemIndex, entry ->
                         if (itemIndex > 0) {
                             SettingsInsetDivider(hasLeadingIcon = true)

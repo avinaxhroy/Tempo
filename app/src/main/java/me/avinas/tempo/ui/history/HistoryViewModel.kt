@@ -178,7 +178,7 @@ class HistoryViewModel @Inject constructor(
     
     /** Pull-to-refresh handler. */
     suspend fun refresh() {
-        _uiState.update { it.copy(isRefreshing = true) }
+        _uiState.update { it.copy(isRefreshing = true, error = null) }
         val startTime = System.currentTimeMillis()
         try {
             _uiState.update { it.copy(
@@ -231,6 +231,7 @@ class HistoryViewModel @Inject constructor(
                         groupedItems = groupHistoryItems(result.items),
                         isLoading = false,
                         isLoadingMore = false,
+                        error = null,
                         page = 0,
                         hasMore = result.hasMore,
                         showCoachMark = shouldShowCoachMark
@@ -281,6 +282,7 @@ class HistoryViewModel @Inject constructor(
                         groupedItems = groupHistoryItems(result.items),
                         isLoading = false,
                         isLoadingMore = false,
+                        error = null,
                         page = 0,
                         hasMore = result.hasMore,
                         showCoachMark = shouldShowCoachMark
@@ -418,6 +420,7 @@ class HistoryViewModel @Inject constructor(
                             groupedItems = grouped,
                             isLoading = false,
                             isLoadingMore = false,
+                            error = null,
                             page = page,
                             hasMore = result.hasMore,
                             showCoachMark = shouldShowCoachMark
@@ -454,6 +457,7 @@ class HistoryViewModel @Inject constructor(
                             groupedItems = grouped,
                             isLoading = false,
                             isLoadingMore = false,
+                            error = null,
                             page = page,
                             hasMore = result.hasMore,
                             showCoachMark = shouldShowCoachMark

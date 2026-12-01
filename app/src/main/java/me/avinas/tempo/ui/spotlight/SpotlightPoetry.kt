@@ -10,11 +10,11 @@ object SpotlightPoetry {
 
     fun getHeading(context: Context, timeRange: TimeRange): String {
         return when (timeRange) {
-            TimeRange.THIS_WEEK -> SpotlightPeriodFormatter.periodLabel(timeRange)
+            TimeRange.THIS_WEEK -> context.getString(R.string.poetry_this_week)
             TimeRange.THIS_MONTH -> getMonthlyPoetry(context, timeRange)
             TimeRange.THIS_YEAR -> getYearlyPoetry(context)
             TimeRange.ALL_TIME -> getAllTimePoetry(context)
-            TimeRange.TODAY -> SpotlightPeriodFormatter.periodLabel(timeRange)
+            TimeRange.TODAY -> SpotlightPeriodFormatter.periodLabel(context, timeRange)
         }
     }
 

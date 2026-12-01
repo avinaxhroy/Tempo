@@ -5,15 +5,17 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.*
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -27,6 +29,7 @@ import me.avinas.tempo.data.analytics.ImportRun
 import me.avinas.tempo.data.analytics.RunPhase
 import me.avinas.tempo.data.musicolet.MusicoletImportOptions
 import me.avinas.tempo.data.musicolet.MusicoletImportService
+import me.avinas.tempo.utils.ForegroundNotificationGuard
 import java.util.concurrent.TimeUnit
 
 /**
@@ -52,6 +55,7 @@ class MusicoletImportWorker
             private const val WORK_NAME = "musicolet_import"
 
             const val KEY_FILE_URI = "file_uri"
+            const val KEY_MANIFEST_PATH = "manifest_path"
             const val KEY_INCLUDE_UNDATED = "include_undated"
             const val KEY_SUCCESS = "success"
             const val KEY_SONGS_FOUND = "songs_found"
@@ -65,6 +69,19 @@ class MusicoletImportWorker
 
             /** WorkManager result Data is capped at 10KB; stay well under it. */
             private const val MAX_ERROR_MESSAGE_CHARS = 2_000
+
+            private fun isActiveWork(info: WorkInfo): Boolean =
+                info.state == WorkInfo.State.ENQUEUED ||
+                    info.state == WorkInfo.State.RUNNING ||
+                    info.state == WorkInfo.State.BLOCKED
+
+            private fun hasNotificationPermission(context: Context): Boolean {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
+                return ContextCompat.checkSelfPermission(
+                    context,
+                    android.Manifest.permission.POST_NOTIFICATIONS,
+                ) == PackageManager.PERMISSION_GRANTED
+            }
 
             fun createNotificationChannel(context: Context) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -80,6 +97,45 @@ class MusicoletImportWorker
                     manager.createNotificationChannel(channel)
                 }
             }
+
+            suspend fun enqueueImportManifest(
+                context: Context,
+                manifestPath: String,
+                options: MusicoletImportOptions,
+            ): Boolean =
+                withContext(Dispatchers.IO) {
+                    val workManager = WorkManager.getInstance(context)
+                    val existing = workManager.getWorkInfosForUniqueWork(WORK_NAME).get().firstOrNull(::isActiveWork)
+                    if (existing != null) {
+                        Log.i(TAG, "Musicolet import already active; keeping ${existing.id}")
+                        return@withContext false
+                    }
+
+                    val inputData =
+                        workDataOf(
+                            KEY_MANIFEST_PATH to manifestPath,
+                            KEY_INCLUDE_UNDATED to options.includeUndatedPlays,
+                        )
+                    val request =
+                        OneTimeWorkRequestBuilder<MusicoletImportWorker>()
+                            .setInputData(inputData)
+                            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                            .addTag(WORK_NAME)
+                            .build()
+
+                    workManager
+                        .enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.KEEP, request)
+                        .result
+                        .get()
+
+                    val accepted =
+                        workManager
+                            .getWorkInfosForUniqueWork(WORK_NAME)
+                            .get()
+                            .any { it.id == request.id }
+                    Log.i(TAG, "Enqueued Musicolet import from manifest (accepted=$accepted)")
+                    accepted
+                }
 
             fun enqueueImport(
                 context: Context,
@@ -109,12 +165,14 @@ class MusicoletImportWorker
                 Log.i(TAG, "Cancelled Musicolet import")
             }
 
-            fun isRunning(context: Context): Boolean =
-                WorkManager
-                    .getInstance(context)
-                    .getWorkInfosForUniqueWork(WORK_NAME)
-                    .get()
-                    .any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING }
+            suspend fun isRunning(context: Context): Boolean =
+                withContext(Dispatchers.IO) {
+                    WorkManager
+                        .getInstance(context)
+                        .getWorkInfosForUniqueWork(WORK_NAME)
+                        .get()
+                        .any(::isActiveWork)
+                }
         }
 
         override suspend fun doWork(): Result =
@@ -122,19 +180,41 @@ class MusicoletImportWorker
                 Log.i(TAG, "Starting Musicolet import worker")
                 val startedAt = System.currentTimeMillis()
 
+                val manifestPath = inputData.getString(KEY_MANIFEST_PATH)
+                val uriString = inputData.getString(KEY_FILE_URI)
+                if (manifestPath.isNullOrBlank() && uriString.isNullOrBlank()) {
+                    Log.e(TAG, "No file URI or manifest provided")
+                    musicoletImportService.reportError("No file selected")
+                    reportImport(RunPhase.FAILED, records = 0, failure = FailureClass.UNKNOWN, startedAt = startedAt)
+                    return@withContext Result.failure(workDataOf(KEY_ERROR_MESSAGE to "No file selected"))
+                }
+
+                val parsedUri =
+                    if (manifestPath.isNullOrBlank()) {
+                        try {
+                            Uri.parse(uriString)
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Failed to parse URI", e)
+                            null
+                        }
+                    } else {
+                        null
+                    }
+                if (manifestPath.isNullOrBlank() && parsedUri == null) {
+                    musicoletImportService.reportError("Invalid file selected")
+                    reportImport(RunPhase.FAILED, records = 0, failure = FailureClass.UNKNOWN, startedAt = startedAt)
+                    return@withContext Result.failure(workDataOf(KEY_ERROR_MESSAGE to "Invalid file"))
+                }
+
+                createNotificationChannel(applicationContext)
                 try {
                     setForeground(createForegroundInfo("Preparing import...", 0))
                 } catch (e: IllegalStateException) {
                     // ForegroundServiceStartNotAllowedException on a WorkManager restart
                     // while the app is in the background: continue as background work.
-                    // Deterministic reconstruction plus fingerprint dedup make a re-run
-                    // safe, so being killed here costs time and nothing else.
                     Log.w(TAG, "Foreground start not allowed; importing in background", e)
                 }
 
-                // Mirror the service's shared flow into the notification so a long import
-                // shows live progress rather than a frozen "Preparing...". The same flow
-                // drives the screen.
                 val progressJob =
                     launch {
                         var lastNotifyAt = 0L
@@ -143,19 +223,29 @@ class MusicoletImportWorker
                             if (now - lastNotifyAt < 1_000L) return@collect
                             when (state) {
                                 is MusicoletImportService.ImportState.Parsing -> {
-                                    showProgress(
-                                        "Reading ${state.fileName.ifBlank { "backup" }}",
-                                        state.filesProcessed,
-                                        state.totalFiles,
-                                    )
+                                    val label =
+                                        state.detail
+                                            ?: "Reading ${state.fileName.ifBlank { "backup" }}"
+                                    val frac = state.progressFraction
+                                    if (frac != null) {
+                                        showProgress(label, (frac * 1000).toInt().coerceIn(0, 1000), 1000)
+                                    } else {
+                                        showProgress(label, state.filesProcessed, state.totalFiles)
+                                    }
                                 }
 
                                 is MusicoletImportService.ImportState.Importing -> {
-                                    showProgress(
-                                        "Importing ${state.current}/${state.total} plays",
-                                        state.current.toInt(),
-                                        state.total.toInt(),
-                                    )
+                                    val label = "Importing ${state.current} plays (${state.eventsCreated} events)"
+                                    val frac = state.progressFraction
+                                    if (frac != null) {
+                                        showProgress(label, (frac * 1000).toInt().coerceIn(0, 1000), 1000)
+                                    } else {
+                                        showProgress(
+                                            label,
+                                            state.current.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                                            state.total.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                                        )
+                                    }
                                 }
 
                                 else -> return@collect
@@ -164,32 +254,18 @@ class MusicoletImportWorker
                         }
                     }
 
-                val uriString = inputData.getString(KEY_FILE_URI)
-                if (uriString.isNullOrBlank()) {
-                    Log.e(TAG, "No file URI provided")
-                    reportImport(RunPhase.FAILED, records = 0, failure = FailureClass.UNKNOWN, startedAt = startedAt)
-                    return@withContext Result.failure(workDataOf(KEY_ERROR_MESSAGE to "No file selected"))
-                }
-
-                val uri =
-                    try {
-                        Uri.parse(uriString)
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Failed to parse URI: $uriString", e)
-                        null
-                    }
-                if (uri == null) {
-                    reportImport(RunPhase.FAILED, records = 0, failure = FailureClass.UNKNOWN, startedAt = startedAt)
-                    return@withContext Result.failure(workDataOf(KEY_ERROR_MESSAGE to "Invalid file"))
-                }
-
                 val options =
                     MusicoletImportOptions(
                         includeUndatedPlays = inputData.getBoolean(KEY_INCLUDE_UNDATED, false),
                     )
 
                 try {
-                    val result = musicoletImportService.importFromUris(applicationContext, listOf(uri), options)
+                    val result =
+                        if (!manifestPath.isNullOrBlank()) {
+                            musicoletImportService.importFromManifest(applicationContext, manifestPath, options)
+                        } else {
+                            musicoletImportService.importFromUris(applicationContext, listOf(parsedUri!!), options)
+                        }
 
                     if (result.isSuccess) {
                         reportImport(
@@ -213,7 +289,7 @@ class MusicoletImportWorker
                         )
                     } else {
                         val message =
-                            result.errors.joinToString("; ").take(MAX_ERROR_MESSAGE_CHARS)
+                            result.errors.take(5).joinToString("; ").take(MAX_ERROR_MESSAGE_CHARS)
                                 .ifBlank { "No Musicolet listening data found." }
                         reportImport(
                             RunPhase.FAILED,
@@ -226,16 +302,21 @@ class MusicoletImportWorker
                             workDataOf(KEY_SUCCESS to false, KEY_ERROR_MESSAGE to message),
                         )
                     }
+                } catch (e: CancellationException) {
+                    Log.i(TAG, "Musicolet import cancelled or preempted by WorkManager")
+                    throw e
                 } catch (e: OutOfMemoryError) {
                     Log.e(TAG, "Import ran out of memory", e)
-                    reportImport(RunPhase.FAILED, records = 0, failure = FailureClass.OUT_OF_MEMORY, startedAt = startedAt)
                     val message = "Not enough memory to read this backup."
+                    musicoletImportService.reportError(message)
+                    reportImport(RunPhase.FAILED, records = 0, failure = FailureClass.OUT_OF_MEMORY, startedAt = startedAt)
                     showFailure(message)
                     Result.failure(workDataOf(KEY_SUCCESS to false, KEY_ERROR_MESSAGE to message))
                 } catch (e: Exception) {
                     Log.e(TAG, "Import failed with exception", e)
+                    val message = "Musicolet import failed. Please try selecting your backup again."
+                    musicoletImportService.reportError(message)
                     reportImport(RunPhase.FAILED, records = 0, failure = FailureClassifier.of(e), startedAt = startedAt)
-                    val message = e.message ?: "Import failed"
                     showFailure(message)
                     Result.failure(
                         workDataOf(KEY_SUCCESS to false, KEY_ERROR_MESSAGE to message.take(MAX_ERROR_MESSAGE_CHARS)),
@@ -281,11 +362,13 @@ class MusicoletImportWorker
                     .setPriority(NotificationCompat.PRIORITY_LOW)
                     .build()
 
-            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ForegroundInfo(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-            } else {
-                ForegroundInfo(NOTIFICATION_ID, notification)
-            }
+            return ForegroundNotificationGuard.postableForegroundInfo(
+                context = applicationContext,
+                notificationId = NOTIFICATION_ID,
+                requestedChannelId = NOTIFICATION_CHANNEL_ID,
+                notification = notification,
+                logTag = TAG,
+            )
         }
 
         /** Never carries a message — only the closed [FailureClass] category. */
@@ -311,14 +394,16 @@ class MusicoletImportWorker
             current: Int,
             total: Int,
         ) {
+            if (!hasNotificationPermission(applicationContext)) return
             val notification =
                 NotificationCompat
                     .Builder(applicationContext, NOTIFICATION_CHANNEL_ID)
                     .setContentTitle("Importing Musicolet History")
                     .setContentText(message)
                     .setSmallIcon(R.drawable.ic_notification)
-                    .setProgress(total.coerceAtLeast(1), current, current == 0)
+                    .setProgress(total.coerceAtLeast(1), current, current == 0 || total <= 0)
                     .setOngoing(true)
+                    .setOnlyAlertOnce(true)
                     .setPriority(NotificationCompat.PRIORITY_LOW)
                     .build()
             (applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
@@ -337,13 +422,14 @@ class MusicoletImportWorker
         }
 
         private fun showFailure(error: String) {
-            showFinal("Musicolet Import Failed", error)
+            showFinal("Musicolet Import Failed", error.take(200))
         }
 
         private fun showFinal(
             title: String,
             message: String,
         ) {
+            if (!hasNotificationPermission(applicationContext)) return
             val notification =
                 NotificationCompat
                     .Builder(applicationContext, NOTIFICATION_CHANNEL_ID)

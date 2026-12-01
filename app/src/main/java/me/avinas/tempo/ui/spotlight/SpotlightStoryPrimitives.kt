@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,7 +30,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,6 +44,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -60,9 +66,12 @@ import me.avinas.tempo.ui.theme.rememberReducedMotion
 import java.text.NumberFormat
 import java.util.Locale
 
-// Set by SpotlightStoryScreen's pager so pages can skip entrance choreography on re-visit.
+// Set by SpotlightStoryScreen's pager so pages can skip entrance choreography on re-visit,
+// wait for visibility before entering, and pause infinite loops while held/sharing/backgrounded.
 val LocalStorySeenPages = compositionLocalOf<SnapshotStateMap<String, Boolean>?> { null }
 val LocalStoryPageId = compositionLocalOf<String?> { null }
+val LocalStoryMotionPaused = compositionLocalOf { false }
+val LocalStoryPageActive = compositionLocalOf { true }
 
 @Composable
 fun isStoryPageSeen(): Boolean {
@@ -77,6 +86,21 @@ internal fun shouldSkipStoryMotion(): Boolean =
         LocalStoryStaticPreview.current ||
         isStoryPageSeen() ||
         rememberReducedMotion()
+
+@Composable
+internal fun shouldPauseStoryLoop(): Boolean =
+    LocalStoryMotionPaused.current ||
+        LocalInCaptureContext.current ||
+        LocalStoryStaticPreview.current ||
+        rememberReducedMotion()
+
+@Composable
+internal fun formatStoryPercent(value: Int): String =
+    stringResource(R.string.story_percent_format, value)
+
+@Composable
+internal fun formatStoryRank(rank: Int): String =
+    stringResource(R.string.story_rank_hash, rank)
 
 internal fun formatStoryInteger(value: Int): String =
     NumberFormat.getIntegerInstance(Locale.getDefault()).format(value)
@@ -138,12 +162,12 @@ fun rememberSpotlightDimens(
     val topPad = cardFrame?.top ?: (maxHeight * if (maxHeight < 640.dp) 0.095f else 0.115f).coerceIn(48.dp, 96.dp)
     val bottomPad = cardFrame?.bottom ?: (maxHeight * if (maxHeight < 640.dp) 0.135f else 0.17f).coerceIn(64.dp, 148.dp)
     val usableHeight = (maxHeight - topPad - bottomPad).coerceAtLeast(240.dp)
-    val constrainedWidth = minOf(maxWidth, 520.dp)
+    val constrainedWidth = minOf(maxWidth, if (maxWidth >= 600.dp) 536.dp else 520.dp)
     val hPad = (20.dp * (constrainedWidth.value / 360f)).coerceIn(14.dp, 28.dp)
     val usableWidth = (constrainedWidth - hPad * 2).coerceAtLeast(240.dp)
 
-    val heightScale = (usableHeight.value / 592f).coerceIn(0.60f, 1.24f)
-    val widthScale = (usableWidth.value / 316f).coerceIn(0.84f, 1.24f)
+    val heightScale = (usableHeight.value / 592f).coerceIn(0.60f, 1.30f)
+    val widthScale = (usableWidth.value / 316f).coerceIn(0.84f, 1.28f)
     val scale = minOf(heightScale, widthScale)
     val isCompactHeight = usableHeight < 465.dp
     val isCompactWidth = maxWidth < 340.dp
@@ -169,7 +193,7 @@ fun rememberSpotlightDimens(
             screenTopPadding = topPad,
             screenBottomPadding = bottomPad,
             horizontalPadding = hPad,
-            contentMaxWidth = 500.dp,
+            contentMaxWidth = if (maxWidth >= 600.dp) 536.dp else 500.dp,
             usableHeight = usableHeight,
             usableWidth = usableWidth,
             isCompactHeight = isCompactHeight,
@@ -363,13 +387,18 @@ internal fun StoryPullQuoteBlock(
 ) {
     val adapted = storyAdaptiveAccent(accentColor)
     Row(
-        modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .heightIn(min = 32.dp)
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
                 .width(3.dp)
-                .height(48.dp)
+                .fillMaxHeight()
+                .padding(vertical = 2.dp)
                 .clip(RoundedCornerShape(50))
                 .background(adapted),
         )
@@ -382,12 +411,15 @@ internal fun StoryPullQuoteBlock(
 
 /**
  * Staggered entrance animation that keeps the child measured in place from frame 0,
- * preventing vertical layout jumps inside SpaceBetween / Centered columns while
- * honoring capture mode, static share previews, re-visits, and reduced motion.
+ * triggers only once the slide becomes visible, and honors capture mode, static previews,
+ * re-visits, and reduced motion.
  */
 @Composable
 fun EnterAnimation(
     delay: Int = 0,
+    travelDp: Dp = 10.dp,
+    durationMs: Int = 300,
+    scaleFrom: Float = 1f,
     content: @Composable () -> Unit,
 ) {
     val skip = shouldSkipStoryMotion()
@@ -396,18 +428,28 @@ fun EnterAnimation(
         return
     }
 
+    val isPageActive = LocalStoryPageActive.current
+    var hasStarted by remember { mutableStateOf(false) }
     val density = LocalDensity.current
-    val initialTranslationPx = with(density) { 18.dp.toPx() }
+    val initialTranslationPx = with(density) { travelDp.toPx() }
     val alphaAnim = remember { Animatable(0f) }
     val offsetAnim = remember { Animatable(initialTranslationPx) }
+    val scaleAnim = remember { Animatable(scaleFrom) }
 
-    LaunchedEffect(Unit) {
-        delay((delay + 40).toLong())
+    LaunchedEffect(isPageActive) {
+        if (!isPageActive || hasStarted) return@LaunchedEffect
+        hasStarted = true
+        delay((delay.coerceAtMost(420) + 20).toLong())
         launch {
-            alphaAnim.animateTo(1f, tween(durationMillis = 380, easing = FastOutSlowInEasing))
+            alphaAnim.animateTo(1f, tween(durationMillis = durationMs, easing = FastOutSlowInEasing))
         }
         launch {
-            offsetAnim.animateTo(0f, tween(durationMillis = 420, easing = FastOutSlowInEasing))
+            offsetAnim.animateTo(0f, tween(durationMillis = durationMs, easing = FastOutSlowInEasing))
+        }
+        if (scaleFrom != 1f) {
+            launch {
+                scaleAnim.animateTo(1f, tween(durationMillis = durationMs, easing = FastOutSlowInEasing))
+            }
         }
     }
 
@@ -415,6 +457,10 @@ fun EnterAnimation(
         modifier = Modifier.graphicsLayer {
             alpha = alphaAnim.value
             translationY = offsetAnim.value
+            if (scaleFrom != 1f) {
+                scaleX = scaleAnim.value
+                scaleY = scaleAnim.value
+            }
         },
     ) {
         content()
@@ -457,7 +503,7 @@ internal fun storyTintedCardColors(accent: Color): Pair<Color, Color> {
         accent.copy(alpha = 0.13f) to accent.copy(alpha = 0.30f)
     } else {
         val adapted = storyAdaptiveAccent(accent)
-        lerp(Color.White, adapted, 0.08f).copy(alpha = 0.85f) to adapted.copy(alpha = 0.25f)
+        lerp(Color.White, adapted, 0.08f) to adapted.copy(alpha = 0.28f)
     }
 }
 
@@ -488,16 +534,28 @@ internal fun StorySectionHeader(
     dimens: SpotlightDimens,
     modifier: Modifier = Modifier,
 ) {
+    val headerWeight = LocalStoryInk.current.headlineWeight ?: FontWeight.Bold
     Text(
         text = text,
         style = MaterialTheme.typography.titleLarge.copy(fontSize = dimens.textTitle),
-        fontWeight = FontWeight.Bold,
+        fontWeight = headerWeight,
         color = storyInk(0.86f),
         textAlign = TextAlign.Center,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier,
     )
+}
+
+private fun preventWidowWord(text: String): String {
+    val trimmed = text.trimEnd()
+    val lastSpace = trimmed.lastIndexOf(' ')
+    if (lastSpace <= 0) return text
+    val tail = trimmed.substring(lastSpace + 1)
+    if (tail.length <= 12 && '\u00A0' !in tail && !trimmed.substring(0, lastSpace).endsWith('\n')) {
+        return trimmed.substring(0, lastSpace) + '\u00A0' + tail
+    }
+    return text
 }
 
 @Composable
@@ -508,8 +566,9 @@ internal fun StoryNarrativeQuote(
     maxLines: Int = 3,
     textAlign: TextAlign = TextAlign.Center,
 ) {
+    val displayText = remember(text) { preventWidowWord(text) }
     Text(
-        text = text,
+        text = displayText,
         style = MaterialTheme.typography.bodyLarge.copy(
             fontFamily = StorySerifFamily,
             fontStyle = FontStyle.Italic,

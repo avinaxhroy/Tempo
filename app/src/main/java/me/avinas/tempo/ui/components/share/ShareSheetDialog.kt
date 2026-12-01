@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -71,10 +73,12 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import me.avinas.tempo.R
 import me.avinas.tempo.ui.components.CaptureWrapper
 import me.avinas.tempo.ui.components.VideoCaptureWrapper
+import me.avinas.tempo.ui.components.clearShareBackdropCache
 import me.avinas.tempo.ui.components.rememberCaptureController
 import me.avinas.tempo.ui.components.rememberVideoCaptureController
 import me.avinas.tempo.ui.theme.TempoPrimary
@@ -135,10 +139,15 @@ fun ShareSheetDialog(
     val scope = rememberCoroutineScope()
     val captureController = rememberCaptureController()
     val videoController = rememberVideoCaptureController()
-    // Closing the sheet must stop the blocking IO encode; the watchdog is not
-    // enough, because a dismissed dialog has no screen to report back to.
+    // One shared UI-thread shader renderer across every motion slide in this sheet.
+    val motionRendererPool = remember(context) { MotionRendererPool(context.assets) }
+    // Closing the sheet must stop the blocking IO encode and release baked still
+    // backdrop bitmaps (up to 32 MB) so they do not stay pinned in process memory.
     DisposableEffect(videoController) {
-        onDispose { videoController.cancel() }
+        onDispose {
+            videoController.cancel()
+            clearShareBackdropCache()
+        }
     }
     var isSharing by remember { mutableStateOf(false) }
     // Video export drives its own timeline, so the preview clock only runs
@@ -151,6 +160,39 @@ fun ShareSheetDialog(
     // Bumped to start a save after the storage grant comes back. A counter rather
     // than a Boolean so two denied-and-retried taps are two distinct requests.
     var saveTicket by remember { mutableIntStateOf(0) }
+
+    // The photo the user put behind the card, if any. Held here, beside the
+    // other per-sheet state, and handed to every page through the card itself.
+    var photo by remember { mutableStateOf<ImageBitmap?>(null) }
+    var photoLoading by remember { mutableStateOf(false) }
+    val photoPicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            if (uri != null) {
+                scope.launch {
+                    photoLoading = true
+                    val loaded = loadShareBackground(context, uri)
+                    photoLoading = false
+                    if (loaded != null) {
+                        photo = loaded
+                    } else {
+                        Toast.makeText(context, R.string.share_background_failed, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+
+    // The user's own photo is one more page at the end of the strip, not a mode
+    // that rewrites the others: every theme stays what it was, and "your photo"
+    // is a theme whose backdrop the user supplies.
+    val pages = remember(choices) { if (choices.any { it is PhotoChoice }) choices else choices + PhotoChoice }
+    fun pickPhoto() {
+        if (!isSharing && !photoLoading) {
+            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }
+    }
+    // The photo page with nothing on it yet has no card to export: sharing it
+    // asks for the photo instead.
+    val needsPhoto = selected is PhotoChoice && photo == null
 
     val motion = selected.cardThemeId?.motion
     // One clock for the sheet. It advances with the display and is only read
@@ -173,7 +215,7 @@ fun ShareSheetDialog(
     // Colours for the caption and for the card's scene, derived by the same
     // function the card inks itself with — the caption must not announce an
     // accent the card never painted.
-    val palettes = rememberShareCardPalettes(selected.cardAt(MotionTime.Still, artwork))
+    val palettes = rememberShareCardPalettes(selected.cardAt(MotionTime.Still, artwork, selected.photoFrom(photo)))
     // Colours the exporter shades with.
     val scenePalette = palettes.scene
 
@@ -183,7 +225,7 @@ fun ShareSheetDialog(
     // all raster the same thing. They used to each call `content(selected.at(…))`
     // and a page that draws differently at t=0 would have exported the wrong
     // frame from one of them.
-    val sourcePage = remember(selected, artwork) { SharePage(selected, selected.cardAt(MotionTime.Still, artwork)) }
+    val sourcePage = remember(selected, artwork, photo) { SharePage(selected, selected.cardAt(MotionTime.Still, artwork, selected.photoFrom(photo))) }
 
     // The first-run tour. Seen-flag lives in DataStore, so a reinstall or a new
     // profile sees it again; a replay from the header does not rewrite anything.
@@ -215,7 +257,11 @@ fun ShareSheetDialog(
     // Starts an export. `save` only changes what happens to the result, not how
     // it is produced: both buttons raster the same card through the same path.
     fun startExport(save: Boolean) {
-        if (isSharing) return
+        if (isSharing || photoLoading) return
+        if (needsPhoto) {
+            pickPhoto()
+            return
+        }
         saveRequested = save
         if (canRenderMotion) {
             // One 15-second story, shaded frame by frame: the file is the
@@ -250,7 +296,11 @@ fun ShareSheetDialog(
     // 450-frame video and only then discovering the file has nowhere to go wastes
     // the user's battery on a result that gets thrown away.
     fun startSave() {
-        if (isSharing) return
+        if (isSharing || photoLoading) return
+        if (needsPhoto) {
+            pickPhoto()
+            return
+        }
         val needsGrant =
             Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
                 ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
@@ -486,28 +536,35 @@ fun ShareSheetDialog(
                             .shareTourTarget(tour, ShareTourStep.CAROUSEL),
                 ) {
                     val cardSize = remember(maxWidth, maxHeight) { fitCard(maxWidth, maxHeight) }
-                    ShareThemeCarousel(
-                        choices = choices,
-                        selected = selected,
-                        onSelect = { choice ->
-                            if (!isSharing) onSelect(choice)
-                        },
-                        cardSize = cardSize,
-                        // A swipe mid-render would change what is being exported.
-                        userScrollEnabled = !isSharing,
-                    ) { choice, focused ->
-                        CarouselCard(
-                            choice = choice,
+                    CompositionLocalProvider(LocalMotionRendererPool provides motionRendererPool) {
+                        ShareThemeCarousel(
+                            choices = pages,
+                            selected = selected,
+                            onSelect = { choice ->
+                                if (!isSharing) onSelect(choice)
+                            },
                             cardSize = cardSize,
-                            focused = focused,
-                            // Off-centre cards hold the frame the animation will
-                            // start from, not a blank t=0: crossing the two froze
-                            // every neighbour one intro-length behind its own
-                            // first animated frame, so settling looked like a cut.
-                            time = if (focused) previewTime else MotionTime.Opening,
-                            artwork = artwork,
-                            content = content,
-                        )
+                            // A swipe mid-render would change what is being exported.
+                            userScrollEnabled = !isSharing,
+                        ) { choice, focused ->
+                            CarouselCard(
+                                choice = choice,
+                                cardSize = cardSize,
+                                focused = focused,
+                                // Off-centre cards hold the frame the animation will
+                                // start from, not a blank t=0: crossing the two froze
+                                // every neighbour one intro-length behind its own
+                                // first animated frame, so settling looked like a cut.
+                                time = if (focused) previewTime else MotionTime.Opening,
+                                artwork = artwork,
+                                photo = photo,
+                                photoLoading = photoLoading,
+                                photoEnabled = !isSharing,
+                                onPickPhoto = ::pickPhoto,
+                                onClearPhoto = { photo = null },
+                                content = content,
+                            )
+                        }
                     }
                 }
 
@@ -570,7 +627,7 @@ fun ShareSheetDialog(
                         if (isSharing && !saveRequested) {
                             ShareProgressRing(
                                 recording = isRecording,
-                                progress = videoController.progress.collectAsState().value,
+                                progressFlow = videoController.progress,
                                 size = 22.dp,
                                 color = Color.Black,
                                 trackColor = Color.Black.copy(alpha = 0.12f),
@@ -601,7 +658,7 @@ fun ShareSheetDialog(
                     SaveButton(
                         isBusy = isSharing && saveRequested,
                         recording = isRecording,
-                        progress = videoController.progress.collectAsState().value,
+                        progressFlow = videoController.progress,
                         enabled = !isSharing,
                         onClick = ::startSave,
                     )
@@ -630,13 +687,15 @@ fun ShareSheetDialog(
 @Composable
 private fun ShareProgressRing(
     recording: Boolean,
-    progress: Float,
+    progressFlow: StateFlow<Float>,
     size: Dp,
     color: Color,
     trackColor: Color,
 ) {
-    val value = progress.coerceIn(0f, 1f)
     if (recording) {
+        // Scoped here so progress ticks recompose only the ring, never the
+        // enclosing dialog, carousel, or hidden capture host.
+        val value = progressFlow.collectAsState().value.coerceIn(0f, 1f)
         CircularProgressIndicator(
             progress = { value },
             modifier = Modifier.size(size),
@@ -662,7 +721,7 @@ private fun ShareProgressRing(
 private fun SaveButton(
     isBusy: Boolean,
     recording: Boolean,
-    progress: Float,
+    progressFlow: StateFlow<Float>,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
@@ -688,7 +747,7 @@ private fun SaveButton(
             // see which one they started.
             ShareProgressRing(
                 recording = recording,
-                progress = progress,
+                progressFlow = progressFlow,
                 size = 20.dp,
                 color = TempoPrimary,
                 trackColor = Color.White.copy(alpha = 0.12f),
@@ -721,6 +780,11 @@ private fun CarouselCard(
     focused: Boolean,
     time: MotionTime,
     artwork: ArtworkPalette?,
+    photo: ImageBitmap?,
+    photoLoading: Boolean,
+    photoEnabled: Boolean,
+    onPickPhoto: () -> Unit,
+    onClearPhoto: () -> Unit,
     content: @Composable (page: SharePage) -> Unit,
 ) {
     val scale = cardSize.width.value / ShareCardDesignWidth.value
@@ -754,12 +818,28 @@ private fun CarouselCard(
                     .requiredSize(ShareCardDesignWidth, ShareCardDesignHeight)
                     .graphicsLayer(scaleX = scale, scaleY = scale, transformOrigin = TransformOrigin(0.5f, 0.5f)),
         ) {
+            val page =
+                remember(choice, time, artwork, photo) {
+                    SharePage(choice, choice.cardAt(time, artwork, choice.photoFrom(photo)))
+                }
             // Shade the scene at the size it occupies on this screen, not always
             // at 1080x1920. Three cards are on screen at once now, so this is the
             // difference between one full-resolution scene and three.
             CompositionLocalProvider(LocalMotionResolutionScale provides scale) {
-                content(SharePage(choice, choice.cardAt(time, artwork)))
+                content(page)
             }
+        }
+        // Preview-only chrome, outside the scaled design box so it is drawn at
+        // its real size and never reaches the capture source.
+        if (choice is PhotoChoice) {
+            SharePhotoSlideChrome(
+                hasPhoto = photo != null,
+                loading = photoLoading,
+                // Only the centred card is a control; a neighbour is a swipe target.
+                enabled = photoEnabled && focused,
+                onPick = onPickPhoto,
+                onClear = onClearPhoto,
+            )
         }
     }
 }

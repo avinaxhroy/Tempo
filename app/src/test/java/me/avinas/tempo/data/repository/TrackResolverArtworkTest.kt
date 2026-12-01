@@ -66,6 +66,26 @@ class TrackResolverArtworkTest {
     }
 
     @Test
+    fun blankStringsFromLastFmDoNotBlockSubsequentMetadataBackfill() = runTest {
+        val existing = track(albumArtUrl = null).copy(album = "", musicbrainzId = "")
+        val repository = FakeTrackRepository(existing)
+        val resolver = TrackResolver(repository, noAliasDao())
+
+        val result = resolver.resolve(
+            TrackResolver.Query(
+                title = existing.title,
+                artist = existing.artist,
+                album = "OK Computer",
+                musicbrainzId = "mbid-123",
+            )
+        )
+
+        assertFalse(result.isNewTrack)
+        assertEquals("OK Computer", result.track.album)
+        assertEquals("mbid-123", result.track.musicbrainzId)
+    }
+
+    @Test
     fun resolverReturnsArtworkActuallyAcceptedByGuardedWriter() = runTest {
         val existing = track(albumArtUrl = null)
         val repository = FakeTrackRepository(

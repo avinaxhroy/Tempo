@@ -20,11 +20,26 @@ object TrackingServiceHeartbeat {
     private const val KEY_LAST_NOTIFICATION_CALLBACK_AT = "last_notification_callback_at"
     private const val KEY_LAST_MEDIA_SESSION_CALLBACK_AT = "last_media_session_callback_at"
     private const val KEY_LAST_REBIND_REQUESTED_AT = "last_rebind_requested_at"
+    private const val KEY_LAST_FORCE_RESTART_AT = "last_force_restart_at"
 
     const val HEARTBEAT_INTERVAL_MS = 5 * 60 * 1000L
+    const val IDLE_HEARTBEAT_INTERVAL_MS = 15 * 60 * 1000L
     const val HEARTBEAT_STALE_MS = 30 * 60 * 1000L
     const val DISCONNECTED_GRACE_MS = 60 * 1000L
     const val FORCE_RESTART_AFTER_REBIND_MS = 10 * 60 * 1000L
+    const val IN_PROCESS_BIND_GRACE_MS = 10_000L
+    const val FORCE_RESTART_COOLDOWN_MS = 60 * 60 * 1000L
+    const val FORCE_RESTART_ON_OPEN_COOLDOWN_MS = 5 * 60 * 1000L
+
+    val processStartedAtMs: Long = System.currentTimeMillis()
+
+    @Volatile
+    var isServiceRunningInProcess: Boolean = false
+        private set
+
+    @Volatile
+    var isListenerConnectedInProcess: Boolean = false
+        private set
 
     /**
      * Media/notification callbacks fire dozens of times per track. Readers only sample these
@@ -35,19 +50,33 @@ object TrackingServiceHeartbeat {
     private const val CALLBACK_WRITE_INTERVAL_MS = 5_000L
 
     @Volatile
-    private var lastCallbackWriteAt = 0L
+    private var lastNotificationCallbackWriteAt = 0L
 
-    private fun shouldWriteCallback(now: Long): Boolean = synchronized(this) {
-        val last = lastCallbackWriteAt
+    @Volatile
+    private var lastMediaSessionCallbackWriteAt = 0L
+
+    private fun shouldWriteNotificationCallback(now: Long): Boolean = synchronized(this) {
+        val last = lastNotificationCallbackWriteAt
         if (last != 0L && now - last < CALLBACK_WRITE_INTERVAL_MS) {
             false
         } else {
-            lastCallbackWriteAt = now
+            lastNotificationCallbackWriteAt = now
+            true
+        }
+    }
+
+    private fun shouldWriteMediaSessionCallback(now: Long): Boolean = synchronized(this) {
+        val last = lastMediaSessionCallbackWriteAt
+        if (last != 0L && now - last < CALLBACK_WRITE_INTERVAL_MS) {
+            false
+        } else {
+            lastMediaSessionCallbackWriteAt = now
             true
         }
     }
 
     fun markServiceCreated(context: Context, now: Long = System.currentTimeMillis()) {
+        isServiceRunningInProcess = true
         prefs(context).edit()
             .putLong(KEY_LAST_SERVICE_CREATED_AT, now)
             .putLong(KEY_LAST_SERVICE_ALIVE_AT, now)
@@ -61,6 +90,8 @@ object TrackingServiceHeartbeat {
     }
 
     fun markListenerConnected(context: Context, now: Long = System.currentTimeMillis()) {
+        isServiceRunningInProcess = true
+        isListenerConnectedInProcess = true
         prefs(context).edit()
             .putBoolean(KEY_LISTENER_CONNECTED, true)
             .putLong(KEY_LAST_LISTENER_CONNECTED_AT, now)
@@ -69,6 +100,7 @@ object TrackingServiceHeartbeat {
     }
 
     fun markListenerDisconnected(context: Context, now: Long = System.currentTimeMillis()) {
+        isListenerConnectedInProcess = false
         prefs(context).edit()
             .putBoolean(KEY_LISTENER_CONNECTED, false)
             .putLong(KEY_LAST_LISTENER_DISCONNECTED_AT, now)
@@ -76,8 +108,14 @@ object TrackingServiceHeartbeat {
             .apply()
     }
 
+    fun markServiceDestroyed(context: Context, now: Long = System.currentTimeMillis()) {
+        isServiceRunningInProcess = false
+        isListenerConnectedInProcess = false
+        markListenerDisconnected(context, now)
+    }
+
     fun markNotificationCallback(context: Context, now: Long = System.currentTimeMillis()) {
-        if (!shouldWriteCallback(now)) return
+        if (!shouldWriteNotificationCallback(now)) return
         prefs(context).edit()
             .putLong(KEY_LAST_NOTIFICATION_CALLBACK_AT, now)
             .putLong(KEY_LAST_SERVICE_ALIVE_AT, now)
@@ -85,7 +123,7 @@ object TrackingServiceHeartbeat {
     }
 
     fun markMediaSessionCallback(context: Context, now: Long = System.currentTimeMillis()) {
-        if (!shouldWriteCallback(now)) return
+        if (!shouldWriteMediaSessionCallback(now)) return
         prefs(context).edit()
             .putLong(KEY_LAST_MEDIA_SESSION_CALLBACK_AT, now)
             .putLong(KEY_LAST_SERVICE_ALIVE_AT, now)
@@ -94,6 +132,13 @@ object TrackingServiceHeartbeat {
 
     fun markRebindRequested(context: Context, now: Long = System.currentTimeMillis()) {
         prefs(context).edit()
+            .putLong(KEY_LAST_REBIND_REQUESTED_AT, now)
+            .apply()
+    }
+
+    fun markForceRestartRequested(context: Context, now: Long = System.currentTimeMillis()) {
+        prefs(context).edit()
+            .putLong(KEY_LAST_FORCE_RESTART_AT, now)
             .putLong(KEY_LAST_REBIND_REQUESTED_AT, now)
             .apply()
     }
@@ -108,7 +153,8 @@ object TrackingServiceHeartbeat {
             lastListenerDisconnectedAt = prefs.getLong(KEY_LAST_LISTENER_DISCONNECTED_AT, 0L),
             lastNotificationCallbackAt = prefs.getLong(KEY_LAST_NOTIFICATION_CALLBACK_AT, 0L),
             lastMediaSessionCallbackAt = prefs.getLong(KEY_LAST_MEDIA_SESSION_CALLBACK_AT, 0L),
-            lastRebindRequestedAt = prefs.getLong(KEY_LAST_REBIND_REQUESTED_AT, 0L)
+            lastRebindRequestedAt = prefs.getLong(KEY_LAST_REBIND_REQUESTED_AT, 0L),
+            lastForceRestartAt = prefs.getLong(KEY_LAST_FORCE_RESTART_AT, 0L)
         )
     }
 
@@ -123,7 +169,8 @@ object TrackingServiceHeartbeat {
         val lastListenerDisconnectedAt: Long,
         val lastNotificationCallbackAt: Long,
         val lastMediaSessionCallbackAt: Long,
-        val lastRebindRequestedAt: Long
+        val lastRebindRequestedAt: Long,
+        val lastForceRestartAt: Long = 0L
     ) {
         fun hasEverStarted(): Boolean = lastServiceCreatedAt > 0L || lastServiceAliveAt > 0L
 
@@ -141,10 +188,31 @@ object TrackingServiceHeartbeat {
             return !aliveIsFresh
         }
 
-        fun shouldForceRestartAfterRebind(now: Long = System.currentTimeMillis()): Boolean {
-            return lastRebindRequestedAt > 0L &&
-                lastRebindRequestedAt > lastServiceAliveAt &&
-                now - lastRebindRequestedAt >= FORCE_RESTART_AFTER_REBIND_MS
+        fun shouldRequestRebindInProcess(
+            now: Long = System.currentTimeMillis(),
+            inProcessListenerConnected: Boolean = isListenerConnectedInProcess,
+            inProcessServiceRunning: Boolean = isServiceRunningInProcess,
+            processUptimeMs: Long = now - processStartedAtMs
+        ): Boolean {
+            if (inProcessListenerConnected) return false
+            if (shouldRequestRebind(now)) return true
+            if (!inProcessServiceRunning && hasEverStarted() && processUptimeMs >= 3_000L) return true
+            if (processUptimeMs >= IN_PROCESS_BIND_GRACE_MS) return true
+            return false
         }
+
+        fun shouldForceRestartAfterRebind(now: Long = System.currentTimeMillis()): Boolean {
+            if (lastRebindRequestedAt <= 0L) return false
+            if (now - lastRebindRequestedAt < FORCE_RESTART_AFTER_REBIND_MS) return false
+            val rebindRecovered = listenerConnected &&
+                lastListenerConnectedAt >= lastRebindRequestedAt &&
+                lastServiceAliveAt >= lastRebindRequestedAt
+            return !rebindRecovered
+        }
+
+        fun canAttemptForceRestart(
+            now: Long = System.currentTimeMillis(),
+            cooldownMs: Long = FORCE_RESTART_COOLDOWN_MS
+        ): Boolean = lastForceRestartAt <= 0L || (now - lastForceRestartAt) >= cooldownMs
     }
 }

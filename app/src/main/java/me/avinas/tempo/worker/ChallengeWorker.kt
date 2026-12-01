@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.hilt.work.HiltWorker
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
@@ -59,14 +60,25 @@ class ChallengeWorker
 
                 val initialDelay = target.timeInMillis - now.timeInMillis
 
+                val constraints =
+                    Constraints
+                        .Builder()
+                        .setRequiresBatteryNotLow(true)
+                        .build()
+
                 val request =
-                    PeriodicWorkRequestBuilder<ChallengeWorker>(24, TimeUnit.HOURS)
+                    PeriodicWorkRequestBuilder<ChallengeWorker>(
+                        24,
+                        TimeUnit.HOURS,
+                        15,
+                        TimeUnit.MINUTES,
+                    ).setConstraints(constraints)
                         .setInitialDelay(initialDelay, TimeUnit.MILLISECONDS)
                         .build()
 
                 WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                     DAILY_WORK_NAME,
-                    ExistingPeriodicWorkPolicy.UPDATE,
+                    ExistingPeriodicWorkPolicy.KEEP,
                     request,
                 )
                 Log.d(TAG, "Scheduled ChallengeWorker to run daily at 12:05 AM.")
@@ -83,7 +95,8 @@ class ChallengeWorker
             return try {
                 val isGamificationEnabled = userPreferencesDao.getSync()?.isGamificationEnabled ?: true
                 if (!isGamificationEnabled) {
-                    Log.i(TAG, "Gamification is disabled. Skipping challenge generation.")
+                    Log.i(TAG, "Gamification is disabled. Cancelling ChallengeWorker and skipping.")
+                    cancelDaily(applicationContext)
                     return Result.success()
                 }
 

@@ -15,6 +15,7 @@ import me.avinas.tempo.utils.ForegroundNotificationGuard
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Periodically pre-computes stats cache for common time ranges ahead of user navigation.
@@ -33,6 +34,7 @@ class StatsPrecomputeWorker @AssistedInject constructor(
         // 3009, not 3006: NotificationWorker's daily challenge notification already owns 3006,
         // and two ongoing foreground notifications sharing an id overwrite each other.
         private const val NOTIFICATION_ID = 3009
+        private val lastPrecomputedGeneration = AtomicLong(-1L)
 
         /**
          * Schedule periodic precomputation of stats.
@@ -43,8 +45,8 @@ class StatsPrecomputeWorker @AssistedInject constructor(
                 .build()
 
             val workRequest = PeriodicWorkRequestBuilder<StatsPrecomputeWorker>(
-                repeatInterval = 6,
-                repeatIntervalTimeUnit = TimeUnit.HOURS
+                12, TimeUnit.HOURS,
+                1, TimeUnit.HOURS
             )
                 .setConstraints(constraints)
                 .setBackoffCriteria(
@@ -56,27 +58,42 @@ class StatsPrecomputeWorker @AssistedInject constructor(
 
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 WORK_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
+                ExistingPeriodicWorkPolicy.UPDATE,
                 workRequest
             )
 
-            Log.d(TAG, "Stats precompute work scheduled")
+            Log.d(TAG, "Stats precompute work scheduled (12h / 1h flex)")
         }
 
         /**
          * Trigger immediate one-time precomputation.
          */
         fun runNow(context: Context) {
-            val workRequest = OneTimeWorkRequestBuilder<StatsPrecomputeWorker>()
+            val constraints = Constraints.Builder()
+                .setRequiresBatteryNotLow(true)
                 .build()
 
-            WorkManager.getInstance(context).enqueue(workRequest)
+            val workRequest = OneTimeWorkRequestBuilder<StatsPrecomputeWorker>()
+                .setConstraints(constraints)
+                .build()
+
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                "stats_precompute_now",
+                ExistingWorkPolicy.KEEP,
+                workRequest
+            )
             Log.d(TAG, "One-time stats precompute triggered")
         }
     }
 
     override suspend fun doWork(): Result {
-        Log.d(TAG, "Starting stats precomputation")
+        val currentGen = statsRepository.currentListeningGeneration()
+        if (lastPrecomputedGeneration.get() == currentGen) {
+            Log.d(TAG, "Skipping stats precompute — no new listening events since last run (gen=$currentGen)")
+            return Result.success()
+        }
+
+        Log.d(TAG, "Starting stats precomputation (gen=$currentGen)")
 
         return try {
             // Precompute overview stats for common time ranges
@@ -102,6 +119,7 @@ class StatsPrecomputeWorker @AssistedInject constructor(
 
             // Also precompute streak (time range independent)
             statsRepository.getListeningStreak()
+            lastPrecomputedGeneration.set(currentGen)
 
             Log.d(TAG, "Stats precomputation completed successfully")
             Result.success()

@@ -69,7 +69,6 @@ float sdTri(float2 p, float r) {
 
 half4 main(float2 fragCoord) {
   float cellPx = uResX / CELLS;
-  float cols = ceil(uResX / cellPx);
   float2 cell = floor(fragCoord / cellPx);
   float2 center = (cell + 0.5) * cellPx;
   float2 local = (fragCoord - center) / (cellPx * 0.5);

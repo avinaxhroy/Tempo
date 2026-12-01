@@ -57,7 +57,7 @@ class TempoHeatmapWidget : GlanceAppWidget() {
 
                 WidgetCard(
                     bitmap = generatedArt,
-                    description = "Heatmap Synth",
+                    description = if (topGenres.isEmpty()) "No genre data yet" else "Top genres: ${topGenres.take(5).joinToString { it.first }}",
                 )
             }
         }

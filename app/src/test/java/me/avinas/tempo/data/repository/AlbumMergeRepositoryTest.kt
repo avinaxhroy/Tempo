@@ -8,10 +8,13 @@ import me.avinas.tempo.data.local.dao.AlbumDao
 import me.avinas.tempo.data.local.dao.AlbumSearchResult
 import me.avinas.tempo.data.local.dao.ArtistDao
 import me.avinas.tempo.data.local.dao.ScrobbleArchiveDao
+import me.avinas.tempo.data.local.dao.TrackArtistDao
 import me.avinas.tempo.data.local.dao.TrackDao
 import me.avinas.tempo.data.local.entities.Album
 import me.avinas.tempo.data.local.entities.Artist
+import me.avinas.tempo.data.local.entities.ArtistRole
 import me.avinas.tempo.data.local.entities.Track
+import me.avinas.tempo.data.local.entities.TrackArtist
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -69,7 +72,7 @@ class AlbumMergeRepositoryTest {
         val statsRepo = createProxy<StatsRepository> { _, _ -> null }
 
         val repo = AlbumMergeRepository(
-            albumDao, artistDao, trackDao, trackAliasRepo, scrobbleDao, database, statsRepo
+            albumDao, artistDao, trackDao, createProxy { _, _ -> null }, trackAliasRepo, scrobbleDao, database, statsRepo
         ).apply {
             transactionRunner = { it() }
         }
@@ -94,7 +97,7 @@ class AlbumMergeRepositoryTest {
         val statsRepo = createProxy<StatsRepository> { _, _ -> null }
 
         val repo = AlbumMergeRepository(
-            albumDao, artistDao, trackDao, trackAliasRepo, scrobbleDao, database, statsRepo
+            albumDao, artistDao, trackDao, createProxy { _, _ -> null }, trackAliasRepo, scrobbleDao, database, statsRepo
         ).apply {
             transactionRunner = { it() }
         }
@@ -119,7 +122,7 @@ class AlbumMergeRepositoryTest {
         val statsRepo = createProxy<StatsRepository> { _, _ -> null }
 
         val repo = AlbumMergeRepository(
-            albumDao, artistDao, trackDao, trackAliasRepo, scrobbleDao, database, statsRepo
+            albumDao, artistDao, trackDao, createProxy { _, _ -> null }, trackAliasRepo, scrobbleDao, database, statsRepo
         ).apply {
             transactionRunner = { it() }
         }
@@ -270,7 +273,7 @@ class AlbumMergeRepositoryTest {
         val database = createFakeDatabase()
 
         val repo = AlbumMergeRepository(
-            albumDao, artistDao, trackDao, customTrackAliasRepo, scrobbleDao, database, statsRepo
+            albumDao, artistDao, trackDao, createProxy { _, _ -> null }, customTrackAliasRepo, scrobbleDao, database, statsRepo
         ).apply {
             transactionRunner = { it() }
         }
@@ -329,6 +332,7 @@ class AlbumMergeRepositoryTest {
             albumDao,
             createProxy { _, _ -> null },
             createProxy { _, _ -> null },
+            createProxy { _, _ -> null },
             allocateInstance(TrackAliasRepository::class.java),
             createProxy { _, _ -> null },
             createFakeDatabase(),
@@ -373,6 +377,7 @@ class AlbumMergeRepositoryTest {
             albumDao,
             createProxy { _, _ -> null },
             createProxy { _, _ -> null },
+            createProxy { _, _ -> null },
             allocateInstance(TrackAliasRepository::class.java),
             createProxy { _, _ -> null },
             createFakeDatabase(),
@@ -382,5 +387,104 @@ class AlbumMergeRepositoryTest {
         val results = repo.getAlbumsForArtist(100L, excludeAlbumId = 1L)
         assertEquals(1, results.size)
         assertEquals("Help!", results[0].title)
+    }
+
+    @Test
+    fun `cross-artist album merge preserves featured credits and updates track_artists`() = runTest {
+        val sourceAlbum = Album(id = 1L, title = "Collab EP", artistId = 10L, releaseYear = null, artworkUrl = null)
+        val targetAlbum = Album(id = 2L, title = "Main Album", artistId = 20L, releaseYear = null, artworkUrl = null)
+        val sourceArtist = Artist(id = 10L, name = "Old Artist", imageUrl = null)
+        val targetArtist = Artist(id = 20L, name = "New Artist", imageUrl = null)
+        val collabTrack = Track(
+            id = 50L,
+            title = "Collab Track",
+            artist = "Old Artist feat. Guest",
+            album = "Collab EP",
+            duration = null,
+            albumArtUrl = null,
+            spotifyId = null,
+            musicbrainzId = null,
+            primaryArtistId = 10L
+        )
+        val sourceRel = TrackArtist(trackId = 50L, artistId = 10L, role = ArtistRole.PRIMARY, creditOrder = 0)
+        val guestRel = TrackArtist(trackId = 50L, artistId = 30L, role = ArtistRole.FEATURED, creditOrder = 1)
+
+        var updatedArtistString: String? = null
+        var updatedPrimaryArtistId: Long? = null
+        val deletedRels = mutableListOf<TrackArtist>()
+        val insertedRels = mutableListOf<TrackArtist>()
+
+        val albumDao = createProxy<AlbumDao> { method, args ->
+            when (method) {
+                "getAlbumById" -> if (args?.get(0) == 1L) sourceAlbum else targetAlbum
+                "deleteById" -> 1
+                else -> null
+            }
+        }
+        val artistDao = createProxy<ArtistDao> { method, args ->
+            when (method) {
+                "getArtistById" -> if (args?.get(0) == 10L) sourceArtist else targetArtist
+                else -> null
+            }
+        }
+        val trackDao = createProxy<TrackDao> { method, args ->
+            when (method) {
+                "getTracksForAlbumByArtist" -> {
+                    if (args?.get(0) == "Collab EP") listOf(collabTrack) else emptyList<Track>()
+                }
+                "setTrackAlbum" -> Unit
+                "updatePrimaryArtistId" -> {
+                    updatedPrimaryArtistId = args?.get(1) as? Long
+                    Unit
+                }
+                "updateArtistString" -> {
+                    updatedArtistString = args?.get(1) as? String
+                    1
+                }
+                "reassignAlbumTracks" -> 0
+                else -> null
+            }
+        }
+        val trackArtistDao = createProxy<TrackArtistDao> { method, args ->
+            when (method) {
+                "getRelationshipsForTrack" -> listOf(sourceRel, guestRel)
+                "delete" -> {
+                    deletedRels.add(args!![0] as TrackArtist)
+                    Unit
+                }
+                "insert" -> {
+                    insertedRels.add(args!![0] as TrackArtist)
+                    1L
+                }
+                else -> null
+            }
+        }
+
+        val statsRepo = createProxy<StatsRepository> { method, _ ->
+            if (method == "invalidateCache") Unit else null
+        }
+
+        val scrobbleDao = createProxy<ScrobbleArchiveDao> { method, _ ->
+            if (method == "updateAlbumName") 0 else null
+        }
+
+        val repo = AlbumMergeRepository(
+            albumDao,
+            artistDao,
+            trackDao,
+            trackArtistDao,
+            allocateInstance(TrackAliasRepository::class.java),
+            scrobbleDao,
+            createFakeDatabase(),
+            statsRepo
+        ).apply {
+            transactionRunner = { it() }
+        }
+
+        assertTrue(repo.mergeAlbums(1L, 2L))
+        assertEquals(20L, updatedPrimaryArtistId)
+        assertEquals("New Artist feat. Guest", updatedArtistString)
+        assertEquals(listOf(sourceRel), deletedRels)
+        assertEquals(listOf(sourceRel.copy(artistId = 20L)), insertedRels)
     }
 }

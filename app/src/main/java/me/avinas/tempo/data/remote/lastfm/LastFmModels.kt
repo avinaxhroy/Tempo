@@ -2,6 +2,46 @@ package me.avinas.tempo.data.remote.lastfm
 
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
+import java.util.Locale
+
+internal object LastFmModelSanitizer {
+    /** Hash of Last.fm's default grey-star placeholder image (not real artwork). */
+    private const val PLACEHOLDER_IMAGE_HASH = "2a96cbd8b46e442fc41c2b86b821562f"
+
+    fun bestRealImageUrl(
+        images: List<LastFmImage>?,
+        preferredOrder: List<String> = listOf("extralarge", "large", "medium", "small"),
+    ): String? {
+        if (images.isNullOrEmpty()) return null
+        for (size in preferredOrder) {
+            val url = images.find { it.size == size }?.url
+            val clean = sanitizeImageUrl(url)
+            if (clean != null) return clean
+        }
+        return images.asReversed().firstNotNullOfOrNull { sanitizeImageUrl(it.url) }
+    }
+
+    fun sanitizeImageUrl(url: String?): String? {
+        val trimmed = url?.trim() ?: return null
+        if (trimmed.isEmpty()) return null
+        if (!trimmed.startsWith("https://", ignoreCase = true) && !trimmed.startsWith("http://", ignoreCase = true)) {
+            return null
+        }
+        if (trimmed.contains(PLACEHOLDER_IMAGE_HASH, ignoreCase = true)) {
+            return null
+        }
+        return trimmed
+    }
+
+    fun normalizedKey(
+        artistName: String?,
+        trackName: String?,
+    ): String {
+        val artist = artistName?.trim()?.lowercase(Locale.ROOT) ?: ""
+        val track = trackName?.trim()?.lowercase(Locale.ROOT) ?: ""
+        return "$artist|$track"
+    }
+}
 
 /**
  * Last.fm API response models.
@@ -65,17 +105,11 @@ data class LastFmAlbumBasic(
     /**
      * Get the best quality album art URL.
      */
-    fun getBestImageUrl(): String? {
-        // Last.fm image sizes: small, medium, large, extralarge, mega
-        val preferredOrder = listOf("extralarge", "large", "mega", "medium", "small")
-        for (size in preferredOrder) {
-            val image = images?.find { it.size == size }
-            if (!image?.url.isNullOrBlank()) {
-                return image?.url
-            }
-        }
-        return images?.lastOrNull()?.url?.takeIf { it.isNotBlank() }
-    }
+    fun getBestImageUrl(): String? =
+        LastFmModelSanitizer.bestRealImageUrl(
+            images,
+            listOf("extralarge", "large", "mega", "medium", "small"),
+        )
     
     /**
      * Get small album art URL for thumbnails.
@@ -314,9 +348,14 @@ data class LastFmScrobble(
     @field:Json(name = "@attr") val attr: LastFmNowPlayingAttr? = null
 ) {
     /**
-     * Get timestamp in milliseconds.
+     * Get timestamp in milliseconds. Returns null if missing or non-positive (`uts <= 0`).
      */
-    fun getTimestampMs(): Long? = date?.uts?.toLongOrNull()?.times(1000)
+    fun getTimestampMs(): Long? = date?.uts?.toLongOrNull()?.takeIf { it > 0L }?.times(1000L)
+
+    /**
+     * Get timestamp in Unix seconds. Returns null if missing or non-positive.
+     */
+    fun getTimestampSec(): Long? = date?.uts?.toLongOrNull()?.takeIf { it > 0L }
     
     /**
      * Check if this track is currently playing.
@@ -329,27 +368,24 @@ data class LastFmScrobble(
     fun isLoved(): Boolean = loved == "1"
     
     /**
-     * Get best quality album art URL.
+     * Get best quality album art URL (excluding Last.fm's placeholder star image).
      */
-    fun getBestImageUrl(): String? {
-        val preferredOrder = listOf("extralarge", "large", "medium", "small")
-        for (size in preferredOrder) {
-            val img = image?.find { it.size == size }
-            if (!img?.url.isNullOrBlank()) return img?.url
-        }
-        return image?.lastOrNull()?.url?.takeIf { it.isNotBlank() }
-    }
+    fun getBestImageUrl(): String? = LastFmModelSanitizer.bestRealImageUrl(image)
+
+    fun getCleanMbid(): String? = mbid?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun getCleanAlbumName(): String? = album?.name?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun getCleanAlbumMbid(): String? = album?.mbid?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun getCleanArtistMbid(): String? = artist?.mbid?.trim()?.takeIf { it.isNotEmpty() }
     
     /**
      * Get a normalized track key for deduplication.
      * Format: lowercase(artist_name|track_name)
      */
-    fun getNormalizedKey(): String {
-        // Use getArtistName() to handle both 'name' and '#text' fields
-        val artistName = artist?.getArtistName()?.lowercase()?.trim() ?: ""
-        val trackName = name?.lowercase()?.trim() ?: ""
-        return "$artistName|$trackName"
-    }
+    fun getNormalizedKey(): String =
+        LastFmModelSanitizer.normalizedKey(artist?.getArtistName(), name)
 }
 
 @JsonClass(generateAdapter = true)
@@ -361,21 +397,16 @@ data class LastFmScrobbleArtist(
     val image: List<LastFmImage>? = null // Artist images from API
 ) {
     /**
-     * Get artist name from either field.
+     * Get artist name from either field, ignoring blank strings.
      */
-    fun getArtistName(): String? = name ?: text
+    fun getArtistName(): String? =
+        name?.trim()?.takeIf { it.isNotEmpty() }
+            ?: text?.trim()?.takeIf { it.isNotEmpty() }
     
     /**
-     * Get best quality artist image URL.
+     * Get best quality artist image URL (excluding Last.fm's placeholder star image).
      */
-    fun getBestImageUrl(): String? {
-        val preferredOrder = listOf("extralarge", "large", "medium", "small")
-        for (size in preferredOrder) {
-            val img = image?.find { it.size == size }
-            if (!img?.url.isNullOrBlank()) return img?.url
-        }
-        return image?.lastOrNull()?.url?.takeIf { it.isNotBlank() }
-    }
+    fun getBestImageUrl(): String? = LastFmModelSanitizer.bestRealImageUrl(image)
 }
 
 @JsonClass(generateAdapter = true)
@@ -455,11 +486,7 @@ data class LastFmTopTrack(
     /**
      * Get normalized track key for matching.
      */
-    fun getNormalizedKey(): String {
-        val artistName = artist?.getArtistName()?.lowercase()?.trim() ?: ""
-        val trackName = name?.lowercase()?.trim() ?: ""
-        return "$artistName|$trackName"
-    }
+    fun getNormalizedKey(): String = LastFmModelSanitizer.normalizedKey(artist?.getArtistName(), name)
 }
 
 @JsonClass(generateAdapter = true)
@@ -494,11 +521,7 @@ data class LastFmLovedTrack(
     /**
      * Get normalized track key for matching.
      */
-    fun getNormalizedKey(): String {
-        val artistName = artist?.getArtistName()?.lowercase()?.trim() ?: ""
-        val trackName = name?.lowercase()?.trim() ?: ""
-        return "$artistName|$trackName"
-    }
+    fun getNormalizedKey(): String = LastFmModelSanitizer.normalizedKey(artist?.getArtistName(), name)
 }
 
 // Top Artists Response

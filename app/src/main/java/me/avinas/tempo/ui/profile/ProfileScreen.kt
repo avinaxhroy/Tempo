@@ -140,6 +140,10 @@ private fun String.withoutLeadingEmoji(): String = replace(LeadingEmoji, "")
 private fun getChallengeIcon(challenge: DailyChallenge): Int {
     val id = challenge.challengeId
     return when {
+        id.startsWith("volume_unique_tracks") -> {
+            R.drawable.ic_challenge_tracks
+        }
+
         id.startsWith("volume_songs") -> {
             R.drawable.ic_challenge_songs
         }
@@ -148,8 +152,28 @@ private fun getChallengeIcon(challenge: DailyChallenge): Int {
             R.drawable.ic_challenge_minutes
         }
 
+        id.startsWith("focus_") -> {
+            R.drawable.ic_challenge_focus
+        }
+
         id.startsWith("variety_artists") -> {
             R.drawable.ic_challenge_variety
+        }
+
+        id.startsWith("variety_genres") -> {
+            R.drawable.ic_challenge_discovery_genres
+        }
+
+        id.startsWith("variety_albums") || id.startsWith("explore_album") -> {
+            R.drawable.ic_challenge_album
+        }
+
+        id.startsWith("variety_decades") || id.startsWith("discovery_vault") || id.startsWith("explore_throwback") -> {
+            R.drawable.ic_challenge_vault
+        }
+
+        id.startsWith("discovery_tracks") -> {
+            R.drawable.ic_challenge_tracks
         }
 
         id.startsWith("discovery_artists") -> {
@@ -168,6 +192,10 @@ private fun getChallengeIcon(challenge: DailyChallenge): Int {
             R.drawable.ic_challenge_explore_genre
         }
 
+        id.startsWith("time_dayparts") || id.startsWith("time_night_owl") || id.startsWith("time_prime_time") -> {
+            R.drawable.ic_challenge_dayparts
+        }
+
         id.startsWith("time_early_bird") -> {
             R.drawable.ic_challenge_early_bird
         }
@@ -177,6 +205,7 @@ private fun getChallengeIcon(challenge: DailyChallenge): Int {
         else -> {
             when (challenge.category) {
                 "TIME" -> R.drawable.ic_challenge_early_bird
+                "FOCUS" -> R.drawable.ic_challenge_focus
                 "VARIETY" -> R.drawable.ic_challenge_variety
                 "DISCOVERY" -> R.drawable.ic_challenge_discovery_genres
                 "EXPLORATION" -> R.drawable.ic_challenge_explore_artist
@@ -1170,11 +1199,12 @@ private fun MasterStatMasthead(
         label = "badgeCounter",
     )
 
+    val dayWord = if (currentStreak == 1) "day" else "days"
     val suffix =
         when {
-            streakAtRisk -> "days  ·  ends in $timeRemaining"
-            currentStreak == 1 -> "day in motion  ·  safe today"
-            else -> "days in motion  ·  safe today"
+            currentStreak <= 0 -> "days  ·  play a track to start"
+            streakAtRisk -> "$dayWord  ·  ends in $timeRemaining"
+            else -> "$dayWord in motion  ·  safe today"
         }
     val accentTint = if (streakAtRisk) TempoErrorSoft else tierAccent
 

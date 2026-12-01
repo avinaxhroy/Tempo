@@ -32,6 +32,8 @@ data class DiagnosticsInput(
     val trackedAppCount: Int,
     val enabledAppCount: Int,
     val workerStates: Map<String, String>,
+    val backgroundRestricted: Boolean = false,
+    val lastExitReason: String? = null,
 )
 
 object DiagnosticsReport {
@@ -74,6 +76,10 @@ object DiagnosticsReport {
             appendLine("Listener connected    : ${input.listenerConnected.yesNo()}")
             appendLine("Last heartbeat        : ${input.listenerAliveAgoMillis.describeAge()}")
             appendLine("Battery optimisation  : ${if (input.batteryOptimisationExempt) "exempt" else "NOT exempt"}")
+            appendLine("Background restricted : ${input.backgroundRestricted.yesNo()}")
+            input.lastExitReason?.let { reason ->
+                appendLine("Last process exit     : $reason")
+            }
             appendLine("Tracked apps          : ${input.trackedAppCount} (${input.enabledAppCount} enabled)")
             appendLine()
 

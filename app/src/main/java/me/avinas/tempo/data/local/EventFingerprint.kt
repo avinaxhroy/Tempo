@@ -56,13 +56,13 @@ object EventFingerprint {
         md.reset()
         val input = "$source|$trackId|$timestamp|$playDuration|${endTimestamp ?: 0L}"
         val bytes = md.digest(input.toByteArray(Charsets.UTF_8))
-        val sb = StringBuilder(bytes.size * 2)
-        for (b in bytes) {
-            val v = b.toInt() and 0xFF
-            sb.append(HEX[v ushr 4])
-            sb.append(HEX[v and 0x0F])
+        val chars = CharArray(bytes.size * 2)
+        for (i in bytes.indices) {
+            val v = bytes[i].toInt() and 0xFF
+            chars[i * 2] = HEX[v ushr 4]
+            chars[i * 2 + 1] = HEX[v and 0x0F]
         }
-        return sb.toString()
+        return String(chars)
     }
 
     /** Compute the fingerprint for an already-built [ListeningEvent]. */

@@ -82,15 +82,22 @@ class TrackResolver @Inject constructor(
 
         trackRepository.findByTitleAndArtistFuzzy(query.title, query.artist)?.let { return merge(it, query) }
 
+        val cleanAlbum = query.album?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanAlbumArtUrl = query.albumArtUrl?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanSpotifyId = query.spotifyId?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanYoutubeId = query.youtubeId?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanMusicbrainzId = query.musicbrainzId?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanDuration = query.duration?.takeIf { it > 0L }
+
         val track = Track(
             title = query.title,
             artist = query.artist,
-            album = query.album,
-            duration = query.duration,
-            albumArtUrl = query.albumArtUrl,
-            spotifyId = query.spotifyId,
-            youtubeId = query.youtubeId,
-            musicbrainzId = query.musicbrainzId,
+            album = cleanAlbum,
+            duration = cleanDuration,
+            albumArtUrl = cleanAlbumArtUrl,
+            spotifyId = cleanSpotifyId,
+            youtubeId = cleanYoutubeId,
+            musicbrainzId = cleanMusicbrainzId,
             primaryArtistId = null,
             contentType = contentType
         )
@@ -103,27 +110,34 @@ class TrackResolver @Inject constructor(
         var updated = existing
         var dirty = false
 
-        if (query.spotifyId != null && existing.spotifyId == null) {
-            updated = updated.copy(spotifyId = query.spotifyId)
+        val cleanSpotifyId = query.spotifyId?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanMusicbrainzId = query.musicbrainzId?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanYoutubeId = query.youtubeId?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanAlbum = query.album?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanDuration = query.duration?.takeIf { it > 0L }
+
+        if (cleanSpotifyId != null && existing.spotifyId.isNullOrBlank()) {
+            updated = updated.copy(spotifyId = cleanSpotifyId)
             dirty = true
         }
-        if (query.musicbrainzId != null && existing.musicbrainzId == null) {
-            updated = updated.copy(musicbrainzId = query.musicbrainzId)
+        if (cleanMusicbrainzId != null && existing.musicbrainzId.isNullOrBlank()) {
+            updated = updated.copy(musicbrainzId = cleanMusicbrainzId)
             dirty = true
         }
-        if (query.youtubeId != null && existing.youtubeId == null) {
-            trackRepository.updateYoutubeIdIfMissing(existing.id, query.youtubeId)
-            updated = updated.copy(youtubeId = query.youtubeId)
+        if (cleanYoutubeId != null && existing.youtubeId.isNullOrBlank()) {
+            trackRepository.updateYoutubeIdIfMissing(existing.id, cleanYoutubeId)
+            updated = updated.copy(youtubeId = cleanYoutubeId)
         }
-        if (query.album != null && existing.album == null) {
-            updated = updated.copy(album = query.album)
+        if (cleanAlbum != null && existing.album.isNullOrBlank()) {
+            updated = updated.copy(album = cleanAlbum)
             dirty = true
         }
         val automaticArtworkCandidate = query.albumArtUrl
-            ?.takeIf { it.isNotBlank() && existing.albumArtUrl.isNullOrBlank() }
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() && existing.albumArtUrl.isNullOrBlank() }
 
-        if (query.duration != null && existing.duration == null) {
-            updated = updated.copy(duration = query.duration)
+        if (cleanDuration != null && (existing.duration == null || existing.duration <= 0L)) {
+            updated = updated.copy(duration = cleanDuration)
             dirty = true
         }
         if (dirty) {

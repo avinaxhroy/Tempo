@@ -103,7 +103,8 @@ class GamificationWorker
             return try {
                 val isGamificationEnabled = preferencesRepository.preferences().first()?.isGamificationEnabled ?: true
                 if (!isGamificationEnabled) {
-                    Log.i(TAG, "Gamification is disabled. Skipping refresh.")
+                    Log.i(TAG, "Gamification is disabled. Cancelling periodic refresh and skipping.")
+                    cancelPeriodicRefresh(applicationContext)
                     return Result.success()
                 }
 
@@ -117,6 +118,7 @@ class GamificationWorker
                 // complaint. Doing it here keeps challenges current even when the
                 // app is only running its background workers.
                 try {
+                    challengeRepository.generateDailyChallengesIfNeeded()
                     challengeRepository.refreshChallengeProgress()
                 } catch (e: Exception) {
                     // Non-fatal: a challenge-progress failure must not block the

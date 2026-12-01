@@ -61,14 +61,23 @@ enum class ShareMotion {
             // user asked for that page: a white field. A light seed is what makes
             // the card's copy dark and every rule land as print.
             VERTICAL_BARS -> ShareTheme.DAYLIGHT
-            // The dithering reference is a dark print: a near-black page and pale
-            // dots. A paper page made it a washed photocopy, so it seeds off the
-            // black still theme and the print carries white type over its masses.
+            // Where it sits in the strip. The page it is printed on is [inkTheme].
             DITHERING -> ShareTheme.MINIMUM
         }
 
-    /** The page the scene is printed on, following its seed theme. */
-    val isDark: Boolean get() = seedTheme.palette.isDark
+    /**
+     * The theme whose palette the card is inked and the scene is printed with.
+     *
+     * Usually the seed. Halftone is the exception: it sits beside MINIMUM in the
+     * strip and borrows its ruled-page layout, but the print itself is a dark
+     * page tinted from the cover with dark-toned dots. On MINIMUM's white sheet
+     * it read as a washed photocopy, so it is inked as a dark theme (white type).
+     */
+    val inkTheme: ShareTheme
+        get() = if (this == DITHERING) ShareTheme.MIDNIGHT else seedTheme
+
+    /** The page the scene is printed on. */
+    val isDark: Boolean get() = inkTheme.palette.isDark
 
     /**
      * The composition the scene's card is printed with, when its seed theme's
@@ -83,7 +92,7 @@ enum class ShareMotion {
      */
     val layoutStyle: ShareCardLayoutStyle?
         get() = when (this) {
-            GRADIENT_ASCII, VERTICAL_BARS -> ShareCardLayoutStyle.INDEX
+            GRADIENT_ASCII, VERTICAL_BARS, DITHERING -> ShareCardLayoutStyle.INDEX
             else -> null
         }
 }

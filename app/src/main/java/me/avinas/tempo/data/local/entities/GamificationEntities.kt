@@ -13,7 +13,7 @@ import androidx.room.PrimaryKey
  * - Partial play (30-79%): 3 XP
  * - Skipped (<30%): 0 XP
  *
- * Level uses an exponential curve: xpForLevel(n) = floor(100 * n^1.5)
+ * Level uses an exponential curve: xpForLevel(n) = floor(130 * n^1.5)
  * This means no hardcoded cap. Levels continue infinitely.
  */
 @Entity(tableName = "user_level")
@@ -22,7 +22,7 @@ data class UserLevel(
     @ColumnInfo(name = "total_xp") val totalXp: Long = 0,
     @ColumnInfo(name = "current_level") val currentLevel: Int = 0,
     @ColumnInfo(name = "xp_for_current_level") val xpForCurrentLevel: Long = 0,
-    @ColumnInfo(name = "xp_for_next_level") val xpForNextLevel: Long = 100,
+    @ColumnInfo(name = "xp_for_next_level") val xpForNextLevel: Long = 130,
     @ColumnInfo(name = "last_xp_awarded_at") val lastXpAwardedAt: Long = 0,
     @ColumnInfo(name = "current_streak") val currentStreak: Int = 0,
     @ColumnInfo(name = "longest_streak") val longestStreak: Int = 0,
@@ -57,8 +57,8 @@ data class UserLevel(
                 currentLevel < 35 -> "Music Enthusiast"
                 currentLevel < 50 -> "Dedicated Listener"
                 currentLevel < 75 -> "Music Connoisseur"
-                currentLevel < 100 -> "Audiophile"
-                currentLevel < 150 -> "Music Legend"
+                currentLevel < 100 -> "Music Legend"
+                currentLevel < 150 -> "Audiophile"
                 else -> "Sound God"
             }
 }

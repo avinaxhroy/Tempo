@@ -14,8 +14,10 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -437,6 +439,87 @@ class SpotlightStoryBehaviorTest {
             "Discovery split stretched too wide on 800dp tablet: left=$artistsCard right=$tracksCard",
             tracksCard.right - artistsCard.left < 560f * ApplicationProvider.getApplicationContext<android.content.Context>().resources.displayMetrics.density,
         )
+    }
+
+    @Test
+    fun `player chrome displays pause control and slide counter on long decks`() {
+        val sample = SpotlightStoryPage.ListeningMinutes(
+            conversationalText = "Steady.",
+            totalMinutes = 1_200,
+            year = 2026,
+            timeRange = TimeRange.THIS_YEAR,
+        )
+        val pages = List(7) { idx -> sample.copy(id = "slide_$idx") }
+        var toggleCount = 0
+
+        compose.setContent {
+            TempoTheme {
+                val pagerState = rememberPagerState(initialPage = 0, pageCount = { pages.size })
+                Box(Modifier.width(360.dp).height(800.dp)) {
+                    CompositionLocalProvider(LocalInCaptureContextCompat provides true) {
+                        SpotlightStoryPlayerChrome(
+                            storyPages = pages,
+                            pagerState = pagerState,
+                            seenPages = null,
+                            currentProgress = { 0.4f },
+                            storyColors = spotlightStoryColors(pages.first()),
+                            isHoldPaused = false,
+                            isDraggingToDismiss = false,
+                            isSharing = false,
+                            isMuted = false,
+                            showMuteButton = true,
+                            conclusionItemCount = 5,
+                            onToggleMute = {},
+                            onClose = {},
+                            onShare = {},
+                            onReplay = {},
+                            onSelectPage = {},
+                            isPaused = false,
+                            onTogglePause = { toggleCount++ },
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithText("1/7").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Pause story").performClick()
+        assertEquals(1, toggleCount)
+    }
+
+    @Test
+    fun `badges earned reveals description when badge card is tapped`() {
+        compose.setContent {
+            TempoTheme {
+                Box(Modifier.width(360.dp).height(800.dp)) {
+                    BadgesEarnedPage(
+                        SpotlightStoryPage.BadgesEarned(
+                            conversationalText = "Your trophy case is looking impressive.",
+                            badges = listOf(
+                                SpotlightStoryPage.BadgesEarned.BadgeEntry(
+                                    name = "Grand Maestro",
+                                    description = "Master 1,000 tracks",
+                                    iconName = "star",
+                                    category = "MILESTONE",
+                                    stars = 4,
+                                    isNewThisPeriod = true,
+                                    badgeId = "plays_1000",
+                                )
+                            ),
+                            totalEarned = 14,
+                            totalPossible = 28,
+                        )
+                    )
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.waitForIdle()
+
+        compose.onNodeWithContentDescription("Grand Maestro. Master 1,000 tracks").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Master 1,000 tracks").assertIsDisplayed()
     }
 }
 

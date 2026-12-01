@@ -12,6 +12,7 @@ import androidx.hilt.work.HiltWorker
 import androidx.work.*
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -46,6 +47,7 @@ class YouTubeMusicImportWorker
             private const val WORK_NAME = "youtube_music_import"
 
             const val KEY_FILE_URIS = "file_uris"
+            const val KEY_MANIFEST_PATH = "manifest_path"
             const val KEY_SUCCESS = "success"
             const val KEY_TRACKS_IMPORTED = "tracks_imported"
             const val KEY_EVENTS_CREATED = "events_created"
@@ -57,6 +59,11 @@ class YouTubeMusicImportWorker
 
             /** WorkManager result Data is limited to 10KB; keep well under it. */
             private const val MAX_ERROR_MESSAGE_CHARS = 2_000
+
+            private fun isActiveWork(info: WorkInfo): Boolean =
+                info.state == WorkInfo.State.ENQUEUED ||
+                    info.state == WorkInfo.State.RUNNING ||
+                    info.state == WorkInfo.State.BLOCKED
 
             fun createNotificationChannel(context: Context) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -72,6 +79,45 @@ class YouTubeMusicImportWorker
                     notificationManager.createNotificationChannel(channel)
                 }
             }
+
+            suspend fun enqueueImportManifest(
+                context: Context,
+                manifestPath: String,
+            ): Boolean =
+                withContext(Dispatchers.IO) {
+                    val workManager = WorkManager.getInstance(context)
+                    val existing = workManager.getWorkInfosForUniqueWork(WORK_NAME).get().firstOrNull(::isActiveWork)
+                    if (existing != null) {
+                        Log.i(TAG, "YouTube Music import already active; keeping ${existing.id}")
+                        return@withContext false
+                    }
+
+                    val workRequest =
+                        OneTimeWorkRequestBuilder<YouTubeMusicImportWorker>()
+                            .setInputData(workDataOf(KEY_MANIFEST_PATH to manifestPath))
+                            .setBackoffCriteria(
+                                BackoffPolicy.EXPONENTIAL,
+                                30,
+                                TimeUnit.SECONDS,
+                            ).addTag("youtube_music_import")
+                            .build()
+
+                    workManager
+                        .enqueueUniqueWork(
+                            WORK_NAME,
+                            ExistingWorkPolicy.KEEP,
+                            workRequest,
+                        ).result
+                        .get()
+
+                    val accepted =
+                        workManager
+                            .getWorkInfosForUniqueWork(WORK_NAME)
+                            .get()
+                            .any { it.id == workRequest.id }
+                    Log.i(TAG, "Enqueued YouTube Music import from manifest (accepted=$accepted)")
+                    accepted
+                }
 
             fun enqueueImport(
                 context: Context,
@@ -110,9 +156,7 @@ class YouTubeMusicImportWorker
             fun isRunning(context: Context): Boolean {
                 val workManager = WorkManager.getInstance(context)
                 val workInfos = workManager.getWorkInfosForUniqueWork(WORK_NAME).get()
-                return workInfos.any {
-                    it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING
-                }
+                return workInfos.any(::isActiveWork)
             }
         }
 
@@ -132,7 +176,7 @@ class YouTubeMusicImportWorker
                     // ForegroundServiceStartNotAllowedException (API 31+, app in
                     // background on a WorkManager restart): continue as background
                     // work — and if it's killed, WorkManager re-runs the import;
-                    // per-file flushes + dedup make the re-run safe.
+                    // staged history + checkpoints + dedup make the re-run safe.
                     Log.w(TAG, "Foreground start not allowed; importing in background", e)
                 }
 
@@ -147,19 +191,25 @@ class YouTubeMusicImportWorker
                             if (now - lastNotifyAt < 1_000L) return@collect
                             when (state) {
                                 is YouTubeMusicImportService.ImportState.Parsing -> {
-                                    showProgressNotification(
-                                        "Parsing ${state.fileName.ifBlank { "files" }} (${state.filesProcessed + 1}/${state.totalFiles})",
-                                        state.filesProcessed,
-                                        state.totalFiles,
-                                    )
+                                    val label =
+                                        state.detail
+                                            ?: "Parsing ${state.fileName.ifBlank { "files" }} (${state.filesProcessed + 1}/${state.totalFiles})"
+                                    val frac = state.progressFraction
+                                    if (frac != null) {
+                                        showProgressNotification(label, (frac * 1000).toInt().coerceIn(0, 1000), 1000)
+                                    } else {
+                                        showProgressNotification(label, state.filesProcessed, state.totalFiles)
+                                    }
                                 }
 
                                 is YouTubeMusicImportService.ImportState.Importing -> {
-                                    showProgressNotification(
-                                        "Importing ${state.current}/${state.total} entries",
-                                        state.current,
-                                        state.total,
-                                    )
+                                    val label = "Importing ${state.current} entries (${state.eventsCreated} events)"
+                                    val frac = state.progressFraction
+                                    if (frac != null) {
+                                        showProgressNotification(label, (frac * 1000).toInt().coerceIn(0, 1000), 1000)
+                                    } else {
+                                        showProgressNotification(label, state.current, state.total)
+                                    }
                                 }
 
                                 else -> {
@@ -170,30 +220,39 @@ class YouTubeMusicImportWorker
                         }
                     }
 
+                val manifestPath = inputData.getString(KEY_MANIFEST_PATH)
                 val uriStrings = inputData.getNullableStringArray(KEY_FILE_URIS)?.filterNotNull()
-                if (uriStrings.isNullOrEmpty()) {
-                    Log.e(TAG, "No file URIs provided")
+
+                if (manifestPath.isNullOrBlank() && uriStrings.isNullOrEmpty()) {
+                    Log.e(TAG, "No file URIs or manifest provided")
+                    youTubeMusicImportService.reportError("No files selected")
                     reportImport(RunPhase.FAILED, records = 0, failure = FailureClass.UNKNOWN, startedAt = startedAt)
+                    progressJob.cancel()
+                    cancelProgressNotification()
                     return@withContext Result.failure(workDataOf(KEY_ERROR_MESSAGE to "No files selected"))
                 }
 
-                val uris =
-                    uriStrings.mapNotNull {
-                        try {
-                            android.net.Uri.parse(it)
-                        } catch (e: Exception) {
-                            Log.e(TAG, "Failed to parse URI: $it", e)
-                            null
-                        }
-                    }
-
-                if (uris.isEmpty()) {
-                    reportImport(RunPhase.FAILED, records = 0, failure = FailureClass.UNKNOWN, startedAt = startedAt)
-                    return@withContext Result.failure(workDataOf(KEY_ERROR_MESSAGE to "No valid files found"))
-                }
-
                 try {
-                    val result = youTubeMusicImportService.importFromUris(applicationContext, uris)
+                    val result =
+                        if (!manifestPath.isNullOrBlank()) {
+                            youTubeMusicImportService.importFromManifest(applicationContext, manifestPath)
+                        } else {
+                            val uris =
+                                uriStrings.orEmpty().mapNotNull {
+                                    try {
+                                        android.net.Uri.parse(it)
+                                    } catch (e: Exception) {
+                                        Log.e(TAG, "Failed to parse URI: $it", e)
+                                        null
+                                    }
+                                }
+                            if (uris.isEmpty()) {
+                                youTubeMusicImportService.reportError("No valid files found")
+                                reportImport(RunPhase.FAILED, records = 0, failure = FailureClass.UNKNOWN, startedAt = startedAt)
+                                return@withContext Result.failure(workDataOf(KEY_ERROR_MESSAGE to "No valid files found"))
+                            }
+                            youTubeMusicImportService.importFromUris(applicationContext, uris)
+                        }
 
                     if (result.isSuccess) {
                         reportImport(RunPhase.COMPLETED, records = result.totalEntries, failure = null, startedAt = startedAt)
@@ -230,24 +289,31 @@ class YouTubeMusicImportWorker
                             ),
                         )
                     }
+                } catch (e: CancellationException) {
+                    Log.i(TAG, "YouTube Music import cancelled or preempted by WorkManager")
+                    throw e
                 } catch (e: OutOfMemoryError) {
                     Log.e(TAG, "Import ran out of memory", e)
+                    val msg = "Not enough memory for this export. Try fewer files at once."
+                    youTubeMusicImportService.reportError(msg)
                     reportImport(RunPhase.FAILED, records = 0, failure = FailureClass.OUT_OF_MEMORY, startedAt = startedAt)
-                    showFailureNotification("Not enough memory for this export. Try fewer files at once.")
+                    showFailureNotification(msg)
                     Result.failure(
                         workDataOf(
                             KEY_SUCCESS to false,
-                            KEY_ERROR_MESSAGE to "Not enough memory for this export. Try fewer files at once.",
+                            KEY_ERROR_MESSAGE to msg,
                         ),
                     )
                 } catch (e: Exception) {
                     Log.e(TAG, "Import failed with exception", e)
+                    val msg = e.message ?: "Import failed"
+                    youTubeMusicImportService.reportError(msg)
                     reportImport(RunPhase.FAILED, records = 0, failure = FailureClassifier.of(e), startedAt = startedAt)
-                    showFailureNotification(e.message ?: "Unknown error")
+                    showFailureNotification(msg)
                     Result.failure(
                         workDataOf(
                             KEY_SUCCESS to false,
-                            KEY_ERROR_MESSAGE to (e.message ?: "Import failed"),
+                            KEY_ERROR_MESSAGE to msg,
                         ),
                     )
                 } finally {

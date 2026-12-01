@@ -6,10 +6,12 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import me.avinas.tempo.data.analytics.AnalyticsTracker
 import me.avinas.tempo.data.analytics.TempoFeature
 import me.avinas.tempo.data.youtube.YouTubeMusicImportService
@@ -34,10 +36,10 @@ class YouTubeMusicImportViewModel
             // drives both this UI and the worker's notification, so translate its states
             // into UI state here — same mapping the old inline path used.
             //
-            // Completed is only honored while an import is in flight: a stale
-            // Completed (finished while this screen was closed) would otherwise flash
-            // the result and auto-navigate back, blocking a new import. In-process a
-            // Parsing/Importing state always means the worker is genuinely running.
+            // Completed and Error are only honored while an import is in flight: a stale
+            // terminal state (finished while this screen was closed) would otherwise flash
+            // the old result and block a new import. In-process a Parsing/Importing state
+            // always means the worker is genuinely running.
             viewModelScope.launch {
                 youTubeMusicImportService.importState.collect { state ->
                     when (state) {
@@ -58,9 +60,13 @@ class YouTubeMusicImportViewModel
                             }
                         }
 
-                        is YouTubeMusicImportService.ImportState.Idle,
-                        is YouTubeMusicImportService.ImportState.Error,
-                        -> {
+                        is YouTubeMusicImportService.ImportState.Error -> {
+                            if (_uiState.value is YouTubeMusicImportUiState.Importing) {
+                                _uiState.value = YouTubeMusicImportUiState.Error(state.message)
+                            }
+                        }
+
+                        is YouTubeMusicImportService.ImportState.Idle -> {
                             Unit
                         }
                     }
@@ -79,21 +85,47 @@ class YouTubeMusicImportViewModel
 
             _uiState.value = YouTubeMusicImportUiState.Importing
 
+            val appContext = context.applicationContext
             // Persist the SAF grants so the worker can still read the parts if
-            // WorkManager restarts it after a process death.
+            // WorkManager restarts it before staging completes.
             uris.forEach { uri ->
                 try {
-                    context.contentResolver.takePersistableUriPermission(
+                    appContext.contentResolver.takePersistableUriPermission(
                         uri,
                         Intent.FLAG_GRANT_READ_URI_PERMISSION,
                     )
                 } catch (_: SecurityException) {
-                    // Grant not persistable — fine while the process lives.
+                    // Grant not persistable — fine; the worker stages watch-history immediately.
                 }
             }
 
-            // ImportRun analytics come from the worker, which owns the import now.
-            YouTubeMusicImportWorker.enqueueImport(context, uris.map { it.toString() })
+            // Write the URI list to a small manifest file so WorkManager never hits its
+            // 10KB inputData limit when users select dozens of split Takeout ZIPs.
+            viewModelScope.launch {
+                try {
+                    val manifest =
+                        withContext(Dispatchers.IO) {
+                            youTubeMusicImportService.writeImportManifest(appContext, uris)
+                        }
+                    val accepted = YouTubeMusicImportWorker.enqueueImportManifest(appContext, manifest.absolutePath)
+                    if (!accepted) {
+                        // Another import is already running; clean up the unused manifest.
+                        withContext(Dispatchers.IO) {
+                            youTubeMusicImportService.cleanupImportManifest(appContext, manifest.absolutePath)
+                        }
+                    }
+                } catch (e: Exception) {
+                    _uiState.value =
+                        YouTubeMusicImportUiState.Error(
+                            e.message ?: "Could not start YouTube Music import",
+                        )
+                }
+            }
+        }
+
+        fun cancelImport(context: Context) {
+            YouTubeMusicImportWorker.cancel(context.applicationContext)
+            resetState()
         }
 
         fun resetState() {

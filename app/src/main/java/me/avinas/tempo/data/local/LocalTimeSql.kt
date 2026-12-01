@@ -21,16 +21,37 @@ package me.avinas.tempo.data.local
  * that is already being read.
  */
 object LocalTimeSql {
-    /** Device offset in seconds, derived the same way the `'localtime'` modifier derives it. */
-    private const val DEVICE_OFFSET_SECONDS =
-        "(strftime('%s', 'now', 'localtime') - strftime('%s', 'now'))"
+    const val MIN_VALID_OFFSET_MINUTES = -1080
+    const val MAX_VALID_OFFSET_MINUTES = 1080
+    const val MAX_MIDNIGHT_SPAN_MS = 12L * 60L * 60L * 1000L
 
-    /** Offset of a `listening_events` row as UTC seconds: stored value, or the device's own. */
-    const val OFFSET_SECONDS = "COALESCE(tz_offset_minutes, $DEVICE_OFFSET_SECONDS / 60) * 60"
+    /** Historical device offset in seconds at the row's own timestamp (preserves DST). */
+    private const val ROW_DEVICE_OFFSET_SECONDS =
+        "(strftime('%s', datetime(timestamp / 1000, 'unixepoch', 'localtime')) - timestamp / 1000)"
+
+    private const val ROW_DEVICE_OFFSET_SECONDS_LE =
+        "(strftime('%s', datetime(le.timestamp / 1000, 'unixepoch', 'localtime')) - le.timestamp / 1000)"
+
+    private const val END_ROW_DEVICE_OFFSET_SECONDS =
+        "(strftime('%s', datetime(end_timestamp / 1000, 'unixepoch', 'localtime')) - end_timestamp / 1000)"
+
+    /** Offset of a `listening_events` row as UTC seconds: guarded stored value, or row's historical device offset. */
+    const val OFFSET_SECONDS =
+        "(CASE WHEN tz_offset_minutes BETWEEN $MIN_VALID_OFFSET_MINUTES AND $MAX_VALID_OFFSET_MINUTES " +
+            "THEN tz_offset_minutes * 60 ELSE $ROW_DEVICE_OFFSET_SECONDS END)"
+
+    const val OFFSET_SECONDS_LE =
+        "(CASE WHEN le.tz_offset_minutes BETWEEN $MIN_VALID_OFFSET_MINUTES AND $MAX_VALID_OFFSET_MINUTES " +
+            "THEN le.tz_offset_minutes * 60 ELSE $ROW_DEVICE_OFFSET_SECONDS_LE END)"
+
+    private const val END_OFFSET_SECONDS =
+        "(CASE WHEN tz_offset_minutes BETWEEN $MIN_VALID_OFFSET_MINUTES AND $MAX_VALID_OFFSET_MINUTES " +
+            "THEN tz_offset_minutes * 60 ELSE $END_ROW_DEVICE_OFFSET_SECONDS END)"
 
     /** `listening_events.timestamp` shifted into the offset the play was recorded in. */
     const val LOCAL_EPOCH = "timestamp / 1000 + $OFFSET_SECONDS"
-    const val LOCAL_EPOCH_LE = "le.timestamp / 1000 + $OFFSET_SECONDS"
+    const val LOCAL_EPOCH_LE = "le.timestamp / 1000 + $OFFSET_SECONDS_LE"
+    const val LOCAL_END_EPOCH = "end_timestamp / 1000 + $END_OFFSET_SECONDS"
 
     /** Local wall-clock rendering of an event, for the two table aliases in use. */
     const val LOCAL_DATETIME = "datetime($LOCAL_EPOCH, 'unixepoch')"
@@ -41,6 +62,7 @@ object LocalTimeSql {
 
     /** Calendar day (YYYY-MM-DD) in the zone the play was recorded in. */
     const val LOCAL_DAY = "date($LOCAL_EPOCH, 'unixepoch')"
+    const val LOCAL_END_DAY = "date($LOCAL_END_EPOCH, 'unixepoch')"
 
     /**
      * Month of first listen in the discovery-trend subquery.
@@ -50,5 +72,49 @@ object LocalTimeSql {
      */
     const val LOCAL_DISCOVERY_MONTH =
         "strftime('%Y-%m', datetime(min_timestamps.first_listen / 1000 + " +
-            "COALESCE(min_timestamps.tz_offset_minutes, $DEVICE_OFFSET_SECONDS / 60) * 60, 'unixepoch'))"
+            "(CASE WHEN min_timestamps.tz_offset_minutes BETWEEN $MIN_VALID_OFFSET_MINUTES AND $MAX_VALID_OFFSET_MINUTES " +
+            "THEN min_timestamps.tz_offset_minutes * 60 " +
+            "ELSE (strftime('%s', datetime(min_timestamps.first_listen / 1000, 'unixepoch', 'localtime')) - min_timestamps.first_listen / 1000) END), 'unixepoch'))"
+
+    const val STREAK_DAYS_QUERY =
+        """
+        SELECT
+            listen_date,
+            MIN(ts) AS min_ts,
+            MAX(ts) AS max_ts,
+            CAST(NULLIF(SUBSTR(MIN(printf('%019d:%s', ts, COALESCE(CAST(valid_offset AS TEXT), ''))), 21), '') AS INTEGER) AS first_offset,
+            CAST(NULLIF(SUBSTR(MAX(printf('%019d:%s', ts, COALESCE(CAST(valid_offset AS TEXT), ''))), 21), '') AS INTEGER) AS last_offset
+        FROM (
+            SELECT
+                $LOCAL_DAY AS listen_date,
+                timestamp AS ts,
+                CASE WHEN tz_offset_minutes BETWEEN $MIN_VALID_OFFSET_MINUTES AND $MAX_VALID_OFFSET_MINUTES THEN tz_offset_minutes ELSE NULL END AS valid_offset
+            FROM listening_events
+            WHERE timestamp > 0
+            UNION ALL
+            SELECT
+                $LOCAL_END_DAY AS listen_date,
+                end_timestamp AS ts,
+                CASE WHEN tz_offset_minutes BETWEEN $MIN_VALID_OFFSET_MINUTES AND $MAX_VALID_OFFSET_MINUTES THEN tz_offset_minutes ELSE NULL END AS valid_offset
+            FROM listening_events
+            WHERE timestamp > 0
+              AND was_interrupted = 0
+              AND playDuration > 0
+              AND end_timestamp IS NOT NULL
+              AND end_timestamp > timestamp
+              AND (end_timestamp - timestamp) <= $MAX_MIDNIGHT_SPAN_MS
+              AND $LOCAL_END_DAY != $LOCAL_DAY
+        )
+        WHERE listen_date IS NOT NULL
+        GROUP BY listen_date
+        ORDER BY listen_date DESC
+        """
+
+    const val LATEST_VALID_OFFSET_QUERY =
+        """
+        SELECT CASE WHEN tz_offset_minutes BETWEEN $MIN_VALID_OFFSET_MINUTES AND $MAX_VALID_OFFSET_MINUTES THEN tz_offset_minutes ELSE NULL END
+        FROM listening_events
+        WHERE timestamp > 0 AND timestamp <= :maxTimestampMs
+        ORDER BY timestamp DESC LIMIT 1
+        """
 }

@@ -3,15 +3,17 @@ package me.avinas.tempo.ui.components
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Paint
 import android.graphics.PixelFormat
-import android.graphics.RectF
 import android.hardware.HardwareBuffer
 import android.media.Image
 import android.media.ImageReader
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.SystemClock
 import android.view.Surface
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 import androidx.annotation.RequiresApi
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -35,6 +37,7 @@ import me.avinas.tempo.ui.components.share.MotionShaderRenderer
 import me.avinas.tempo.ui.components.share.MotionShaders
 import me.avinas.tempo.ui.components.share.ShareMotion
 import me.avinas.tempo.utils.ShareVideoEncoder
+import me.avinas.tempo.utils.ShareVideoFrame
 import me.avinas.tempo.utils.ShareVideoFrameSource
 import java.io.File
 
@@ -201,6 +204,9 @@ fun VideoCaptureWrapper(
                         val palette = controller.palette
                         requireNotNull(scene) { "No scene selected for export" }
                         requireNotNull(palette) { "No scene palette for export" }
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                            throw IllegalStateException("Motion export requires Android 13+")
+                        }
                         val compositor = withContext(Dispatchers.Main.immediate) {
                             MotionExportCompositor(controller.context, scene, palette)
                         }
@@ -223,7 +229,7 @@ fun VideoCaptureWrapper(
                                         }
                                     }
 
-                                    override fun readFrame(): Bitmap = compositor.readFrame()
+                                    override fun readFrame(): ShareVideoFrame = compositor.readFrame()
                                 },
                                 onProgress = { controller.reportProgress(it) },
                                 isCancelled = { controller.isCancelled(exportGeneration) },
@@ -374,18 +380,20 @@ private class MotionExportCompositor(
     private val width = ShareVideoEncoder.WIDTH_PX
     private val height = ShareVideoEncoder.HEIGHT_PX
     private val renderer = MotionShaderRenderer(context.assets)
+    private val readerThread = HandlerThread("MotionExportReader").apply { start() }
+    private val readerHandler = Handler(readerThread.looper)
+    private val readyImages = Semaphore(0)
+    // 3 images: one held by YUV conversion, one being rendered by GPU, one queued.
     private val reader = ImageReader.newInstance(
         width,
         height,
         PixelFormat.RGBA_8888,
-        2,
+        3,
         (HardwareBuffer.USAGE_GPU_COLOR_OUTPUT or HardwareBuffer.USAGE_CPU_READ_OFTEN).toLong(),
-    )
+    ).apply {
+        setOnImageAvailableListener({ readyImages.release() }, readerHandler)
+    }
     private val surface: Surface = reader.surface
-    private var frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-    private val blit = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
-    private val dest = RectF(0f, 0f, width.toFloat(), height.toFloat())
-    private var padded: ByteArray? = null
 
     /**
      * Render one frame into the ImageReader surface.
@@ -401,59 +409,47 @@ private class MotionExportCompositor(
     fun drawFrame(seconds: Float, overlay: Bitmap) {
         val canvas = surface.lockHardwareCanvas()
         try {
-            canvas.drawColor(palette.background.toArgb())
-            renderer.draw(canvas, scene, palette, seconds + MOTION_START_SECONDS, width, height)
-            canvas.drawBitmap(overlay, null, dest, blit)
+            val drawn = renderer.draw(canvas, scene, palette, seconds + MOTION_START_SECONDS, width, height)
+            if (!drawn) {
+                canvas.drawColor(palette.background.toArgb())
+            }
+            canvas.drawBitmap(overlay, 0f, 0f, null)
         } finally {
             surface.unlockCanvasAndPost(canvas)
         }
     }
 
     /**
-     * Takes the frame [drawFrame] just posted, off the UI thread.
-     *
-     * Split from [drawFrame] on purpose: the poll below sleeps while it waits,
-     * and the readback copies 8.3 MB per frame. Neither belongs on the thread
-     * that is also drawing, but the draw itself still does (see [drawFrame]).
+     * Takes the frame [drawFrame] just posted, off the UI thread, and exposes
+     * its RGBA plane directly to [ShareVideoEncoder] without copying into an
+     * intermediate 8.3 MB [Bitmap] or repacking padded rows.
      */
-    fun readFrame(): Bitmap {
-        var image: Image? = null
-        val deadline = SystemClock.uptimeMillis() + 2_000L
-        while (image == null && SystemClock.uptimeMillis() < deadline) {
-            image = reader.acquireLatestImage()
-            if (image == null) Thread.sleep(2)
+    fun readFrame(): ShareVideoFrame {
+        var image: Image? = reader.acquireNextImage()
+        if (image == null) {
+            val deadlineNs = System.nanoTime() + 2_000_000_000L
+            while (image == null) {
+                val remainingNs = deadlineNs - System.nanoTime()
+                if (remainingNs <= 0L) break
+                readyImages.tryAcquire(remainingNs, TimeUnit.NANOSECONDS)
+                image = reader.acquireNextImage()
+            }
         }
-        checkNotNull(image) { "Export surface produced no frame" }.use(::copyToBitmap)
-        return frame
-    }
-
-    private fun copyToBitmap(image: Image) {
-        val buffer = image.planes[0].buffer
-        val rowStride = image.planes[0].rowStride
-        val rowBytes = width * 4
-        buffer.rewind()
-        if (rowStride == rowBytes) {
-            frame.copyPixelsFromBuffer(buffer)
-            return
-        }
-        // Some GPUs pad each row. Pack it into the reused array; allocate
-        // before the first get(), or the first padded frame dereferences null.
-        val pad = padded ?: ByteArray(width * height * 4).also { padded = it }
-        var src = 0
-        var dst = 0
-        repeat(height) {
-            buffer.position(src)
-            buffer.get(pad, dst, rowBytes)
-            src += rowStride
-            dst += rowBytes
-        }
-        frame.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(pad))
+        val acquired = checkNotNull(image) { "Export surface produced no frame" }
+        val plane = acquired.planes[0]
+        return ShareVideoFrame.RgbaBuffer(
+            buffer = plane.buffer,
+            rowStride = plane.rowStride,
+            pixelStride = plane.pixelStride,
+            onClose = { acquired.close() },
+        )
     }
 
     override fun close() {
-        surface.release()
-        reader.close()
-        frame.recycle()
+        runCatching { reader.setOnImageAvailableListener(null, null) }
+        runCatching { surface.release() }
+        runCatching { reader.close() }
+        runCatching { readerThread.quitSafely() }
     }
 }
 

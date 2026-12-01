@@ -923,7 +923,7 @@ private fun PreparingScreen(t: Float) {
         )
         Spacer(Modifier.height(7.dp))
         Text(
-            text = "When your data is ready, we will notify you at hi@avinas.me.",
+            text = "When your data is ready, we will notify you at your Apple Account email.",
             color = AppleInkDim,
             fontSize = 6.4.sp,
             lineHeight = 8.5.sp,

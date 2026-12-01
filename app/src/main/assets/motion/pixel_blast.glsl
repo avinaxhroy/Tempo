@@ -1,17 +1,9 @@
 // Pixel Blast — a port of ReactBits "Pixel Blast".
 //
-// The reference is two passes: CELL paints one texel per 8×8-pixel cell with a
-// five-octave fbm field (plus click ripples and an intro reveal), MAIN walks the
-// pixels, thresholds the interpolated field against an 8×8 Bayer matrix and
-// draws a soft square per pixel. Smoothing defaults to 1, so MAIN reads the cell
-// texture bilinearly — i.e. the smooth field, not the per-cell constant. This
-// port evaluates that same field where the fragment is (one fbm read instead of
-// a texture fetch) and keeps MAIN verbatim: Bayer bits, soft square mask,
-// twinkle, bloom, edge fade, colour mix.
-//
-// The field's third noise axis is folded into a slow offset, and two ripples
-// fire per loop from seeded positions: a share card has no pointer, and a 6s
-// export that never blasts would be a still frame.
+// Multi-directional roaming clouds, domain-warped turbulence, and staggered
+// wide-travelling organic blast waves over an 8×8 Bayer dithered soft-square
+// pixel grid. All motion uses smooth periodic orbits and wrapped blast ages so
+// the full 15s loop has zero crossfade ghosting and zero seam at uLoop.
 
 uniform float4 uBg;
 uniform float4 uPrimary;
@@ -22,35 +14,63 @@ uniform float uResX;
 uniform float uResY;
 uniform float uLoop;
 
-// The reference's hash11 / vnoise lattice, with the 3D value noise reduced to
-// 2D (four lattice reads per octave) and the slow z drift folded into p.
-float hash11(float n) {
-  return fract(sin(n) * 43758.5453);
+// Dave Hoskins polynomial hash — avoids sin() banding in mediump on mobile GPUs.
+float hash21(float2 p) {
+  p = fract(p * float2(234.34, 435.345));
+  p += dot(p, p + 34.23);
+  return fract(p.x * p.y);
 }
 
 float vnoise(float2 p) {
   float2 ip = floor(p);
   float2 fp = fract(p);
   float2 w = fp * fp * fp * (fp * (fp * 6.0 - 15.0) + 10.0);
-  float n00 = hash11(dot(ip, float2(1.0, 57.0)));
-  float n10 = hash11(dot(ip + float2(1.0, 0.0), float2(1.0, 57.0)));
-  float n01 = hash11(dot(ip + float2(0.0, 1.0), float2(1.0, 57.0)));
-  float n11 = hash11(dot(ip + float2(1.0, 1.0), float2(1.0, 57.0)));
+  float n00 = hash21(ip);
+  float n10 = hash21(ip + float2(1.0, 0.0));
+  float n01 = hash21(ip + float2(0.0, 1.0));
+  float n11 = hash21(ip + float2(1.0, 1.0));
   float x0 = mix(n00, n10, w.x);
   float x1 = mix(n01, n11, w.x);
   return mix(x0, x1, w.y) * 2.0 - 1.0;
 }
 
-// Five octaves, unit amplitude, 1.25 frequency step, sum seeded at 1 — the
-// reference's fbm2, which is why the field sits off-centre instead of at 0.5.
-float fbm(float2 p) {
-  float sum = 1.0;
-  float freq = 1.0;
-  for (int i = 0; i < 5; i++) {
-    sum += vnoise(p * freq);
-    freq *= 1.25;
+// Rotated-octave fbm so successive octaves never align to the screen axes.
+float fbm3(float2 p) {
+  float sum = 0.0;
+  float amp = 0.55;
+  for (int i = 0; i < 3; i++) {
+    sum += amp * vnoise(p);
+    p = float2(0.8 * p.x - 0.6 * p.y, 0.6 * p.x + 0.8 * p.y) * 1.92 + float2(13.7, 7.3);
+    amp *= 0.55;
   }
-  return sum * 0.5 + 0.5;
+  return sum;
+}
+
+float fbm4(float2 p) {
+  float sum = 0.0;
+  float amp = 0.52;
+  for (int i = 0; i < 4; i++) {
+    sum += amp * vnoise(p);
+    p = float2(0.8 * p.x - 0.6 * p.y, 0.6 * p.x + 0.8 * p.y) * 1.92 + float2(13.7, 7.3);
+    amp *= 0.54;
+  }
+  return sum;
+}
+
+float roamingMass(float2 wsn, float2 center, float radius) {
+  float2 d = wsn - center;
+  return exp(-dot(d, d) / (radius * radius));
+}
+
+float blastWave(float2 sn, float2 origin, float startOffset, float loopLen, float jitter) {
+  float age = mod(uTime - startOffset, loopLen);
+  if (age >= 7.4) return 0.0;
+  float env = smoothstep(0.0, 0.65, age) * exp(-age * 0.34) * smoothstep(7.4, 4.6, age);
+  float waveR = 0.14 * age;
+  float r = length(sn - origin) + jitter;
+  float thickness = 0.08 + 0.018 * age;
+  float dr = (r - waveR) / thickness;
+  return exp(-(dr * dr)) * env;
 }
 
 float bayer2(float x, float y) {
@@ -64,62 +84,63 @@ float bayer8(float x, float y) {
 
 half4 main(float2 fragCoord) {
   float2 res = float2(uResX, uResY);
-  float aspect = res.x / res.y;
   // pixelSize 3 CSS px on a 360dp card: 120 distinct pixels across the card and
   // 15 cells, exactly the reference's proportion.
   float px = res.x / 120.0;
-  float cps = 8.0 * px;
   float2 centered = fragCoord - 0.5 * res;
-  float2 uv = (centered / res) * float2(aspect, 1.0);
 
-  // Cell field: fbm at uTime * 0.05, drift on the 30° axis at 0.2/s, folded
-  // into a slow offset rather than a third noise axis. On top of the drift the
-  // field itself wanders: the reference's cloud is anchored to the frame, and a
-  // share card watched for six seconds needs the blast to travel rather than
-  // sit in the middle. The wander is periodic in uLoop so the exported video
-  // has no seam where it repeats.
-  float t = uTime * 0.05;
-  float2 drift = float2(0.8660254, 0.5) * (0.2 * uTime * 0.05);
-  float lt = mod(uTime, uLoop) * 6.2831853 / uLoop;
-  float2 wander = float2(sin(lt), cos(lt * 2.0)) * float2(0.26, 0.42);
-  float base = fbm(uv + drift + wander + float2(t * 0.9, -t * 0.6));
-  // The reference's `base * 0.5 - 0.65` leaves the field's mean at 0, and its
-  // Bayer margin (feed + bit - 0.5) then lights almost nothing — on a desktop
-  // canvas the field is a sparse cloud that only reveals itself under a cursor.
-  // A share card has no cursor, so the fbm is remapped onto coverage directly:
-  // the whole card is the cloud, dense where the noise peaks, empty at the
-  // fringes, exactly the reference's dithered read.
-  float feed = clamp((base - 1.0) * 0.78 + 0.50, 0.0, 1.0);
+  float loopLen = max(uLoop, 1.0);
+  float lt = mod(uTime, loopLen) * 6.2831853 / loopLen;
+  float2 sn = centered / res.y;
 
-  // A travelling core. The noise alone gives an even stretch of cells at card
-  // scale — a screen, not a blast — so a soft hot spot rides a loop-periodic
-  // path around the frame, and the cloud always has one mass crossing it. The
-  // path is measured in screen space (square, so the spot stays round) rather
-  // than in uv, which is aspect-corrected.
-  float2 screenN = centered / res;
-  float2 focus = float2(0.30 * sin(lt), 0.34 * cos(lt * 0.5 + 1.1));
-  float spot = exp(-pow(distance(screenN, focus) / 0.34, 2.0));
-  feed = clamp(feed + spot * 0.30, 0.0, 1.0);
+  // Multi-directional long-distance domain-warped turbulence (loop-periodic).
+  float2 orb1 = float2(cos(lt), sin(lt)) * 1.35;
+  float2 orb2 = float2(cos(-lt + 1.3), sin(-lt + 1.3)) * 1.05;
+  float2 orb3 = float2(cos(lt + 2.7), sin(lt + 2.7)) * 0.75;
+  float2 p = sn * 2.6;
+  float2 warp = float2(
+      fbm3(p * 1.15 + orb1 + float2(4.1, 1.7)),
+      fbm3(p * 1.15 + orb2 + float2(9.3, 6.2)));
+  float2 q = p + warp * 1.05;
+  float nA = fbm4(q * 1.15 + orb2 * 0.85);
+  float nB = fbm3(float2(0.6 * q.x - 0.8 * q.y, 0.8 * q.x + 0.6 * q.y) * 1.55 + orb3 + float2(2.4, 8.1));
+  float turb = nA * 0.65 + nB * 0.35;
 
-  // Two ripples per loop, from the reference's click formula (speed 0.3,
-  // thickness 0.1, intensity 1, age in half-seconds). The reference fires them
-  // from a click; a card has no pointer, so each cycle seeds a fresh pair of
-  // coordinates and the blasts keep landing in new places instead of pulsing
-  // from one spot.
-  float loopIndex = floor(uTime / uLoop);
-  for (int k = 0; k < 2; k++) {
-    float fk = float(k);
-    float s1 = fract(sin((loopIndex + fk * 7.0) * 78.233) * 43758.5453);
-    float s2 = fract(sin((loopIndex + fk * 3.0) * 39.425) * 24634.6345);
-    float2 pos = res * (float2(0.16, 0.14) + float2(0.68, 0.72) * float2(s1, s2));
-    float age = mod(uTime - (0.6 + fk * 2.6), uLoop) * 0.5;
-    float2 cuv = ((pos - res * 0.5 - cps * 0.5) / res) * float2(aspect, 1.0);
-    float r = distance(uv, cuv);
-    float waveR = 0.3 * age;
-    float ring = exp(-pow((r - waveR) / 0.1, 2.0));
-    float atten = exp(-age) * exp(-10.0 * r);
-    feed = max(feed, ring * atten);
-  }
+  // Four full-canvas roaming organic pixel masses evaluated in warped space.
+  float2 wsn = sn + warp * 0.16;
+  float2 c0 = float2(
+      0.35 * sin(lt + 0.4) + 0.08 * cos(2.0 * lt + 1.9),
+      0.50 * cos(lt + 0.3) + 0.11 * sin(2.0 * lt + 0.8));
+  float2 c1 = float2(
+      0.34 * cos(lt + 1.6) + 0.08 * sin(2.0 * lt + 0.5),
+      0.50 * sin(lt + 3.0) + 0.10 * cos(2.0 * lt + 0.2));
+  float2 c2 = float2(
+      0.34 * cos(lt + 5.2) + 0.08 * sin(2.0 * lt + 2.9),
+      0.48 * sin(lt - 0.2) + 0.10 * cos(2.0 * lt + 3.7));
+  float2 c3 = float2(
+      0.35 * sin(lt + 2.5) + 0.09 * cos(2.0 * lt + 4.9),
+      0.50 * cos(lt + 1.8) + 0.11 * sin(2.0 * lt + 5.1));
+
+  float r0 = 0.26 + 0.05 * sin(lt + 0.9);
+  float r1 = 0.25 + 0.05 * cos(lt + 2.1);
+  float r2 = 0.27 + 0.05 * sin(lt + 4.0);
+  float r3 = 0.23 + 0.05 * cos(lt + 1.2);
+
+  float masses =
+      roamingMass(wsn, c0, r0) * 0.72 +
+      roamingMass(wsn, c1, r1) * 0.68 +
+      roamingMass(wsn, c2, r2) * 0.70 +
+      roamingMass(wsn, c3, r3) * 0.62;
+
+  // Two unhurried wide-travelling organic blast waves from distinct quadrants.
+  float jitter = warp.x * 0.055 + turb * 0.045;
+  float blasts =
+      blastWave(sn, float2(-0.18, 0.28), 1.2, loopLen, jitter) +
+      blastWave(sn, float2(0.20, -0.26), 8.7, loopLen, jitter);
+
+  float rawFeed = 0.14 + turb * 0.46 + masses * 0.72 + blasts * 0.68;
+  float feed = clamp((rawFeed - 0.5) * 1.28 + 0.5, 0.0, 1.0);
+  float heat = clamp((rawFeed - 0.88) * 1.8 + blasts * 0.55, 0.0, 1.0) * 0.85;
 
   // MAIN: one pixel of the grid, its Bayer bit, and the soft square mask.
   float2 pixelId = floor(centered / px);
@@ -129,37 +150,35 @@ half4 main(float2 fragCoord) {
   float margin = feed + bayer - 0.5;
   float bw = smoothstep(-0.072, 0.072, margin);
 
-  float h = fract(sin(dot(pixelId, float2(127.1, 311.7))) * 43758.5453);
-  float heat = max(0.0, clamp((feed - 1.0) * 2.5, 0.0, 1.0) * 0.8);
   float coverage = bw * (1.0 + heat * 0.35);
 
-  // maskSquare: the coverage is a side length, and the coverage's own gradient
-  // sets the antialias width. The draw is axis-aligned at 1:1, so the two
-  // derivatives are the pixel footprint, not a dFdx probe.
-  float side = 0.5 * sqrt(clamp(coverage, 0.0, 1.0));
-  float2 c = pixelUV - 0.5;
-  float2 q = abs(c) - side;
-  float d = max(q.x, q.y);
-  float2 gDx = float2(1.0 / px, 0.0);
-  float2 gDy = float2(0.0, 1.0 / px);
-  float2 grad = q.x > q.y ? float2(sign(c.x), 0.0) : float2(0.0, sign(c.y));
-  float aa = max(abs(dot(grad, gDx)) + abs(dot(grad, gDy)), 1e-4);
-  float M = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, d);
+  // maskSquare: the coverage is a side length, and for axis-aligned squares at
+  // 1:1 the gradient norm simplifies to 1 / px. Skip SDF & twinkle on empty cells.
+  float M = 0.0;
+  if (coverage > 0.0) {
+    float side = 0.5 * sqrt(min(coverage, 1.0));
+    float2 c = pixelUV - 0.5;
+    float2 sq = abs(c) - side;
+    float d = max(sq.x, sq.y);
+    float aa = max(1.0 / px, 1e-4);
+    M = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, d);
 
-  // Twinkle: per-pixel rate from the same hash, quarter strength at 0.25.
-  float rate = 1.5 + 3.0 * fract(h * 7.31);
-  float wave = 0.5 + 0.5 * sin(uTime * rate + h * 37.0);
-  M *= 1.0 - 0.25 * 0.55 * wave * wave;
+    // Twinkle: loop-periodic per-pixel rate from polynomial hash.
+    float h = hash21(pixelId);
+    float cycles = floor(1.0 + 4.0 * fract(h * 7.31));
+    float wave = 0.5 + 0.5 * sin(lt * cycles + h * 37.0);
+    M *= 1.0 - 0.154 * wave * wave;
+  }
 
   float density = clamp(feed, 0.0, 1.0);
   float bloom = smoothstep(0.2, 1.0, density);
   float light = step(0.5, dot(uBg.rgb, float3(0.2126, 0.7152, 0.0722)));
   float glow = bloom * bloom * 0.4 * (light > 0.5 ? 0.12 : 0.22);
 
-  // Edge fade: quintic falloff on both axes over 0.5 of the frame.
+  // Edge fade: symmetric subtle feather so pixels roam across the full frame.
   float2 norm = fragCoord / res;
-  float2 edgeA = clamp(norm / 0.5, 0.0, 1.0);
-  float2 edgeB = clamp((1.0 - norm) / 0.5, 0.0, 1.0);
+  float2 edgeA = clamp(norm / float2(0.06, 0.05), 0.0, 1.0);
+  float2 edgeB = clamp((1.0 - norm) / float2(0.06, 0.05), 0.0, 1.0);
   float2 sa = edgeA * edgeA * edgeA * (edgeA * (edgeA * 6.0 - 15.0) + 10.0);
   float2 sb = edgeB * edgeB * edgeB * (edgeB * (edgeB * 6.0 - 15.0) + 10.0);
   float fade = sa.x * sa.y * sb.x * sb.y;

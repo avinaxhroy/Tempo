@@ -95,6 +95,7 @@ class EnrichmentWorker
             private const val TAG = "EnrichmentWorker"
             private const val WORK_NAME = "music_enrichment"
             private const val WORK_NAME_IMMEDIATE = "music_enrichment_immediate"
+            private const val WORK_NAME_BG_BATCH = "music_enrichment_background_batch"
             private const val WORK_NAME_POST_IMPORT = "music_enrichment_post_import"
             private const val NOTIFICATION_CHANNEL_ID = "enrichment_worker"
             private const val NOTIFICATION_ID = 3002
@@ -123,8 +124,8 @@ class EnrichmentWorker
             private const val POST_IMPORT_INTER_TRACK_DELAY_MS = 1000L
 
             /**
-             * Schedule periodic enrichment work. Runs every hour when connected and the battery is
-             * not low.
+             * Schedule periodic enrichment work. Runs every 3 hours when connected and the battery
+             * is not low, giving JobScheduler a 30-minute flex window to batch network wakeups.
              */
             fun schedulePeriodic(context: Context) {
                 val constraints =
@@ -136,9 +137,9 @@ class EnrichmentWorker
 
                 val workRequest =
                     PeriodicWorkRequestBuilder<EnrichmentWorker>(
-                        1,
+                        3,
                         TimeUnit.HOURS,
-                        15,
+                        30,
                         TimeUnit.MINUTES, // Flex interval
                     ).setConstraints(constraints)
                         .setBackoffCriteria(
@@ -150,11 +151,39 @@ class EnrichmentWorker
 
                 WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                     WORK_NAME,
-                    ExistingPeriodicWorkPolicy.KEEP,
+                    ExistingPeriodicWorkPolicy.UPDATE,
                     workRequest,
                 )
 
-                Log.i(TAG, "Periodic enrichment scheduled")
+                Log.i(TAG, "Periodic enrichment scheduled (3h / 30m flex)")
+            }
+
+            /**
+             * Coalesced, battery-friendly enrichment for newly tracked songs.
+             * Delays 2 minutes so listening through a playlist triggers a single radio/worker run
+             * rather than one expedited wakeup per track, and respects low-battery state.
+             */
+            fun enqueueBackgroundPending(context: Context) {
+                val constraints =
+                    Constraints
+                        .Builder()
+                        .setRequiredNetworkType(NetworkType.CONNECTED)
+                        .setRequiresBatteryNotLow(true)
+                        .build()
+
+                val workRequest =
+                    OneTimeWorkRequestBuilder<EnrichmentWorker>()
+                        .setConstraints(constraints)
+                        .setInitialDelay(2, TimeUnit.MINUTES)
+                        .setInputData(workDataOf("is_immediate" to true))
+                        .addTag("enrichment_background_batch")
+                        .build()
+
+                WorkManager.getInstance(context).enqueueUniqueWork(
+                    WORK_NAME_BG_BATCH,
+                    ExistingWorkPolicy.KEEP,
+                    workRequest,
+                )
             }
 
             /**

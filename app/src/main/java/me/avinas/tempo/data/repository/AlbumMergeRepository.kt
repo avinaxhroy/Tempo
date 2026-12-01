@@ -7,9 +7,12 @@ import me.avinas.tempo.data.local.dao.AlbumDao
 import me.avinas.tempo.data.local.dao.AlbumSearchResult
 import me.avinas.tempo.data.local.dao.ArtistDao
 import me.avinas.tempo.data.local.dao.ScrobbleArchiveDao
+import me.avinas.tempo.data.local.dao.TrackArtistDao
 import me.avinas.tempo.data.local.dao.TrackDao
 import me.avinas.tempo.data.local.entities.Album
+import me.avinas.tempo.data.local.entities.ArtistRole
 import me.avinas.tempo.data.local.entities.Track
+import me.avinas.tempo.utils.ArtistNameReplacer
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -32,6 +35,7 @@ open class AlbumMergeRepository @Inject constructor(
     private val albumDao: AlbumDao,
     private val artistDao: ArtistDao,
     private val trackDao: TrackDao,
+    private val trackArtistDao: TrackArtistDao,
     private val trackAliasRepository: TrackAliasRepository,
     private val scrobbleArchiveDao: ScrobbleArchiveDao,
     private val database: AppDatabase,
@@ -151,7 +155,21 @@ open class AlbumMergeRepository @Inject constructor(
                         trackDao.setTrackAlbum(sTrack.id, targetAlbum.title)
                         if (targetArtist.id != sourceArtist.id) {
                             trackDao.updatePrimaryArtistId(sTrack.id, targetArtist.id)
-                            trackDao.updateArtistString(sTrack.id, targetArtist.name)
+                            val updatedArtistString = when {
+                                sTrack.artist.isBlank() ||
+                                    sTrack.artist.equals(sourceArtist.name, ignoreCase = true) ->
+                                    targetArtist.name
+                                else ->
+                                    ArtistNameReplacer.replaceSegment(
+                                        sTrack.artist,
+                                        sourceArtist.name,
+                                        targetArtist.name
+                                    ) ?: sTrack.artist
+                            }
+                            if (updatedArtistString != sTrack.artist) {
+                                trackDao.updateArtistString(sTrack.id, updatedArtistString)
+                            }
+                            repointTrackArtistLink(sTrack.id, sourceArtist.id, targetArtist.id)
                         }
                         movedTracksCount++
                     }
@@ -208,6 +226,31 @@ open class AlbumMergeRepository @Inject constructor(
         } catch (e: Exception) {
             Log.e(TAG, "Error merging albums: ${e.message}", e)
             false
+        }
+    }
+
+    private suspend fun repointTrackArtistLink(
+        trackId: Long,
+        sourceArtistId: Long,
+        targetArtistId: Long
+    ) {
+        val rels = trackArtistDao.getRelationshipsForTrack(trackId)
+        val sourceRel = rels.find { it.artistId == sourceArtistId } ?: return
+        val targetRel = rels.find { it.artistId == targetArtistId }
+        trackArtistDao.delete(sourceRel)
+        when {
+            targetRel == null -> {
+                trackArtistDao.insert(sourceRel.copy(artistId = targetArtistId))
+            }
+            sourceRel.role == ArtistRole.PRIMARY && targetRel.role == ArtistRole.FEATURED -> {
+                trackArtistDao.delete(targetRel)
+                trackArtistDao.insert(
+                    targetRel.copy(
+                        role = ArtistRole.PRIMARY,
+                        creditOrder = minOf(targetRel.creditOrder, sourceRel.creditOrder)
+                    )
+                )
+            }
         }
     }
 

@@ -57,8 +57,19 @@ class NotificationWorker
 
                 val initialDelay = target.timeInMillis - now.timeInMillis
 
+                val constraints =
+                    Constraints
+                        .Builder()
+                        .setRequiresBatteryNotLow(true)
+                        .build()
+
                 val request =
-                    PeriodicWorkRequestBuilder<NotificationWorker>(24, TimeUnit.HOURS)
+                    PeriodicWorkRequestBuilder<NotificationWorker>(
+                        24,
+                        TimeUnit.HOURS,
+                        15,
+                        TimeUnit.MINUTES,
+                    ).setConstraints(constraints)
                         .setInitialDelay(initialDelay, TimeUnit.MILLISECONDS)
                         .addTag("daily")
                         .build()
@@ -86,8 +97,19 @@ class NotificationWorker
 
                 val initialDelay = target.timeInMillis - now.timeInMillis
 
+                val constraints =
+                    Constraints
+                        .Builder()
+                        .setRequiresBatteryNotLow(true)
+                        .build()
+
                 val request =
-                    PeriodicWorkRequestBuilder<NotificationWorker>(7, TimeUnit.DAYS)
+                    PeriodicWorkRequestBuilder<NotificationWorker>(
+                        7,
+                        TimeUnit.DAYS,
+                        30,
+                        TimeUnit.MINUTES,
+                    ).setConstraints(constraints)
                         .setInitialDelay(initialDelay, TimeUnit.MILLISECONDS)
                         .addTag("weekly")
                         .build()

@@ -44,7 +44,7 @@ class TempoMilestoneWidget : GlanceAppWidget() {
 
                 WidgetCard(
                     bitmap = generatedArt,
-                    description = "Milestone Artifact",
+                    description = "$badge: $trackName${if (artistName.isNotEmpty()) " by $artistName" else ""}",
                 )
             }
         }

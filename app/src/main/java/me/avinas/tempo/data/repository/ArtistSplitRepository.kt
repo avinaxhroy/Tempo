@@ -264,6 +264,7 @@ class ArtistSplitRepository @Inject constructor(
      */
     private suspend fun maybeCreateSplitAlias(source: Artist, target: Artist, rawName: String?) {
         if (rawName.isNullOrBlank()) return
+        if (ArtistParser.isUnsafeArtistAliasName(rawName)) return
         val key = Artist.normalizeName(rawName)
         if (key.isBlank()) return
         if (key == source.normalizedName) return

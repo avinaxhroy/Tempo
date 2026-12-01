@@ -48,7 +48,7 @@ class TempoDiscoveryWidget : GlanceAppWidget() {
                 
                 WidgetCard(
                     bitmap = generatedArt,
-                    description = "Discovery Constellation",
+                    description = discoveryText,
                 )
             }
         }

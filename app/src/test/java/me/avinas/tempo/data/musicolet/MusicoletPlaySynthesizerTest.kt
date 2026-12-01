@@ -140,4 +140,38 @@ class MusicoletPlaySynthesizerTest {
         assertTrue(placed.timestamps.isEmpty())
         assertEquals(5L, placed.dropped)
     }
+
+    @Test
+    fun `partial first day before 07 00 local time still places all plays`() {
+        val earlyMonth =
+            MusicoletPlaySynthesizer.Bucket(
+                startMs = instant("2026-10-01T00:00:00Z"),
+                endMs = instant("2026-11-01T00:00:00Z"),
+            )
+        val fiveAm = instant("2026-10-01T05:00:00Z")
+
+        val placed = MusicoletPlaySynthesizer.spread(earlyMonth, requested = 10, notAfterMs = fiveAm, zone = zone)
+
+        assertEquals(10, placed.timestamps.size)
+        assertEquals(0L, placed.dropped)
+        assertTrue(placed.timestamps.all { it in earlyMonth.startMs until fiveAm })
+        placed.timestamps.zipWithNext { a, b ->
+            assertTrue(b - a >= MusicoletPlaySynthesizer.MIN_SPACING_MS)
+        }
+    }
+
+    @Test
+    fun `dst spring-forward day never spills past midnight or drops plays`() {
+        val nyZone = ZoneId.of("America/New_York")
+        // March 8, 2026 is a 23-hour DST spring-forward day in America/New_York.
+        val dstDayStart = java.time.LocalDate.of(2026, 3, 8).atStartOfDay(nyZone).toInstant().toEpochMilli()
+        val dstDayEnd = java.time.LocalDate.of(2026, 3, 9).atStartOfDay(nyZone).toInstant().toEpochMilli()
+        val bucket = MusicoletPlaySynthesizer.Bucket(dstDayStart, dstDayEnd)
+
+        val placed = MusicoletPlaySynthesizer.spread(bucket, requested = 20, notAfterMs = dstDayEnd, zone = nyZone)
+
+        assertEquals(20, placed.timestamps.size)
+        assertEquals(0L, placed.dropped)
+        assertTrue(placed.timestamps.all { it in dstDayStart until dstDayEnd })
+    }
 }

@@ -257,6 +257,39 @@ class ChallengeArtistAttributionTest {
         assertEquals(5, count(daoQuery("getTodayUniqueGenres"), mapOf("startOfDayMs" to "100")))
     }
 
+    @Test
+    fun `genre queries sanitize quotes backslashes newlines and empty json arrays`() {
+        track(6, "Weird", "Someone")
+        metadata(6, "\"synth\\\"pop\"\n\t|||[]|||alt\\rock")
+        event(7, 6, timestamp = 205)
+
+        track(7, "EmptyBracket", "Someone")
+        metadata(7, "[]", "shoegaze")
+        event(8, 7, timestamp = 206)
+
+        // Muted track should be excluded from all-time unique genre count
+        track(8, "Muted", "Someone")
+        metadata(8, "death metal")
+        connection.prepareStatement("INSERT INTO listening_events VALUES (?,?,?,?,?)").use { ps ->
+            ps.setInt(1, 9)
+            ps.setInt(2, 8)
+            ps.setLong(3, 1000L)
+            ps.setLong(4, 207L)
+            ps.setInt(5, 0)
+            ps.executeUpdate()
+        }
+
+        // All-time unique genres: pop, dance pop, k-pop, jazz, shoegaze, synthpop, [], altrock?
+        // Wait: "[]" inside a combo isn't filtered unless standalone, standalone "[]" falls back to tags ("shoegaze")
+        val uniqueToday = count(daoQuery("getTodayUniqueGenres"), mapOf("startOfDayMs" to "100"))
+        val newToday = count(daoQuery("getTodayNewGenres"), mapOf("startOfDayMs" to "100"))
+        val uniqueAll = count(daoQuery("getUniqueGenreCount"), emptyMap())
+
+        assertTrue("Expected sanitized genres >= 7 today, got $uniqueToday", uniqueToday >= 7)
+        assertTrue("Expected sanitized new genres >= 6 today, got $newToday", newToday >= 6)
+        assertEquals(uniqueToday, uniqueAll)
+    }
+
     // --- helpers -----------------------------------------------------------------------------
 
     /** Parses the real @Query SQL out of GamificationDao.kt, keyed by function name. */

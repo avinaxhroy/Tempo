@@ -20,7 +20,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material3.Button
@@ -46,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -55,6 +55,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import me.avinas.tempo.R
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
@@ -91,7 +92,7 @@ fun SpotifyJsonImportScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Description,
+                                imageVector = ImageVector.vectorResource(id = R.drawable.ic_spotify_mark),
                                 contentDescription = null,
                                 tint = SpotifyGreen,
                                 modifier = Modifier.size(24.dp)
@@ -136,7 +137,7 @@ fun SpotifyJsonImportScreen(
                         IdleContent(
                             selectedUris = selectedUris,
                             onSelectFiles = {
-                                filePickerLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                filePickerLauncher.launch(arrayOf("application/zip", "application/json", "text/plain", "*/*"))
                             },
                             onImport = {
                                 if (selectedUris.isNotEmpty()) {
@@ -148,7 +149,10 @@ fun SpotifyJsonImportScreen(
                     }
 
                     is SpotifyJsonImportUiState.Importing -> {
-                        ImportingContent(importState = importState)
+                        ImportingContent(
+                            importState = importState,
+                            onCancel = { viewModel.cancelImport(context) }
+                        )
                     }
 
                     is SpotifyJsonImportUiState.Completed -> {
@@ -223,7 +227,7 @@ private fun IdleContent(
                     ) {
                         append("spotify.com/account/privacy")
                     }
-                    append(", then select the StreamingHistory or endsong JSON files here.")
+                    append(", then select the ZIP archive or Streaming_History / endsong JSON files here.")
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextSecondary,
@@ -241,7 +245,7 @@ private fun IdleContent(
             ) {
                 Icon(Icons.Default.FileOpen, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Select JSON Files")
+                Text("Select ZIP or JSON Files")
             }
 
             if (selectedUris.isNotEmpty()) {
@@ -324,8 +328,8 @@ private fun IdleContent(
                 },
                 buildAnnotatedString { append("2. Tap \"Download your data\"") },
                 buildAnnotatedString { append("3. Wait for the email (usually 24-48 hours)") },
-                buildAnnotatedString { append("4. Download and extract the ZIP file") },
-                buildAnnotatedString { append("5. Select StreamingHistory*.json or endsong_*.json files") }
+                buildAnnotatedString { append("4. Download the ZIP file from Spotify's email") },
+                buildAnnotatedString { append("5. Select the ZIP directly, or extracted Streaming_History / StreamingHistory / endsong JSON files") }
             )
 
             steps.forEach { step ->
@@ -341,7 +345,10 @@ private fun IdleContent(
 }
 
 @Composable
-private fun ImportingContent(importState: SpotifyJsonImportService.ImportState) {
+private fun ImportingContent(
+    importState: SpotifyJsonImportService.ImportState,
+    onCancel: () -> Unit,
+) {
     GlassCard(
         contentPadding = PaddingValues(24.dp)
     ) {
@@ -367,13 +374,15 @@ private fun ImportingContent(importState: SpotifyJsonImportService.ImportState) 
 
             val (message, progress) = when (importState) {
                 is SpotifyJsonImportService.ImportState.Parsing -> {
-                    "Parsing ${importState.fileName}..." to
-                        (importState.filesProcessed.toFloat() / importState.totalFiles.coerceAtLeast(1))
+                    (importState.detail ?: "Parsing ${importState.fileName}...") to
+                        (importState.progressFraction
+                            ?: (importState.filesProcessed.toFloat() / importState.totalFiles.coerceAtLeast(1)))
                 }
                 is SpotifyJsonImportService.ImportState.Importing -> {
-                    "Importing ${importState.current}/${importState.total} entries\n" +
+                    "Importing ${importState.current} plays\n" +
                         "${importState.tracksImported} tracks, ${importState.eventsCreated} events" to
-                        (importState.current.toFloat() / importState.total.coerceAtLeast(1))
+                        (importState.progressFraction
+                            ?: (importState.current.toFloat() / importState.total.coerceAtLeast(1)))
                 }
                 else -> "Preparing..." to 0f
             }
@@ -393,6 +402,15 @@ private fun ImportingContent(importState: SpotifyJsonImportService.ImportState) 
                 color = SpotifyGreen,
                 trackColor = GlassFrostSoft
             )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            OutlinedButton(
+                onClick = onCancel,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Cancel")
+            }
         }
     }
 }
@@ -434,18 +452,41 @@ private fun CompletedContent(
             if (result.podcastsSkipped > 0) {
                 StatRow("Podcasts skipped", result.podcastsSkipped)
             }
+            if (result.nonMusicSkipped > 0) {
+                StatRow("Audiobooks / non-music skipped", result.nonMusicSkipped)
+            }
             if (result.lowQualitySkipped > 0) {
-                StatRow("Low-quality plays skipped", result.lowQualitySkipped)
+                StatRow("Short plays skipped", result.lowQualitySkipped)
             }
             StatRow("Files processed", result.filesProcessed)
 
             if (result.errors.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = "${result.errors.size} warnings",
+                    text = "${result.errors.size} warning(s)",
                     style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
                     color = TempoWarningBright
                 )
+                Spacer(modifier = Modifier.height(6.dp))
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    result.errors.take(5).forEach { warning ->
+                        Text(
+                            text = "• $warning",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                            modifier = Modifier.padding(vertical = 2.dp)
+                        )
+                    }
+                    if (result.errors.size > 5) {
+                        Text(
+                            text = "...and ${result.errors.size - 5} more",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextTertiary,
+                            modifier = Modifier.padding(vertical = 2.dp)
+                        )
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(24.dp))

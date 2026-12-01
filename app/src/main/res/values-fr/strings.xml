@@ -1023,6 +1023,7 @@
     <string name="deezer_import_intro_desc">Sélectionnez le fichier XLSX de vos données personnelles Deezer. Tempo lit uniquement la feuille de l’historique d’écoute ; les données de compte, l’adresse IP et les informations sur l’appareil sont ignorées.</string>
     <string name="deezer_import_select_file">Sélectionner le fichier XLSX Deezer</string>
     <string name="deezer_import_file_selected">Export Deezer sélectionné</string>
+    <string name="deezer_import_files_selected">%1$d fichiers d’export Deezer sélectionnés</string>
     <string name="deezer_import_clear">Effacer</string>
     <string name="deezer_import_start">Lancer l’import</string>
     <string name="deezer_import_how_to_title">Comment récupérer vos données Deezer</string>
@@ -1035,7 +1036,9 @@
     <string name="deezer_import_importing">Import de l’historique Deezer…</string>
     <string name="deezer_import_reading">Lecture de %1$s…</string>
     <string name="deezer_import_progress">Import de %1$d/%2$d entrées\n%3$d morceaux, %4$d écoutes</string>
+    <string name="deezer_import_progress_streaming">Import de %1$d entrées\n%2$d morceaux, %3$d écoutes</string>
     <string name="deezer_import_preparing">Préparation…</string>
+    <string name="deezer_import_staging_hint">Préparation de votre export Deezer… Veuillez rester sur cet écran un instant.</string>
     <string name="deezer_import_complete">Import Deezer terminé</string>
     <string name="deezer_import_events_imported">%1$d écoutes importées</string>
     <string name="deezer_import_new_tracks">%1$d nouveaux morceaux</string>
@@ -1069,6 +1072,7 @@
     <string name="deezer_import_notification_channel_desc">Notifications de progression pour l\'import d\'export Deezer</string>
     <string name="deezer_import_notification_title">Import des données Deezer</string>
     <string name="deezer_import_notification_progress">Import de %1$d/%2$d entrées</string>
+    <string name="deezer_import_notification_progress_streaming">Import de %1$d entrées</string>
 
     <string name="details_change_cover">Modifier la pochette</string>
     <string name="details_change_cover_title">Choisir une pochette</string>

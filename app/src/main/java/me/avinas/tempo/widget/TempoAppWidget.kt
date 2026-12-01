@@ -218,11 +218,19 @@ class TempoAppWidget : GlanceAppWidget() {
                      )
                      Spacer(modifier = GlanceModifier.width(4.dp))
                      // Icon instead of an emoji: emoji rendering depends on the launcher font.
-                     Image(
-                         provider = ImageProvider(R.drawable.ic_widget_trending_up),
-                         contentDescription = null,
-                         modifier = GlanceModifier.size(18.dp),
-                     )
+                     when (trendOf(growth)) {
+                         Trend.UP -> Image(
+                             provider = ImageProvider(R.drawable.ic_widget_trending_up),
+                             contentDescription = "Up on last week",
+                             modifier = GlanceModifier.size(18.dp),
+                         )
+                         Trend.DOWN -> Image(
+                             provider = ImageProvider(R.drawable.ic_widget_trending_down),
+                             contentDescription = "Down on last week",
+                             modifier = GlanceModifier.size(18.dp),
+                         )
+                         Trend.FLAT -> Unit
+                     }
                  }
             }
             
@@ -298,7 +306,7 @@ class TempoAppWidget : GlanceAppWidget() {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalAlignment = Alignment.Bottom
         ) {
-            data.forEach { value ->
+            data.forEachIndexed { index, value ->
                 val heightPercent = (value / safeMax).coerceIn(0.1f, 1f)
                 val barHeight = maxHeight * heightPercent
                 
@@ -316,8 +324,8 @@ class TempoAppWidget : GlanceAppWidget() {
                             .cornerRadius(4.dp)
                     ) {}
                 }
-                // Spacing between bars
-                Spacer(modifier = GlanceModifier.width(4.dp))
+                // Spacing between bars only; a trailing gap pushed the chart off-centre.
+                if (index < data.lastIndex) Spacer(modifier = GlanceModifier.width(4.dp))
             }
         }
     }

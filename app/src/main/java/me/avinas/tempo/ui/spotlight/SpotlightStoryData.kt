@@ -250,6 +250,7 @@ sealed interface SpotlightStoryPage {
         val xpEarnedThisPeriod: Long,
         override val previewUrl: String? = null,
         override val previewTrackLabel: String? = null,
+        val xpForCurrentLevel: Long = 0L,
     ) : SpotlightStoryPage
 
     @Immutable

@@ -68,6 +68,9 @@ data class TempoExportData(
     
     // v5: Last.fm import session metadata
     val lastFmImportMetadata: List<LastFmImportMetadata> = emptyList(),
+
+    // v9+: ListenBrainz import session metadata
+    val listenBrainzImportMetadata: List<ListenBrainzImportMetadata> = emptyList(),
     
     // v4: Local images bundled in ZIP (bundledFilename -> originalFilePath)
     val localImageManifest: Map<String, String> = emptyMap(),

@@ -32,7 +32,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.*
 import androidx.compose.material.icons.filled.MoreVert
@@ -40,10 +39,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -65,8 +72,13 @@ import me.avinas.tempo.ui.components.AlbumArtImage
 import me.avinas.tempo.ui.components.AlbumShareCard
 import me.avinas.tempo.ui.components.ArtAtmosphereLayer
 import me.avinas.tempo.ui.components.DeepOceanBackground
+import me.avinas.tempo.ui.components.DetailTimeFilterBar
+import me.avinas.tempo.ui.components.DetailTimeFilterContentPadding
+import me.avinas.tempo.data.stats.TimeRange
 import me.avinas.tempo.ui.components.GlassCard
 import me.avinas.tempo.ui.components.GlassCardVariant
+import me.avinas.tempo.ui.components.NeoSearchBar
+import me.avinas.tempo.ui.components.NeoSearchEmptyState
 import me.avinas.tempo.ui.components.TempoDialogShape
 import me.avinas.tempo.ui.theme.*
 import me.avinas.tempo.ui.components.TempoDropdownMenu
@@ -99,6 +111,9 @@ fun AlbumDetailsScreen(
         albumDetails != null -> AlbumDetailsContent(
             albumDetails = albumDetails,
             isEditMode = uiState.isEditMode,
+            selectedTimeRange = uiState.selectedTimeRange,
+            isRangeLoading = uiState.isRangeLoading,
+            onTimeRangeSelected = viewModel::onTimeRangeSelected,
             onNavigateBack = onNavigateBack,
             onNavigateToSong = onNavigateToSong,
             onNavigateToArtist = onNavigateToArtist,
@@ -191,6 +206,9 @@ private fun AlbumDetailsLoadingSkeleton() {
 private fun AlbumDetailsContent(
     albumDetails: AlbumDetails,
     isEditMode: Boolean,
+    selectedTimeRange: TimeRange,
+    isRangeLoading: Boolean,
+    onTimeRangeSelected: (TimeRange) -> Unit,
     onNavigateBack: () -> Unit,
     onNavigateToSong: (Long) -> Unit,
     onNavigateToArtist: (Long) -> Unit,
@@ -230,12 +248,20 @@ private fun AlbumDetailsContent(
                 tint = dominantColor,
             )
 
+            val contentAlpha by animateFloatAsState(
+                targetValue = if (isRangeLoading) 0.5f else 1f,
+                animationSpec = tween(180),
+                label = "rangeContentAlpha",
+            )
+
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = contentAlpha },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 contentPadding = PaddingValues(
                     top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 60.dp,
-                    bottom = 64.dp,
+                    bottom = DetailTimeFilterContentPadding,
                 ),
             ) {
                 // 1. Hero Stage
@@ -300,11 +326,10 @@ private fun AlbumDetailsContent(
                     ) { index, track ->
                         AlbumTrackRow(
                             index = index,
+                            totalCount = albumDetails.tracks.size,
                             track = track,
                             tint = dominantColor,
                             isEditMode = isEditMode,
-                            isFirst = index == 0,
-                            isLast = index == albumDetails.tracks.lastIndex,
                             onNavigateToSong = onNavigateToSong,
                         )
                     }
@@ -317,6 +342,11 @@ private fun AlbumDetailsContent(
                     }
                 }
             }
+
+            DetailTimeFilterBar(
+                selectedRange = selectedTimeRange,
+                onRangeSelected = onTimeRangeSelected,
+            )
 
             // Gradient scrim so scrolled content never collides with the
             // collapsed title; fades in with the title itself.
@@ -836,24 +866,22 @@ private fun AlbumEmptyTracksCard(tint: Color) {
 /**
  * One lazily-composed track row of the track sheet.
  *
- * Replaces the eager `tracks.forEachIndexed` Column that used to sit inside a
- * single wraparound [GlassCard]: the card chrome (glass gradient, accent border,
- * hairline divider) is now applied per row, so the outer 20dp corners live on
- * the first/last row and the hairline sits inside each row (skipped on the last)
- * to stay clipped by those corners. Row height is unchanged — content padding
- * (11.2dp top / bottom) + the original 0.8dp [GlassBorderSoft] hairline == the
- * old 12dp + hairline.
+ * Interpolates the [GlassCardVariant.QuietGlass] background and outer-only
+ * border across the full track list so consecutive lazy items tile into one
+ * seamless sheet without per-row gradient resets or interior horizontal borders.
  */
 @Composable
 private fun AlbumTrackRow(
     index: Int,
+    totalCount: Int,
     track: TrackWithStats,
     tint: Color,
     isEditMode: Boolean,
-    isFirst: Boolean,
-    isLast: Boolean,
     onNavigateToSong: (Long) -> Unit,
 ) {
+    val count = totalCount.coerceAtLeast(1)
+    val isFirst = index == 0
+    val isLast = index == count - 1
     val rowShape = RoundedCornerShape(
         topStart = if (isFirst) 20.dp else 0.dp,
         topEnd = if (isFirst) 20.dp else 0.dp,
@@ -861,101 +889,198 @@ private fun AlbumTrackRow(
         bottomStart = if (isLast) 20.dp else 0.dp,
     )
 
-    Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp)) {
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = rowShape,
-            variant = GlassCardVariant.QuietGlass,
-            accentColor = tint,
-            contentPadding = PaddingValues(0.dp),
-        ) {
-            Column {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(
-                            if (isEditMode) Modifier
-                            else Modifier.premiumClickable(onClick = { onNavigateToSong(track.track.id) })
-                        )
-                        .padding(horizontal = 16.dp, vertical = 11.2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "${index + 1}",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontFamily = DisplayFontFamily,
-                        ),
-                        fontWeight = FontWeight.Bold,
-                        color = if (track.playCount > 0) tint else TextQuaternary,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier.width(28.dp),
-                    )
+    val rowBgBrush = remember(tint, index, count) {
+        val topSurface = lerp(TempoDarkSurfaceElevated, tint, 0.05f).copy(alpha = 0.88f)
+        val bottomSurface = TempoDarkSurfaceSunken.copy(alpha = 0.92f)
+        val topFrac = index.toFloat() / count
+        val bottomFrac = (index + 1).toFloat() / count
+        Brush.verticalGradient(
+            colors = listOf(
+                lerp(topSurface, bottomSurface, topFrac),
+                lerp(topSurface, bottomSurface, bottomFrac),
+            )
+        )
+    }
 
-                    Spacer(modifier = Modifier.width(12.dp))
+    val rowBorderBrush = remember(tint, index, count) {
+        val topBorder = tint.copy(alpha = 0.14f)
+        val bottomBorder = tint.copy(alpha = 0.04f)
+        val topFrac = index.toFloat() / count
+        val bottomFrac = (index + 1).toFloat() / count
+        Brush.verticalGradient(
+            colors = listOf(
+                lerp(topBorder, bottomBorder, topFrac),
+                lerp(topBorder, bottomBorder, bottomFrac),
+            )
+        )
+    }
 
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = track.track.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .clip(rowShape)
+            .background(rowBgBrush, rowShape)
+            .drawWithContent {
+                drawContent()
+                val strokePx = 0.5.dp.toPx()
+                val half = strokePx / 2f
+                val radius = (20.dp.toPx() - half).coerceAtLeast(0f)
+                val w = size.width
+                val h = size.height
+                when {
+                    isFirst && isLast -> {
+                        drawRoundRect(
+                            brush = rowBorderBrush,
+                            topLeft = Offset(half, half),
+                            size = Size(w - strokePx, h - strokePx),
+                            cornerRadius = CornerRadius(radius, radius),
+                            style = Stroke(width = strokePx),
                         )
-                        Spacer(modifier = Modifier.height(3.dp))
-                        val duration = track.track.duration
-                        val durationLabel = if (duration != null && duration > 0) {
-                            formatDuration(duration)
-                        } else {
-                            null
-                        }
-                        if (durationLabel != null) {
-                            Text(
-                                text = durationLabel,
-                                style = CaptionSmall,
-                                color = TextTertiary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                    }
+                    isFirst -> {
+                        val path = Path().apply {
+                            moveTo(half, h)
+                            lineTo(half, half + radius)
+                            arcTo(
+                                rect = Rect(half, half, half + 2 * radius, half + 2 * radius),
+                                startAngleDegrees = 180f,
+                                sweepAngleDegrees = 90f,
+                                forceMoveTo = false,
                             )
+                            lineTo(w - half - radius, half)
+                            arcTo(
+                                rect = Rect(w - half - 2 * radius, half, w - half, half + 2 * radius),
+                                startAngleDegrees = 270f,
+                                sweepAngleDegrees = 90f,
+                                forceMoveTo = false,
+                            )
+                            lineTo(w - half, h)
                         }
+                        drawPath(path = path, brush = rowBorderBrush, style = Stroke(width = strokePx))
                     }
-
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = "${track.playCount}",
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontFamily = DisplayFontFamily,
-                            ),
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimary
+                    isLast -> {
+                        val path = Path().apply {
+                            moveTo(half, 0f)
+                            lineTo(half, h - half - radius)
+                            arcTo(
+                                rect = Rect(half, h - half - 2 * radius, half + 2 * radius, h - half),
+                                startAngleDegrees = 180f,
+                                sweepAngleDegrees = -90f,
+                                forceMoveTo = false,
+                            )
+                            lineTo(w - half - radius, h - half)
+                            arcTo(
+                                rect = Rect(w - half - 2 * radius, h - half - 2 * radius, w - half, h - half),
+                                startAngleDegrees = 90f,
+                                sweepAngleDegrees = -90f,
+                                forceMoveTo = false,
+                            )
+                            lineTo(w - half, 0f)
+                        }
+                        drawPath(path = path, brush = rowBorderBrush, style = Stroke(width = strokePx))
+                    }
+                    else -> {
+                        drawLine(
+                            brush = rowBorderBrush,
+                            start = Offset(half, 0f),
+                            end = Offset(half, h),
+                            strokeWidth = strokePx,
                         )
-                        Text(
-                            text = stringResource(R.string.details_plays).uppercase(Locale.getDefault()),
-                            style = CaptionSmall,
-                            color = TextTertiary,
+                        drawLine(
+                            brush = rowBorderBrush,
+                            start = Offset(w - half, 0f),
+                            end = Offset(w - half, h),
+                            strokeWidth = strokePx,
                         )
                     }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
-                        contentDescription = null,
-                        tint = TextTertiary,
-                        modifier = Modifier
-                            .padding(start = 10.dp)
-                            .size(11.dp)
-                    )
                 }
+            }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (isEditMode) Modifier
+                    else Modifier.premiumClickable(onClick = { onNavigateToSong(track.track.id) })
+                )
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "${index + 1}",
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = DisplayFontFamily,
+                ),
+                fontWeight = FontWeight.Bold,
+                color = if (track.playCount > 0) tint else TextQuaternary,
+                textAlign = TextAlign.End,
+                modifier = Modifier.width(28.dp),
+            )
 
-                if (!isLast) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(0.8.dp)
-                            .background(GlassBorderSoft)
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = track.track.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val duration = track.track.duration
+                val durationLabel = if (duration != null && duration > 0) {
+                    formatDuration(duration)
+                } else {
+                    null
+                }
+                if (durationLabel != null) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = durationLabel,
+                        style = CaptionSmall,
+                        color = TextTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = "${track.playCount}",
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = DisplayFontFamily,
+                    ),
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary
+                )
+                Text(
+                    text = stringResource(R.string.details_plays).uppercase(Locale.getDefault()),
+                    style = CaptionSmall,
+                    color = TextTertiary,
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                contentDescription = null,
+                tint = TextTertiary,
+                modifier = Modifier
+                    .padding(start = 10.dp)
+                    .size(11.dp)
+            )
+        }
+
+        if (!isLast) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(0.8.dp)
+                    .background(GlassBorderSoft)
+            )
         }
     }
 }
@@ -1073,32 +1198,10 @@ private fun AddTrackToAlbumDialog(
                     color = TextSecondary,
                 )
                 Spacer(modifier = Modifier.height(16.dp))
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = {
-                        Text(
-                            stringResource(R.string.album_add_song_search),
-                            color = TextTertiary,
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            Icons.Rounded.Search,
-                            contentDescription = null,
-                            tint = TextTertiary,
-                        )
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
-                        cursorColor = TempoPrimary,
-                        focusedBorderColor = TempoPrimary,
-                        unfocusedBorderColor = TextQuaternary,
-                    ),
+                NeoSearchBar(
+                    query = query,
+                    onQueryChange = onQueryChange,
+                    placeholder = stringResource(R.string.album_add_song_search),
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 when {
@@ -1114,18 +1217,10 @@ private fun AddTrackToAlbumDialog(
                     }
 
                     results.isEmpty() -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(120.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.album_no_candidates),
-                                color = TextSecondary,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
+                        NeoSearchEmptyState(
+                            title = stringResource(R.string.album_no_candidates),
+                            compact = true,
+                        )
                     }
 
                     else -> {

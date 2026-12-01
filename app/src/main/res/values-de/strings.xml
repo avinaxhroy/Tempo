@@ -1025,6 +1025,7 @@
     <string name="deezer_import_intro_desc">Wähle die XLSX-Datei mit deinen persönlichen Deezer-Daten. Tempo liest nur das Blatt mit dem Hörverlauf; Konto-, IP- und Gerätedaten werden ignoriert.</string>
     <string name="deezer_import_select_file">Deezer-XLSX auswählen</string>
     <string name="deezer_import_file_selected">Deezer-Export ausgewählt</string>
+    <string name="deezer_import_files_selected">%1$d Deezer-Exportdateien ausgewählt</string>
     <string name="deezer_import_clear">Auswahl löschen</string>
     <string name="deezer_import_start">Import starten</string>
     <string name="deezer_import_how_to_title">So erhältst du deine Deezer-Daten</string>
@@ -1037,7 +1038,9 @@
     <string name="deezer_import_importing">Deezer-Verlauf wird importiert…</string>
     <string name="deezer_import_reading">%1$s wird gelesen…</string>
     <string name="deezer_import_progress">%1$d/%2$d Einträge werden importiert\n%3$d Titel, %4$d Ereignisse</string>
+    <string name="deezer_import_progress_streaming">%1$d Einträge werden importiert\n%2$d Titel, %3$d Ereignisse</string>
     <string name="deezer_import_preparing">Vorbereitung…</string>
+    <string name="deezer_import_staging_hint">Dein Deezer-Export wird vorbereitet… Bitte bleibe einen Moment auf diesem Bildschirm.</string>
     <string name="deezer_import_complete">Deezer-Import abgeschlossen</string>
     <string name="deezer_import_events_imported">%1$d Hörereignisse importiert</string>
     <string name="deezer_import_new_tracks">%1$d neue Titel</string>
@@ -1071,6 +1074,7 @@
     <string name="deezer_import_notification_channel_desc">Fortschrittsmeldungen für den Import eines Deezer-Datenexports</string>
     <string name="deezer_import_notification_title">Deezer-Daten werden importiert</string>
     <string name="deezer_import_notification_progress">%1$d/%2$d Einträge werden importiert</string>
+    <string name="deezer_import_notification_progress_streaming">%1$d Einträge werden importiert</string>
 
     <string name="details_change_cover">Cover ändern</string>
     <string name="details_change_cover_title">Cover auswählen</string>

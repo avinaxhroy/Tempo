@@ -1,6 +1,7 @@
 package me.avinas.tempo.ui.lastfm
 
 import android.content.Context
+import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -12,19 +13,20 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import me.avinas.tempo.data.analytics.AnalyticsTracker
 import me.avinas.tempo.data.analytics.FailureClassifier
-import me.avinas.tempo.data.analytics.RunPhase
 import me.avinas.tempo.data.analytics.ImportProvider
 import me.avinas.tempo.data.analytics.ImportRun
-import me.avinas.tempo.data.analytics.TempoFeature
+import me.avinas.tempo.data.analytics.RunPhase
 import me.avinas.tempo.data.lastfm.LastFmImportService
 import me.avinas.tempo.data.local.dao.LastFmImportMetadataDao
 import me.avinas.tempo.data.local.dao.UserPreferencesDao
+import me.avinas.tempo.data.local.entities.LastFmImportMetadata
 import me.avinas.tempo.data.local.entities.UserPreferences
 import me.avinas.tempo.worker.LastFmImportWorker
 import javax.inject.Inject
 
 /**
- * ViewModel for Last.fm import UI.
+ * ViewModel for Last.fm import UI (API import, resumable multi-year import, offline export files,
+ * and manual/automatic incremental sync).
  */
 @HiltViewModel
 class LastFmViewModel
@@ -43,7 +45,6 @@ class LastFmViewModel
         private val _uiState = MutableStateFlow(LastFmUiState())
         val uiState: StateFlow<LastFmUiState> = _uiState.asStateFlow()
 
-        // Import progress from service
         val importProgress = lastFmImportService.progress
 
         /** Wall-clock start of the current import, for ImportRun duration analytics. */
@@ -54,57 +55,78 @@ class LastFmViewModel
             observeImportProgress()
         }
 
-        /**
-         * Mirror the import service's progress into UI state.
-         *
-         * The import itself runs in a WorkManager worker, so this ViewModel can be destroyed and
-         * recreated (process death, navigating away and back) while the import keeps going. Deriving
-         * `isImporting` from the service's progress flow - rather than from a flag set at enqueue
-         * time - keeps the progress screen correct across that recreation.
-         */
         private fun observeImportProgress() {
             viewModelScope.launch {
                 lastFmImportService.progress.collect { progress ->
                     when (progress) {
                         is LastFmImportService.ImportProgress.Discovering,
+                        is LastFmImportService.ImportProgress.ScanningFile,
                         is LastFmImportService.ImportProgress.Importing,
                         is LastFmImportService.ImportProgress.Processing,
                         is LastFmImportService.ImportProgress.RateLimited,
                         -> {
-                            _uiState.value = _uiState.value.copy(isImporting = true)
+                            // Discovering during `discoverUser` is tracked by `isLoading`, not `isImporting`
+                            if (!_uiState.value.isLoading) {
+                                _uiState.value = _uiState.value.copy(isImporting = true)
+                            }
                         }
 
                         is LastFmImportService.ImportProgress.Completed -> {
-                            // syncNewScrobbles() also emits Completed; only an import that this
-                            // ViewModel started should drive the completion screen.
                             if (_uiState.value.isImporting) {
                                 val result = progress.result
+                                val durationMs =
+                                    if (importStartedAt > 0L) {
+                                        (System.currentTimeMillis() - importStartedAt).coerceAtLeast(0L)
+                                    } else {
+                                        result.durationSeconds * 1000L
+                                    }
                                 tracker.track(
                                     ImportRun(
                                         provider = ImportProvider.LASTFM,
                                         phase = if (result.success) RunPhase.COMPLETED else RunPhase.FAILED,
                                         records = (result.activeSetCount + result.archivedCount).toInt(),
-                                        failure = result.errorMessage?.let { FailureClassifier.of(IllegalStateException(it)) },
-                                        durationMillis = System.currentTimeMillis() - importStartedAt,
+                                        failure =
+                                            result.errorMessage?.let {
+                                                FailureClassifier.of(IllegalStateException(it))
+                                            },
+                                        durationMillis = durationMs,
                                     ),
                                 )
                                 _uiState.value =
                                     _uiState.value.copy(
                                         isImporting = false,
-                                        isConnected = true,
-                                        importResult = result,
-                                        error = if (result.success) null else result.errorMessage,
+                                        isConnected = if (result.success) true else _uiState.value.isConnected,
+                                        importResult = if (result.success) result else null,
+                                        error = if (result.success) null else (result.errorMessage ?: "Import failed"),
                                     )
                                 loadConnectionState()
                             }
                         }
 
                         is LastFmImportService.ImportProgress.Failed -> {
+                            if (_uiState.value.isImporting) {
+                                val durationMs =
+                                    if (importStartedAt > 0L) {
+                                        (System.currentTimeMillis() - importStartedAt).coerceAtLeast(0L)
+                                    } else {
+                                        0L
+                                    }
+                                tracker.track(
+                                    ImportRun(
+                                        provider = ImportProvider.LASTFM,
+                                        phase = RunPhase.FAILED,
+                                        records = 0,
+                                        failure = FailureClassifier.of(IllegalStateException(progress.error)),
+                                        durationMillis = durationMs,
+                                    ),
+                                )
+                            }
                             _uiState.value =
                                 _uiState.value.copy(
                                     isImporting = false,
                                     error = progress.error,
                                 )
+                            loadConnectionState()
                         }
 
                         LastFmImportService.ImportProgress.Idle -> {
@@ -115,17 +137,16 @@ class LastFmViewModel
             }
         }
 
-        /**
-         * Load the current Last.fm connection state from preferences.
-         */
         private fun loadConnectionState() {
             viewModelScope.launch {
                 val prefs = userPreferencesDao.getSync() ?: UserPreferences()
-                // Load last sync time from import metadata so it survives app restarts
                 val lastSyncDisplay =
-                    if (prefs.lastfmConnected) {
-                        importMetadataDao.getLatestCompleted()?.let { meta ->
-                            val syncedAt = meta.lastSyncTimestamp ?: meta.importCompletedAt
+                    if (prefs.lastfmConnected && !prefs.lastfmUsername.isNullOrBlank()) {
+                        val meta =
+                            importMetadataDao.getLatestCompletedForUsername(prefs.lastfmUsername)
+                                ?: importMetadataDao.getLatestCompleted()
+                        meta?.let {
+                            val syncedAt = it.lastSyncTimestamp ?: it.importCompletedAt
                             if (syncedAt != null) {
                                 val date = java.util.Date(syncedAt)
                                 val fmt = java.text.SimpleDateFormat("MMM d, yyyy 'at' h:mm a", java.util.Locale.getDefault())
@@ -137,19 +158,21 @@ class LastFmViewModel
                     } else {
                         null
                     }
+
+                val isRunning = LastFmImportWorker.isImportRunning(context)
+                val resumable = if (!isRunning) lastFmImportService.getResumableImport(prefs.lastfmUsername) else null
+
                 _uiState.value =
                     _uiState.value.copy(
                         isConnected = prefs.lastfmConnected,
                         username = prefs.lastfmUsername,
                         syncFrequency = prefs.lastfmSyncFrequency ?: "NONE",
                         lastSyncResult = lastSyncDisplay,
+                        resumableImport = resumable,
                     )
             }
         }
 
-        /**
-         * Discover a Last.fm user's account info.
-         */
         fun discoverUser(username: String) {
             viewModelScope.launch {
                 _uiState.value =
@@ -166,7 +189,8 @@ class LastFmViewModel
                             _uiState.value.copy(
                                 isLoading = false,
                                 discoveryResult = discovery,
-                                inputUsername = username,
+                                // Use Last.fm's canonical username casing for consistent DB resume lookups.
+                                inputUsername = discovery.username,
                                 showTierSelection = true,
                             )
                     },
@@ -181,21 +205,16 @@ class LastFmViewModel
             }
         }
 
-        /**
-         * Start the import with the selected tier.
-         *
-         * Runs in a WorkManager worker (foreground service, resumable) rather than in
-         * viewModelScope, so a 20+ minute import survives the user leaving the screen.
-         */
         fun startImportDirect(tier: LastFmImportService.TierConfig) {
             val discovery = _uiState.value.discoveryResult ?: return
-            val username = _uiState.value.inputUsername ?: return
+            val username = discovery.username.ifBlank { _uiState.value.inputUsername ?: return }
 
             _uiState.value =
                 _uiState.value.copy(
                     isImporting = true,
                     selectedTier = tier,
                     showTierSelection = false,
+                    resumableImport = null,
                     error = null,
                 )
 
@@ -210,9 +229,76 @@ class LastFmViewModel
             Log.i(TAG, "Enqueued Last.fm import for $username with tier ${tier.name}")
         }
 
-        /**
-         * Disconnect Last.fm (doesn't delete data).
-         */
+        fun resumeInterruptedImport() {
+            val resumable = _uiState.value.resumableImport ?: return
+            val tier = LastFmImportService.Companion.Tiers.fromName(resumable.importTier)
+            _uiState.value =
+                _uiState.value.copy(
+                    isImporting = true,
+                    selectedTier = tier,
+                    resumableImport = null,
+                    error = null,
+                )
+            importStartedAt = System.currentTimeMillis()
+            LastFmImportWorker.enqueueInitialImport(
+                context = context,
+                username = resumable.lastfmUsername,
+                tier = tier.name,
+                totalScrobbles = resumable.totalScrobblesFound,
+            )
+            Log.i(TAG, "Resuming interrupted Last.fm import ${resumable.id} for ${resumable.lastfmUsername}")
+        }
+
+        fun selectExportFile(uri: Uri) {
+            viewModelScope.launch {
+                _uiState.value = _uiState.value.copy(isStagingFile = true, error = null)
+                lastFmImportService.stageImportFile(uri).fold(
+                    onSuccess = { staged ->
+                        _uiState.value.stagedFile?.stagedPath?.let { previous ->
+                            lastFmImportService.deleteStagedImportFile(previous)
+                        }
+                        _uiState.value =
+                            _uiState.value.copy(
+                                isStagingFile = false,
+                                stagedFile = staged,
+                            )
+                    },
+                    onFailure = { error ->
+                        _uiState.value =
+                            _uiState.value.copy(
+                                isStagingFile = false,
+                                error = error.message ?: "Could not open export file",
+                            )
+                    },
+                )
+            }
+        }
+
+        fun startFileImport(tier: LastFmImportService.TierConfig) {
+            val staged = _uiState.value.stagedFile ?: return
+            _uiState.value =
+                _uiState.value.copy(
+                    isImporting = true,
+                    selectedTier = tier,
+                    stagedFile = null,
+                    error = null,
+                )
+            importStartedAt = System.currentTimeMillis()
+            LastFmImportWorker.enqueueFileImport(
+                context = context,
+                stagedFilePath = staged.stagedPath,
+                displayName = staged.displayName,
+                tier = tier.name,
+            )
+        }
+
+        fun clearSelectedFile() {
+            _uiState.value.stagedFile?.stagedPath?.let {
+                lastFmImportService.deleteStagedImportFile(it)
+            }
+            _uiState.value = _uiState.value.copy(stagedFile = null)
+        }
+
         fun disconnect() {
             viewModelScope.launch {
                 val prefs = userPreferencesDao.getSync() ?: UserPreferences()
@@ -224,7 +310,6 @@ class LastFmViewModel
                     ),
                 )
 
-                // Cancel any scheduled sync
                 LastFmImportWorker.cancelIncrementalSync(context)
 
                 _uiState.value =
@@ -236,9 +321,6 @@ class LastFmViewModel
             }
         }
 
-        /**
-         * Update sync frequency setting.
-         */
         fun setSyncFrequency(frequency: String) {
             viewModelScope.launch {
                 val prefs = userPreferencesDao.getSync() ?: UserPreferences()
@@ -254,12 +336,9 @@ class LastFmViewModel
             }
         }
 
-        /**
-         * Trigger manual sync.
-         */
         fun syncNow() {
             viewModelScope.launch {
-                _uiState.value = _uiState.value.copy(isSyncing = true)
+                _uiState.value = _uiState.value.copy(isSyncing = true, error = null)
 
                 val result = lastFmImportService.syncNewScrobbles()
 
@@ -282,16 +361,13 @@ class LastFmViewModel
                         _uiState.value =
                             _uiState.value.copy(
                                 isSyncing = false,
-                                error = error.message,
+                                error = error.message ?: "Sync failed",
                             )
                     },
                 )
             }
         }
 
-        /**
-         * Get archive statistics.
-         */
         fun loadArchiveStats() {
             viewModelScope.launch {
                 val stats = lastFmImportService.getArchiveStats()
@@ -299,12 +375,14 @@ class LastFmViewModel
             }
         }
 
-        /**
-         * Cancel current import.
-         */
         fun cancelImport() {
-            lastFmImportService.cancelImport()
+            // Cancel WorkManager FIRST so the worker stops before resetting UI/DB state.
             LastFmImportWorker.cancelAll(context)
+            lastFmImportService.cancelImport()
+            viewModelScope.launch {
+                lastFmImportService.markActiveImportCancelled()
+                loadConnectionState()
+            }
             _uiState.value =
                 _uiState.value.copy(
                     isImporting = false,
@@ -312,37 +390,27 @@ class LastFmViewModel
                 )
         }
 
-        /**
-         * Clear error message.
-         */
         fun clearError() {
             _uiState.value = _uiState.value.copy(error = null)
         }
 
-        /**
-         * Clear sync result message.
-         */
         fun clearSyncResult() {
             _uiState.value = _uiState.value.copy(lastSyncResult = null)
         }
 
-        /**
-         * Reset to initial state (for starting over).
-         */
         fun reset() {
             lastFmImportService.resetProgress()
+            clearSelectedFile()
             _uiState.value =
                 LastFmUiState(
                     isConnected = _uiState.value.isConnected,
                     username = _uiState.value.username,
                     syncFrequency = _uiState.value.syncFrequency,
+                    resumableImport = _uiState.value.resumableImport,
                 )
         }
     }
 
-/**
- * UI state for Last.fm screens.
- */
 data class LastFmUiState(
     // Connection state
     val isConnected: Boolean = false,
@@ -357,6 +425,10 @@ data class LastFmUiState(
     val isImporting: Boolean = false,
     val selectedTier: LastFmImportService.TierConfig? = null,
     val importResult: LastFmImportService.ImportResult? = null,
+    val resumableImport: LastFmImportMetadata? = null,
+    // Offline export file staging
+    val isStagingFile: Boolean = false,
+    val stagedFile: LastFmImportService.StagedImportFile? = null,
     // Sync state
     val isSyncing: Boolean = false,
     val lastSyncResult: String? = null,

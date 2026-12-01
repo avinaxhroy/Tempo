@@ -86,7 +86,7 @@ interface LastFmApi {
         @Query("format") format: String = "json",
         @Query("limit") limit: Int = 200,
         @Query("page") page: Int = 1,
-        @Query("extended") extended: Int = 1,
+        @Query("extended") extended: Int = 0,
         @Query("from") from: Long? = null,
         @Query("to") to: Long? = null
     ): Response<LastFmRecentTracksResponse>

@@ -2,6 +2,7 @@ package me.avinas.tempo.ui.settings
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -18,7 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -30,6 +31,7 @@ import me.avinas.tempo.R
 import me.avinas.tempo.data.importexport.ImportExportProgress
 import me.avinas.tempo.data.local.entities.AlbumArtSource
 import me.avinas.tempo.ui.components.CachedAsyncImage
+import me.avinas.tempo.ui.components.TactileActionButton
 import me.avinas.tempo.ui.components.TempoDialogBody
 import me.avinas.tempo.ui.components.TempoDialogButtonRow
 import me.avinas.tempo.ui.components.TempoDialogDangerButton
@@ -39,20 +41,19 @@ import me.avinas.tempo.ui.components.TempoDialogSurface
 import me.avinas.tempo.ui.components.TempoDialogTextField
 import me.avinas.tempo.ui.components.TempoDialogTitle
 import me.avinas.tempo.ui.components.TempoIcons
+import me.avinas.tempo.ui.theme.Divider as ThemeDivider
 import me.avinas.tempo.ui.theme.GlassBorderSoft
 import me.avinas.tempo.ui.theme.GlassFrostSoft
+import me.avinas.tempo.ui.theme.TempoDarkSurfaceElevated
 import me.avinas.tempo.ui.theme.TempoDarkSurfaceSunken
 import me.avinas.tempo.ui.theme.TempoError
 import me.avinas.tempo.ui.theme.TempoPrimary
-import me.avinas.tempo.ui.theme.TempoPrimaryDeep
 import me.avinas.tempo.ui.theme.TempoSurfaceDialog
 import me.avinas.tempo.ui.theme.TextPrimary
 import me.avinas.tempo.ui.theme.TextSecondary
 import me.avinas.tempo.ui.theme.TextTertiary
 
-private val AvatarGradientBrush = Brush.linearGradient(listOf(TempoPrimary, TempoPrimaryDeep))
 private val DialogOptionShape = RoundedCornerShape(12.dp)
-private val DialogButtonShape = RoundedCornerShape(10.dp)
 private val DialogShape24 = RoundedCornerShape(24.dp)
 
 @Composable
@@ -83,10 +84,8 @@ internal fun ProfileEditDialog(
                             .fillMaxSize()
                             .clip(CircleShape)
                             .clickable(onClick = onChangePhoto)
-                            .background(
-                                brush = AvatarGradientBrush,
-                                shape = CircleShape,
-                            ),
+                            .background(TempoDarkSurfaceElevated, CircleShape)
+                            .border(1.dp, ThemeDivider, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (profileImagePath.isNullOrBlank()) {
@@ -132,18 +131,10 @@ internal fun ProfileEditDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OutlinedButton(
+                    TactileActionButton(
+                        text = stringResource(R.string.settings_change_photo),
                         onClick = onChangePhoto,
-                        shape = DialogButtonShape,
-                        border = BorderStroke(1.dp, GlassBorderSoft),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.settings_change_photo),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = TempoPrimary,
-                        )
-                    }
+                    )
                     if (!profileImagePath.isNullOrBlank()) {
                         TextButton(
                             onClick = onRemovePhoto,
@@ -218,7 +209,7 @@ internal fun LanguageSelectorDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(DialogOptionShape)
-                                .background(if (selected) TempoPrimary.copy(alpha = 0.10f) else TempoDarkSurfaceSunken.copy(alpha = 0.5f))
+                                .background(if (selected) TempoDarkSurfaceElevated else Color.Transparent)
                                 .selectable(
                                     selected = selected,
                                     onClick = { onSelectLanguage(langTag) },
@@ -289,7 +280,7 @@ internal fun CoverSourceSelectorDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(DialogOptionShape)
-                                .background(if (selected) TempoPrimary.copy(alpha = 0.10f) else TempoDarkSurfaceSunken.copy(alpha = 0.5f))
+                                .background(if (selected) TempoDarkSurfaceElevated else Color.Transparent)
                                 .selectable(
                                     selected = selected,
                                     onClick = { onSelectSource(source) },

@@ -292,6 +292,7 @@ class SpotlightViewModel @Inject constructor(
         if (_uiState.value.isStoryLocked || _uiState.value.selectedTimeRange != timeRange) return
         _uiState.value = _uiState.value.copy(storyLoading = true)
         storyJob = viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(storyLoading = true, storyError = false)
             try {
                 val prefs = preferencesRepository.preferences().first()
                 val hideStreaks = prefs?.hideStreaks ?: _uiState.value.hideStreaks
@@ -304,14 +305,25 @@ class SpotlightViewModel @Inject constructor(
                 if (_uiState.value.selectedTimeRange != timeRange || _uiState.value.isStoryLocked) return@launch
                 _uiState.value = _uiState.value.copy(
                     storyPages = storyPages,
-                    storyLoading = false
+                    storyLoading = false,
+                    storyError = storyPages.isEmpty(),
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (_uiState.value.selectedTimeRange != timeRange) return@launch
-                _uiState.value = _uiState.value.copy(storyLoading = false)
+                _uiState.value = _uiState.value.copy(
+                    storyLoading = false,
+                    storyError = true,
+                )
             }
+        }
+    }
+
+    fun retryStory() {
+        val state = _uiState.value
+        if (!state.isStoryLocked) {
+            loadStory(state.selectedTimeRange)
         }
     }
 
@@ -383,7 +395,8 @@ data class SpotlightUiState(
     val isStoryLocked: Boolean = false,
     val storyLockMessage: String = "",
     val hideStreaks: Boolean = false,
-    val isGamificationEnabled: Boolean = true
+    val isGamificationEnabled: Boolean = true,
+    val storyError: Boolean = false,
 )
 
 /**

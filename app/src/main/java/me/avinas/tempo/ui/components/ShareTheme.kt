@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -92,6 +93,11 @@ private val backdropBitmapCache =
     object : LruCache<String, Bitmap>(backdropCacheBudget) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
+
+/** Drops baked share backdrop bitmaps (up to 32 MB) when the sheet closes or memory trims. */
+internal fun clearShareBackdropCache() {
+    backdropBitmapCache.evictAll()
+}
 
 /**
  * Backdrop construction. Each style builds its own scene from different
@@ -208,6 +214,9 @@ data class ShareThemePalette(
     // claims to be minimal and still draws a card inside a card has only
     // changed its colour.
     val layoutStyle: ShareCardLayoutStyle = ShareCardLayoutStyle.STANDARD,
+    // True when a theme's metadata (period, stat values/labels, ranks, times)
+    // should use tabular monospace type to tie in with a glyph-field surface.
+    val monoMeta: Boolean = false,
     // Medal tints for ranks two and three. Silver and bronze were written into
     // the ranking card itself, which pinned every theme — the monochrome print
     // ones included — to the same two metals.
@@ -232,7 +241,7 @@ data class ShareThemePalette(
     val textSecondary: Color
         get() =
             if (isDark) {
-                Color.White.copy(alpha = 0.6f)
+                Color.White.copy(alpha = if (overScene) 0.82f else 0.6f)
             } else {
                 Color(0xFF241C10).copy(alpha = if (overScene) 0.94f else 0.82f)
             }
@@ -765,7 +774,7 @@ fun ShareThemeDecorations(
             }
             // Film grain + top sheen are part of the card's finish; a moving
             // backdrop without them reads flatter than the static themes.
-            Canvas(modifier = Modifier.fillMaxSize()) { drawShareFinish(palette) }
+            ShareFinishOverlay(palette)
             return@Box
         }
         when (palette.backdrop) {
@@ -831,7 +840,7 @@ fun ShareThemeDecorations(
         // which is supposed to be clean stock, and the dithered plate, which is
         // made of dots rather than grain.
         if (palette.backdrop != ShareBackdropStyle.PAPER_PAGE && palette.backdrop != ShareBackdropStyle.DITHER_FIELD) {
-            Canvas(modifier = Modifier.fillMaxSize()) { drawShareFinish(palette) }
+            ShareFinishOverlay(palette)
         }
     }
 }
@@ -1956,65 +1965,54 @@ private suspend fun buildDitherBackdrop(
  * flat-gradient banding, plus a cool white-blue frost washing down from the top edge.
  * Fixed low alphas — intentionally NOT scaled by decorationAlpha — so MIDNIGHT's faint
  * glow setting still gets texture. Pure Canvas so preview and capture match.
+ *
+ * Batched into two cached [Path]s (light + dark grain) and one cached frost [Brush]
+ * via [drawWithCache] so every draw issues 3 commands instead of 651.
  */
-private fun DrawScope.drawShareFinish(palette: ShareThemePalette) {
-    val w = size.width
-    val h = size.height
-    // Cool frost from the top: the white-blue lift that keeps dark scenes from
-    // reading as crushed black blur.
-    if (palette.isDark) {
-        drawRect(
-            brush =
-                Brush.verticalGradient(
-                    colors =
-                        listOf(
-                            Color(0xFFDBEAFE).copy(alpha = 0.07f),
-                            Color.Transparent,
-                        ),
-                    startY = 0f,
-                    endY = h * 0.22f,
-                ),
-        )
-    } else {
-        drawRect(
-            brush =
-                Brush.verticalGradient(
-                    colors =
-                        listOf(
-                            Color.White.copy(alpha = 0.10f),
-                            Color.Transparent,
-                        ),
-                    startY = 0f,
-                    endY = h * 0.22f,
-                ),
-        )
-    }
-    // Light film grain.
-    val rng = Random(GRAIN_SEED + palette.backdrop.ordinal * 0x9E37)
-    repeat(650) {
-        val x = rng.nextFloat() * w
-        val y = rng.nextFloat() * h
-        val s = 1f + rng.nextFloat() * 1.6f
-        val light = rng.nextBoolean()
-        drawRect(
-            color =
-                if (palette.isDark) {
-                    if (light) {
-                        Color.White.copy(alpha = 0.035f)
-                    } else {
-                        Color.Black.copy(alpha = 0.06f)
+@Composable
+private fun ShareFinishOverlay(palette: ShareThemePalette) {
+    val isDark = palette.isDark
+    val backdropOrdinal = palette.backdrop.ordinal
+    Box(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val w = size.width
+                    val h = size.height
+                    val frostBrush =
+                        Brush.verticalGradient(
+                            colors =
+                                listOf(
+                                    if (isDark) Color(0xFFDBEAFE).copy(alpha = 0.07f) else Color.White.copy(alpha = 0.10f),
+                                    Color.Transparent,
+                                ),
+                            startY = 0f,
+                            endY = h * 0.22f,
+                        )
+                    val lightPath = Path()
+                    val darkPath = Path()
+                    val rng = Random(GRAIN_SEED + backdropOrdinal * 0x9E37)
+                    repeat(650) {
+                        val x = rng.nextFloat() * w
+                        val y = rng.nextFloat() * h
+                        val s = 1f + rng.nextFloat() * 1.6f
+                        val rect = Rect(x, y, x + s, y + s)
+                        if (rng.nextBoolean()) {
+                            lightPath.addRect(rect)
+                        } else {
+                            darkPath.addRect(rect)
+                        }
                     }
-                } else {
-                    if (light) {
-                        Color.White.copy(alpha = 0.05f)
-                    } else {
-                        Color.Black.copy(alpha = 0.045f)
+                    val lightColor = Color.White.copy(alpha = if (isDark) 0.035f else 0.05f)
+                    val darkColor = Color.Black.copy(alpha = if (isDark) 0.06f else 0.045f)
+                    onDrawBehind {
+                        drawRect(brush = frostBrush)
+                        drawPath(path = lightPath, color = lightColor)
+                        drawPath(path = darkPath, color = darkColor)
                     }
                 },
-            topLeft = Offset(x, y),
-            size = Size(s, s),
-        )
-    }
+    )
 }
 
 // ASCII backdrop parameters: render width of the baked composite, the blurred

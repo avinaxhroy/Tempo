@@ -1,5 +1,7 @@
 package me.avinas.tempo.ui.lastfm
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -26,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -37,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -85,6 +89,19 @@ private data class Tuple6<A, B, C, D, E, F>(
  * Screen for Last.fm import flow.
  * Handles: username input → discovery → tier selection → import progress → completion
  */
+private val LASTFM_EXPORT_MIME_TYPES =
+    arrayOf(
+        "text/csv",
+        "text/comma-separated-values",
+        "application/csv",
+        "application/json",
+        "text/plain",
+        "application/zip",
+        "application/x-zip-compressed",
+        "application/octet-stream",
+        "*/*",
+    )
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LastFmImportScreen(
@@ -93,6 +110,15 @@ fun LastFmImportScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val importProgress by viewModel.importProgress.collectAsState()
+
+    val exportFilePicker =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument(),
+        ) { uri ->
+            if (uri != null) {
+                viewModel.selectExportFile(uri)
+            }
+        }
 
     DeepOceanBackground {
         Scaffold(
@@ -151,6 +177,15 @@ fun LastFmImportScreen(
                         )
                     }
 
+                    // Show tier selection for staged offline export file
+                    uiState.stagedFile != null -> {
+                        FileTierSelectionContent(
+                            stagedFile = uiState.stagedFile!!,
+                            onSelectTier = viewModel::startFileImport,
+                            onBack = viewModel::clearSelectedFile,
+                        )
+                    }
+
                     // Show tier selection
                     uiState.showTierSelection && uiState.discoveryResult != null -> {
                         TierSelectionContent(
@@ -160,9 +195,16 @@ fun LastFmImportScreen(
                         )
                     }
 
-                    // Show loading while discovering
-                    uiState.isLoading -> {
-                        LoadingContent()
+                    // Show loading while discovering or staging file
+                    uiState.isLoading || uiState.isStagingFile -> {
+                        LoadingContent(
+                            message =
+                                if (uiState.isStagingFile) {
+                                    "Preparing export file..."
+                                } else {
+                                    "Discovering your Last.fm account..."
+                                },
+                        )
                     }
 
                     // Already connected — show management screen with Sync Now
@@ -172,8 +214,11 @@ fun LastFmImportScreen(
                             syncFrequency = uiState.syncFrequency,
                             isSyncing = uiState.isSyncing,
                             lastSyncResult = uiState.lastSyncResult,
+                            resumableImport = uiState.resumableImport,
                             error = uiState.error,
                             onSyncNow = viewModel::syncNow,
+                            onResumeImport = viewModel::resumeInterruptedImport,
+                            onImportExportFile = { exportFilePicker.launch(LASTFM_EXPORT_MIME_TYPES) },
                             onSetFrequency = viewModel::setSyncFrequency,
                             onDisconnect = viewModel::disconnect,
                             onClearError = viewModel::clearError,
@@ -184,7 +229,10 @@ fun LastFmImportScreen(
                     else -> {
                         UsernameInputContent(
                             error = uiState.error,
+                            resumableImport = uiState.resumableImport,
                             onSubmit = viewModel::discoverUser,
+                            onResumeImport = viewModel::resumeInterruptedImport,
+                            onImportExportFile = { exportFilePicker.launch(LASTFM_EXPORT_MIME_TYPES) },
                             onClearError = viewModel::clearError,
                         )
                     }
@@ -197,7 +245,10 @@ fun LastFmImportScreen(
 @Composable
 private fun UsernameInputContent(
     error: String?,
+    resumableImport: me.avinas.tempo.data.local.entities.LastFmImportMetadata?,
     onSubmit: (String) -> Unit,
+    onResumeImport: () -> Unit,
+    onImportExportFile: () -> Unit,
     onClearError: () -> Unit,
 ) {
     var username by remember { mutableStateOf("") }
@@ -312,9 +363,60 @@ private fun UsernameInputContent(
 
         Spacer(modifier = Modifier.height(16.dp))
 
+        if (resumableImport != null) {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                isHighlighted = true,
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        text = "Interrupted import for ${resumableImport.lastfmUsername} (${resumableImport.progressPercentage}%)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Button(
+                        onClick = onResumeImport,
+                        colors = ButtonDefaults.buttonColors(containerColor = LastFmRed),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text("Resume Import", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+
+        // Offline export option for massive multi-year histories
+        OutlinedButton(
+            onClick = onImportExportFile,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+            shape = RoundedCornerShape(12.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.FileOpen,
+                contentDescription = null,
+                tint = TextPrimary,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Import CSV / JSON Export File",
+                color = TextPrimary,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
         // Info text
         Text(
-            text = "We'll analyze your listening history and import recent scrobbles. Your data stays on your device.",
+            text = "For 10+ year histories (100K+ scrobbles), importing a CSV/JSON export file is instant with no API rate limits. Your data stays on your device.",
             style = MaterialTheme.typography.bodySmall,
             color = TextTertiary,
             textAlign = TextAlign.Center,
@@ -323,7 +425,9 @@ private fun UsernameInputContent(
 }
 
 @Composable
-private fun LoadingContent() {
+private fun LoadingContent(
+    message: String = "Discovering your Last.fm account...",
+) {
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
@@ -337,9 +441,88 @@ private fun LoadingContent() {
             )
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "Discovering your Last.fm account...",
+                text = message,
                 color = TextSecondary,
             )
+        }
+    }
+}
+
+@Composable
+private fun FileTierSelectionContent(
+    stagedFile: LastFmImportService.StagedImportFile,
+    onSelectTier: (LastFmImportService.TierConfig) -> Unit,
+    onBack: () -> Unit,
+) {
+    val sizeMb = String.format(Locale.getDefault(), "%.1f MB", stagedFile.sizeBytes / (1024.0 * 1024.0))
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = stagedFile.displayName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Offline Last.fm export ($sizeMb) — zero API rate limits",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                    )
+                }
+            }
+        }
+
+        item {
+            Text(
+                text = "Choose Import Level",
+                style = MaterialTheme.typography.titleMedium,
+                color = TextPrimary,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+
+        item {
+            TierCard(
+                tier = LastFmImportService.Companion.Tiers.QUICK,
+                isRecommended = false,
+                totalScrobbles = 0L,
+                onClick = { onSelectTier(LastFmImportService.Companion.Tiers.QUICK) },
+            )
+        }
+
+        item {
+            TierCard(
+                tier = LastFmImportService.Companion.Tiers.STANDARD,
+                isRecommended = true,
+                totalScrobbles = 0L,
+                onClick = { onSelectTier(LastFmImportService.Companion.Tiers.STANDARD) },
+            )
+        }
+
+        item {
+            TierCard(
+                tier = LastFmImportService.Companion.Tiers.DEEP,
+                isRecommended = false,
+                totalScrobbles = 0L,
+                onClick = { onSelectTier(LastFmImportService.Companion.Tiers.DEEP) },
+            )
+        }
+
+        item {
+            TextButton(
+                onClick = onBack,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(text = "Choose a different file", color = TextSecondary)
+            }
         }
     }
 }
@@ -581,7 +764,12 @@ private fun ImportProgressContent(
     val (progressPercent, phase, message, eventsCreated, archived, total) =
         when (progress) {
             is LastFmImportService.ImportProgress.Importing -> {
-                val percent = if (progress.total > 0) ((progress.current * 100) / progress.total).toInt() else 0
+                val percent =
+                    if (progress.total > 0) {
+                        ((progress.current * 100) / progress.total).toInt().coerceIn(0, 100)
+                    } else {
+                        0
+                    }
                 val msg = "Processing ${numberFormat.format(progress.current)} of ${numberFormat.format(progress.total)}"
                 Tuple6(percent, progress.phase, msg, progress.eventsCreated, progress.archived, progress.total)
             }
@@ -590,8 +778,17 @@ private fun ImportProgressContent(
                 Tuple6(0, "Discovering", progress.message, 0L, 0L, 0L)
             }
 
+            is LastFmImportService.ImportProgress.ScanningFile -> {
+                Tuple6(0, "Scanning Export", progress.message, 0L, 0L, 0L)
+            }
+
             is LastFmImportService.ImportProgress.Processing -> {
                 Tuple6(50, "Processing", progress.message, 0L, 0L, 0L)
+            }
+
+            is LastFmImportService.ImportProgress.RateLimited -> {
+                val seconds = (progress.retryAfterMs / 1000L).coerceAtLeast(1L)
+                Tuple6(0, "Paused for Last.fm Rate Limit", "Resuming automatically in ${seconds}s...", 0L, 0L, 0L)
             }
 
             else -> {
@@ -712,19 +909,20 @@ private fun ImportCompletionContent(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        // Success icon
+        // Status icon
+        val badgeColor = if (result.success) TempoSuccess else TempoError
         Box(
             modifier =
                 Modifier
                     .size(80.dp)
                     .clip(RoundedCornerShape(40.dp))
-                    .background(TempoSuccess.copy(alpha = 0.2f)),
+                    .background(badgeColor.copy(alpha = 0.2f)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                Icons.Default.Check,
+                if (result.success) Icons.Default.Check else Icons.Default.Close,
                 contentDescription = null,
-                tint = TempoSuccess,
+                tint = badgeColor,
                 modifier = Modifier.size(40.dp),
             )
         }
@@ -732,7 +930,7 @@ private fun ImportCompletionContent(
         Spacer(modifier = Modifier.height(24.dp))
 
         Text(
-            text = "Import Complete!",
+            text = if (result.success) "Import Complete!" else "Import Incomplete",
             style = MaterialTheme.typography.headlineMedium,
             color = TextPrimary,
             fontWeight = FontWeight.Bold,
@@ -742,13 +940,14 @@ private fun ImportCompletionContent(
 
         Text(
             text =
-                if (result.alreadyImported) {
-                    "Everything Last.fm returned was already in your library"
-                } else {
-                    "Your Last.fm history is now connected"
+                when {
+                    !result.success -> result.errorMessage ?: "The import stopped before finishing"
+                    result.alreadyImported -> "Everything Last.fm returned was already in your library"
+                    else -> "Your Last.fm history is now connected"
                 },
             style = MaterialTheme.typography.bodyLarge,
             color = TextSecondary,
+            textAlign = TextAlign.Center,
         )
 
         Spacer(modifier = Modifier.height(32.dp))
@@ -848,8 +1047,11 @@ private fun ConnectedContent(
     syncFrequency: String,
     isSyncing: Boolean,
     lastSyncResult: String?,
+    resumableImport: me.avinas.tempo.data.local.entities.LastFmImportMetadata?,
     error: String?,
     onSyncNow: () -> Unit,
+    onResumeImport: () -> Unit,
+    onImportExportFile: () -> Unit,
     onSetFrequency: (String) -> Unit,
     onDisconnect: () -> Unit,
     onClearError: () -> Unit,
@@ -923,6 +1125,39 @@ private fun ConnectedContent(
                         )
                         IconButton(onClick = onClearError, modifier = Modifier.size(24.dp)) {
                             Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = TextTertiary)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (resumableImport != null) {
+            item {
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    isHighlighted = true,
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = "Interrupted Import (${resumableImport.progressPercentage}%)",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Resume from where your previous multi-year import left off.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextTertiary,
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(
+                            onClick = onResumeImport,
+                            colors = ButtonDefaults.buttonColors(containerColor = LastFmRed),
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Text("Resume Import", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -1032,6 +1267,44 @@ private fun ConnectedContent(
                                 )
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        item {
+            // Offline CSV / JSON file import card for huge histories
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Import Export File",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Have 10+ years of scrobbles? Import a Last.fm CSV or JSON export offline with zero rate limits.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextTertiary,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = onImportExportFile,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .height(46.dp),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.FileOpen,
+                            contentDescription = null,
+                            tint = TextPrimary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Select CSV / JSON / ZIP", color = TextPrimary)
                     }
                 }
             }

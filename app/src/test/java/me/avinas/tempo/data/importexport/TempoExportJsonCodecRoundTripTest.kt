@@ -10,6 +10,7 @@ import me.avinas.tempo.data.local.entities.ListeningEvent
 import me.avinas.tempo.data.local.entities.ScrobbleArchive
 import me.avinas.tempo.data.local.entities.Track
 import me.avinas.tempo.data.local.entities.TrackArtist
+import me.avinas.tempo.data.local.entities.UserLevel
 import me.avinas.tempo.data.local.entities.UserPreferences
 import okio.Buffer
 import org.junit.Assert.assertEquals
@@ -70,6 +71,18 @@ class TempoExportJsonCodecRoundTripTest {
             TrackArtist(trackId = 1, artistId = 2, role = ArtistRole.FEATURED, creditOrder = 1)
         ),
         userPreferences = UserPreferences(theme = "dark", lastfmUsername = "avinash"),
+        userLevel = UserLevel(
+            id = 1,
+            totalXp = 125_000L,
+            currentLevel = 97,
+            xpForCurrentLevel = 124_193L,
+            xpForNextLevel = 126_119L,
+            lastXpAwardedAt = 1_700_000_000_000L,
+            currentStreak = 290,
+            longestStreak = 290,
+            lastStreakDate = "2026-11-26",
+            bankedChallengeXp = 4_500L,
+        ),
         localImageManifest = mapOf("img_0_art.jpg" to "file:///data/art.jpg"),
         hotlinkedUrls = listOf("https://example.com/a.jpg")
     )
@@ -81,7 +94,8 @@ class TempoExportJsonCodecRoundTripTest {
         playDuration = 180_000L,
         completionPercentage = 95,
         source = "com.spotify.music",
-        endTimestamp = 1_700_000_180_000L
+        endTimestamp = 1_700_000_180_000L,
+        tzOffsetMinutes = 330,
     )
 
     private fun archiveRow(page: Int, index: Int) = ScrobbleArchive(
@@ -143,6 +157,7 @@ class TempoExportJsonCodecRoundTripTest {
         assertEquals(expectedShell.albums, data.albums)
         assertEquals(expectedShell.trackArtists, data.trackArtists)
         assertEquals(expectedShell.userPreferences, data.userPreferences)
+        assertEquals(expectedShell.userLevel, data.userLevel)
         assertEquals(expectedShell.localImageManifest, data.localImageManifest)
         assertEquals(expectedShell.hotlinkedUrls, data.hotlinkedUrls)
 
@@ -245,5 +260,49 @@ class TempoExportJsonCodecRoundTripTest {
             TempoExportJsonCodec.StreamHandlers()
         )
         assertTrue(nullData.hotlinkedUrls.isEmpty())
+    }
+
+    @Test
+    fun `round trip preserves listenBrainzImportMetadata and userPreferences fields`() = runBlocking {
+        val lbMeta =
+            me.avinas.tempo.data.local.entities.ListenBrainzImportMetadata(
+                id = 3L,
+                listenbrainzUsername = "lb_user",
+                importMode = "API",
+                importTier = "STANDARD",
+                activeTrackThreshold = 1000,
+                recentMonthsIncluded = 12,
+                totalListensFound = 50_000L,
+                status = "COMPLETED",
+                lastSyncCursor = 1_700_000_000L,
+            )
+        val shell =
+            sampleShell().copy(
+                userPreferences =
+                    UserPreferences(
+                        theme = "dark",
+                        listenbrainzUsername = "lb_user",
+                        listenbrainzConnected = true,
+                        listenbrainzSyncFrequency = "DAILY",
+                    ),
+                listenBrainzImportMetadata = listOf(lbMeta),
+            )
+        val buffer = Buffer()
+        val writer = JsonWriter.of(buffer)
+        codec.write(
+            writer = writer,
+            shell = shell,
+            eventPages = { null },
+            archivePages = { null },
+        )
+        writer.close()
+
+        val restored =
+            codec.read(
+                JsonReader.of(buffer),
+                TempoExportJsonCodec.StreamHandlers(),
+            )
+        assertEquals(shell.userPreferences, restored.userPreferences)
+        assertEquals(listOf(lbMeta), restored.listenBrainzImportMetadata)
     }
 }

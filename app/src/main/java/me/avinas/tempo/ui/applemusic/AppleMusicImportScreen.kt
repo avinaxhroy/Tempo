@@ -1,6 +1,7 @@
 package me.avinas.tempo.ui.applemusic
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -86,7 +87,17 @@ fun AppleMusicImportScreen(
     val picker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
-        selectedUri = uri
+        if (uri != null) {
+            selectedUri = uri
+        }
+    }
+
+    BackHandler(
+        enabled = uiState is AppleMusicImportUiState.Completed ||
+            uiState is AppleMusicImportUiState.Error,
+    ) {
+        viewModel.resetState()
+        onNavigateBack()
     }
 
     DeepOceanBackground {
@@ -349,14 +360,29 @@ private fun ImportingContent(
             val (message, progress) = when (state) {
                 is AppleMusicImportService.ImportState.Parsing ->
                     stringResource(R.string.apple_music_import_reading, state.fileName) to 0.05f
-                is AppleMusicImportService.ImportState.Importing ->
-                    stringResource(
-                        R.string.apple_music_import_progress,
-                        state.current,
-                        state.total,
-                        state.tracksImported,
-                        state.eventsCreated,
-                    ) to (state.current.toFloat() / state.total.coerceAtLeast(1))
+                is AppleMusicImportService.ImportState.Importing -> {
+                    val text =
+                        if (state.total > 0) {
+                            stringResource(
+                                R.string.apple_music_import_progress,
+                                state.current,
+                                state.total,
+                                state.tracksImported,
+                                state.eventsCreated,
+                            )
+                        } else {
+                            stringResource(
+                                R.string.apple_music_import_progress_streaming,
+                                state.current,
+                                state.tracksImported,
+                                state.eventsCreated,
+                            )
+                        }
+                    val fraction =
+                        state.progressFraction
+                            ?: (state.current.toFloat() / state.total.coerceAtLeast(1))
+                    text to fraction
+                }
                 else -> stringResource(R.string.apple_music_import_preparing) to 0f
             }
 
@@ -518,28 +544,7 @@ private fun ErrorContent(
                 color = TextPrimary,
             )
             Spacer(modifier = Modifier.height(8.dp))
-            val localizedMessage =
-                when {
-                    message.contains("does not contain Apple Music play activity", ignoreCase = true) ->
-                        stringResource(R.string.apple_music_import_error_missing_history)
-                    message.contains("columns in this export are not supported", ignoreCase = true) ->
-                        stringResource(R.string.apple_music_import_error_unsupported_columns)
-                    message.contains("oversized file", ignoreCase = true) ->
-                        stringResource(R.string.apple_music_import_error_too_large)
-                    message.contains("too large", ignoreCase = true) ->
-                        stringResource(R.string.apple_music_import_error_too_large)
-                    message.contains("not a valid", ignoreCase = true) ->
-                        stringResource(R.string.apple_music_import_error_invalid_zip)
-                    message.contains("Not enough memory", ignoreCase = true) ->
-                        stringResource(R.string.apple_music_import_error_out_of_memory)
-                    message.contains("No file selected", ignoreCase = true) ->
-                        stringResource(R.string.apple_music_import_error_no_file)
-                    message.contains("Invalid file URI", ignoreCase = true) ->
-                        stringResource(R.string.apple_music_import_error_invalid_uri)
-                    message.contains("Apple Music import failed", ignoreCase = true) ->
-                        stringResource(R.string.apple_music_import_error_generic)
-                    else -> message
-                }
+            val localizedMessage = localizedAppleMusicErrorMessage(message)
             Text(
                 text = localizedMessage,
                 style = MaterialTheme.typography.bodyMedium,
@@ -560,3 +565,31 @@ private fun ErrorContent(
         }
     }
 }
+
+@Composable
+internal fun localizedAppleMusicErrorMessage(message: String): String =
+    when {
+        message.contains("does not contain Apple Music play activity", ignoreCase = true) ->
+            stringResource(R.string.apple_music_import_error_missing_history)
+        message.contains("columns in this export are not supported", ignoreCase = true) ||
+            message.contains("play-activity columns", ignoreCase = true) ->
+            stringResource(R.string.apple_music_import_error_unsupported_columns)
+        message.contains("No valid Apple Music listening", ignoreCase = true) ||
+            message.contains("No Apple Music listening-history entries", ignoreCase = true) ->
+            stringResource(R.string.apple_music_import_error_no_entries)
+        message.contains("oversized file", ignoreCase = true) ||
+            message.contains("too large", ignoreCase = true) ->
+            stringResource(R.string.apple_music_import_error_too_large)
+        message.contains("not a valid", ignoreCase = true) ->
+            stringResource(R.string.apple_music_import_error_invalid_zip)
+        message.contains("Not enough memory", ignoreCase = true) ->
+            stringResource(R.string.apple_music_import_error_out_of_memory)
+        message.contains("No file selected", ignoreCase = true) ->
+            stringResource(R.string.apple_music_import_error_no_file)
+        message.contains("Invalid file URI", ignoreCase = true) ||
+            message.contains("could not open", ignoreCase = true) ->
+            stringResource(R.string.apple_music_import_error_invalid_uri)
+        message.contains("Apple Music import failed", ignoreCase = true) ->
+            stringResource(R.string.apple_music_import_error_generic)
+        else -> message
+    }

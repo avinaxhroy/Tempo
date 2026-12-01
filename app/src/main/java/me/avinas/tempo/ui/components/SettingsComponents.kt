@@ -1,5 +1,7 @@
 package me.avinas.tempo.ui.components
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,36 +10,28 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import me.avinas.tempo.R
 import me.avinas.tempo.ui.theme.GlassBorderSoft
 import me.avinas.tempo.ui.theme.GlassFrostSoft
 import me.avinas.tempo.ui.theme.KickerSmall
-import me.avinas.tempo.ui.theme.TempoDarkSurfaceElevated
 import me.avinas.tempo.ui.theme.TempoPrimary
-import me.avinas.tempo.ui.theme.TempoSurfaceRaised
-import me.avinas.tempo.ui.theme.TextOnAccent
 import me.avinas.tempo.ui.theme.TextPrimary
 import me.avinas.tempo.ui.theme.TextSecondary
 import me.avinas.tempo.ui.theme.TextTertiary
@@ -47,8 +41,37 @@ private val PillShape = RoundedCornerShape(999.dp)
 private val IconBadgeShape = RoundedCornerShape(10.dp)
 private val HubIconShape = RoundedCornerShape(11.dp)
 private val BannerActionShape = RoundedCornerShape(10.dp)
-private val SearchBarShape = RoundedCornerShape(16.dp)
-private val CardShape20 = RoundedCornerShape(20.dp)
+private val BannerAccentBarShape = RoundedCornerShape(999.dp)
+private val GroupCardShape = RoundedCornerShape(20.dp)
+
+private val TactileButtonFill = Brush.verticalGradient(
+    colors = listOf(Color(0xFF1F2525), Color(0xFF131818)),
+)
+private val TactileButtonBorder = Brush.verticalGradient(
+    colors = listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.03f)),
+)
+
+private val SwitchTrackOffFill = Brush.verticalGradient(
+    colors = listOf(Color(0xFF070A0A), Color(0xFF121717)),
+)
+private val SwitchTrackOffBorder = Brush.verticalGradient(
+    colors = listOf(Color.Black.copy(alpha = 0.55f), Color.White.copy(alpha = 0.09f)),
+)
+private val SwitchTrackOnFill = Brush.verticalGradient(
+    colors = listOf(Color(0xFF126353), Color(0xFF1C9179)),
+)
+private val SwitchTrackOnBorder = Brush.verticalGradient(
+    colors = listOf(Color.Black.copy(alpha = 0.35f), Color(0xFF5EEAD4).copy(alpha = 0.22f)),
+)
+private val SwitchThumbOffFill = Brush.verticalGradient(
+    colors = listOf(Color(0xFF889292), Color(0xFF616A6A)),
+)
+private val SwitchThumbOnFill = Brush.verticalGradient(
+    colors = listOf(Color(0xFFF2F6F6), Color(0xFFC9D3D3)),
+)
+private val SwitchThumbRim = Brush.verticalGradient(
+    colors = listOf(Color.White.copy(alpha = 0.45f), Color.Black.copy(alpha = 0.25f)),
+)
 
 @Composable
 fun SettingsSectionHeader(text: String) {
@@ -61,9 +84,23 @@ fun SettingsSectionHeader(text: String) {
 }
 
 @Composable
+fun SettingsGroupCard(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    GlassCard(
+        modifier = modifier,
+        contentPadding = PaddingValues(0.dp),
+        variant = GlassCardVariant.LowProminence,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth(), content = content)
+    }
+}
+
+@Composable
 fun SettingsInsetDivider(hasLeadingIcon: Boolean = false) {
     HorizontalDivider(
-        modifier = Modifier.padding(start = if (hasLeadingIcon) 64.dp else 16.dp),
+        modifier = Modifier.padding(start = if (hasLeadingIcon) 52.dp else 16.dp),
         color = GlassBorderSoft,
     )
 }
@@ -77,8 +114,9 @@ fun SettingsStatusPill(
     Surface(
         modifier = modifier,
         shape = PillShape,
-        color = color.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.28f)),
+        color = GlassFrostSoft,
+        border = BorderStroke(1.dp, GlassBorderSoft),
+        tonalElevation = 0.dp,
     ) {
         Text(
             text = text,
@@ -96,7 +134,7 @@ fun SettingsStatusPill(
 fun SettingsIconBadge(
     icon: ImageVector,
     tint: Color = TextSecondary,
-    containerColor: Color = TempoSurfaceRaised,
+    containerColor: Color = GlassFrostSoft,
     size: Int = 36,
 ) {
     Box(
@@ -122,8 +160,8 @@ fun SettingsHubRow(
     title: String,
     subtitle: String,
     onClick: () -> Unit,
-    iconTint: Color = TempoPrimary,
-    iconContainerColor: Color = iconTint.copy(alpha = 0.12f),
+    iconTint: Color = TextPrimary.copy(alpha = 0.85f),
+    iconContainerColor: Color = GlassFrostSoft,
     statusDotColor: Color? = null,
     badgeText: String? = null,
     badgeColor: Color = TempoPrimary,
@@ -140,7 +178,7 @@ fun SettingsHubRow(
                 .size(38.dp)
                 .clip(HubIconShape)
                 .background(iconContainerColor)
-                .border(1.dp, iconTint.copy(alpha = 0.20f), HubIconShape),
+                .border(1.dp, GlassBorderSoft, HubIconShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -198,6 +236,81 @@ fun SettingsHubRow(
 }
 
 @Composable
+fun TactileActionButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .shadow(
+                elevation = 3.dp,
+                shape = BannerActionShape,
+                ambientColor = Color.Black.copy(alpha = 0.5f),
+                spotColor = Color.Black.copy(alpha = 0.6f),
+            )
+            .clip(BannerActionShape)
+            .background(TactileButtonFill, BannerActionShape)
+            .border(1.dp, TactileButtonBorder, BannerActionShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = TextPrimary,
+        )
+    }
+}
+
+@Composable
+fun TempoTactileSwitch(
+    checked: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 22.dp else 0.dp,
+        animationSpec = tween(durationMillis = 180),
+        label = "TactileSwitchThumb",
+    )
+
+    Box(
+        modifier = modifier
+            .size(width = 50.dp, height = 28.dp)
+            .clip(CircleShape)
+            .background(if (checked) SwitchTrackOnFill else SwitchTrackOffFill, CircleShape)
+            .border(1.dp, if (checked) SwitchTrackOnBorder else SwitchTrackOffBorder, CircleShape)
+            .padding(3.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = thumbOffset)
+                .size(22.dp)
+                .shadow(
+                    elevation = 3.dp,
+                    shape = CircleShape,
+                    ambientColor = Color.Black.copy(alpha = 0.55f),
+                    spotColor = Color.Black.copy(alpha = 0.70f),
+                )
+                .clip(CircleShape)
+                .background(if (checked) SwitchThumbOnFill else SwitchThumbOffFill, CircleShape)
+                .border(0.5.dp, SwitchThumbRim, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(4.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = if (checked) 0.18f else 0.28f)),
+            )
+        }
+    }
+}
+
+@Composable
 fun SettingsStatusBanner(
     icon: ImageVector,
     title: String,
@@ -210,13 +323,10 @@ fun SettingsStatusBanner(
     GlassCard(
         modifier = modifier
             .fillMaxWidth()
-            .clip(CardShape20)
+            .clip(GroupCardShape)
             .clickable(onClick = onClick),
-        accentColor = accentColor,
-        accentStrength = 0.12f,
-        borderColor = accentColor.copy(alpha = 0.35f),
-        borderWidth = 1.dp,
         contentPadding = PaddingValues(14.dp),
+        variant = GlassCardVariant.Obsidian,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -224,16 +334,25 @@ fun SettingsStatusBanner(
         ) {
             Box(
                 modifier = Modifier
-                    .size(38.dp)
-                    .clip(HubIconShape)
-                    .background(accentColor.copy(alpha = 0.16f)),
+                    .width(3.dp)
+                    .height(34.dp)
+                    .clip(BannerAccentBarShape)
+                    .background(accentColor.copy(alpha = 0.85f)),
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(IconBadgeShape)
+                    .background(GlassFrostSoft)
+                    .border(1.dp, GlassBorderSoft, IconBadgeShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = accentColor,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(19.dp),
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))
@@ -252,18 +371,10 @@ fun SettingsStatusBanner(
                 )
             }
             Spacer(modifier = Modifier.width(10.dp))
-            Surface(
-                shape = BannerActionShape,
-                color = accentColor,
-            ) {
-                Text(
-                    text = actionLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TextOnAccent,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                )
-            }
+            TactileActionButton(
+                text = actionLabel,
+                onClick = onClick,
+            )
         }
     }
 }
@@ -275,65 +386,14 @@ fun SettingsSearchBar(
     placeholder: String,
     modifier: Modifier = Modifier,
 ) {
-    val focusManager = LocalFocusManager.current
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = SearchBarShape,
-        color = GlassFrostSoft,
-        border = BorderStroke(1.dp, GlassBorderSoft),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Search,
-                contentDescription = null,
-                tint = TextTertiary,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                if (query.isEmpty()) {
-                    Text(
-                        text = placeholder,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextTertiary,
-                    )
-                }
-                BasicTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary),
-                    cursorBrush = SolidColor(TempoPrimary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            if (query.isNotEmpty()) {
-                Spacer(modifier = Modifier.width(8.dp))
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = stringResource(R.string.settings_search_clear),
-                    tint = TextSecondary,
-                    modifier = Modifier
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .clickable {
-                            onQueryChange("")
-                            focusManager.clearFocus()
-                        },
-                )
-            }
-        }
-    }
+    NeoSearchBar(
+        query = query,
+        onQueryChange = onQueryChange,
+        placeholder = placeholder,
+        modifier = modifier,
+        clearContentDescription = stringResource(R.string.settings_search_clear),
+        clearFocusOnClear = true,
+    )
 }
 
 @Composable
@@ -356,17 +416,13 @@ fun SettingsOption(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            val badgeBg = when {
-                textColor != TextPrimary -> textColor.copy(alpha = 0.10f)
-                iconTint != TextSecondary -> iconTint.copy(alpha = 0.12f)
-                else -> TempoSurfaceRaised
-            }
-            SettingsIconBadge(
-                icon = icon,
-                tint = iconTint,
-                containerColor = badgeBg,
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (textColor != TextPrimary) textColor else iconTint,
+                modifier = Modifier.size(20.dp),
             )
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(16.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -421,12 +477,13 @@ fun SettingsSwitch(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            SettingsIconBadge(
-                icon = icon,
-                tint = if (checked) TempoPrimary else iconTint,
-                containerColor = if (checked) TempoPrimary.copy(alpha = 0.12f) else TempoSurfaceRaised,
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(20.dp),
             )
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(16.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -445,16 +502,6 @@ fun SettingsSwitch(
             }
         }
         Spacer(modifier = Modifier.width(12.dp))
-        Switch(
-            checked = checked,
-            onCheckedChange = null,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = TextOnAccent,
-                checkedTrackColor = TempoPrimary,
-                uncheckedThumbColor = TextTertiary,
-                uncheckedTrackColor = TempoDarkSurfaceElevated,
-                uncheckedBorderColor = GlassBorderSoft,
-            ),
-        )
+        TempoTactileSwitch(checked = checked)
     }
 }

@@ -44,13 +44,23 @@ object SpotlightPeriodFormatter {
         }
     }
 
+    fun periodLabel(
+        context: Context,
+        timeRange: TimeRange,
+        now: LocalDate = LocalDate.now(),
+        locale: Locale = Locale.getDefault(),
+    ): String = when (timeRange) {
+        TimeRange.ALL_TIME -> context.getString(R.string.spotlight_period_all_time)
+        else -> periodLabel(timeRange = timeRange, now = now, locale = locale)
+    }
+
     fun viewStoryText(
         context: Context,
         timeRange: TimeRange,
         now: LocalDate = LocalDate.now()
     ): String = when (timeRange) {
         TimeRange.THIS_WEEK, TimeRange.THIS_MONTH, TimeRange.THIS_YEAR ->
-            context.getString(R.string.spotlight_view_story_for, periodLabel(timeRange, now))
+            context.getString(R.string.spotlight_view_story_for, periodLabel(context, timeRange, now))
         else -> context.getString(R.string.spotlight_view_story)
     }
 
@@ -60,7 +70,7 @@ object SpotlightPeriodFormatter {
         year: Int? = null,
         now: LocalDate = LocalDate.now()
     ): String = when (timeRange) {
-        TimeRange.THIS_WEEK, TimeRange.THIS_MONTH -> periodLabel(timeRange, now)
+        TimeRange.THIS_WEEK, TimeRange.THIS_MONTH -> periodLabel(context, timeRange, now)
         TimeRange.THIS_YEAR -> context.getString(R.string.spotlight_this_year_title, year ?: now.year)
         TimeRange.ALL_TIME -> context.getString(R.string.spotlight_all_time_title)
         else -> context.getString(R.string.spotlight_default_title)

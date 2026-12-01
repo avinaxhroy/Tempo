@@ -20,6 +20,7 @@ import me.avinas.tempo.data.repository.ArtistRepository
 import me.avinas.tempo.data.repository.StatsRepository
 import me.avinas.tempo.data.repository.TrackRepository
 import me.avinas.tempo.data.stats.ArtistDetails
+import me.avinas.tempo.data.stats.TimeRange
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -55,11 +56,26 @@ class ArtistDetailsViewModel @Inject constructor(
     private var currentArtistId: Long? = null
     private var currentArtistName: String? = null
 
+    /**
+     * The canonical row backing the loaded page. Name-based navigation starts
+     * with only a string, but rename/merge/artwork operations require the row ID
+     * once StatsRepository has resolved that string to a real artist.
+     */
+    private fun loadedArtistRowId(): Long? {
+        currentArtistId?.takeIf { it > 0 }?.let { return it }
+        val resolvedId = _uiState.value.artistDetails?.artist?.id?.takeIf { it > 0 }
+        if (resolvedId != null) currentArtistId = resolvedId
+        return resolvedId
+    }
+
     // Guards on-demand image fetch so it fires once per screen entry, not on every reload
     private var hasTriggeredImageRefresh = false
 
     /** In-flight provider lookups for the artwork picker. */
     private var coverLookupJob: Job? = null
+
+    /** In-flight reload for the time filter; a newer selection cancels it. */
+    private var rangeJob: Job? = null
 
     private val _uiState = MutableStateFlow(ArtistDetailsUiState())
     val uiState: StateFlow<ArtistDetailsUiState> = _uiState.asStateFlow()
@@ -97,7 +113,8 @@ class ArtistDetailsViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, error = null) }
             try {
-                val details = statsRepository.getArtistDetails(artistId)
+                val range = _uiState.value.selectedTimeRange
+                val details = statsRepository.getArtistDetails(artistId, range)
 
                 Log.d(TAG, "Successfully loaded details for artist ID $artistId: name=${details.artist.name}, playCount=${details.personalPlayCount}, imageUrl=${details.artist.imageUrl}")
 
@@ -111,13 +128,7 @@ class ArtistDetailsViewModel @Inject constructor(
                 }
 
                 // Fetch percentile
-                if (details.personalPlayCount > 0) {
-                     val percentile = statsRepository.getArtistRankPercentile(
-                         details.personalPlayCount,
-                         me.avinas.tempo.data.stats.TimeRange.ALL_TIME
-                     )
-                     _uiState.update { it.copy(artistPercentile = percentile) }
-                }
+                _uiState.update { it.copy(artistPercentile = percentileFor(details, range)) }
 
                 // On-demand artist image: if missing, fetch it now (once per screen entry).
                 // refreshArtistImage() does the API lookup + reloads, so the observer isn't needed here.
@@ -159,9 +170,11 @@ class ArtistDetailsViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, error = null) }
             try {
-                val details = statsRepository.getArtistDetailsByName(artistName)
+                val range = _uiState.value.selectedTimeRange
+                val details = statsRepository.getArtistDetailsByName(artistName, range)
 
                 if (details != null) {
+                    details.artist.id.takeIf { it > 0 }?.let { currentArtistId = it }
                     Log.d(TAG, "Successfully loaded details for '$artistName': playCount=${details.personalPlayCount}, imageUrl=${details.artist.imageUrl}")
                 } else {
                     Log.w(TAG, "No details found for artist: '$artistName'")
@@ -177,12 +190,8 @@ class ArtistDetailsViewModel @Inject constructor(
                 }
 
                 // Fetch percentile if details loaded successfully
-                if (details != null && details.personalPlayCount > 0) {
-                     val percentile = statsRepository.getArtistRankPercentile(
-                         details.personalPlayCount,
-                         me.avinas.tempo.data.stats.TimeRange.ALL_TIME
-                     )
-                     _uiState.update { it.copy(artistPercentile = percentile) }
+                if (details != null) {
+                    _uiState.update { it.copy(artistPercentile = percentileFor(details, range)) }
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to load artist details for '$artistName'", e)
@@ -198,10 +207,52 @@ class ArtistDetailsViewModel @Inject constructor(
 
     fun retry() {
         when {
-            currentArtistId != null && currentArtistId!! > 0 -> loadArtistById(currentArtistId!!)
+            loadedArtistRowId() != null -> loadArtistById(loadedArtistRowId()!!)
             !currentArtistName.isNullOrBlank() -> loadArtistByName(currentArtistName!!)
         }
     }
+
+    /**
+     * Switch the time filter. The current page stays on screen (dimmed by
+     * [ArtistDetailsUiState.isRangeLoading]) so scroll position and the filter
+     * bar survive the reload.
+     */
+    fun onTimeRangeSelected(range: TimeRange) {
+        if (_uiState.value.selectedTimeRange == range) return
+        _uiState.update { it.copy(selectedTimeRange = range, isRangeLoading = true) }
+        rangeJob?.cancel()
+        rangeJob = viewModelScope.launch {
+            try {
+                val details = fetchDetails(range)
+                _uiState.update {
+                    it.copy(
+                        artistDetails = details ?: it.artistDetails,
+                        artistPercentile = details?.let { d -> percentileFor(d, range) },
+                        isRangeLoading = false,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to load artist details for range $range", e)
+                _uiState.update { it.copy(isRangeLoading = false) }
+            }
+        }
+    }
+
+    private suspend fun fetchDetails(range: TimeRange): ArtistDetails? {
+        val artistId = loadedArtistRowId()
+        val name = currentArtistName
+        return when {
+            artistId != null -> statsRepository.getArtistDetails(artistId, range)
+            !name.isNullOrBlank() -> statsRepository.getArtistDetailsByName(name, range)
+            else -> null
+        }
+    }
+
+    private suspend fun percentileFor(details: ArtistDetails, range: TimeRange): Double? =
+        details.personalPlayCount.takeIf { it > 0 }
+            ?.let { statsRepository.getArtistRankPercentile(it, range) }
 
     /**
      * Reload artist details without showing loading state.
@@ -211,7 +262,8 @@ class ArtistDetailsViewModel @Inject constructor(
         try {
             // Don't invalidate entire cache - enrichment already did that
             // Just fetch fresh data for this specific artist
-            val details = statsRepository.getArtistDetails(artistId)
+            val range = _uiState.value.selectedTimeRange
+            val details = statsRepository.getArtistDetails(artistId, range)
             
             Log.d(TAG, "Quietly reloaded artist $artistId: imageUrl=${details.artist.imageUrl}")
             
@@ -224,13 +276,7 @@ class ArtistDetailsViewModel @Inject constructor(
             }
             
             // Update percentile if needed
-            if (details.personalPlayCount > 0) {
-                val percentile = statsRepository.getArtistRankPercentile(
-                    details.personalPlayCount,
-                    me.avinas.tempo.data.stats.TimeRange.ALL_TIME
-                )
-                _uiState.update { it.copy(artistPercentile = percentile) }
-            }
+            _uiState.update { it.copy(artistPercentile = percentileFor(details, range)) }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to quietly reload artist $artistId", e)
             _uiState.update { it.copy(isRefreshingImage = false) }
@@ -248,8 +294,8 @@ class ArtistDetailsViewModel @Inject constructor(
         if (_uiState.value.isManualCover) return
         viewModelScope.launch {
             try {
-                val artistId = currentArtistId
-                if (artistId != null && artistId > 0) {
+                val artistId = loadedArtistRowId()
+                if (artistId != null) {
                     Log.d(TAG, "Refreshing artist image for artist ID: $artistId")
                     _uiState.update { it.copy(isRefreshingImage = true) }
 
@@ -259,7 +305,7 @@ class ArtistDetailsViewModel @Inject constructor(
                     Log.d(TAG, "Artist image refresh result: ${newImageUrl?.take(80) ?: "null"}")
 
                     // Reload artist details with the new image
-                    val details = statsRepository.getArtistDetails(artistId)
+                    val details = statsRepository.getArtistDetails(artistId, _uiState.value.selectedTimeRange)
                     _uiState.update {
                         it.copy(
                             artistDetails = details,
@@ -586,7 +632,7 @@ class ArtistDetailsViewModel @Inject constructor(
         // with a name only, in which case currentArtistId is null.
         val artistId = _uiState.value.artistDetails?.artist?.id ?: return
         try {
-            val details = statsRepository.getArtistDetails(artistId)
+            val details = statsRepository.getArtistDetails(artistId, _uiState.value.selectedTimeRange)
             _uiState.update {
                 it.copy(
                     artistDetails = details,
@@ -657,7 +703,12 @@ class ArtistDetailsViewModel @Inject constructor(
      * If no splits found, immediately performs a simple rename.
      */
     fun detectSplitsAndRename(newName: String) {
-        val artistId = currentArtistId ?: return
+        val artistId = loadedArtistRowId()
+        if (artistId == null) {
+            Log.w(TAG, "Cannot rename: no canonical artist row is backing this page")
+            _uiState.update { it.copy(renameSuccess = false) }
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isDetectingSplits = true, renameSuccess = null) }
             try {
@@ -682,13 +733,23 @@ class ArtistDetailsViewModel @Inject constructor(
 
     /** Rename and merge the detected split artists. */
     fun confirmRenameAndMerge(newName: String, mergeIds: List<Long>) {
-        val artistId = currentArtistId ?: return
+        val artistId = loadedArtistRowId()
+        if (artistId == null) {
+            Log.w(TAG, "Cannot merge rename: no canonical artist row is backing this page")
+            _uiState.update { it.copy(renameSuccess = false) }
+            return
+        }
         performRename(artistId, newName, mergeIds)
     }
 
     /** Rename only, without merging any splits. */
     fun confirmRenameOnly(newName: String) {
-        val artistId = currentArtistId ?: return
+        val artistId = loadedArtistRowId()
+        if (artistId == null) {
+            Log.w(TAG, "Cannot rename: no canonical artist row is backing this page")
+            _uiState.update { it.copy(renameSuccess = false) }
+            return
+        }
         performRename(artistId, newName, emptyList())
     }
 
@@ -719,6 +780,8 @@ data class ArtistDetailsUiState(
     val isLoading: Boolean = true,
     val artistDetails: ArtistDetails? = null,
     val artistPercentile: Double? = null,
+    val selectedTimeRange: TimeRange = TimeRange.ALL_TIME,
+    val isRangeLoading: Boolean = false,
     val error: String? = null,
     val isRefreshingImage: Boolean = false,
     // Rename state

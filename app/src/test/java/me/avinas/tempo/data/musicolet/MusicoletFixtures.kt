@@ -17,27 +17,143 @@ import javax.crypto.spec.SecretKeySpec
 internal class JdbcMusicoletTableOpener : MusicoletTableOpener {
     override fun openSingleTable(dbFile: File): MusicoletTable? {
         if (!dbFile.exists()) return null
-        DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { connection ->
-            val tableName =
+        MusicoletCrypto.normalizeWalHeader(dbFile)
+        return try {
+            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { connection ->
+                val tables = listUserTables(connection)
+                val tableName = tables.firstOrNull() ?: return null
                 connection.createStatement().use { statement ->
-                    statement
-                        .executeQuery("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name LIMIT 1")
-                        .use { rs -> if (rs.next()) rs.getString(1) else null }
-                } ?: return null
-
-            connection.createStatement().use { statement ->
-                statement.executeQuery("SELECT * FROM \"${tableName.replace("\"", "\"\"")}\"").use { rs ->
-                    val meta = rs.metaData
-                    val columns = (1..meta.columnCount).map { meta.getColumnName(it) }
-                    val rows = mutableListOf<List<Any?>>()
-                    while (rs.next()) {
-                        rows.add((1..meta.columnCount).map { rs.getObject(it) })
+                    statement.executeQuery("SELECT * FROM ${quoteIdent(tableName)}").use { rs ->
+                        val meta = rs.metaData
+                        val columns = (1..meta.columnCount).map { meta.getColumnName(it) }
+                        val rows = mutableListOf<List<Any?>>()
+                        while (rs.next()) {
+                            rows.add((1..meta.columnCount).map { rs.getObject(it) })
+                        }
+                        MusicoletTable(tableName, columns, rows)
                     }
-                    return MusicoletTable(tableName, columns, rows)
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    override fun streamTable(
+        dbFile: File,
+        preferredTableNames: List<String>,
+        requiredAnyColumns: Set<String>,
+        requestedColumns: List<String>,
+        onSchema: (MusicoletTableSchema) -> Boolean,
+        onRow: (MusicoletRowView) -> Unit,
+    ): MusicoletTableSchema? {
+        if (!dbFile.exists()) return null
+        MusicoletCrypto.normalizeWalHeader(dbFile)
+        return try {
+            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { connection ->
+                val tables = listUserTables(connection)
+                if (tables.isEmpty()) return null
+
+                var selectedTable: String? = null
+                var actualColumns: List<String> = emptyList()
+                for (preferred in preferredTableNames) {
+                    val match = tables.firstOrNull { it.equals(preferred, ignoreCase = true) }
+                    if (match != null) {
+                        selectedTable = match
+                        actualColumns = readColumns(connection, match)
+                        break
+                    }
+                }
+                if (selectedTable == null && requiredAnyColumns.isNotEmpty()) {
+                    val req = requiredAnyColumns.mapTo(HashSet()) { it.lowercase(java.util.Locale.ROOT) }
+                    for (t in tables) {
+                        val cols = readColumns(connection, t)
+                        if (cols.any { it.lowercase(java.util.Locale.ROOT) in req }) {
+                            selectedTable = t
+                            actualColumns = cols
+                            break
+                        }
+                    }
+                }
+                if (selectedTable == null) {
+                    selectedTable = tables.first()
+                    actualColumns = readColumns(connection, selectedTable)
+                }
+
+                val schema = MusicoletTableSchema(selectedTable, actualColumns)
+                if (!onSchema(schema)) return schema
+
+                val actualByLower = actualColumns.associateBy { it.lowercase(java.util.Locale.ROOT) }
+                val projected =
+                    if (requestedColumns.isEmpty()) {
+                        actualColumns
+                    } else {
+                        requestedColumns.mapNotNull { actualByLower[it.lowercase(java.util.Locale.ROOT)] }.distinct()
+                    }
+                if (projected.isEmpty()) return schema
+
+                val colIdx = projected.withIndex().associate { (pos, col) -> col.lowercase(java.util.Locale.ROOT) to pos + 1 }
+                val selectClause = projected.joinToString(", ") { quoteIdent(it) }
+                connection.createStatement().use { statement ->
+                    statement.executeQuery("SELECT $selectClause FROM ${quoteIdent(selectedTable)}").use { rs ->
+                        val rowView =
+                            object : MusicoletRowView {
+                                override fun string(column: String): String? {
+                                    val idx = colIdx[column.lowercase(java.util.Locale.ROOT)] ?: return null
+                                    val raw = rs.getObject(idx) ?: return null
+                                    return MusicoletTable.stringifyValue(raw).takeIf { it.isNotEmpty() }
+                                }
+
+                                override fun long(column: String): Long? {
+                                    val idx = colIdx[column.lowercase(java.util.Locale.ROOT)] ?: return null
+                                    return MusicoletTable.parseLongValue(rs.getObject(idx))
+                                }
+                            }
+                        while (rs.next()) {
+                            onRow(rowView)
+                        }
+                    }
+                }
+                schema
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun listUserTables(connection: java.sql.Connection): List<String> {
+        val result = mutableListOf<String>()
+        connection.createStatement().use { statement ->
+            statement
+                .executeQuery(
+                    "SELECT name FROM sqlite_master WHERE type='table' " +
+                        "AND name NOT LIKE 'sqlite_%' AND lower(name) != 'android_metadata' " +
+                        "ORDER BY name",
+                ).use { rs ->
+                    while (rs.next()) {
+                        rs.getString(1)?.let { result.add(it) }
+                    }
+                }
+        }
+        return result
+    }
+
+    private fun readColumns(
+        connection: java.sql.Connection,
+        tableName: String,
+    ): List<String> {
+        val cols = mutableListOf<String>()
+        connection.createStatement().use { statement ->
+            statement.executeQuery("PRAGMA table_info(${quoteIdent(tableName)})").use { rs ->
+                while (rs.next()) {
+                    rs.getString("name")?.let { cols.add(it) }
                 }
             }
         }
+        return cols
     }
+
+    private fun quoteIdent(name: String): String = "\"" + name.replace("\"", "\"\"") + "\""
 }
 
 /** Builds synthetic Musicolet backups: real SQLite files, encrypted the way Musicolet does. */

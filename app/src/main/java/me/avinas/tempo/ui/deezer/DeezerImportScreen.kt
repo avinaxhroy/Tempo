@@ -1,6 +1,8 @@
 package me.avinas.tempo.ui.deezer
 
 import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +21,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material3.Button
@@ -40,13 +41,15 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -64,6 +67,7 @@ private val DeezerPurple = Color(0xFFA238FF)
 internal val DEEZER_IMPORT_MIME_TYPES =
     arrayOf(
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/zip",
         "application/octet-stream",
         "*/*",
     )
@@ -77,12 +81,31 @@ fun DeezerImportScreen(
     val uiState by viewModel.uiState.collectAsState()
     val importState by viewModel.importState.collectAsState()
     val context = LocalContext.current
-    var selectedUri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    var selectedUris by rememberSaveable { mutableStateOf<List<Uri>>(emptyList()) }
+
+    val selectedLabel =
+        remember(selectedUris) {
+            when (selectedUris.size) {
+                0 -> null
+                1 -> resolveDisplayName(context, selectedUris.single())
+                else -> null
+            }
+        }
 
     val picker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        selectedUri = uri
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            selectedUris = uris
+        }
+    }
+
+    val isTerminalState =
+        uiState is DeezerImportUiState.Completed || uiState is DeezerImportUiState.Error
+
+    BackHandler(enabled = isTerminalState) {
+        viewModel.resetState()
+        onNavigateBack()
     }
 
     DeepOceanBackground {
@@ -93,7 +116,7 @@ fun DeezerImportScreen(
                     title = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                Icons.Default.Description,
+                                ImageVector.vectorResource(id = R.drawable.ic_import_deezer),
                                 contentDescription = null,
                                 tint = DeezerPurple,
                                 modifier = Modifier.size(24.dp),
@@ -110,10 +133,7 @@ fun DeezerImportScreen(
                     navigationIcon = {
                         IconButton(
                             onClick = {
-                                if (
-                                    uiState is DeezerImportUiState.Completed ||
-                                    uiState is DeezerImportUiState.Error
-                                ) {
+                                if (isTerminalState) {
                                     viewModel.resetState()
                                 }
                                 onNavigateBack()
@@ -143,15 +163,22 @@ fun DeezerImportScreen(
                 when (val state = uiState) {
                     DeezerImportUiState.Idle -> {
                         IdleContent(
-                            hasSelection = selectedUri != null,
+                            selectedCount = selectedUris.size,
+                            selectedLabel = selectedLabel,
                             onSelect = {
                                 picker.launch(DEEZER_IMPORT_MIME_TYPES)
                             },
-                            onClear = { selectedUri = null },
+                            onClear = { selectedUris = emptyList() },
                             onImport = {
-                                selectedUri?.let { viewModel.importFile(context, it) }
+                                if (selectedUris.isNotEmpty()) {
+                                    viewModel.importFiles(context, selectedUris)
+                                }
                             },
                         )
+                    }
+
+                    DeezerImportUiState.Staging -> {
+                        StagingContent()
                     }
 
                     DeezerImportUiState.Importing ->
@@ -168,7 +195,7 @@ fun DeezerImportScreen(
                                 onNavigateBack()
                             },
                             onImportAnother = {
-                                selectedUri = null
+                                selectedUris = emptyList()
                                 viewModel.resetState()
                             },
                         )
@@ -178,7 +205,7 @@ fun DeezerImportScreen(
                         ErrorContent(
                             message = state.message,
                             onRetry = {
-                                selectedUri = null
+                                selectedUris = emptyList()
                                 viewModel.resetState()
                             },
                             onBack = {
@@ -195,9 +222,19 @@ fun DeezerImportScreen(
     }
 }
 
+private fun resolveDisplayName(context: android.content.Context, uri: Uri): String? =
+    runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (!cursor.moveToFirst()) return@use null
+            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0) cursor.getString(idx)?.let(DeezerDataImportService::sanitizeDisplayName) else null
+        }
+    }.getOrNull()
+
 @Composable
 private fun IdleContent(
-    hasSelection: Boolean,
+    selectedCount: Int,
+    selectedLabel: String?,
     onSelect: () -> Unit,
     onClear: () -> Unit,
     onImport: () -> Unit,
@@ -239,13 +276,20 @@ private fun IdleContent(
                 Text(stringResource(R.string.deezer_import_select_file))
             }
 
-            if (hasSelection) {
+            if (selectedCount > 0) {
                 Spacer(modifier = Modifier.height(16.dp))
+                val selectionText =
+                    when {
+                        selectedCount > 1 -> stringResource(R.string.deezer_import_files_selected, selectedCount)
+                        !selectedLabel.isNullOrBlank() -> selectedLabel
+                        else -> stringResource(R.string.deezer_import_file_selected)
+                    }
                 Text(
-                    text = stringResource(R.string.deezer_import_file_selected),
+                    text = selectionText,
                     color = DeezerPurple,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(
@@ -303,6 +347,37 @@ private fun IdleContent(
 }
 
 @Composable
+private fun StagingContent() {
+    GlassCard(contentPadding = PaddingValues(24.dp)) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            CircularProgressIndicator(color = DeezerPurple, modifier = Modifier.size(48.dp))
+            Spacer(modifier = Modifier.height(20.dp))
+            Text(
+                text = stringResource(R.string.deezer_import_preparing),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.deezer_import_staging_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextSecondary,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth(),
+                color = DeezerPurple,
+            )
+        }
+    }
+}
+
+@Composable
 private fun ImportingContent(
     state: DeezerDataImportService.ImportState,
     onCancel: () -> Unit,
@@ -325,14 +400,29 @@ private fun ImportingContent(
             val (message, progress) = when (state) {
                 is DeezerDataImportService.ImportState.Parsing ->
                     stringResource(R.string.deezer_import_reading, state.fileName) to 0.05f
-                is DeezerDataImportService.ImportState.Importing ->
-                    stringResource(
-                        R.string.deezer_import_progress,
-                        state.current,
-                        state.total,
-                        state.tracksImported,
-                        state.eventsCreated,
-                    ) to (state.current.toFloat() / state.total.coerceAtLeast(1))
+                is DeezerDataImportService.ImportState.Importing -> {
+                    val text =
+                        if (state.total > 0) {
+                            stringResource(
+                                R.string.deezer_import_progress,
+                                state.current,
+                                state.total,
+                                state.tracksImported,
+                                state.eventsCreated,
+                            )
+                        } else {
+                            stringResource(
+                                R.string.deezer_import_progress_streaming,
+                                state.current,
+                                state.tracksImported,
+                                state.eventsCreated,
+                            )
+                        }
+                    val fraction =
+                        state.progressFraction
+                            ?: (state.current.toFloat() / state.total.coerceAtLeast(1))
+                    text to fraction
+                }
                 else -> stringResource(R.string.deezer_import_preparing) to 0f
             }
 

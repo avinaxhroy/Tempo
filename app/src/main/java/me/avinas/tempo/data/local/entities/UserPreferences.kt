@@ -48,6 +48,11 @@ data class UserPreferences(
     val lastfmUsername: String? = null,
     val lastfmConnected: Boolean = false,
     val lastfmSyncFrequency: String = "NONE",
+
+    // ListenBrainz Import Feature
+    val listenbrainzUsername: String? = null,
+    val listenbrainzConnected: Boolean = false,
+    val listenbrainzSyncFrequency: String = "NONE",
     
     // Smart Notification Timing
     val smartChallengeNotifHour: Int? = null,

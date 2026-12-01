@@ -4,7 +4,11 @@ import android.util.Log
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -16,6 +20,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -47,6 +52,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
@@ -86,13 +92,17 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -180,7 +190,7 @@ fun SpotlightStoryScreen(
                 }
                 Lifecycle.Event.ON_RESUME -> {
                     isLifecyclePaused = false
-                    if (!isHoldPaused) audioController.resume()
+                    if (!isPaused && !isHoldPaused && !isSharing) audioController.resume()
                 }
                 else -> Unit
             }
@@ -188,6 +198,14 @@ fun SpotlightStoryScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(isPaused, isHoldPaused, isSharing, isLifecyclePaused) {
+        if (isPaused || isHoldPaused || isSharing || isLifecyclePaused) {
+            audioController.pause()
+        } else {
+            audioController.resume()
         }
     }
 
@@ -250,6 +268,7 @@ fun SpotlightStoryScreen(
 
     val density = LocalDensity.current
     val dragOffsetY = remember { Animatable(0f) }
+    var activeDragY by remember { mutableFloatStateOf(0f) }
     var isDraggingToDismiss by remember { mutableStateOf(false) }
     val dismissThresholdPx = with(density) { 120.dp.toPx() }
     val dismissExitY = with(density) { 900.dp.toPx() }
@@ -278,12 +297,12 @@ fun SpotlightStoryScreen(
     val goToNextSlide: () -> Unit = {
         if (pagerState.currentPage < frozenPages.size - 1) {
             goToSlide(pagerState.currentPage + 1)
-        } else {
-            onClose()
         }
+        // Final Conclusion slide stays open calmly until explicitly closed, replayed, or shared.
     }
     val replayStory: () -> Unit = {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        isPaused = false
         currentProgress.floatValue = 0f
         timerRestartToken += 1
         coroutineScope.launch {
@@ -303,6 +322,7 @@ fun SpotlightStoryScreen(
 
     LaunchedEffect(
         pagerState.currentPage,
+        pagerState.isScrollInProgress,
         isPaused,
         isHoldPaused,
         isSharing,
@@ -310,19 +330,19 @@ fun SpotlightStoryScreen(
         isDraggingToDismiss,
         timerRestartToken,
     ) {
-        if (!isPaused && !isHoldPaused && !isSharing && !isLifecyclePaused && !isDraggingToDismiss) {
+        if (!isPaused && !isHoldPaused && !isSharing && !isLifecyclePaused && !isDraggingToDismiss && !pagerState.isScrollInProgress) {
             if (timerPageIndex.intValue != pagerState.currentPage || lastHandledRestartToken != timerRestartToken) {
                 currentProgress.floatValue = 0f
                 timerPageIndex.intValue = pagerState.currentPage
                 lastHandledRestartToken = timerRestartToken
             }
-            runStorySlideTimer(currentProgress)
             if (pagerState.currentPage < frozenPages.size - 1) {
+                runStorySlideTimer(currentProgress)
                 coroutineScope.launch {
                     pagerState.animateScrollToPage(pagerState.currentPage + 1)
                 }
             } else {
-                onClose()
+                currentProgress.floatValue = 1f
             }
         }
     }
@@ -338,7 +358,8 @@ fun SpotlightStoryScreen(
         if (isPaused || isHoldPaused) R.string.spotlight_story_action_resume else R.string.spotlight_story_action_pause
     )
 
-    val dismissFraction = (dragOffsetY.value / dismissThresholdPx).coerceIn(0f, 1f)
+    val displayedDragY = if (isDraggingToDismiss) activeDragY else dragOffsetY.value
+    val dismissFraction = (displayedDragY / dismissThresholdPx).coerceIn(0f, 1f)
     val backdropScrimAlpha = 1f - 0.55f * dismissFraction
 
     Box(
@@ -363,9 +384,12 @@ fun SpotlightStoryScreen(
             onShare = { if (!isSharing) isSharing = true },
             onReplay = replayStory,
             onSelectPage = goToSlide,
+            isPaused = isPaused,
+            onTogglePause = { isPaused = !isPaused },
+            isMotionPaused = isPaused || isHoldPaused || isSharing || isLifecyclePaused,
             shellModifier = Modifier
                 .graphicsLayer {
-                    val offset = dragOffsetY.value
+                    val offset = if (isDraggingToDismiss) activeDragY else dragOffsetY.value
                     translationY = offset
                     if (offset > 0f) {
                         val fraction = (offset / dismissThresholdPx).coerceIn(0f, 1f)
@@ -379,6 +403,7 @@ fun SpotlightStoryScreen(
             gestureOverlayModifier = Modifier
                 .semantics {
                     contentDescription = slideProgressLabel
+                    liveRegion = LiveRegionMode.Polite
                     customActions = listOf(
                         CustomAccessibilityAction(actionNextLabel) {
                             goToNextSlide()
@@ -402,7 +427,6 @@ fun SpotlightStoryScreen(
                                 delay(HOLD_PAUSE_THRESHOLD_MS)
                                 pausedHere = true
                                 isHoldPaused = true
-                                audioController.pause()
                             }
                             try {
                                 tryAwaitRelease()
@@ -410,7 +434,6 @@ fun SpotlightStoryScreen(
                                 holdJob.cancel()
                                 if (pausedHere) {
                                     isHoldPaused = false
-                                    if (!isLifecyclePaused) audioController.resume()
                                 }
                             }
                         },
@@ -429,40 +452,47 @@ fun SpotlightStoryScreen(
                     detectVerticalDragGestures(
                         onDragStart = {
                             velocityTracker.resetTracking()
+                            activeDragY = dragOffsetY.value
                             isDraggingToDismiss = true
                             crossedDismissThreshold = false
                         },
                         onVerticalDrag = { change, dragAmount ->
                             velocityTracker.addPosition(change.uptimeMillis, change.position)
-                            val next = (dragOffsetY.value + dragAmount).coerceAtLeast(0f)
+                            val next = (activeDragY + dragAmount).coerceAtLeast(0f)
                             if (!crossedDismissThreshold && next >= dismissThresholdPx) {
                                 crossedDismissThreshold = true
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             } else if (crossedDismissThreshold && next < dismissThresholdPx) {
                                 crossedDismissThreshold = false
                             }
-                            coroutineScope.launch { dragOffsetY.snapTo(next) }
+                            activeDragY = next
                         },
                         onDragEnd = {
                             val vy = velocityTracker.calculateVelocity().y
-                            val shouldDismiss = dragOffsetY.value >= dismissThresholdPx ||
-                                (vy >= DISMISS_VELOCITY_THRESHOLD_PX_S && dragOffsetY.value > dismissThresholdPx * 0.35f)
-                            isDraggingToDismiss = false
-                            if (shouldDismiss) {
-                                coroutineScope.launch {
+                            val endY = activeDragY
+                            val shouldDismiss = endY >= dismissThresholdPx ||
+                                (vy >= DISMISS_VELOCITY_THRESHOLD_PX_S && endY > dismissThresholdPx * 0.35f)
+                            coroutineScope.launch {
+                                dragOffsetY.snapTo(endY)
+                                isDraggingToDismiss = false
+                                if (shouldDismiss) {
                                     dragOffsetY.animateTo(
                                         targetValue = dismissExitY,
                                         animationSpec = tween(190, easing = FastOutSlowInEasing),
                                     )
                                     onClose()
+                                } else {
+                                    dragOffsetY.animateTo(0f)
                                 }
-                            } else {
-                                coroutineScope.launch { dragOffsetY.animateTo(0f) }
                             }
                         },
                         onDragCancel = {
-                            isDraggingToDismiss = false
-                            coroutineScope.launch { dragOffsetY.animateTo(0f) }
+                            val endY = activeDragY
+                            coroutineScope.launch {
+                                dragOffsetY.snapTo(endY)
+                                isDraggingToDismiss = false
+                                dragOffsetY.animateTo(0f)
+                            }
                         },
                     )
                 },
@@ -528,6 +558,9 @@ internal fun SpotlightStoryPlayerChrome(
     onSelectPage: (Int) -> Unit,
     shellModifier: Modifier = Modifier,
     gestureOverlayModifier: Modifier = Modifier,
+    isPaused: Boolean = false,
+    onTogglePause: (() -> Unit)? = null,
+    isMotionPaused: Boolean = isPaused || isHoldPaused || isSharing,
 ) {
     val reducedMotion = rememberReducedMotion()
     val currentPage = storyPages.getOrNull(pagerState.currentPage)
@@ -536,76 +569,82 @@ internal fun SpotlightStoryPlayerChrome(
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    // Fade out chrome cleanly during hold-to-pause so the user can inspect art unobstructed
+    // Dim top/bottom controls lightly during hold-to-pause so artwork stays clear without losing navigation cues
     val hudAlpha by animateFloatAsState(
-        targetValue = if (isHoldPaused && !isDraggingToDismiss) 0f else 1f,
+        targetValue = if (isHoldPaused && !isDraggingToDismiss) 0.48f else 1f,
         animationSpec = tween(durationMillis = if (reducedMotion) 0 else 160),
         label = "hudAlpha",
     )
 
     BoxWithConstraints(modifier = shellModifier.fillMaxSize()) {
         val isCompactViewport = maxHeight < 640.dp || maxWidth < 340.dp
-        val chromeMaxWidth = if (maxWidth >= 560.dp) 540.dp else maxWidth
+        val chromeMaxWidth = if (maxWidth >= 600.dp) 680.dp else maxWidth
         val playerFrame = remember(statusTop, navBottom, isCompactViewport) {
             StoryCardFrame(
-                top = statusTop + if (isCompactViewport) 76.dp else 92.dp,
-                bottom = navBottom + if (isCompactViewport) 88.dp else 112.dp,
+                top = statusTop + if (isCompactViewport) 84.dp else 92.dp,
+                bottom = navBottom + if (isCompactViewport) 94.dp else 112.dp,
             )
         }
         val actionBottomPad = if (isCompactViewport) 30.dp else 44.dp
         val actionButtonHeight = if (isCompactViewport) 44.dp else 50.dp
         val watermarkBottomPad = if (isCompactViewport) 8.dp else 14.dp
         // 1. Visible Content (Background + Pager + Watermark)
-        SpotlightStoryBackground(
-            primaryColor = storyColors.primary,
-            secondaryColor = storyColors.secondary,
-            tertiaryColor = storyColors.tertiary,
-        ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier.fillMaxSize(),
-                    userScrollEnabled = true,
-                ) { pageIndex ->
-                    val page = storyPages[pageIndex]
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                if (!reducedMotion) {
-                                    val pageOffset = (
-                                        (pagerState.currentPage - pageIndex) +
-                                            pagerState.currentPageOffsetFraction
-                                        ).absoluteValue.coerceIn(0f, 1f)
-                                    val s = 1f - (0.03f * pageOffset)
-                                    scaleX = s
-                                    scaleY = s
-                                    alpha = 1f - (0.18f * pageOffset)
-                                }
-                            },
-                    ) {
-                        CompositionLocalProvider(
-                            LocalStorySeenPages provides seenPages,
-                            LocalStoryPageId provides page.id,
-                            LocalStoryCardFrame provides playerFrame,
-                            LocalStorySlideColors provides spotlightStoryColors(page),
+        CompositionLocalProvider(LocalStoryMotionPaused provides isMotionPaused) {
+            SpotlightStoryBackground(
+                primaryColor = storyColors.primary,
+                secondaryColor = storyColors.secondary,
+                tertiaryColor = storyColors.tertiary,
+                paused = isMotionPaused,
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize(),
+                        userScrollEnabled = true,
+                    ) { pageIndex ->
+                        val page = storyPages[pageIndex]
+                        val isPageActive =
+                            pageIndex == pagerState.currentPage || pageIndex == pagerState.targetPage
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    if (!reducedMotion) {
+                                        val pageOffset = (
+                                            (pagerState.currentPage - pageIndex) +
+                                                pagerState.currentPageOffsetFraction
+                                            ).absoluteValue.coerceIn(0f, 1f)
+                                        val s = 1f - (0.03f * pageOffset)
+                                        scaleX = s
+                                        scaleY = s
+                                        alpha = 1f - (0.18f * pageOffset)
+                                    }
+                                },
                         ) {
-                            SpotlightStoryPageContent(
-                                page = page,
-                                showWatermark = false,
-                                conclusionItemCount = conclusionItemCount,
-                            )
+                            CompositionLocalProvider(
+                                LocalStorySeenPages provides seenPages,
+                                LocalStoryPageId provides page.id,
+                                LocalStoryCardFrame provides playerFrame,
+                                LocalStorySlideColors provides spotlightStoryColors(page),
+                                LocalStoryPageActive provides isPageActive,
+                            ) {
+                                SpotlightStoryPageContent(
+                                    page = page,
+                                    showWatermark = false,
+                                    conclusionItemCount = conclusionItemCount,
+                                )
+                            }
                         }
                     }
-                }
 
-                StoryWatermark(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(bottom = watermarkBottomPad)
-                        .graphicsLayer { alpha = hudAlpha },
-                )
+                    StoryWatermark(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = watermarkBottomPad)
+                            .graphicsLayer { alpha = hudAlpha },
+                    )
+                }
             }
         }
 
@@ -616,30 +655,30 @@ internal fun SpotlightStoryPlayerChrome(
                 .then(gestureOverlayModifier),
         )
 
-        // 3. Discreet Top Hold-Paused Pill (leaves center hero completely clear)
+        // 3. Discreet Paused Pill (shows on hold-to-pause or explicit Pause toggle)
         AnimatedVisibility(
-            visible = isHoldPaused && !isDraggingToDismiss,
-            enter = fadeIn(tween(150)),
-            exit = fadeOut(tween(180)),
+            visible = (isHoldPaused || isPaused) && !isDraggingToDismiss,
+            enter = if (reducedMotion) androidx.compose.animation.EnterTransition.None else fadeIn(tween(140)),
+            exit = if (reducedMotion) androidx.compose.animation.ExitTransition.None else fadeOut(tween(160)),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = 26.dp),
+                .padding(top = 42.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .background(Color.Black.copy(alpha = 0.58f), RoundedCornerShape(50))
-                    .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(50))
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                    .background(Color.Black.copy(alpha = 0.68f), RoundedCornerShape(50))
+                    .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(50))
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
             ) {
                 Icon(
                     imageVector = Icons.Default.Pause,
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(14.dp),
+                    modifier = Modifier.size(13.dp),
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(5.dp))
                 Text(
                     text = stringResource(R.string.spotlight_paused),
                     style = MaterialTheme.typography.labelMedium,
@@ -649,15 +688,14 @@ internal fun SpotlightStoryPlayerChrome(
             }
         }
 
-        // 4. Top Chrome (Progress Segments + Now Playing Pill + Controls)
+        // 4. Top Chrome (Progress Segments + Interactive Audio Pill + Slide Counter + Controls)
         Column(
             modifier = Modifier
                 .widthIn(max = chromeMaxWidth)
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(top = if (isCompactViewport) 6.dp else 10.dp, start = 16.dp, end = 16.dp)
-                .align(Alignment.TopCenter)
-                .graphicsLayer { alpha = hudAlpha },
+                .padding(top = if (isCompactViewport) 0.dp else 4.dp, start = 14.dp, end = 14.dp)
+                .align(Alignment.TopCenter),
         ) {
             StoryProgressRow(
                 pageCount = storyPages.size,
@@ -667,40 +705,52 @@ internal fun SpotlightStoryPlayerChrome(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
-
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { alpha = hudAlpha },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                // Now Playing Audio Pill
+                // Interactive Now Playing Audio Pill (tap toggles mute + animates equalizer bars)
                 val trackLabel = currentPage?.previewTrackLabel
                 if (!trackLabel.isNullOrBlank() && !currentPage.previewUrl.isNullOrBlank()) {
-                    val pillDesc = stringResource(R.string.story_audio_preview_cd, trackLabel)
+                    val pillDesc = stringResource(R.string.story_mute_toggle_cd, trackLabel)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .weight(1f, fill = false)
                             .widthIn(max = 220.dp)
                             .clip(RoundedCornerShape(50))
-                            .background(Color.Black.copy(alpha = 0.32f))
-                            .border(0.8.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(50))
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .background(Color(0xFF12141A).copy(alpha = 0.72f))
+                            .border(0.9.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(50))
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = pillDesc,
+                                onClick = onToggleMute,
+                            )
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
                             .semantics { contentDescription = pillDesc },
                     ) {
-                        Icon(
-                            imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.Default.GraphicEq,
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = if (isMuted) 0.55f else 0.9f),
-                            modifier = Modifier.size(14.dp),
-                        )
+                        if (isMuted) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.VolumeOff,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.58f),
+                                modifier = Modifier.size(14.dp),
+                            )
+                        } else {
+                            StoryAudioEqualizerBars(
+                                active = !isMotionPaused && !reducedMotion,
+                                modifier = Modifier.size(width = 14.dp, height = 13.dp),
+                            )
+                        }
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = trackLabel,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Medium,
-                            color = Color.White.copy(alpha = if (isMuted) 0.6f else 0.92f),
+                            color = Color.White.copy(alpha = if (isMuted) 0.62f else 0.94f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -709,11 +759,35 @@ internal fun SpotlightStoryPlayerChrome(
                     Spacer(modifier = Modifier.width(1.dp))
                 }
 
-                // Controls (48.dp minimum accessible touch targets around 38.dp visual circles)
+                // Controls row: compact index readout on long decks + Pause/Play + Mute + Close
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
+                    if (storyPages.size > 6) {
+                        Text(
+                            text = "${pagerState.currentPage + 1}/${storyPages.size}",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFeatureSettings = "tnum",
+                                fontSize = 11.sp,
+                            ),
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White.copy(alpha = 0.78f),
+                            modifier = Modifier.padding(end = 4.dp),
+                        )
+                    }
+
+                    if (onTogglePause != null) {
+                        StoryChromeIconButton(
+                            onClick = onTogglePause,
+                            contentDescription = stringResource(
+                                if (isPaused) R.string.story_play_cd else R.string.story_pause_cd
+                            ),
+                            icon = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                            iconSize = 18.dp,
+                        )
+                    }
+
                     if (showMuteButton) {
                         StoryChromeIconButton(
                             onClick = onToggleMute,
@@ -727,7 +801,7 @@ internal fun SpotlightStoryPlayerChrome(
 
                     StoryChromeIconButton(
                         onClick = onClose,
-                        contentDescription = stringResource(R.string.spotlight_recap_close),
+                        contentDescription = stringResource(R.string.story_close_cd),
                         icon = Icons.Default.Close,
                         iconSize = 20.dp,
                     )
@@ -735,15 +809,15 @@ internal fun SpotlightStoryPlayerChrome(
             }
         }
 
-        // 5. Bottom Actions (Solid Ivory Share CTA + Dark Matte Replay on final slide)
+        // 5. Bottom Actions (Stable centered layout: Replay + Ivory Share CTA on last slide)
         Row(
             modifier = Modifier
-                .widthIn(max = chromeMaxWidth)
+                .widthIn(max = chromeMaxWidth.coerceAtMost(460.dp))
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(bottom = actionBottomPad, start = 20.dp, end = 20.dp)
                 .graphicsLayer { alpha = hudAlpha },
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (isLastSlide) {
@@ -752,14 +826,14 @@ internal fun SpotlightStoryPlayerChrome(
                     shape = RoundedCornerShape(50),
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = Color(0xFF14161D).copy(alpha = 0.72f),
+                        containerColor = Color(0xFF14161D).copy(alpha = 0.78f),
                         contentColor = Color.White,
                     ),
-                    contentPadding = PaddingValues(horizontal = if (isCompactViewport) 12.dp else 16.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = if (isCompactViewport) 14.dp else 18.dp, vertical = 0.dp),
                     modifier = Modifier.height(actionButtonHeight),
                 ) {
                     Icon(Icons.Default.Replay, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(5.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = stringResource(R.string.story_replay),
                         style = MaterialTheme.typography.labelLarge,
@@ -778,8 +852,10 @@ internal fun SpotlightStoryPlayerChrome(
                     contentColor = Color(0xFF161412),
                 ),
                 shape = RoundedCornerShape(50),
-                contentPadding = PaddingValues(horizontal = if (isCompactViewport) 16.dp else 24.dp, vertical = 0.dp),
-                modifier = Modifier.height(actionButtonHeight),
+                contentPadding = PaddingValues(horizontal = if (isCompactViewport) 18.dp else 26.dp, vertical = 0.dp),
+                modifier = Modifier
+                    .height(actionButtonHeight)
+                    .then(if (isLastSlide) Modifier.weight(1f, fill = false) else Modifier),
             ) {
                 Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(if (isCompactViewport) 6.dp else 10.dp))
@@ -796,17 +872,72 @@ internal fun SpotlightStoryPlayerChrome(
 }
 
 @Composable
+private fun StoryAudioEqualizerBars(
+    active: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val isAnimated = active && !me.avinas.tempo.ui.components.LocalInCaptureContext.current && !LocalStoryStaticPreview.current
+    val (b1, b2, b3) = if (isAnimated) {
+        val transition = rememberInfiniteTransition(label = "eq")
+        val v1 by transition.animateFloat(
+            initialValue = 0.3f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(420), RepeatMode.Reverse),
+            label = "eq1",
+        )
+        val v2 by transition.animateFloat(
+            initialValue = 0.9f,
+            targetValue = 0.25f,
+            animationSpec = infiniteRepeatable(tween(520), RepeatMode.Reverse),
+            label = "eq2",
+        )
+        val v3 by transition.animateFloat(
+            initialValue = 0.45f,
+            targetValue = 0.95f,
+            animationSpec = infiniteRepeatable(tween(360), RepeatMode.Reverse),
+            label = "eq3",
+        )
+        Triple(v1, v2, v3)
+    } else {
+        Triple(0.5f, 0.85f, 0.6f)
+    }
+
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        listOf(b1, b2, b3).forEach { fraction ->
+            Box(
+                modifier = Modifier
+                    .width(2.5.dp)
+                    .height((12f * fraction).dp.coerceAtLeast(3.dp))
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = 0.92f)),
+            )
+        }
+    }
+}
+
+@Composable
 private fun StoryChromeIconButton(
     onClick: () -> Unit,
     contentDescription: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     iconSize: androidx.compose.ui.unit.Dp,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.9f else 1f,
+        animationSpec = tween(durationMillis = 90),
+        label = "chromeBtnScale",
+    )
     Box(
         modifier = Modifier
             .size(48.dp)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interactionSource,
                 indication = null,
                 role = Role.Button,
                 onClickLabel = contentDescription,
@@ -817,9 +948,13 @@ private fun StoryChromeIconButton(
     ) {
         Box(
             modifier = Modifier
-                .size(38.dp)
-                .background(Color.Black.copy(alpha = 0.34f), CircleShape)
-                .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape),
+                .size(36.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .background(Color(0xFF12141A).copy(alpha = if (isPressed) 0.82f else 0.62f), CircleShape)
+                .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -887,15 +1022,28 @@ private fun StorySharePage(
         } else {
             val palettes = rememberShareCardPalettes(page.card)
             val ink = palettes.ink
+            val cornerScale = if (ink.cardShape == RoundedCornerShape(0.dp)) 0.15f else 1f
             val cardInk =
                 if (ink.isDark) {
-                    StoryInk.Dark
+                    StoryInk(
+                        ink = ink.textPrimary,
+                        surface = ink.surface,
+                        border = ink.divider,
+                        isDark = true,
+                        headlineWeight = ink.headlineWeight,
+                        cornerRadiusScale = cornerScale,
+                        useMonoMeta = ink.monoMeta,
+                    )
                 } else {
                     StoryInk(
                         ink = ink.textStrong,
                         surface = ink.surface,
                         border = ink.divider,
                         isDark = false,
+                        paperReference = ink.gradient.lastOrNull() ?: Color(0xFFF2EDE4),
+                        headlineWeight = ink.headlineWeight,
+                        cornerRadiusScale = cornerScale,
+                        useMonoMeta = ink.monoMeta,
                     )
                 }
             ShareCardSurface(
@@ -942,7 +1090,7 @@ private fun StoryProgressRow(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(16.dp)
+                    .height(36.dp)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -950,7 +1098,10 @@ private fun StoryProgressRow(
                         onClickLabel = segmentLabel,
                         onClick = { onSelectPage(index) },
                     )
-                    .semantics { contentDescription = segmentLabel },
+                    .semantics {
+                        contentDescription = segmentLabel
+                        selected = index == currentPage
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(

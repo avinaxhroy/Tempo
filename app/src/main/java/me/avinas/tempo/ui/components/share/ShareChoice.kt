@@ -3,6 +3,7 @@ package me.avinas.tempo.ui.components.share
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.res.stringResource
 import me.avinas.tempo.R
 
@@ -130,5 +131,6 @@ internal data class CardChoice(val id: ShareThemeId) : ShareChoice {
 fun ShareChoice.cardAt(
     time: MotionTime = MotionTime.Still,
     artwork: ArtworkPalette? = null,
-): ShareCardTheme = (cardThemeId ?: DefaultShareThemeId).at(time, artwork)
+    background: ImageBitmap? = null,
+): ShareCardTheme = (cardThemeId ?: DefaultShareThemeId).at(time, artwork, background)
 

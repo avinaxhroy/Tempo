@@ -139,9 +139,9 @@ fun ListeningMinutesPage(page: SpotlightStoryPage.ListeningMinutes) {
 
                     val finalMinutesText = formatStoryInteger(page.totalMinutes)
                     val numberFontSize = when {
-                        finalMinutesText.length >= 8 -> dimens.textDisplay * 0.56f
-                        finalMinutesText.length >= 7 -> dimens.textDisplay * 0.66f
-                        finalMinutesText.length >= 6 -> dimens.textDisplay * 0.78f
+                        finalMinutesText.length >= 8 -> dimens.textDisplay * 0.54f
+                        finalMinutesText.length >= 7 -> dimens.textDisplay * 0.64f
+                        finalMinutesText.length >= 6 -> dimens.textDisplay * 0.76f
                         else -> dimens.textDisplay
                     }
                     AutoFitStoryText(
@@ -151,6 +151,7 @@ fun ListeningMinutesPage(page: SpotlightStoryPage.ListeningMinutes) {
                         maxLines = 1,
                         baseStyle = MaterialTheme.typography.displayLarge.copy(
                             fontWeight = FontWeight.Black,
+                            fontFeatureSettings = "tnum",
                             shadow = storyAdaptiveShadow(),
                         ),
                         fontWeight = FontWeight.Black,
@@ -282,7 +283,8 @@ fun ListeningStreakPage(page: SpotlightStoryPage.ListeningStreak) {
     val adaptedEmber = storyAdaptiveAccent(emberAccent)
     val isPersonalBest = page.currentStreakDays > 0 && page.currentStreakDays >= page.longestStreakDays
 
-    val flameScale = if (skipMotion) {
+    val pauseLoop = shouldPauseStoryLoop()
+    val flameScale = if (skipMotion || pauseLoop) {
         1f
     } else {
         val infiniteTransition = rememberInfiniteTransition(label = "streakFlame")
@@ -575,7 +577,9 @@ fun ListeningClockPage(page: SpotlightStoryPage.ListeningClock) {
                         val numBars = 24
                         for (i in 0 until numBars) {
                             val level = (page.hourlyLevels.getOrNull(i) ?: 0) / 100f
-                            val animLevel = level * animatedProgress.value
+                            // Clockwise sweep threshold around the dial before easing bar outward
+                            val sweepT = ((animatedProgress.value * numBars - i * 0.75f) / 6f).coerceIn(0f, 1f)
+                            val animLevel = level * sweepT
                             val angleDeg = (i.toFloat() / numBars) * 360f - 90f
                             val angleRad = (angleDeg * PI / 180f).toFloat()
 
@@ -885,39 +889,38 @@ private fun TopArtistGridBlock(
     hasRank10: Boolean,
 ) {
     val gridItems = page.topArtists.drop(1).take(8)
-    val cellFill = if (isStoryDark()) Color(0xFF11131D).copy(alpha = 0.68f) else Color.White.copy(alpha = 0.94f)
+    val cellFill = if (isStoryDark()) Color(0xFF11131D).copy(alpha = 0.74f) else Color.White.copy(alpha = 0.94f)
     val cellBorder = LocalStoryInk.current.matteBorder
     val rowGap = if (compactMode) 5.dp else 6.dp * dimens.scale
+    val rowHeight = if (compactMode) 44.dp else (50.dp * dimens.scale).coerceIn(44.dp, 60.dp)
+    val labelSize = if (dimens.isCompactWidth || dimens.scale < 0.94f) 11.sp else 11.4.sp
+    val rankSlotWidth = 25.dp
+    val coverSlotSize = (24.dp * dimens.scale).coerceIn(22.dp, 29.dp)
 
     Column(
-        modifier = if (compactMode) Modifier.fillMaxWidth() else Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(rowGap),
     ) {
         Column(
-            modifier = if (compactMode) Modifier.fillMaxWidth() else Modifier.weight(1f).fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(rowGap),
         ) {
             gridItems.chunked(2).forEachIndexed { rowIndex, rowItems ->
-                val rowModifier = if (compactMode) {
-                    Modifier.fillMaxWidth().height(42.dp)
-                } else {
-                    Modifier.fillMaxWidth().weight(1f)
-                }
                 Row(
-                    modifier = rowModifier,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = rowHeight),
                     horizontalArrangement = Arrangement.spacedBy(rowGap),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     rowItems.forEachIndexed { colIndex, artist ->
-                        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                            EnterAnimation(delay = 260 + (rowIndex * 60) + (colIndex * 35)) {
+                        Box(modifier = Modifier.weight(1f).height(rowHeight)) {
+                            EnterAnimation(delay = 220 + (rowIndex * 50) + (colIndex * 30)) {
                                 StoryOutlinedFrame(
                                     modifier = Modifier.fillMaxSize(),
                                     shape = RoundedCornerShape(dimens.cardCornerRadius * 0.58f),
                                     backgroundColor = cellFill,
                                     borderColor = cellBorder,
                                     borderWidth = 1.dp,
-                                    contentPadding = PaddingValues(horizontal = 8.dp * dimens.scale, vertical = 4.dp * dimens.scale),
+                                    contentPadding = PaddingValues(horizontal = 6.dp * dimens.scale, vertical = 4.dp),
                                     contentAlignment = Alignment.CenterStart,
                                 ) {
                                     Row(
@@ -925,30 +928,33 @@ private fun TopArtistGridBlock(
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
                                         Text(
-                                            text = "#${artist.rank}",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = dimens.textLabel),
+                                            text = formatStoryRank(artist.rank),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 10.5.sp,
+                                                fontFeatureSettings = "tnum",
+                                            ),
                                             fontWeight = FontWeight.Bold,
-                                            color = storyInk(0.60f),
+                                            color = storyInk(0.62f),
                                             maxLines = 1,
                                             softWrap = false,
-                                            modifier = Modifier.widthIn(min = 20.dp),
+                                            modifier = Modifier.width(rankSlotWidth),
                                         )
-                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
                                         ListCover(
                                             imageUrl = artist.imageUrl,
-                                            size = (26.dp * dimens.scale).coerceIn(22.dp, 30.dp),
+                                            size = coverSlotSize,
                                             shape = CircleShape,
                                         )
-                                        Spacer(modifier = Modifier.width(6.dp * dimens.scale))
+                                        Spacer(modifier = Modifier.width(5.dp * dimens.scale))
                                         Text(
                                             text = artist.name,
                                             style = MaterialTheme.typography.bodySmall.copy(
-                                                fontSize = 12.sp,
-                                                lineHeight = 14.sp,
+                                                fontSize = labelSize,
+                                                lineHeight = 13.sp,
                                             ),
                                             fontWeight = FontWeight.SemiBold,
                                             color = storyInk(),
-                                            maxLines = if (compactMode) 1 else 2,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f),
                                         )
@@ -971,11 +977,11 @@ private fun TopArtistGridBlock(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    EnterAnimation(delay = 520) {
+                    EnterAnimation(delay = 420) {
                         StoryMatteCard(
                             modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
                             shape = RoundedCornerShape(dimens.cardCornerRadius * 0.62f),
-                            contentPadding = PaddingValues(horizontal = 12.dp * dimens.scale, vertical = 8.dp * dimens.scale),
+                            contentPadding = PaddingValues(horizontal = 6.dp * dimens.scale, vertical = 7.dp * dimens.scale),
                             contentAlignment = Alignment.CenterStart,
                         ) {
                             Row(
@@ -983,26 +989,29 @@ private fun TopArtistGridBlock(
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
-                                    text = "#${lastArtist.rank}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = dimens.textLabel),
+                                    text = formatStoryRank(lastArtist.rank),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.5.sp,
+                                        fontFeatureSettings = "tnum",
+                                    ),
                                     fontWeight = FontWeight.Bold,
-                                    color = storyInk(0.65f),
+                                    color = storyInk(0.66f),
                                     maxLines = 1,
                                     softWrap = false,
-                                    modifier = Modifier.widthIn(min = 28.dp),
+                                    modifier = Modifier.width(rankSlotWidth),
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
                                 ListCover(
                                     imageUrl = lastArtist.imageUrl,
-                                    size = (32.dp * dimens.scale).coerceIn(24.dp, 36.dp),
+                                    size = coverSlotSize,
                                     shape = CircleShape,
                                 )
-                                Spacer(modifier = Modifier.width(10.dp * dimens.scale))
+                                Spacer(modifier = Modifier.width(5.dp * dimens.scale))
                                 Text(
                                     text = lastArtist.name,
                                     style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontSize = 13.sp,
-                                        lineHeight = 16.sp,
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 15.sp,
                                     ),
                                     fontWeight = FontWeight.SemiBold,
                                     color = storyInk(),
@@ -1014,8 +1023,11 @@ private fun TopArtistGridBlock(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = stringResource(R.string.story_hours_short, lastArtist.hoursListened),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = dimens.textLabel),
-                                        color = storyInk(0.62f),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = dimens.textLabel,
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                        color = storyInk(0.66f),
                                     )
                                 }
                             }
@@ -1031,7 +1043,7 @@ private fun TopArtistGridBlock(
 fun TopTrackSetupPage(page: SpotlightStoryPage.TopTrackSetup) {
     val slideAccent = LocalStorySlideColors.current?.secondary ?: Color(0xFFF97316)
     val skipMotion = shouldSkipStoryMotion()
-    val pulse = if (skipMotion) {
+    val pulse = if (skipMotion || shouldPauseStoryLoop()) {
         1f
     } else {
         val infiniteTransition = rememberInfiniteTransition(label = "setupPulse")
@@ -1046,7 +1058,7 @@ fun TopTrackSetupPage(page: SpotlightStoryPage.TopTrackSetup) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val dimens = rememberSpotlightDimens(maxHeight, maxWidth)
 
-        ResponsiveStoryStage(dimens = dimens, minNaturalHeight = 360.dp) { isCompactFallback ->
+        ResponsiveStoryStage(dimens = dimens, minNaturalHeight = 420.dp) { isCompactFallback ->
             EnterAnimation(delay = 0) {
                 StorySectionHeader(
                     text = stringResource(R.string.spotlight_top_track_setup_label),
@@ -1078,50 +1090,66 @@ fun TopTrackSetupPage(page: SpotlightStoryPage.TopTrackSetup) {
 
             Spacer(modifier = Modifier.height(dimens.spacerLarge))
 
-            // Blurred vinyl sleeve framed in crisp concentric hairline border
-            EnterAnimation(delay = 320) {
+            // Blurred vinyl sleeve framed cleanly inside matching square-radius halo (no play-button confusion)
+            EnterAnimation(delay = 280) {
                 val sleeveSize = minOf(dimens.usableHeight * 0.34f, dimens.usableWidth * 0.56f, 224.dp)
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(sleeveSize + 36.dp * dimens.scale),
-                ) {
+                val sleeveRadius = RoundedCornerShape(20.dp * dimens.scale)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                scaleX = pulse
-                                scaleY = pulse
-                            }
-                            .border(1.2.dp, slideAccent.copy(alpha = 0.35f), RoundedCornerShape(24.dp * dimens.scale))
-                            .background(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(slideAccent.copy(alpha = if (isStoryDark()) 0.25f else 0.12f), Color.Transparent),
-                                ),
-                                shape = CircleShape,
-                            ),
-                    )
-                    HeroCoverWithFallback(
-                        imageUrl = page.topSongImageUrl,
-                        size = sleeveSize,
-                        shape = RoundedCornerShape(18.dp * dimens.scale),
-                        borderWidth = 1.5.dp * dimens.scale,
-                        borderColor = storyInk(0.28f),
-                        blurRadius = 18.dp,
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp * dimens.scale)
-                            .clip(CircleShape)
-                            .background(Color(0xFF141210).copy(alpha = 0.78f))
-                            .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape),
                         contentAlignment = Alignment.Center,
+                        modifier = Modifier.size(sleeveSize + 34.dp * dimens.scale),
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.GraphicEq,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp * dimens.scale),
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = pulse
+                                    scaleY = pulse
+                                }
+                                .border(1.2.dp, slideAccent.copy(alpha = 0.36f), RoundedCornerShape(26.dp * dimens.scale))
+                                .padding(7.dp)
+                                .border(0.8.dp, slideAccent.copy(alpha = 0.18f), RoundedCornerShape(22.dp * dimens.scale))
+                                .background(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(slideAccent.copy(alpha = if (isStoryDark()) 0.24f else 0.12f), Color.Transparent),
+                                    ),
+                                    shape = RoundedCornerShape(22.dp * dimens.scale),
+                                ),
                         )
+                        HeroCoverWithFallback(
+                            imageUrl = page.topSongImageUrl,
+                            size = sleeveSize,
+                            shape = sleeveRadius,
+                            borderWidth = 1.5.dp * dimens.scale,
+                            borderColor = storyInk(0.28f),
+                            blurRadius = 18.dp,
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(dimens.spacerSmall))
+
+                    StoryOutlinedFrame(
+                        shape = RoundedCornerShape(50),
+                        borderColor = slideAccent.copy(alpha = 0.42f),
+                        borderWidth = 1.dp,
+                        backgroundColor = if (isStoryDark()) Color(0xFF141210).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.90f),
+                        contentPadding = PaddingValues(horizontal = 12.dp * dimens.scale, vertical = 5.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.GraphicEq,
+                                contentDescription = null,
+                                tint = storyAdaptiveAccent(slideAccent),
+                                modifier = Modifier.size(15.dp * dimens.scale),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.spotlight_setup_badge),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = dimens.textLabel),
+                                fontWeight = FontWeight.SemiBold,
+                                color = storyInk(0.84f),
+                            )
+                        }
                     }
                 }
             }
@@ -1167,6 +1195,17 @@ fun TopAlbumPage(page: SpotlightStoryPage.TopAlbum) {
                         ),
                     ),
             )
+        } else if (!darkBackdrop) {
+            val paperGlow = storyAdaptiveAccent(Color(0xFFF59E0B)).copy(alpha = 0.08f)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(paperGlow, Color.Transparent),
+                        ),
+                    ),
+            )
         }
 
         ResponsiveStoryStage(dimens = dimens, minNaturalHeight = 435.dp) { isCompactFallback ->
@@ -1184,22 +1223,33 @@ fun TopAlbumPage(page: SpotlightStoryPage.TopAlbum) {
                 Spacer(modifier = Modifier.weight(1f))
             }
 
-            // Gatefold sleeve + classic peeking vinyl record edge
+            // Gatefold sleeve + pressed vinyl LP disc with visible concentric grooves & outer rim
             EnterAnimation(delay = 180) {
                 val artSize = minOf(dimens.imageMain * 1.02f, dimens.usableHeight * 0.34f).coerceIn(112.dp, 232.dp)
-                val vinylPeek = 24.dp * dimens.scale
+                val vinylPeek = 28.dp * dimens.scale
+                val vinylRimColor = if (darkBackdrop) Color.White.copy(alpha = 0.34f) else Color(0xFF1C1917).copy(alpha = 0.48f)
+                val grooveColor = Color.White.copy(alpha = 0.14f)
                 Box(
                     modifier = Modifier.width(artSize + vinylPeek),
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    // Classic dark vinyl disc peeking on the right edge
                     Box(
                         modifier = Modifier
                             .offset(x = vinylPeek)
                             .size(artSize * 0.92f)
                             .clip(CircleShape)
-                            .background(Color(0xFF141418))
-                            .border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape),
+                            .background(Color(0xFF1A1B22))
+                            .border(1.2.dp, vinylRimColor, CircleShape)
+                            .drawBehind {
+                                val r = size.minDimension / 2f
+                                listOf(0.88f, 0.76f, 0.64f, 0.52f).forEach { frac ->
+                                    drawCircle(
+                                        color = grooveColor,
+                                        radius = r * frac,
+                                        style = Stroke(width = 0.8.dp.toPx()),
+                                    )
+                                }
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         Box(
@@ -1390,16 +1440,19 @@ fun TopSongsPage(page: SpotlightStoryPage.TopSongs) {
                                 )
                             }
                         } else {
-                            Spacer(modifier = Modifier.height(8.dp * dimens.scale))
-                            TopSongHeroBlock(
-                                page = page,
-                                dimens = dimens,
-                                amberAccent = amberAccent,
-                                context = context,
-                                heroImageScale = if (page.topSongs.size > 5) 0.52f else 0.78f,
-                            )
-                            Spacer(modifier = Modifier.height(10.dp * dimens.scale))
-                            Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                TopSongHeroBlock(
+                                    page = page,
+                                    dimens = dimens,
+                                    amberAccent = amberAccent,
+                                    context = context,
+                                    heroImageScale = if (page.topSongs.size > 5) 0.52f else 0.78f,
+                                )
+                                Spacer(modifier = Modifier.height(10.dp * dimens.scale))
                                 TopSongsGridBlock(
                                     page = page,
                                     dimens = dimens,
@@ -1521,37 +1574,38 @@ private fun TopSongsGridBlock(
     hasRank10: Boolean,
 ) {
     val gridItems = page.topSongs.drop(1).take(8)
-    val cellFill = if (isStoryDark()) Color(0xFF12141E).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.94f)
+    val cellFill = if (isStoryDark()) Color(0xFF12141E).copy(alpha = 0.76f) else Color.White.copy(alpha = 0.94f)
     val cellBorder = LocalStoryInk.current.matteBorder
     val rowGap = if (compactMode) 5.dp else 6.dp * dimens.scale
+    val rowHeight = if (compactMode) 52.dp else (56.dp * dimens.scale).coerceIn(52.dp, 66.dp)
+    val titleSize = if (dimens.isCompactWidth) 10.6.sp else 11.4.sp
+    val artistSize = if (dimens.isCompactWidth) 9.2.sp else 9.7.sp
+    val rankSlotWidth = 25.dp
+    val coverSlotSize = (22.dp * dimens.scale).coerceIn(20.dp, 28.dp)
 
     Column(
-        modifier = if (compactMode) Modifier.fillMaxWidth() else Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(rowGap),
     ) {
         Column(
-            modifier = if (compactMode) Modifier.fillMaxWidth() else Modifier.weight(1f).fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(rowGap),
         ) {
             gridItems.chunked(2).forEachIndexed { rowIndex, rowItems ->
-                val rowMod = if (compactMode) {
-                    Modifier.fillMaxWidth().height(44.dp)
-                } else {
-                    Modifier.fillMaxWidth().weight(1f)
-                }
                 Row(
-                    modifier = rowMod,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = rowHeight),
                     horizontalArrangement = Arrangement.spacedBy(rowGap),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     rowItems.forEachIndexed { colIndex, item ->
-                        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                            EnterAnimation(delay = 260 + (rowIndex * 2 + colIndex) * 35) {
+                        Box(modifier = Modifier.weight(1f).height(rowHeight)) {
+                            EnterAnimation(delay = 220 + (rowIndex * 2 + colIndex) * 30) {
                                 StoryMatteCard(
                                     modifier = Modifier.fillMaxSize(),
                                     shape = RoundedCornerShape(dimens.cardCornerRadius * 0.58f),
                                     backgroundColor = cellFill,
                                     borderColor = cellBorder,
-                                    contentPadding = PaddingValues(horizontal = 7.dp * dimens.scale, vertical = 4.dp * dimens.scale),
+                                    contentPadding = PaddingValues(horizontal = 5.dp * dimens.scale, vertical = 4.dp),
                                     contentAlignment = Alignment.CenterStart,
                                 ) {
                                     Row(
@@ -1559,38 +1613,44 @@ private fun TopSongsGridBlock(
                                         modifier = Modifier.fillMaxSize(),
                                     ) {
                                         Text(
-                                            text = "#${item.rank}",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = dimens.textLabel),
+                                            text = formatStoryRank(item.rank),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 10.5.sp,
+                                                fontFeatureSettings = "tnum",
+                                            ),
                                             fontWeight = FontWeight.Bold,
-                                            color = storyInk(0.60f),
+                                            color = storyInk(0.62f),
                                             maxLines = 1,
                                             softWrap = false,
-                                            modifier = Modifier.widthIn(min = 20.dp),
+                                            modifier = Modifier.width(rankSlotWidth),
                                         )
-                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
                                         ListCover(
                                             imageUrl = item.imageUrl,
-                                            size = (26.dp * dimens.scale).coerceIn(22.dp, 30.dp),
+                                            size = coverSlotSize,
                                             shape = RoundedCornerShape(6.dp * dimens.scale),
                                         )
-                                        Spacer(modifier = Modifier.width(6.dp * dimens.scale))
+                                        Spacer(modifier = Modifier.width(5.dp * dimens.scale))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = item.title,
                                                 style = MaterialTheme.typography.bodySmall.copy(
-                                                    fontSize = 11.5.sp,
-                                                    lineHeight = 13.5.sp,
+                                                    fontSize = titleSize,
+                                                    lineHeight = 12.sp,
                                                 ),
                                                 fontWeight = FontWeight.Bold,
                                                 color = storyInk(),
-                                                maxLines = if (compactMode) 1 else 2,
+                                                maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                             Text(
                                                 text = item.artist,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = artistSize,
+                                                    lineHeight = 10.5.sp,
+                                                ),
                                                 color = storyInk(0.72f),
-                                                maxLines = 1,
+                                                maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                         }
@@ -1613,49 +1673,55 @@ private fun TopSongsGridBlock(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    EnterAnimation(delay = 520) {
-                        StorySolidPlaque(
+                    EnterAnimation(delay = 420) {
+                        // Consistent matte family + identical rank/cover column alignment with #2-#9
+                        StoryMatteCard(
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             shape = RoundedCornerShape(dimens.cardCornerRadius * 0.62f),
-                            contentPadding = PaddingValues(horizontal = 12.dp * dimens.scale, vertical = 8.dp * dimens.scale),
+                            backgroundColor = cellFill,
+                            borderColor = cellBorder,
+                            contentPadding = PaddingValues(horizontal = 5.dp * dimens.scale, vertical = 7.dp * dimens.scale),
                             contentAlignment = Alignment.CenterStart,
-                        ) { plaqueInk ->
+                        ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
-                                    text = "#${lastItem.rank}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = dimens.textLabel),
+                                    text = formatStoryRank(lastItem.rank),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.5.sp,
+                                        fontFeatureSettings = "tnum",
+                                    ),
                                     fontWeight = FontWeight.Bold,
-                                    color = plaqueInk.copy(alpha = 0.68f),
+                                    color = storyInk(0.66f),
                                     maxLines = 1,
                                     softWrap = false,
-                                    modifier = Modifier.widthIn(min = 28.dp),
+                                    modifier = Modifier.width(rankSlotWidth),
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
                                 ListCover(
                                     imageUrl = lastItem.imageUrl,
-                                    size = (32.dp * dimens.scale).coerceIn(24.dp, 36.dp),
-                                    shape = RoundedCornerShape(7.dp * dimens.scale),
+                                    size = coverSlotSize,
+                                    shape = RoundedCornerShape(6.dp * dimens.scale),
                                 )
-                                Spacer(modifier = Modifier.width(10.dp * dimens.scale))
+                                Spacer(modifier = Modifier.width(5.dp * dimens.scale))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    AutoFitStoryText(
+                                    Text(
                                         text = lastItem.title,
-                                        maxFontSize = 13.sp,
-                                        minFontSize = 11.sp,
-                                        maxLines = 1,
-                                        lineHeightFactor = 1.15f,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontSize = 12.5.sp,
+                                            lineHeight = 14.sp,
+                                        ),
                                         fontWeight = FontWeight.Bold,
-                                        textAlign = TextAlign.Start,
-                                        baseStyle = MaterialTheme.typography.bodyMedium,
-                                        color = plaqueInk,
+                                        color = storyInk(),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
                                         text = lastItem.artist,
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                        color = plaqueInk.copy(alpha = 0.72f),
+                                        color = storyInk(0.72f),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -1668,9 +1734,12 @@ private fun TopSongsGridBlock(
                                             lastItem.playCount,
                                             lastItem.playCount,
                                         ),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = dimens.textLabel),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = dimens.textLabel,
+                                            fontFeatureSettings = "tnum",
+                                        ),
                                         fontWeight = FontWeight.SemiBold,
-                                        color = plaqueInk.copy(alpha = 0.75f),
+                                        color = storyInk(0.72f),
                                     )
                                 }
                             }
@@ -1689,7 +1758,7 @@ fun TopGenresPage(page: SpotlightStoryPage.TopGenres) {
     val skipMotion = shouldSkipStoryMotion()
     val density = LocalDensity.current
     val floatRangePx = with(density) { 5.dp.toPx() }
-    val floatY = if (skipMotion) {
+    val floatY = if (skipMotion || shouldPauseStoryLoop()) {
         0f
     } else {
         val infiniteTransition = rememberInfiniteTransition(label = "genreFloat")
@@ -1702,22 +1771,24 @@ fun TopGenresPage(page: SpotlightStoryPage.TopGenres) {
     }
 
     val otherGenres = page.genres.drop(1).take(4)
-    val maxOtherPct = (otherGenres.maxOfOrNull { it.percentage } ?: 1).coerceAtLeast(1)
+    val scaleBasisPct = page.topGenrePercentage
+        .coerceAtLeast(otherGenres.maxOfOrNull { it.percentage } ?: 1)
+        .coerceAtLeast(1)
     val barAnims = remember(page.genres) {
-        otherGenres.map { Animatable(if (skipMotion) (it.percentage / maxOtherPct.toFloat()).coerceIn(0.08f, 1f) else 0f) }
+        otherGenres.map { Animatable(if (skipMotion) (it.percentage / scaleBasisPct.toFloat()).coerceIn(0.08f, 1f) else 0f) }
     }
     LaunchedEffect(otherGenres, skipMotion) {
         if (skipMotion) {
             barAnims.forEachIndexed { i, anim ->
                 val pct = otherGenres.getOrNull(i)?.percentage ?: 0
-                anim.snapTo((pct / maxOtherPct.toFloat()).coerceIn(0.08f, 1f))
+                anim.snapTo((pct / scaleBasisPct.toFloat()).coerceIn(0.08f, 1f))
             }
         } else {
             barAnims.forEachIndexed { i, anim ->
                 val pct = otherGenres.getOrNull(i)?.percentage ?: 0
-                val target = (pct / maxOtherPct.toFloat()).coerceIn(0.08f, 1f)
+                val target = (pct / scaleBasisPct.toFloat()).coerceIn(0.08f, 1f)
                 launch {
-                    delay(260L + i * 70L)
+                    delay(240L + i * 65L)
                     anim.animateTo(target, tween(700, easing = FastOutSlowInEasing))
                 }
             }
@@ -1755,13 +1826,19 @@ fun TopGenresPage(page: SpotlightStoryPage.TopGenres) {
                         .size(orbSize)
                         .clip(CircleShape)
                         .background(heroBg)
-                        .padding(18.dp * dimens.scale),
+                        .border(1.5.dp, emeraldAccent.copy(alpha = 0.45f), CircleShape)
+                        .padding(7.dp)
+                        .border(0.8.dp, heroInk.copy(alpha = 0.20f), CircleShape)
+                        .padding(11.dp * dimens.scale),
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = "#1",
-                            style = MaterialTheme.typography.labelMedium.copy(fontSize = dimens.textLabel),
+                            text = formatStoryRank(1),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = dimens.textLabel,
+                                fontFeatureSettings = "tnum",
+                            ),
                             fontWeight = FontWeight.Bold,
                             color = heroInk.copy(alpha = 0.72f),
                         )
@@ -1778,8 +1855,11 @@ fun TopGenresPage(page: SpotlightStoryPage.TopGenres) {
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "${page.topGenrePercentage}%",
-                            style = MaterialTheme.typography.titleLarge.copy(fontSize = dimens.textTitle),
+                            text = formatStoryPercent(page.topGenrePercentage),
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontSize = dimens.textTitle,
+                                fontFeatureSettings = "tnum",
+                            ),
                             fontWeight = FontWeight.Bold,
                             color = heroInk.copy(alpha = 0.90f),
                         )

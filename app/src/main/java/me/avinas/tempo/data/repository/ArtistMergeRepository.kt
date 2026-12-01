@@ -10,10 +10,13 @@ import me.avinas.tempo.data.local.dao.ArtistDao
 import me.avinas.tempo.data.local.dao.ScrobbleArchiveDao
 import me.avinas.tempo.data.local.dao.TrackArtistDao
 import me.avinas.tempo.data.local.dao.TrackDao
+import me.avinas.tempo.data.local.entities.Album
+import me.avinas.tempo.data.local.entities.AlbumArtSource
 import me.avinas.tempo.data.local.entities.Artist
 import me.avinas.tempo.data.local.entities.ArtistAlias
 import me.avinas.tempo.data.local.entities.ScrobbleArchive
 import me.avinas.tempo.utils.ArtistNameReplacer
+import me.avinas.tempo.utils.ArtistParser
 import javax.inject.Inject
 import me.avinas.tempo.data.analytics.AnalyticsTracker
 import me.avinas.tempo.data.analytics.FeatureFirstUsed
@@ -56,8 +59,12 @@ open class ArtistMergeRepository @Inject constructor(
         return artistAliasDao.getAliasesForArtist(artistId)
     }
 
-    /** Map `originalName` to `targetArtistId`; false if the alias already exists. */
+    /** Map `originalName` to `targetArtistId`; false if the alias already exists or is unsafe. */
     suspend fun createAlias(originalName: String, targetArtistId: Long): Boolean {
+        if (ArtistParser.isUnsafeArtistAliasName(originalName)) {
+            Log.d(TAG, "Skipping unsafe artist alias for '$originalName'")
+            return false
+        }
         val alias = ArtistAlias.create(originalName, targetArtistId)
         val result = artistAliasDao.insertAlias(alias)
         return result > 0
@@ -77,9 +84,23 @@ open class ArtistMergeRepository @Inject constructor(
         return merged
     }
 
-    private suspend fun mergeArtistsInternal(sourceArtistId: Long, targetArtistId: Long): Boolean {
+    /**
+     * Strict variant for composite operations such as rename+merge. Unlike the
+     * forgiving public API, failures are thrown so the caller can report a real
+     * failure instead of pretending the merge succeeded.
+     */
+    internal suspend fun mergeArtistsOrThrow(sourceArtistId: Long, targetArtistId: Long) {
+        mergeArtistsInternal(sourceArtistId, targetArtistId, strict = true)
+    }
+
+    private suspend fun mergeArtistsInternal(
+        sourceArtistId: Long,
+        targetArtistId: Long,
+        strict: Boolean = false
+    ): Boolean {
         if (sourceArtistId == targetArtistId) {
             Log.w(TAG, "Cannot merge artist into itself")
+            if (strict) throw IllegalArgumentException("Cannot merge artist into itself")
             return false
         }
 
@@ -88,10 +109,12 @@ open class ArtistMergeRepository @Inject constructor(
 
         if (sourceArtist == null) {
             Log.w(TAG, "Source artist $sourceArtistId not found")
+            if (strict) throw IllegalArgumentException("Source artist $sourceArtistId not found")
             return false
         }
         if (targetArtist == null) {
             Log.w(TAG, "Target artist $targetArtistId not found")
+            if (strict) throw IllegalArgumentException("Target artist $targetArtistId not found")
             return false
         }
 
@@ -99,20 +122,47 @@ open class ArtistMergeRepository @Inject constructor(
 
         return try {
             database.withTransaction {
-                // 1. Create alias for future lookups
-                val alias = ArtistAlias.create(sourceArtist.name, targetArtistId)
-                artistAliasDao.insertAlias(alias)
-                Log.d(TAG, "Created alias: '${sourceArtist.name}' -> '${targetArtist.name}'")
+                // 1. Create or repair the alias for future lookups, unless the source
+                // name is a generic/placeholder label (e.g. "Untitled", "Unknown") or
+                // collapses to the same normalized key as the target.
+                val sourceAliasKey = Artist.normalizeName(sourceArtist.name)
+                val targetNormalizedKey = Artist.normalizeName(targetArtist.name)
+                val existingSourceAlias = artistAliasDao.findAlias(sourceAliasKey)
+                if (ArtistParser.isUnsafeArtistAliasName(sourceArtist.name) ||
+                    sourceAliasKey == targetNormalizedKey
+                ) {
+                    if (existingSourceAlias != null) {
+                        artistAliasDao.deleteById(existingSourceAlias.id)
+                        Log.d(TAG, "Removed unsafe/self alias for '${sourceArtist.name}'")
+                    } else {
+                        Log.d(TAG, "Skipping alias creation for '${sourceArtist.name}'")
+                    }
+                } else if (existingSourceAlias != null) {
+                    artistAliasDao.updateTargetArtist(existingSourceAlias.id, targetArtistId)
+                    Log.d(TAG, "Re-pointed existing alias: '${sourceArtist.name}' -> '${targetArtist.name}'")
+                } else {
+                    val alias = ArtistAlias.create(sourceArtist.name, targetArtistId)
+                    artistAliasDao.insertAlias(alias)
+                    Log.d(TAG, "Created alias: '${sourceArtist.name}' -> '${targetArtist.name}'")
+                }
                 
                 // 2. CRITICAL: Update any existing aliases that pointed to the source artist
                 // This handles "chained" merges: A->B, then B->C should result in A->C
                 // Using atomic update instead of delete+insert to avoid race conditions
                 val existingAliases = artistAliasDao.getAliasesForArtist(sourceArtistId)
+                var repointedCount = 0
                 for (existingAlias in existingAliases) {
-                    artistAliasDao.updateTargetArtist(existingAlias.id, targetArtistId)
+                    if (ArtistParser.isUnsafeArtistAliasName(existingAlias.originalName) ||
+                        existingAlias.originalNameNormalized == targetNormalizedKey
+                    ) {
+                        artistAliasDao.deleteById(existingAlias.id)
+                    } else {
+                        artistAliasDao.updateTargetArtist(existingAlias.id, targetArtistId)
+                        repointedCount++
+                    }
                 }
-                if (existingAliases.isNotEmpty()) {
-                    Log.d(TAG, "Re-pointed ${existingAliases.size} existing aliases to target")
+                if (repointedCount > 0) {
+                    Log.d(TAG, "Re-pointed $repointedCount existing aliases to target")
                 }
 
                 // 3. Re-link all track_artists from source to target
@@ -163,9 +213,29 @@ open class ArtistMergeRepository @Inject constructor(
                 // 4. Update tracks.primary_artist_id references
                 updatePrimaryArtistReferences(sourceArtistId, targetArtistId)
 
-                // 4b. Re-parent albums. Without this the source artist's albums
-                // were CASCADE-deleted along with it, silently losing album rows
-                // (and their artwork/MBIDs) on every merge.
+                // 4b. Re-parent albums after deduplicating same-title albums on target.
+                // Without deduplicating first, merging two artists that share an album
+                // title leaves duplicate Album rows under the target artist.
+                val sourceAlbums = albumDao.getAlbumsForArtistSync(sourceArtistId)
+                if (sourceAlbums.isNotEmpty()) {
+                    val targetAlbumsByTitle = albumDao.getAlbumsForArtistSync(targetArtistId)
+                        .associateBy { it.title.trim().lowercase() }
+                    for (sAlbum in sourceAlbums) {
+                        val matchingTarget = targetAlbumsByTitle[sAlbum.title.trim().lowercase()]
+                        if (matchingTarget != null) {
+                            val mergedAlbum = mergeDuplicateAlbumMetadata(sAlbum, matchingTarget)
+                            if (mergedAlbum != matchingTarget) {
+                                if (matchingTarget.musicbrainzId.isNullOrBlank() &&
+                                    !sAlbum.musicbrainzId.isNullOrBlank()
+                                ) {
+                                    albumDao.update(sAlbum.copy(musicbrainzId = null))
+                                }
+                                albumDao.update(mergedAlbum)
+                            }
+                            albumDao.deleteById(sAlbum.id)
+                        }
+                    }
+                }
                 val reparentedAlbums = albumDao.reassignArtist(sourceArtistId, targetArtistId)
                 if (reparentedAlbums > 0) {
                     Log.d(TAG, "Re-parented $reparentedAlbums albums to target artist")
@@ -220,30 +290,22 @@ open class ArtistMergeRepository @Inject constructor(
                 // it was previously left pointing at the dead source identity.
                 // Timestamps are union-merged in case the target already has a row
                 // for the same title.
-                val sourceArchiveRows = scrobbleArchiveDao.getByArtistNormalized(
-                    sourceArtist.name.lowercase().trim()
+                val archiveRewritten = rewriteArchivedArtistCredits(
+                    oldArtistName = sourceArtist.name,
+                    newArtistName = targetArtist.name
                 )
-                var archiveRewritten = 0
-                for (row in sourceArchiveRows) {
-                    val newHash = ScrobbleArchive.generateTrackHash(targetArtist.name, row.trackTitle)
-                    if (newHash == row.trackHash) continue // identical identity, nothing to do
-                    val retargeted = row.copy(
-                        id = 0,
-                        trackHash = newHash,
-                        artistName = targetArtist.name,
-                        artistNameNormalized = targetArtist.name.lowercase().trim(),
-                        updatedAt = System.currentTimeMillis()
-                    )
-                    scrobbleArchiveDao.upsertWithMerge(
-                        retargeted,
-                        ArchiveTimestampCodec::decompress,
-                        ArchiveTimestampCodec::compress
-                    )
-                    scrobbleArchiveDao.delete(row)
-                    archiveRewritten++
-                }
                 if (archiveRewritten > 0) {
                     Log.d(TAG, "Rewrote $archiveRewritten scrobble archive rows to target identity")
+                }
+
+                // 6c. Keep track_aliases matching under both the old and new artist names.
+                if (!sourceArtist.name.equals(targetArtist.name, ignoreCase = true) &&
+                    !ArtistParser.isUnsafeArtistAliasName(targetArtist.name)
+                ) {
+                    database.trackAliasDao().duplicateAliasesForRenamedArtist(
+                        oldArtistName = sourceArtist.name.trim(),
+                        newArtistName = targetArtist.name.trim()
+                    )
                 }
 
                 // 7. Delete source artist
@@ -258,8 +320,63 @@ open class ArtistMergeRepository @Inject constructor(
             true
         } catch (e: Exception) {
             Log.e(TAG, "Error merging artists: ${e.message}", e)
+            if (strict) throw e
             false
         }
+    }
+
+    /**
+     * Retarget compressed archive rows whose artist identity is exactly
+     * [oldArtistName]. Rows are union-merged on timestamp because the target
+     * identity may already have an archive row for the same title.
+     */
+    internal suspend fun rewriteArchivedArtistCredits(
+        oldArtistName: String,
+        newArtistName: String
+    ): Int {
+        val exactRows = scrobbleArchiveDao.getByArtistNormalized(
+            oldArtistName.lowercase().trim()
+        )
+        val candidateRows = scrobbleArchiveDao.getByArtistNameContaining(oldArtistName)
+        val sourceArchiveRows = (exactRows + candidateRows).distinctBy { it.id }
+        var archiveRewritten = 0
+        for (row in sourceArchiveRows) {
+            val updatedArtistName = if (row.artistName.equals(oldArtistName, ignoreCase = true)) {
+                newArtistName
+            } else {
+                ArtistNameReplacer.replaceSegment(row.artistName, oldArtistName, newArtistName)
+            } ?: continue
+            val newHash = ScrobbleArchive.generateTrackHash(updatedArtistName, row.trackTitle)
+            val normalizedNewName = updatedArtistName.lowercase().trim()
+            if (newHash == row.trackHash) {
+                if (row.artistName != updatedArtistName || row.artistNameNormalized != normalizedNewName) {
+                    scrobbleArchiveDao.update(
+                        row.copy(
+                            artistName = updatedArtistName,
+                            artistNameNormalized = normalizedNewName,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    )
+                    archiveRewritten++
+                }
+                continue
+            }
+            val retargeted = row.copy(
+                id = 0,
+                trackHash = newHash,
+                artistName = updatedArtistName,
+                artistNameNormalized = normalizedNewName,
+                updatedAt = System.currentTimeMillis()
+            )
+            scrobbleArchiveDao.upsertWithMerge(
+                retargeted,
+                ArchiveTimestampCodec::decompress,
+                ArchiveTimestampCodec::compress
+            )
+            scrobbleArchiveDao.delete(row)
+            archiveRewritten++
+        }
+        return archiveRewritten
     }
 
     private suspend fun updatePrimaryArtistReferences(sourceArtistId: Long, targetArtistId: Long) {
@@ -274,15 +391,47 @@ open class ArtistMergeRepository @Inject constructor(
         }
     }
 
+    private fun mergeDuplicateAlbumMetadata(source: Album, target: Album): Album {
+        var result = target
+
+        if (target.artworkUrl.isNullOrBlank() && !source.artworkUrl.isNullOrBlank()) {
+            result = result.copy(artworkUrl = source.artworkUrl)
+        }
+        if (target.releaseYear == null && source.releaseYear != null) {
+            result = result.copy(releaseYear = source.releaseYear)
+        }
+        if (target.releaseType.isNullOrBlank() && !source.releaseType.isNullOrBlank()) {
+            result = result.copy(releaseType = source.releaseType)
+        }
+        if (target.musicbrainzId.isNullOrBlank() && !source.musicbrainzId.isNullOrBlank()) {
+            result = result.copy(musicbrainzId = source.musicbrainzId)
+        }
+
+        return result
+    }
+
     /**
      * Merge metadata from source artist into target artist.
-     * Only copies fields that target is missing.
+     * Respects USER_RESET and USER_SELECTED portrait locks and only fills missing fields.
      */
     private fun mergeArtistMetadata(source: Artist, target: Artist): Artist {
         var result = target
 
-        if (target.imageUrl.isNullOrBlank() && !source.imageUrl.isNullOrBlank()) {
-            result = result.copy(imageUrl = source.imageUrl)
+        if (target.imageArtSource != AlbumArtSource.USER_RESET) {
+            if (target.imageArtSource != AlbumArtSource.USER_SELECTED &&
+                source.imageArtSource == AlbumArtSource.USER_SELECTED &&
+                !source.imageUrl.isNullOrBlank()
+            ) {
+                result = result.copy(
+                    imageUrl = source.imageUrl,
+                    imageArtSource = AlbumArtSource.USER_SELECTED
+                )
+            } else if (target.imageUrl.isNullOrBlank() && !source.imageUrl.isNullOrBlank()) {
+                result = result.copy(
+                    imageUrl = source.imageUrl,
+                    imageArtSource = source.imageArtSource
+                )
+            }
         }
 
         if (target.spotifyId.isNullOrBlank() && !source.spotifyId.isNullOrBlank()) {

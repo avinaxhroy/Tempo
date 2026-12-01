@@ -21,6 +21,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -30,12 +31,11 @@ import me.avinas.tempo.R
 import me.avinas.tempo.data.analytics.AnalyticsTracker
 import me.avinas.tempo.data.analytics.FailureClass
 import me.avinas.tempo.data.analytics.FailureClassifier
-import me.avinas.tempo.data.analytics.RunPhase
 import me.avinas.tempo.data.analytics.ImportProvider
 import me.avinas.tempo.data.analytics.ImportRun
+import me.avinas.tempo.data.analytics.RunPhase
 import me.avinas.tempo.data.deezer.DeezerDataImportService
 import me.avinas.tempo.utils.ForegroundNotificationGuard
-import java.util.concurrent.TimeUnit
 
 @HiltWorker
 class DeezerImportWorker
@@ -61,6 +61,8 @@ class DeezerImportWorker
             internal const val WORK_NAME = "deezer_import"
 
             const val KEY_FILE_URI = "file_uri"
+            const val KEY_MANIFEST_PATH = "manifest_path"
+            const val KEY_DISPLAY_NAME = "display_name"
             const val KEY_SUCCESS = "success"
             const val KEY_TRACKS_IMPORTED = "tracks_imported"
             const val KEY_EVENTS_CREATED = "events_created"
@@ -72,6 +74,8 @@ class DeezerImportWorker
             const val KEY_ERROR_MESSAGE = "error_message"
 
             private const val MAX_ERROR_MESSAGE_CHARS = 2_000
+            private const val MAX_OUTPUT_WARNINGS = 20
+            private const val MAX_OUTPUT_WARNING_CHARS = 200
 
             fun createNotificationChannel(context: Context) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -117,6 +121,27 @@ class DeezerImportWorker
             suspend fun enqueueImport(
                 context: Context,
                 fileUri: String,
+                displayName: String? = null,
+            ): EnqueueResult {
+                val pairs =
+                    buildList {
+                        add(KEY_FILE_URI to fileUri)
+                        if (!displayName.isNullOrBlank()) {
+                            add(KEY_DISPLAY_NAME to DeezerDataImportService.sanitizeDisplayName(displayName))
+                        }
+                    }
+                return enqueueUnique(context, workDataOf(*pairs.toTypedArray()))
+            }
+
+            suspend fun enqueueManifestImport(
+                context: Context,
+                manifestPath: String,
+            ): EnqueueResult =
+                enqueueUnique(context, workDataOf(KEY_MANIFEST_PATH to manifestPath))
+
+            private suspend fun enqueueUnique(
+                context: Context,
+                inputData: androidx.work.Data,
             ): EnqueueResult =
                 withContext(Dispatchers.IO) {
                     val workManager = WorkManager.getInstance(context)
@@ -129,11 +154,6 @@ class DeezerImportWorker
                         Log.i(TAG, "Deezer import already active; keeping ${existing.id}")
                         return@withContext EnqueueResult(existing.id, requestAccepted = false)
                     }
-
-                    val inputData =
-                        workDataOf(
-                            KEY_FILE_URI to fileUri,
-                        )
 
                     val workRequest =
                         OneTimeWorkRequestBuilder<DeezerImportWorker>()
@@ -189,9 +209,12 @@ class DeezerImportWorker
                 Log.i(TAG, "Starting Deezer import worker")
                 val startedAt = System.currentTimeMillis()
 
+                val manifestPath = inputData.getString(KEY_MANIFEST_PATH)
                 val uriString = inputData.getString(KEY_FILE_URI)
-                if (uriString.isNullOrBlank()) {
-                    Log.e(TAG, "No file URI provided")
+                val displayName = inputData.getString(KEY_DISPLAY_NAME)
+
+                if (manifestPath.isNullOrBlank() && uriString.isNullOrBlank()) {
+                    Log.e(TAG, "No file URI or manifest provided")
                     reportImport(RunPhase.FAILED, records = 0, failure = FailureClass.UNKNOWN, startedAt = startedAt)
                     return@withContext Result.failure(
                         workDataOf(
@@ -201,14 +224,18 @@ class DeezerImportWorker
                 }
 
                 val uri =
-                    try {
-                        Uri.parse(uriString)
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Failed to parse Deezer import URI", e)
+                    if (!uriString.isNullOrBlank()) {
+                        try {
+                            Uri.parse(uriString)
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Failed to parse Deezer import URI", e)
+                            null
+                        }
+                    } else {
                         null
                     }
 
-                if (uri == null) {
+                if (manifestPath.isNullOrBlank() && uri == null) {
                     reportImport(RunPhase.FAILED, records = 0, failure = FailureClass.UNKNOWN, startedAt = startedAt)
                     return@withContext Result.failure(
                         workDataOf(
@@ -242,15 +269,28 @@ class DeezerImportWorker
                                 }
 
                                 is DeezerDataImportService.ImportState.Importing -> {
-                                    showProgressNotification(
-                                        applicationContext.getString(
-                                            R.string.deezer_import_notification_progress,
-                                            state.current,
-                                            state.total,
-                                        ),
-                                        state.current,
-                                        state.total,
-                                    )
+                                    val notificationText =
+                                        if (state.total > 0) {
+                                            applicationContext.getString(
+                                                R.string.deezer_import_notification_progress,
+                                                state.current,
+                                                state.total,
+                                            )
+                                        } else {
+                                            applicationContext.getString(
+                                                R.string.deezer_import_notification_progress_streaming,
+                                                state.current,
+                                            )
+                                        }
+                                    val (progressCurrent, progressTotal) =
+                                        if (state.total > 0) {
+                                            state.current to state.total
+                                        } else if (state.progressFraction != null) {
+                                            (state.progressFraction * 1_000f).toInt().coerceIn(0, 1_000) to 1_000
+                                        } else {
+                                            0 to 0
+                                        }
+                                    showProgressNotification(notificationText, progressCurrent, progressTotal)
                                 }
 
                                 else -> return@collect
@@ -259,12 +299,27 @@ class DeezerImportWorker
                         }
                     }
 
+                var shouldDeleteStaged = true
                 try {
-                    val result = deezerDataImportService.importFromUri(applicationContext, uri)
+                    val result =
+                        if (!manifestPath.isNullOrBlank()) {
+                            deezerDataImportService.importFromManifest(applicationContext, manifestPath)
+                        } else {
+                            deezerDataImportService.importFromUri(
+                                context = applicationContext,
+                                uri = uri!!,
+                                displayNameOverride = displayName,
+                            )
+                        }
 
                     if (result.isSuccess) {
                         reportImport(RunPhase.COMPLETED, records = result.totalEntries, failure = null, startedAt = startedAt)
                         showCompletionNotification(result)
+                        val boundedWarnings =
+                            result.errors
+                                .take(MAX_OUTPUT_WARNINGS)
+                                .map { it.take(MAX_OUTPUT_WARNING_CHARS) }
+                                .toTypedArray()
                         Result.success(
                             workDataOf(
                                 KEY_SUCCESS to true,
@@ -274,7 +329,7 @@ class DeezerImportWorker
                                 KEY_SHORT_PLAYS_SKIPPED to result.shortPlaysSkipped,
                                 KEY_MALFORMED_ROWS to result.malformedRows,
                                 KEY_TOTAL_ENTRIES to result.totalEntries,
-                                KEY_WARNINGS to result.errors.toTypedArray(),
+                                KEY_WARNINGS to boundedWarnings,
                             ),
                         )
                     } else {
@@ -297,7 +352,13 @@ class DeezerImportWorker
                         )
                     }
                 } catch (e: CancellationException) {
-                    Log.i(TAG, "Deezer import worker was cancelled")
+                    // Only delete staged files & checkpoint when the user/app explicitly cancelled
+                    // the work. When the OS preempts a long import (timeout, Doze, memory kill),
+                    // WorkManager retries it and needs both the staged file and checkpoint on disk.
+                    shouldDeleteStaged =
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                            stopReason == WorkInfo.STOP_REASON_CANCELLED_BY_APP
+                    Log.i(TAG, "Deezer import worker was cancelled (deleteStaged=$shouldDeleteStaged)")
                     reportImport(RunPhase.FAILED, records = 0, failure = FailureClass.CANCELLED, startedAt = startedAt)
                     throw e
                 } catch (e: OutOfMemoryError) {
@@ -325,14 +386,23 @@ class DeezerImportWorker
                 } finally {
                     progressJob.cancel()
                     cancelProgressNotification()
-                    if (uri.scheme == "file") {
-                        deezerDataImportService.deleteStagedImportFile(
-                            applicationContext,
-                            uri.path,
-                        )
-                    } else {
-                        // Backward compatibility for work enqueued by an older build.
-                        releasePersistedReadPermission(uri)
+                    if (shouldDeleteStaged) {
+                        if (!manifestPath.isNullOrBlank()) {
+                            deezerDataImportService.cleanupImportManifest(
+                                applicationContext,
+                                manifestPath,
+                            )
+                        } else if (uri != null) {
+                            if (uri.scheme == "file") {
+                                deezerDataImportService.deleteStagedImportFile(
+                                    applicationContext,
+                                    uri.path,
+                                )
+                            } else {
+                                // Backward compatibility for work enqueued by an older build.
+                                releasePersistedReadPermission(uri)
+                            }
+                        }
                     }
                 }
             }
@@ -404,6 +474,7 @@ class DeezerImportWorker
                     .setSmallIcon(R.drawable.ic_notification)
                     .setProgress(progressState.max, progressState.progress, progressState.indeterminate)
                     .setOngoing(true)
+                    .setOnlyAlertOnce(true)
                     .setPriority(NotificationCompat.PRIORITY_LOW)
                     .build()
 

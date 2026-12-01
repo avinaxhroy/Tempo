@@ -80,4 +80,72 @@ class MusicoletCryptoTest {
         assertEquals(false, MusicoletCrypto.looksLikeSqlite("SQLite format 4\u0000".toByteArray()))
         assertEquals(false, MusicoletCrypto.looksLikeSqlite(ByteArray(3)))
     }
+
+    @Test
+    fun `streaming decrypt recovers encrypted sqlite across odd chunk boundaries`() {
+        val tempFile = java.io.File.createTempFile("musicolet_stream_test_", ".db")
+        try {
+            val payload = ByteArray(4096)
+            "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII).copyInto(payload)
+            // Page size 4096 (0x1000) in bytes 16..17.
+            payload[16] = 0x10
+            payload[17] = 0x00
+            payload[4095] = 0x01 // Ends with 0x01 — must survive unpadding on exact page-aligned file.
+
+            val encrypted = MusicoletFixtures.encrypt(payload)
+            // Feed 5 bytes per read to exercise carry-buffer assembly across 8-byte Blowfish blocks.
+            val chunkedStream =
+                object : java.io.ByteArrayInputStream(encrypted) {
+                    override fun read(
+                        b: ByteArray,
+                        off: Int,
+                        len: Int,
+                    ): Int = super.read(b, off, minOf(len, 5))
+                }
+            val written = MusicoletCrypto.decryptSqliteToFile(chunkedStream, tempFile, 1024L * 1024L)
+            assertEquals(4096L, written)
+            assertArrayEquals(payload, tempFile.readBytes())
+        } finally {
+            tempFile.delete()
+        }
+    }
+
+    @Test
+    fun `unpadded sqlite database ending in 0x01 is not truncated`() {
+        val payload = ByteArray(4096)
+        "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII).copyInto(payload)
+        payload[16] = 0x10
+        payload[17] = 0x00
+        payload[4095] = 0x01
+
+        val cipher = Cipher.getInstance("Blowfish/ECB/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(MusicoletCrypto.KEY.toByteArray(Charsets.UTF_8), "Blowfish"))
+        val encryptedNoPad = cipher.doFinal(payload)
+
+        val decrypted = MusicoletCrypto.decryptSqlite(encryptedNoPad)
+        assertNotNull(decrypted)
+        assertEquals(4096, decrypted!!.size)
+        assertArrayEquals(payload, decrypted)
+    }
+
+    @Test
+    fun `wal header flags are normalized for read-only opening`() {
+        val tempFile = java.io.File.createTempFile("musicolet_wal_test_", ".db")
+        try {
+            val payload = ByteArray(4096)
+            "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII).copyInto(payload)
+            payload[16] = 0x10
+            payload[17] = 0x00
+            payload[18] = 2 // WAL write version
+            payload[19] = 2 // WAL read version
+            tempFile.writeBytes(payload)
+
+            MusicoletCrypto.normalizeWalHeader(tempFile)
+            val after = tempFile.readBytes()
+            assertEquals(1.toByte(), after[18])
+            assertEquals(1.toByte(), after[19])
+        } finally {
+            tempFile.delete()
+        }
+    }
 }

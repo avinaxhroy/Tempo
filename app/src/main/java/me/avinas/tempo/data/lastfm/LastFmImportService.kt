@@ -1,12 +1,18 @@
 package me.avinas.tempo.data.lastfm
 
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.util.Log
+import com.squareup.moshi.JsonDataException
+import com.squareup.moshi.JsonEncodingException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import me.avinas.tempo.BuildConfig
 import me.avinas.tempo.data.local.ArchiveTimestampCodec
@@ -24,17 +30,29 @@ import me.avinas.tempo.data.local.entities.ScrobbleArchive
 import me.avinas.tempo.data.local.entities.Track
 import me.avinas.tempo.data.local.entities.UserPreferences
 import me.avinas.tempo.data.remote.lastfm.LastFmApi
+import me.avinas.tempo.data.remote.lastfm.LastFmModelSanitizer
 import me.avinas.tempo.data.remote.lastfm.LastFmScrobble
-import me.avinas.tempo.data.remote.lastfm.LastFmTopTrack
 import me.avinas.tempo.data.repository.ArtistLinkingService
 import me.avinas.tempo.data.repository.ListeningRepository
 import me.avinas.tempo.data.repository.TrackRepository
 import me.avinas.tempo.data.repository.TrackResolver
+import java.io.File
+import java.io.FileOutputStream
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.coroutineContext
 
 /**
  * Service for importing listening history from Last.fm using tiered active/archive storage.
+ *
+ * Supports:
+ * - Full API history import using drift-free backwards timestamp-cursor pagination (`to`),
+ *   adaptive rate limiting, active-set caching across resumes, and periodic WAL checkpoints
+ *   for 10+ year / 300K+ scrobble histories.
+ * - Offline export file import (`.csv`, `.json`, `.jsonl`, `.ndjson`, `.zip`) for instant,
+ *   rate-limit-free ingestion of massive multi-year exports.
+ * - Incremental catch-up sync without clobbering the import UI state.
  */
 @Singleton
 class LastFmImportService
@@ -61,31 +79,47 @@ class LastFmImportService
             private val API_KEY: String
                 get() = BuildConfig.LASTFM_API_KEY
 
-            private const val PAGE_SIZE = 200 // Max safe page size
-            private const val RATE_LIMIT_MS = 100L // ~10 req/sec, will back off on 429
-            private const val RATE_LIMIT_BACKOFF_MS = 5000L // Backoff when rate limited
-            private const val MAX_RETRIES_PER_PAGE = 3
+            private const val PAGE_SIZE = 200 // Documented safe max for user.getRecentTracks
+            private const val TOP_AND_LOVED_PAGE_SIZE = 1_000 // Max for getTopTracks & getLovedTracks
+            private const val BASE_RATE_LIMIT_MS = 250L // ~4 req/sec (under Last.fm's 5 req/sec limit)
+            private const val RATE_LIMIT_BACKOFF_MS = 5_000L
+            private const val MAX_RETRY_AFTER_MS = 60_000L
+            private const val MAX_RETRIES_PER_PAGE = 4
+            private const val MAX_CONSECUTIVE_ERRORS = 5
 
             // Hard ceiling on sync pagination. Sync walks newest→oldest, so hitting the cap
-            // means more history is waiting; the caller must not treat that as "caught up".
+            // means more history is waiting; the cursor must NOT advance until fully caught up.
             private const val SYNC_MAX_PAGES = 50
 
-            // Hard ceiling on full-import pagination. The loop used to be bounded only by the
-            // `total_pages` field of the API response, i.e. by remote input: a bogus value
-            // ("2147483647" parses fine into an Int) would keep it fetching and writing forever.
-            // 20k pages x 200 = 4M scrobbles, past any real Last.fm history.
+            // Hard ceiling on full-import API requests. 20k pages x 200 = 4M scrobbles,
+            // well past any real Last.fm account.
             private const val MAX_IMPORT_PAGES = 20_000
 
-            // Cap on retries for a body-level "rate limit exceeded" response. Without this the
-            // page loop spins forever when Last.fm keeps answering 200 OK + error code 29.
+            // Cap on retries for a body-level "rate limit exceeded" response per request.
             private const val MAX_RATE_LIMIT_RETRIES = 5
 
-            // Cap on the in-memory resolved-track cache. Bounds worst-case retention to a few MB
-            // on a pathological history; the cache is a per-run optimisation, not a session store.
+            // Cap on the in-memory LRU resolved-track cache.
             private const val TRACK_CACHE_MAX_ENTRIES = 20_000
+
+            // Cap on tracked unique artists per import run.
+            private const val SEEN_ARTISTS_MAX_ENTRIES = 50_000
 
             // SQLite auto_vacuum = INCREMENTAL. Required for PRAGMA incremental_vacuum to do anything.
             private const val AUTO_VACUUM_INCREMENTAL = 2
+
+            // Periodic WAL checkpoint cadence during large multi-year imports.
+            private const val WAL_CHECKPOINT_INTERVAL = 25_000L
+
+            // Offline export file staging constraints.
+            private const val MAX_FILE_SIZE_BYTES = 500L * 1024 * 1024 // 500 MB
+            private const val STAGED_DIR_NAME = "lastfm_imports"
+            private const val STAGED_FILE_PREFIX = "lfm_import_"
+            private const val ACTIVE_SET_CACHE_PREFIX = "lastfm_active_set_"
+            private const val STALE_STAGE_AGE_MS = 24L * 60 * 60 * 1000
+
+            // Archive flush bounds during offline file streaming.
+            private const val ARCHIVE_FLUSH_UNIQUE_TRACKS = 1_000
+            private const val ARCHIVE_FLUSH_EVENTS = 5_000
 
             // Source identifier for imported events
             const val IMPORT_SOURCE = "fm.last.import"
@@ -95,25 +129,16 @@ class LastFmImportService
 
             // An imported scrobble means the track was played, not that it was played to the
             // end. 80 matches the other importers (Spotify/YouTube) and is the documented
-            // "assume a full play" value; 100 claimed perfect completion for every scrobble,
-            // which drove AVG(completionPercentage) to 100 and getSkipsCount to 0 in StatsDao.
+            // "assume a full play" value.
             private const val DEFAULT_COMPLETION_PERCENTAGE = 80
 
             // Replay detection threshold (same track within 5 minutes)
             private const val REPLAY_THRESHOLD_MS = 5 * 60 * 1000L
 
             // Batch size for active event inserts.
-            //
-            // >= PAGE_SIZE (200). This threshold exists only as a safety net against
-            // unbounded buffering; the real flush point is the unconditional end-of-page flush,
-            // which is what bounds data loss on cancellation (see the comment there). At 80 the
-            // threshold fired *twice* for every 200-row page — at 80 and 160 — so each page cost
-            // three `insertAllBatchedWithDedup` transactions instead of one. That call is a Room
-            // @Transaction, so this is purely transaction count: a 100k-scrobble import went from
-            // ~1500 commits to ~500, while the cancellation-exposure bound stays exactly one page.
             private const val EVENT_BATCH_SIZE = 500
 
-            // Batch size for enriched metadata inserts
+            // Batch size for enriched metadata inserts.
             private const val METADATA_BATCH_SIZE = 500
 
             // The "Everything" tier was removed deliberately. For 10+ year Last.fm users,
@@ -141,6 +166,13 @@ class LastFmImportService
                         recentMonths = 24,
                         estimatedCoverage = 92,
                     )
+
+                fun fromName(name: String?): TierConfig =
+                    when (name?.uppercase(Locale.ROOT)) {
+                        "QUICK", "LIGHTWEIGHT" -> QUICK
+                        "DEEP", "COMPREHENSIVE", "EVERYTHING" -> DEEP
+                        else -> STANDARD
+                    }
             }
         }
 
@@ -155,12 +187,27 @@ class LastFmImportService
         )
 
         /**
-         * Progress state for UI updates.
+         * Staged offline export file copied into app cache so WorkManager can stream it safely
+         * after the SAF picker URI permission expires.
+         */
+        data class StagedImportFile(
+            val stagedPath: String,
+            val displayName: String,
+            val sizeBytes: Long,
+        )
+
+        /**
+         * Progress state for UI updates (dedicated to full API / file imports, never mutated by
+         * background incremental sync).
          */
         sealed class ImportProgress {
             object Idle : ImportProgress()
 
             data class Discovering(
+                val message: String,
+            ) : ImportProgress()
+
+            data class ScanningFile(
                 val message: String,
             ) : ImportProgress()
 
@@ -175,7 +222,7 @@ class LastFmImportService
                 val eventsCreated: Long,
                 val tracksCreated: Long,
                 val archived: Long,
-                val tierName: String = "", // For UI to show appropriate labels
+                val tierName: String = "",
             ) : ImportProgress()
 
             data class Completed(
@@ -193,7 +240,7 @@ class LastFmImportService
         }
 
         /**
-         * API error types for better error handling.
+         * API error types for structured retry vs fatal abort decisions.
          */
         sealed class LastFmApiError : Exception() {
             data class UserNotFound(
@@ -210,7 +257,9 @@ class LastFmImportService
 
             data class RateLimited(
                 val retryAfterMs: Long,
-            ) : LastFmApiError()
+            ) : LastFmApiError() {
+                override val message: String = "Rate limit exceeded (retry after ${retryAfterMs / 1000}s)"
+            }
 
             data class ServiceUnavailable(
                 override val message: String,
@@ -225,6 +274,12 @@ class LastFmImportService
                 override val message: String,
                 val errorCode: Int?,
             ) : LastFmApiError()
+
+            val isFatal: Boolean
+                get() = this is UserNotFound || this is PrivateProfile || this is InvalidApiKey
+
+            val isTransient: Boolean
+                get() = this is RateLimited || this is ServiceUnavailable || this is NetworkError
         }
 
         /**
@@ -253,10 +308,6 @@ class LastFmImportService
             val totalProcessed: Long,
             val durationSeconds: Long = 0,
             val errorMessage: String? = null,
-            /**
-             * Pages the API refused to return after retries, which were skipped to keep going.
-             * Any value above zero means the imported history has holes and should be re-run.
-             */
             val skippedPages: Int = 0,
         ) {
             // Aliases for UI compatibility
@@ -264,12 +315,6 @@ class LastFmImportService
             val archivedCount: Long get() = scrobblesArchived
             val isComplete: Boolean get() = skippedPages == 0
 
-            /**
-             * The walk read scrobbles from Last.fm but every one of them was already in the
-             * library, so nothing new was written. This is the normal outcome of re-running an
-             * import (or of importing history the device already tracked live) and must not be
-             * presented as a hollow "0 scrobbles imported".
-             */
             val alreadyImported: Boolean
                 get() =
                     totalProcessed > 0 &&
@@ -277,18 +322,11 @@ class LastFmImportService
                         scrobblesArchived == 0L &&
                         duplicatesSkipped > 0
 
-            /** Scrobbles this import actually put somewhere new. */
             val totalImported: Long get() = eventsImported + scrobblesArchived
         }
 
         /**
          * Import counters carried over from an earlier attempt of the same import.
-         *
-         * A resumed attempt starts walking from the page the previous one died on, so its own
-         * running totals begin at zero. Reporting them as-is made the progress screen fall back
-         * to "Active 0" on every retry and made the finished import under-report what it had
-         * actually written; seeding the counters with what the metadata row already recorded
-         * keeps both honest.
          */
         data class ImportTotals(
             val eventsImported: Long = 0,
@@ -311,47 +349,58 @@ class LastFmImportService
             }
         }
 
+        // Concurrency guards: prevent overlapping full imports and keep sync out of running imports
+        private val importMutex = Mutex()
+        private val syncMutex = Mutex()
+
         // Progress state flow for UI observation
         private val _progress = MutableStateFlow<ImportProgress>(ImportProgress.Idle)
         val progress: StateFlow<ImportProgress> = _progress.asStateFlow()
 
-        // Active set tracking (built during discovery)
-        // synchronizedSet: cancelImport() may clear these from the ViewModel thread while
-        // buildActiveSet() is iterating them on the IO dispatcher.
-        private val activeSetKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
-        private val lovedTrackKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+        // Working caches exclusively owned by the `importMutex`-guarded import run
+        // (cleared only inside `finally` when idle — no synchronization wrapper overhead needed).
+        private val activeSetKeys = HashSet<String>()
+        private val lovedTrackKeys = HashSet<String>()
+        private val knownDurations = HashMap<String, Long>()
+        private val seenArtistKeys = HashSet<String>()
 
-        // Performance Optimization Caches
+        // Preloaded artist + alias lookup table for bulk artist linking during an import run.
+        private var bulkArtistCache: ArtistLinkingService.BulkArtistCache? = null
 
-        // In-memory track cache to avoid N+1 queries during import
-        // Key: "title|artist" normalized, Value: Track
-        // ConcurrentHashMap: cancelImport() may clear this while import iterates it.
-        private val trackCache = java.util.concurrent.ConcurrentHashMap<String, Track>()
+        // Bounded LRU cache for resolved tracks keyed by normalized "artist|title" (shared with
+        // activeSetKeys / knownDurations to avoid duplicate lowercased string allocations).
+        private val trackCache: LinkedHashMap<String, Track> =
+            object : LinkedHashMap<String, Track>(2048, 0.75f, true) {
+                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Track>?): Boolean =
+                    size > TRACK_CACHE_MAX_ENTRIES
+            }
 
-        // Batch pending EnrichedMetadata for bulk insert.
-        // Mutated from the IO dispatcher (queueEnrichedMetadata) and from the ViewModel thread
-        // (cancelImport), so every access is taken under the list's own monitor.
-        private val pendingMetadata = mutableListOf<EnrichedMetadata>()
+        private val pendingMetadata = ArrayList<EnrichedMetadata>(METADATA_BATCH_SIZE)
 
-        // Real track durations harvested from user.getTopTracks (seconds → ms), keyed like
-        // [trackCache]. Last.fm scrobbles carry no duration, so without this every imported play
-        // is stamped with DEFAULT_DURATION_MS and reported listening time is inflated.
-        private val knownDurations = java.util.concurrent.ConcurrentHashMap<String, Long>()
+        // Adaptive rate limiter shared across requests in an import run
+        private val rateLimiter = LastFmRateLimiter(baseDelayMs = BASE_RATE_LIMIT_MS)
 
-        // API Error Handling
+        // Streaming export parser for offline CSV/JSON/JSONL/ZIP imports
+        private val exportParser = LastFmExportParser()
+
+        // -----------------------------------------------------------------------------------------
+        // API Error Handling & Retry
+        // -----------------------------------------------------------------------------------------
 
         /**
-         * Check Last.fm API response for errors.
-         * Last.fm returns error codes in the JSON body even with 200 OK responses.
+         * Inspect Last.fm JSON error codes (Last.fm returns errors inside HTTP 200 bodies).
          *
-         * Common error codes:
-         * - 6: Invalid parameters (user not found)
+         * Key codes:
+         * - 6: Invalid parameters / user not found
+         * - 8: Operation failed (transient backend glitch)
          * - 10: Invalid API key
-         * - 17: Login required (private profile or restricted data)
+         * - 11: Service offline (transient)
+         * - 16: Temporary error processing request (transient)
+         * - 17: Login required (private profile / hidden recent tracks)
          * - 26: Suspended API key
          * - 29: Rate limit exceeded
          */
-        private fun checkApiError(
+        internal fun checkApiError(
             errorCode: Int?,
             errorMessage: String?,
         ): LastFmApiError? {
@@ -359,172 +408,320 @@ class LastFmImportService
 
             return when (errorCode) {
                 6 -> LastFmApiError.UserNotFound(errorMessage ?: "User not found")
+                8 -> LastFmApiError.ServiceUnavailable(errorMessage ?: "Last.fm operation failed (error 8)")
                 10 -> LastFmApiError.InvalidApiKey(errorMessage ?: "Invalid API key")
-                17 -> LastFmApiError.PrivateProfile(errorMessage ?: "Profile is private or restricted")
+                11 -> LastFmApiError.ServiceUnavailable(errorMessage ?: "Last.fm service offline (error 11)")
+                16 -> LastFmApiError.ServiceUnavailable(errorMessage ?: "Last.fm temporary error (error 16)")
+                17 ->
+                    LastFmApiError.PrivateProfile(
+                        "Recent listening history is private on Last.fm. Disable \"Hide recent listening information\" in Last.fm Privacy Settings to import.",
+                    )
                 26 -> LastFmApiError.InvalidApiKey(errorMessage ?: "API key has been suspended")
                 29 -> LastFmApiError.RateLimited(RATE_LIMIT_BACKOFF_MS)
-                else -> LastFmApiError.UnknownError(errorMessage ?: "Unknown Last.fm error", errorCode)
+                else -> LastFmApiError.UnknownError(errorMessage ?: "Unknown Last.fm error ($errorCode)", errorCode)
+            }
+        }
+
+        private fun <T> handleHttpError(response: retrofit2.Response<T>): LastFmApiError {
+            val retryAfterSec = response.headers()["Retry-After"]?.toLongOrNull()
+            val retryAfterMs =
+                if (retryAfterSec != null && retryAfterSec > 0L) {
+                    (retryAfterSec * 1000L).coerceAtMost(MAX_RETRY_AFTER_MS)
+                } else {
+                    RATE_LIMIT_BACKOFF_MS
+                }
+
+            return when (response.code()) {
+                429 -> LastFmApiError.RateLimited(retryAfterMs)
+                500, 502, 503, 504 ->
+                    LastFmApiError.ServiceUnavailable(
+                        "Last.fm service temporarily unavailable (${response.code()})",
+                    )
+                401 -> LastFmApiError.InvalidApiKey("Authentication failed")
+                403 ->
+                    LastFmApiError.PrivateProfile(
+                        "Recent listening history is private on Last.fm. Disable \"Hide recent listening information\" in Last.fm Privacy Settings to import.",
+                    )
+                404 -> LastFmApiError.UserNotFound("User not found")
+                400 -> {
+                    // Last.fm wraps some transient errors (and error 17) in HTTP 400.
+                    val raw = runCatching { response.errorBody()?.string() }.getOrNull()
+                    if (raw?.contains("\"error\":17") == true || raw?.contains("\"error\": 17") == true) {
+                        LastFmApiError.PrivateProfile(
+                            "Recent listening history is private on Last.fm. Disable \"Hide recent listening information\" in Last.fm Privacy Settings to import.",
+                        )
+                    } else if (raw?.contains("\"error\":6") == true || raw?.contains("\"error\": 6") == true) {
+                        LastFmApiError.UserNotFound("User not found or invalid parameters")
+                    } else {
+                        LastFmApiError.ServiceUnavailable("Last.fm returned HTTP 400")
+                    }
+                }
+                else -> LastFmApiError.UnknownError("HTTP error: ${response.code()}", response.code())
             }
         }
 
         /**
-         * Handle HTTP response codes.
-         */
-        private fun <T> handleHttpError(response: retrofit2.Response<T>): LastFmApiError =
-            when (response.code()) {
-                429 -> {
-                    LastFmApiError.RateLimited(RATE_LIMIT_BACKOFF_MS)
-                }
-
-                500, 502, 503, 504 -> {
-                    LastFmApiError.ServiceUnavailable(
-                        "Last.fm service temporarily unavailable (${response.code()})",
-                    )
-                }
-
-                401 -> {
-                    LastFmApiError.InvalidApiKey("Authentication failed")
-                }
-
-                403 -> {
-                    LastFmApiError.PrivateProfile("Access forbidden - profile may be private")
-                }
-
-                404 -> {
-                    LastFmApiError.UserNotFound("User not found")
-                }
-
-                else -> {
-                    LastFmApiError.UnknownError("HTTP error: ${response.code()}", response.code())
-                }
-            }
-
-        /**
-         * Execute an API call with retry logic for transient failures.
-         * Handles rate limits with exponential backoff.
+         * Execute an API call with adaptive pacing, exponential backoff, body-level error checks,
+         * and immediate coroutine cancellation.
          */
         private suspend fun <T> executeWithRetry(
             operation: String,
             maxRetries: Int = MAX_RETRIES_PER_PAGE,
+            emitRateLimitProgress: Boolean = true,
+            extractApiError: (T) -> Pair<Int?, String?> = { null to null },
             apiCall: suspend () -> retrofit2.Response<T>,
         ): Result<T> {
             var lastError: Exception? = null
             var backoffMs = RATE_LIMIT_BACKOFF_MS
 
-            repeat(maxRetries) { attempt ->
+            for (attempt in 0 until maxRetries) {
+                coroutineContext.ensureActive()
+                val isLastAttempt = attempt == maxRetries - 1
+
                 try {
                     val response = apiCall()
 
                     if (!response.isSuccessful) {
                         val httpError = handleHttpError(response)
 
-                        // Rate limited - back off and retry
                         if (httpError is LastFmApiError.RateLimited) {
-                            Log.w(TAG, "$operation: Rate limited, waiting ${backoffMs}ms before retry ${attempt + 1}/$maxRetries")
-                            _progress.value = ImportProgress.RateLimited(backoffMs)
-                            delay(backoffMs)
-                            backoffMs = (backoffMs * 2).coerceAtMost(60_000L) // Max 60 seconds
+                            rateLimiter.onRateLimited()
+                            val waitMs = maxOf(backoffMs, httpError.retryAfterMs).coerceAtMost(MAX_RETRY_AFTER_MS)
+                            Log.w(TAG, "$operation: HTTP 429 rate limited, attempt ${attempt + 1}/$maxRetries")
                             lastError = httpError
-                            return@repeat
+                            if (!isLastAttempt) {
+                                if (emitRateLimitProgress) _progress.value = ImportProgress.RateLimited(waitMs)
+                                delay(waitMs)
+                                backoffMs = (backoffMs * 2).coerceAtMost(MAX_RETRY_AFTER_MS)
+                            }
+                            continue
                         }
 
-                        // Service unavailable - retry with backoff
                         if (httpError is LastFmApiError.ServiceUnavailable) {
-                            Log.w(TAG, "$operation: Service unavailable, waiting ${backoffMs}ms before retry ${attempt + 1}/$maxRetries")
-                            delay(backoffMs)
-                            backoffMs = (backoffMs * 2).coerceAtMost(60_000L)
+                            rateLimiter.onTransientError()
+                            Log.w(TAG, "$operation: ${httpError.message}, attempt ${attempt + 1}/$maxRetries")
                             lastError = httpError
-                            return@repeat
+                            if (!isLastAttempt) {
+                                delay(backoffMs)
+                                backoffMs = (backoffMs * 2).coerceAtMost(MAX_RETRY_AFTER_MS)
+                            }
+                            continue
                         }
 
-                        // Other HTTP errors - fail immediately
+                        // Fatal HTTP errors (401/403/404/other) fail immediately
                         return Result.failure(httpError)
                     }
 
                     val body = response.body()
                     if (body == null) {
-                        lastError = LastFmApiError.UnknownError("Empty response body", null)
-                        return@repeat
+                        lastError = LastFmApiError.ServiceUnavailable("Empty response body")
+                        if (!isLastAttempt) {
+                            delay(backoffMs)
+                            backoffMs = (backoffMs * 2).coerceAtMost(MAX_RETRY_AFTER_MS)
+                        }
+                        continue
                     }
 
+                    val (errCode, errMsg) = extractApiError(body)
+                    val apiError = checkApiError(errCode, errMsg)
+                    if (apiError != null) {
+                        if (apiError.isFatal) {
+                            return Result.failure(apiError)
+                        }
+                        if (apiError is LastFmApiError.RateLimited) {
+                            rateLimiter.onRateLimited()
+                            val waitMs = backoffMs.coerceAtMost(MAX_RETRY_AFTER_MS)
+                            Log.w(TAG, "$operation: API error 29 rate limited, attempt ${attempt + 1}/$maxRetries")
+                            lastError = apiError
+                            if (!isLastAttempt) {
+                                if (emitRateLimitProgress) _progress.value = ImportProgress.RateLimited(waitMs)
+                                delay(waitMs)
+                                backoffMs = (backoffMs * 2).coerceAtMost(MAX_RETRY_AFTER_MS)
+                            }
+                            continue
+                        }
+                        if (apiError is LastFmApiError.ServiceUnavailable) {
+                            rateLimiter.onTransientError()
+                            Log.w(TAG, "$operation: ${apiError.message}, attempt ${attempt + 1}/$maxRetries")
+                            lastError = apiError
+                            if (!isLastAttempt) {
+                                delay(backoffMs)
+                                backoffMs = (backoffMs * 2).coerceAtMost(MAX_RETRY_AFTER_MS)
+                            }
+                            continue
+                        }
+                        return Result.failure(apiError)
+                    }
+
+                    rateLimiter.onSuccess()
                     return Result.success(body)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: java.net.UnknownHostException) {
                     lastError = LastFmApiError.NetworkError("No internet connection", e)
-                    Log.w(TAG, "$operation: Network error, retry ${attempt + 1}/$maxRetries", e)
-                    delay(backoffMs)
+                    Log.w(TAG, "$operation: No internet, attempt ${attempt + 1}/$maxRetries", e)
+                    if (!isLastAttempt) {
+                        delay(backoffMs)
+                        backoffMs = (backoffMs * 2).coerceAtMost(MAX_RETRY_AFTER_MS)
+                    }
                 } catch (e: java.net.SocketTimeoutException) {
                     lastError = LastFmApiError.NetworkError("Connection timed out", e)
-                    Log.w(TAG, "$operation: Timeout, retry ${attempt + 1}/$maxRetries", e)
-                    delay(backoffMs)
+                    Log.w(TAG, "$operation: Timeout, attempt ${attempt + 1}/$maxRetries", e)
+                    if (!isLastAttempt) {
+                        delay(backoffMs)
+                        backoffMs = (backoffMs * 2).coerceAtMost(MAX_RETRY_AFTER_MS)
+                    }
+                } catch (e: JsonDataException) {
+                    lastError = LastFmApiError.ServiceUnavailable("Malformed Last.fm response: ${e.message}")
+                    Log.w(TAG, "$operation: JSON data error, attempt ${attempt + 1}/$maxRetries", e)
+                    if (!isLastAttempt) {
+                        delay(backoffMs)
+                        backoffMs = (backoffMs * 2).coerceAtMost(MAX_RETRY_AFTER_MS)
+                    }
+                } catch (e: JsonEncodingException) {
+                    lastError = LastFmApiError.ServiceUnavailable("Truncated Last.fm JSON response: ${e.message}")
+                    Log.w(TAG, "$operation: JSON encoding error, attempt ${attempt + 1}/$maxRetries", e)
+                    if (!isLastAttempt) {
+                        delay(backoffMs)
+                        backoffMs = (backoffMs * 2).coerceAtMost(MAX_RETRY_AFTER_MS)
+                    }
                 } catch (e: java.io.IOException) {
                     lastError = LastFmApiError.NetworkError("Network error: ${e.message}", e)
-                    Log.w(TAG, "$operation: IO error, retry ${attempt + 1}/$maxRetries", e)
-                    delay(backoffMs)
+                    Log.w(TAG, "$operation: IO error, attempt ${attempt + 1}/$maxRetries", e)
+                    if (!isLastAttempt) {
+                        delay(backoffMs)
+                        backoffMs = (backoffMs * 2).coerceAtMost(MAX_RETRY_AFTER_MS)
+                    }
                 }
             }
 
-            return Result.failure(lastError ?: LastFmApiError.UnknownError("Unknown error after $maxRetries retries", null))
+            return Result.failure(
+                lastError ?: LastFmApiError.UnknownError("Failed after $maxRetries retries", null),
+            )
         }
 
+        private fun sanitizeUsername(raw: String): String? {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty() || trimmed.length > 64) return null
+            if (trimmed.any { it.isISOControl() || it == '/' || it == '?' || it == '#' || it == '&' }) return null
+            return trimmed
+        }
+
+        private fun friendlyErrorMessage(
+            error: Throwable,
+            username: String? = null,
+        ): String =
+            when (error) {
+                is LastFmApiError.UserNotFound ->
+                    if (username != null) "User '$username' not found on Last.fm" else error.message
+                is LastFmApiError.PrivateProfile -> error.message
+                is LastFmApiError.InvalidApiKey -> "Last.fm API configuration error"
+                is LastFmApiError.NetworkError -> error.message
+                is LastFmApiError.RateLimited -> "Last.fm rate limit reached, please try again shortly"
+                is LastFmApiError.ServiceUnavailable -> "Last.fm is temporarily unavailable, please try again"
+                else -> error.message ?: "Last.fm import failed"
+            }
+
+        // -----------------------------------------------------------------------------------------
+        // Discovery
+        // -----------------------------------------------------------------------------------------
+
         /**
-         * Discover user's Last.fm account information.
-         * This is the first step - shows user what will be imported.
+         * Discover user's Last.fm account information and verify recent tracks are publicly readable.
          */
-        suspend fun discoverUser(username: String): Result<DiscoveryResult> =
+        suspend fun discoverUser(rawUsername: String): Result<DiscoveryResult> =
             withContext(Dispatchers.IO) {
+                val username =
+                    sanitizeUsername(rawUsername)
+                        ?: return@withContext Result.failure(
+                            LastFmApiError.UserNotFound("Please enter a valid Last.fm username"),
+                        )
+
                 try {
                     _progress.value = ImportProgress.Discovering("Connecting to Last.fm...")
 
                     val userInfoResult =
-                        executeWithRetry("getUserInfo") {
+                        executeWithRetry(
+                            operation = "getUserInfo",
+                            extractApiError = { it.error to it.message },
+                        ) {
                             lastFmApi.getUserInfo(user = username, apiKey = API_KEY)
                         }
 
                     val userInfo =
                         userInfoResult.getOrElse { error ->
-                            val errorMessage =
-                                when (error) {
-                                    is LastFmApiError.UserNotFound -> "User '$username' not found on Last.fm"
-                                    is LastFmApiError.PrivateProfile -> "User '$username' has a private profile"
-                                    is LastFmApiError.InvalidApiKey -> "Last.fm API configuration error"
-                                    is LastFmApiError.NetworkError -> "Network error: ${error.message}"
-                                    is LastFmApiError.RateLimited -> "Rate limited, please try again later"
-                                    else -> error.message ?: "Failed to fetch user info"
-                                }
-                            val isRecoverable =
-                                error is LastFmApiError.RateLimited ||
-                                    error is LastFmApiError.NetworkError ||
-                                    error is LastFmApiError.ServiceUnavailable
-                            _progress.value = ImportProgress.Failed(errorMessage, isRecoverable)
+                            val msg = friendlyErrorMessage(error, username)
+                            val isRecoverable = error is LastFmApiError && error.isTransient
+                            _progress.value = ImportProgress.Failed(msg, isRecoverable)
                             return@withContext Result.failure(error)
                         }
 
-                    // Check for API-level errors in the response body
-                    val apiError = checkApiError(userInfo.error, userInfo.message)
-                    if (apiError != null) {
-                        val errorMessage =
-                            when (apiError) {
-                                is LastFmApiError.UserNotFound -> "User '$username' not found on Last.fm"
-                                is LastFmApiError.PrivateProfile -> "User '$username' has a private profile"
-                                else -> apiError.message ?: "Last.fm API error"
-                            }
-                        _progress.value = ImportProgress.Failed(errorMessage, apiError is LastFmApiError.RateLimited)
-                        return@withContext Result.failure(apiError)
-                    }
-
                     val user = userInfo.user
                     if (user == null) {
-                        _progress.value = ImportProgress.Failed("User not found: $username", false)
-                        return@withContext Result.failure(LastFmApiError.UserNotFound("User not found: $username"))
+                        val msg = "User '$username' not found on Last.fm"
+                        _progress.value = ImportProgress.Failed(msg, false)
+                        return@withContext Result.failure(LastFmApiError.UserNotFound(msg))
                     }
+
+                    val canonicalUsername = user.name?.trim()?.takeIf { it.isNotEmpty() } ?: username
+
+                    _progress.value = ImportProgress.Discovering("Checking scrobble visibility...")
+
+                    // Check getRecentTracks explicitly: Last.fm returns HTTP 200 for user.getInfo
+                    // even when "Hide recent listening information" is enabled, failing with
+                    // HTTP 403 / Error 17 only on user.getRecentTracks.
+                    delay(rateLimiter.currentDelayMs())
+                    val recentTracksResult =
+                        executeWithRetry(
+                            operation = "discoverRecentTracks",
+                            extractApiError = { it.error to it.message },
+                        ) {
+                            lastFmApi.getRecentTracks(
+                                user = canonicalUsername,
+                                apiKey = API_KEY,
+                                limit = 1,
+                                page = 1,
+                                extended = 0,
+                            )
+                        }
+
+                    val recentTracksResponse =
+                        recentTracksResult.getOrElse { error ->
+                            if (error is LastFmApiError && error.isFatal) {
+                                val msg = friendlyErrorMessage(error, canonicalUsername)
+                                _progress.value = ImportProgress.Failed(msg, false)
+                                return@withContext Result.failure(error)
+                            }
+                            null
+                        }
+
+                    val latestScrobble =
+                        recentTracksResponse
+                            ?.recenttracks
+                            ?.track
+                            ?.firstOrNull { !it.isNowPlaying() && it.date != null }
+                            ?.getTimestampMs()
+
+                    val reportedTotalScrobbles =
+                        recentTracksResponse
+                            ?.recenttracks
+                            ?.attr
+                            ?.total
+                            ?.toLongOrNull()
+                            ?.takeIf { it > 0L }
+                            ?: user.getPlayCountLong()
+                            ?: 0L
 
                     _progress.value = ImportProgress.Discovering("Analyzing your listening history...")
 
-                    // Fetch top tracks count with error handling
-                    delay(RATE_LIMIT_MS)
+                    // Fetch top tracks count
+                    delay(rateLimiter.currentDelayMs())
                     val topTracksResult =
-                        executeWithRetry("getTopTracks") {
-                            lastFmApi.getTopTracks(user = username, apiKey = API_KEY, limit = 1, page = 1)
+                        executeWithRetry(
+                            operation = "discoverTopTracks",
+                            extractApiError = { it.error to it.message },
+                        ) {
+                            lastFmApi.getTopTracks(user = canonicalUsername, apiKey = API_KEY, limit = 1, page = 1)
                         }
                     val topTracksCount =
                         topTracksResult
@@ -533,11 +730,14 @@ class LastFmImportService
                             ?.attr
                             ?.getTotal() ?: 0
 
-                    // Fetch loved tracks count with error handling
-                    delay(RATE_LIMIT_MS)
+                    // Fetch loved tracks count
+                    delay(rateLimiter.currentDelayMs())
                     val lovedTracksResult =
-                        executeWithRetry("getLovedTracks") {
-                            lastFmApi.getLovedTracks(user = username, apiKey = API_KEY, limit = 1, page = 1)
+                        executeWithRetry(
+                            operation = "discoverLovedTracks",
+                            extractApiError = { it.error to it.message },
+                        ) {
+                            lastFmApi.getLovedTracks(user = canonicalUsername, apiKey = API_KEY, limit = 1, page = 1)
                         }
                     val lovedTracksCount =
                         lovedTracksResult
@@ -546,26 +746,12 @@ class LastFmImportService
                             ?.attr
                             ?.getTotal() ?: 0
 
-                    // Fetch most recent scrobble timestamp (first non-nowplaying track on page 1)
-                    delay(RATE_LIMIT_MS)
-                    val recentTracksResult =
-                        executeWithRetry("getRecentTracks") {
-                            lastFmApi.getRecentTracks(user = username, apiKey = API_KEY, limit = 1, page = 1)
-                        }
-                    val latestScrobble =
-                        recentTracksResult
-                            .getOrNull()
-                            ?.recenttracks
-                            ?.track
-                            ?.firstOrNull { it.date != null }
-                            ?.getTimestampMs()
-
                     _progress.value = ImportProgress.Idle
 
                     Result.success(
                         DiscoveryResult(
-                            username = user.name ?: username,
-                            totalScrobbles = user.getPlayCountLong() ?: 0,
+                            username = canonicalUsername,
+                            totalScrobbles = reportedTotalScrobbles,
                             registeredDate = user.getRegisteredTimestampMs(),
                             latestScrobble = latestScrobble,
                             profileImageUrl = user.getBestImageUrl(),
@@ -573,16 +759,13 @@ class LastFmImportService
                             lovedTracksCount = lovedTracksCount,
                         ),
                     )
+                } catch (e: CancellationException) {
+                    _progress.value = ImportProgress.Idle
+                    throw e
                 } catch (e: LastFmApiError) {
                     Log.e(TAG, "Discovery failed with API error", e)
-                    val isRecoverable =
-                        e is LastFmApiError.RateLimited ||
-                            e is LastFmApiError.NetworkError ||
-                            e is LastFmApiError.ServiceUnavailable
-                    _progress.value = ImportProgress.Failed(e.message ?: "Discovery failed", isRecoverable)
+                    _progress.value = ImportProgress.Failed(friendlyErrorMessage(e, username), e.isTransient)
                     Result.failure(e)
-                } catch (e: CancellationException) {
-                    throw e
                 } catch (e: Exception) {
                     Log.e(TAG, "Discovery failed", e)
                     _progress.value = ImportProgress.Failed(e.message ?: "Discovery failed", false)
@@ -590,28 +773,47 @@ class LastFmImportService
                 }
             }
 
+        // -----------------------------------------------------------------------------------------
+        // Full API Import (Drift-Free Backwards Timestamp Cursor)
+        // -----------------------------------------------------------------------------------------
+
         /**
-         * Start the full import process.
+         * Start or resume a full Last.fm API history import.
          */
         suspend fun startImport(
-            username: String,
+            rawUsername: String,
             tier: TierConfig,
             totalScrobbles: Long,
             resumeFrom: LastFmImportMetadata? = null,
         ): Result<ImportResult> =
             withContext(Dispatchers.IO) {
-                // Reference instant for the whole import. On resume this must stay the *original*
-                // start so the tier's "recent N months" cutoff and the final sync cursor do not
-                // shift between attempts.
+                val username =
+                    sanitizeUsername(rawUsername)
+                        ?: return@withContext Result.failure(
+                            LastFmApiError.UserNotFound("Invalid Last.fm username"),
+                        )
+
+                if (!importMutex.tryLock()) {
+                    Log.w(TAG, "An import is already running; rejecting duplicate startImport call")
+                    return@withContext Result.failure(IllegalStateException("A Last.fm import is already in progress"))
+                }
+
+                // Reference instant for the whole import. On resume this stays the original start
+                // so the tier's recent cutoff, pinned `to` upper bound, and final sync cursor never shift.
                 val startTimeMs = resumeFrom?.importStartedAt ?: System.currentTimeMillis()
+                var importId = resumeFrom?.id ?: 0L
 
                 try {
+                    clearWorkingCaches()
+                    rateLimiter.reset()
                     Log.i(TAG, "Starting Last.fm import for $username with tier ${tier.name}")
 
-                    // Create or reuse the import metadata record
-                    val importId =
+                    importId =
                         if (resumeFrom != null) {
-                            Log.i(TAG, "Resuming import ${resumeFrom.id} from page ${resumeFrom.currentPage}")
+                            Log.i(
+                                TAG,
+                                "Resuming import ${resumeFrom.id} (earliest=${resumeFrom.earliestScrobble}, page=${resumeFrom.currentPage})",
+                            )
                             importMetadataDao.updateStatus(resumeFrom.id, LastFmImportMetadata.STATUS_DISCOVERING)
                             resumeFrom.id
                         } else {
@@ -623,55 +825,75 @@ class LastFmImportService
                                     recentMonthsIncluded = tier.recentMonths,
                                     totalScrobblesFound = totalScrobbles,
                                     status = LastFmImportMetadata.STATUS_DISCOVERING,
+                                    importStartedAt = startTimeMs,
                                 ),
                             )
                         }
 
-                    // The active set is rebuilt on resume too: ~12 API calls (loved plus up to
-                    // 2000 top tracks) is cheaper than persisting the whole key set.
+                    // Reuse cached active set on resume when available; otherwise fetch using limit=1000.
                     _progress.value = ImportProgress.Discovering("Building active set...")
-                    val activeSetBuilt = buildActiveSet(username, tier)
+                    val activeSetLoaded =
+                        if (resumeFrom != null && loadActiveSetCache(importId)) {
+                            Log.i(
+                                TAG,
+                                "Loaded cached active set for import $importId (${activeSetKeys.size} keys, ${knownDurations.size} durations)",
+                            )
+                            true
+                        } else {
+                            val built = buildActiveSet(username, tier)
+                            if (built.isFailure) {
+                                val err = built.exceptionOrNull()!!
+                                val errorMessage = friendlyErrorMessage(err, username)
+                                val recoverable = err is LastFmApiError && err.isTransient
+                                if (!recoverable) {
+                                    importMetadataDao.markFailed(
+                                        id = importId,
+                                        failedAt = System.currentTimeMillis(),
+                                        errorMessage = errorMessage,
+                                    )
+                                    deleteActiveSetCache(importId)
+                                } else {
+                                    // Keep IN_PROGRESS so WorkManager can retry cleanly on transient errors
+                                    importMetadataDao.updateStatus(importId, LastFmImportMetadata.STATUS_IN_PROGRESS)
+                                }
+                                _progress.value = ImportProgress.Failed(errorMessage, recoverable)
+                                return@withContext Result.failure(err)
+                            }
+                            saveActiveSetCache(importId)
+                            true
+                        }
 
-                    if (!activeSetBuilt) {
-                        val errorMessage = "Failed to build active set - network or rate limit error"
-                        importMetadataDao.markFailed(
-                            id = importId,
-                            failedAt = System.currentTimeMillis(),
-                            errorMessage = errorMessage,
-                        )
+                    if (!activeSetLoaded) {
+                        val errorMessage = "Failed to build active set"
                         _progress.value = ImportProgress.Failed(errorMessage, true)
-                        return@withContext Result.failure(
-                            LastFmApiError.NetworkError(errorMessage, null),
-                        )
+                        return@withContext Result.failure(LastFmApiError.NetworkError(errorMessage, null))
                     }
 
-                    // Resume one page back from where the previous attempt died: its last partial
-                    // batch was never flushed, so re-reading that page recovers those scrobbles
-                    // (dedup handles the overlap).
                     importMetadataDao.updateStatus(importId, LastFmImportMetadata.STATUS_IN_PROGRESS)
-                    val startPage = resumeFrom?.currentPage?.let { (it - 1).coerceAtLeast(1) } ?: 1
-                    val result =
+                    bulkArtistCache = artistLinkingService.preloadBulkArtistCache()
+                    val outcome =
                         importScrobbles(
                             username = username,
                             importId = importId,
                             totalScrobbles = totalScrobbles,
                             tier = tier,
                             startTimeMs = startTimeMs,
-                            startPage = startPage,
-                            resumeTotals = resumeFrom?.let { ImportTotals.from(it) } ?: ImportTotals(),
+                            resumeFrom = resumeFrom,
                         )
 
+                    val result = outcome.result
                     if (result.success) {
+                        val syncCursorSec =
+                            (outcome.latestScrobbleMs?.div(1000L))
+                                ?: (startTimeMs / 1000L)
+
                         importMetadataDao.markCompleted(
                             id = importId,
                             completedAt = System.currentTimeMillis(),
-                            // The cursor is the instant the import *started*, not "now". Anything the
-                            // user scrobbled while the import ran is then re-scanned by sync instead
-                            // of falling into the gap between the import window and completion.
-                            syncCursor = startTimeMs / 1000,
+                            syncCursor = syncCursorSec,
                         )
+                        deleteActiveSetCache(importId)
 
-                        // Update user preferences
                         val prefs = userPreferencesDao.getSync() ?: UserPreferences()
                         userPreferencesDao.upsert(
                             prefs.copy(
@@ -680,107 +902,525 @@ class LastFmImportService
                             ),
                         )
 
-                        // Surface the result *before* the slow ANALYZE/checkpoint pass below:
-                        // that takes tens of seconds on a large history and must not gate the
-                        // completion UI. runPostImportOptimization emits no progress of its own.
                         _progress.value = ImportProgress.Completed(result)
-
                         runPostImportOptimization()
 
-                        // Only the tracks behind active events are enriched; archived scrobbles
-                        // keep Last.fm album art and are never enriched.
                         if (result.tracksCreated > 0) {
                             Log.i(
                                 TAG,
-                                "Scheduling post-import enrichment for ${result.tracksCreated} active tracks (${result.scrobblesArchived} archived - not enriched)",
+                                "Scheduling post-import enrichment for ${result.tracksCreated} active tracks (${result.scrobblesArchived} archived)",
                             )
                             me.avinas.tempo.worker.EnrichmentWorker.schedulePostImportEnrichment(
                                 context = context,
                                 tracksCreated = result.tracksCreated,
                             )
                         }
-                    } else {
-                        importMetadataDao.markFailed(
-                            id = importId,
-                            failedAt = System.currentTimeMillis(),
-                            errorMessage = result.errorMessage ?: "Unknown error",
-                        )
-                        _progress.value = ImportProgress.Completed(result)
-                    }
 
-                    Result.success(result)
+                        Result.success(result)
+                    } else {
+                        val errorMsg = result.errorMessage ?: "Last.fm import did not complete"
+                        if (outcome.isFatal) {
+                            importMetadataDao.markFailed(
+                                id = importId,
+                                failedAt = System.currentTimeMillis(),
+                                errorMessage = errorMsg,
+                            )
+                            deleteActiveSetCache(importId)
+                        }
+                        _progress.value = ImportProgress.Failed(errorMsg, isRecoverable = !outcome.isFatal)
+                        Result.failure(outcome.error ?: IllegalStateException(errorMsg))
+                    }
                 } catch (e: CancellationException) {
-                    // Cancellation is not failure: leave the metadata row IN_PROGRESS so the next
-                    // start resumes it (currentPage was written as pages completed), and put the UI
-                    // back to idle instead of showing a bogus error.
                     Log.i(TAG, "Import cancelled")
                     _progress.value = ImportProgress.Idle
                     throw e
                 } catch (e: Exception) {
                     Log.e(TAG, "Import failed", e)
-                    _progress.value = ImportProgress.Failed(e.message ?: "Import failed")
+                    val msg = friendlyErrorMessage(e, username)
+                    val isRecoverable = e is LastFmApiError && e.isTransient
+                    if (importId > 0L && !isRecoverable) {
+                        runCatching {
+                            importMetadataDao.markFailed(
+                                id = importId,
+                                failedAt = System.currentTimeMillis(),
+                                errorMessage = msg,
+                            )
+                        }
+                        deleteActiveSetCache(importId)
+                    }
+                    _progress.value = ImportProgress.Failed(msg, isRecoverable = isRecoverable)
+                    Result.failure(e)
+                } finally {
+                    clearWorkingCaches()
+                    importMutex.unlock()
+                }
+            }
+
+        private data class ImportLoopOutcome(
+            val result: ImportResult,
+            val latestScrobbleMs: Long?,
+            val isFatal: Boolean = false,
+            val error: Throwable? = null,
+        )
+
+        // -----------------------------------------------------------------------------------------
+        // Offline Last.fm Export File Import (CSV / JSON / JSONL / ZIP)
+        // -----------------------------------------------------------------------------------------
+
+        /**
+         * Copy a user-selected Last.fm export file into app cache so WorkManager can stream it
+         * reliably even after the picker URI permission is revoked.
+         */
+        suspend fun stageImportFile(uri: Uri): Result<StagedImportFile> =
+            withContext(Dispatchers.IO) {
+                try {
+                    cleanupStaleStagedFiles()
+
+                    var displayName = "lastfm-export.csv"
+                    var reportedSize = -1L
+                    context.contentResolver.query(
+                        uri,
+                        arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                        null,
+                        null,
+                        null,
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                            if (nameIdx >= 0) cursor.getString(nameIdx)?.takeIf { it.isNotBlank() }?.let { displayName = it }
+                            if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) reportedSize = cursor.getLong(sizeIdx)
+                        }
+                    }
+
+                    if (reportedSize > MAX_FILE_SIZE_BYTES) {
+                        return@withContext Result.failure(
+                            IllegalArgumentException("Export file is too large (max ${MAX_FILE_SIZE_BYTES / (1024 * 1024)} MB)"),
+                        )
+                    }
+
+                    val ext =
+                        displayName.substringAfterLast('.', "").lowercase(Locale.ROOT).takeIf {
+                            it in setOf("csv", "json", "jsonl", "ndjson", "zip", "txt")
+                        } ?: "csv"
+                    val dir = File(context.cacheDir, STAGED_DIR_NAME).apply { mkdirs() }
+                    val stagedFile = File(dir, "$STAGED_FILE_PREFIX${System.currentTimeMillis()}.$ext")
+
+                    var copied = 0L
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        FileOutputStream(stagedFile).use { output ->
+                            val buf = ByteArray(64 * 1024)
+                            while (true) {
+                                coroutineContext.ensureActive()
+                                val read = input.read(buf)
+                                if (read == -1) break
+                                copied += read
+                                if (copied > MAX_FILE_SIZE_BYTES) {
+                                    stagedFile.delete()
+                                    return@withContext Result.failure(
+                                        IllegalArgumentException("Export file exceeds ${MAX_FILE_SIZE_BYTES / (1024 * 1024)} MB limit"),
+                                    )
+                                }
+                                output.write(buf, 0, read)
+                            }
+                        }
+                    } ?: return@withContext Result.failure(IllegalArgumentException("Could not open selected file"))
+
+                    if (copied == 0L) {
+                        stagedFile.delete()
+                        return@withContext Result.failure(IllegalArgumentException("Selected export file is empty"))
+                    }
+
+                    Result.success(
+                        StagedImportFile(
+                            stagedPath = stagedFile.absolutePath,
+                            displayName = displayName,
+                            sizeBytes = copied,
+                        ),
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to stage Last.fm export file", e)
                     Result.failure(e)
                 }
             }
 
+        fun deleteStagedImportFile(stagedFilePath: String?) {
+            if (stagedFilePath.isNullOrBlank()) return
+            runCatching {
+                val stagedDir = File(context.cacheDir, STAGED_DIR_NAME).canonicalFile
+                val target = File(stagedFilePath).canonicalFile
+                if (target.path.startsWith(stagedDir.path) && target.exists()) {
+                    target.delete()
+                }
+            }
+        }
+
+        private fun cleanupStaleStagedFiles() {
+            runCatching {
+                val dir = File(context.cacheDir, STAGED_DIR_NAME)
+                if (!dir.exists()) return
+                val cutoff = System.currentTimeMillis() - STALE_STAGE_AGE_MS
+                dir.listFiles()?.forEach { file ->
+                    if (file.lastModified() < cutoff) file.delete()
+                }
+            }
+        }
+
         /**
-         * Sync new scrobbles since the last import.
-         * Uses the syncCursor from the previous import to only fetch new data.
+         * Stream-import an offline Last.fm export file (`.csv`, `.json`, `.jsonl`, `.ndjson`, `.zip`).
+         * Ideal for 10+ year / 300K–1M+ scrobble histories with zero API rate limits.
+         */
+        suspend fun startFileImport(
+            stagedFilePath: String,
+            displayName: String,
+            tier: TierConfig,
+        ): Result<ImportResult> =
+            withContext(Dispatchers.IO) {
+                if (!importMutex.tryLock()) {
+                    return@withContext Result.failure(IllegalStateException("A Last.fm import is already in progress"))
+                }
+
+                val startMs = System.currentTimeMillis()
+                var importId = 0L
+
+                try {
+                    clearWorkingCaches()
+                    val file = File(stagedFilePath)
+                    if (!file.exists() || !file.canRead()) {
+                        val msg = "Export file could not be read"
+                        _progress.value = ImportProgress.Failed(msg, isRecoverable = false)
+                        return@withContext Result.failure(IllegalArgumentException(msg))
+                    }
+
+                    _progress.value = ImportProgress.ScanningFile("Scanning $displayName...")
+                    val scan =
+                        exportParser.scanFileSuspend(
+                            file = file,
+                            maxTopTracks = tier.topTracksCount,
+                            nowMs = startMs,
+                            cancellationCheck = { coroutineContext.ensureActive() },
+                        )
+
+                    if (scan.totalScrobbles == 0L) {
+                        val msg = "No valid Last.fm scrobbles found in $displayName"
+                        _progress.value = ImportProgress.Failed(msg, isRecoverable = false)
+                        return@withContext Result.failure(IllegalArgumentException(msg))
+                    }
+
+                    activeSetKeys.addAll(scan.topTrackKeysByPlayCount)
+                    bulkArtistCache = artistLinkingService.preloadBulkArtistCache()
+
+                    val existingUsername = userPreferencesDao.getSync()?.lastfmUsername
+                    val recordUsername = existingUsername ?: "file:$displayName"
+                    importId =
+                        importMetadataDao.insert(
+                            LastFmImportMetadata(
+                                lastfmUsername = recordUsername,
+                                importTier = tier.name,
+                                activeTrackThreshold = tier.topTracksCount,
+                                recentMonthsIncluded = tier.recentMonths,
+                                totalScrobblesFound = scan.totalScrobbles,
+                                earliestScrobble = scan.earliestTimestampSec?.times(1000L),
+                                latestScrobble = scan.latestTimestampSec?.times(1000L),
+                                status = LastFmImportMetadata.STATUS_IN_PROGRESS,
+                                importStartedAt = startMs,
+                            ),
+                        )
+
+                    val recentCutoffMs =
+                        if (tier.recentMonths < Int.MAX_VALUE) {
+                            startMs - (tier.recentMonths.toLong() * 30L * 24L * 60L * 60L * 1000L)
+                        } else {
+                            0L
+                        }
+
+                    var eventsImported = 0L
+                    var tracksCreated = 0L
+                    var artistsCreated = 0L
+                    var scrobblesArchived = 0L
+                    var duplicatesSkipped = 0L
+                    var scrobblesProcessed = 0L
+                    var lastCheckpointProcessed = 0L
+                    var lastProgressEmitMs = 0L
+
+                    val activeEventsBatch = ArrayList<ListeningEvent>(EVENT_BATCH_SIZE)
+                    val knownEmptyTrackIds = HashSet<Long>(EVENT_BATCH_SIZE)
+                    val replayIndex = BatchReplayIndex()
+                    val archiveBatch = HashMap<String, ArchivePendingTrack>(ARCHIVE_FLUSH_UNIQUE_TRACKS)
+                    var archiveBatchEvents = 0
+
+                    suspend fun flushActive() {
+                        if (activeEventsBatch.isEmpty()) return
+                        val batchResult = listeningEventDao.insertAllBatchedWithDedup(activeEventsBatch, knownEmptyTrackIds)
+                        eventsImported += batchResult.inserted
+                        duplicatesSkipped += batchResult.skipped
+                        activeEventsBatch.clear()
+                        knownEmptyTrackIds.clear()
+                        replayIndex.clear()
+                    }
+
+                    suspend fun flushArchive() {
+                        if (archiveBatch.isEmpty()) return
+                        val stats = saveArchiveBatch(archiveBatch, importId)
+                        scrobblesArchived += stats.newTimestamps
+                        duplicatesSkipped += stats.duplicateTimestamps
+                        archiveBatch.clear()
+                        archiveBatchEvents = 0
+                    }
+
+                    suspend fun processChunk(chunk: List<LastFmExportParser.ParsedScrobble>) {
+                        for (item in chunk) {
+                            coroutineContext.ensureActive()
+                            val timestampMs = item.timestampSec * 1000L
+                            val normalizedKey = LastFmModelSanitizer.normalizedKey(item.artistName, item.trackTitle)
+                            scrobblesProcessed++
+
+                            val shouldBeActive =
+                                activeSetKeys.contains(normalizedKey) ||
+                                    timestampMs >= recentCutoffMs
+
+                            if (shouldBeActive) {
+                                val prep =
+                                    prepareParsedScrobbleForActive(
+                                        normalizedKey = normalizedKey,
+                                        trackTitle = item.trackTitle,
+                                        artistName = item.artistName,
+                                        albumName = item.albumName,
+                                        albumArtUrl = item.albumArtUrl,
+                                        trackMbid = item.trackMbid,
+                                        artistMbid = item.artistMbid,
+                                        albumMbid = item.albumMbid,
+                                        timestampMs = timestampMs,
+                                        replayIndex = replayIndex,
+                                    )
+                                if (prep is ScrobblePrepareResult.Ready) {
+                                    activeEventsBatch.add(prep.event)
+                                    replayIndex.record(prep.event.track_id, timestampMs)
+                                    if (prep.newTrack) {
+                                        tracksCreated++
+                                        knownEmptyTrackIds.add(prep.event.track_id)
+                                    }
+                                    if (prep.newArtist) artistsCreated++
+                                }
+
+                                if (activeEventsBatch.size >= EVENT_BATCH_SIZE) {
+                                    flushActive()
+                                }
+                            } else {
+                                val pending =
+                                    archiveBatch.getOrPut(normalizedKey) {
+                                        ArchivePendingTrack(
+                                            trackTitle = item.trackTitle,
+                                            artistName = item.artistName,
+                                            albumName = item.albumName,
+                                            musicbrainzId = item.trackMbid,
+                                            albumArtUrl = item.albumArtUrl,
+                                            wasLoved = false,
+                                            timestamps = CompactLongList(4),
+                                        )
+                                    }
+                                pending.timestamps.add(timestampMs)
+                                archiveBatchEvents++
+
+                                if (archiveBatch.size >= ARCHIVE_FLUSH_UNIQUE_TRACKS ||
+                                    archiveBatchEvents >= ARCHIVE_FLUSH_EVENTS
+                                ) {
+                                    flushArchive()
+                                }
+                            }
+                        }
+
+                        if (scrobblesProcessed - lastCheckpointProcessed >= WAL_CHECKPOINT_INTERVAL) {
+                            flushActive()
+                            flushArchive()
+                            flushPendingMetadata()
+                            checkpointWalSilently()
+                            lastCheckpointProcessed = scrobblesProcessed
+                        }
+
+                        val nowMs = System.currentTimeMillis()
+                        if (nowMs - lastProgressEmitMs >= 250L) {
+                            lastProgressEmitMs = nowMs
+                            _progress.value =
+                                ImportProgress.Importing(
+                                    phase = "Importing from $displayName",
+                                    current = scrobblesProcessed,
+                                    total = maxOf(scan.totalScrobbles, scrobblesProcessed),
+                                    eventsCreated = eventsImported,
+                                    tracksCreated = tracksCreated,
+                                    archived = scrobblesArchived,
+                                    tierName = tier.name,
+                                )
+                        }
+                    }
+
+                    // Stream directly in bounded chunks on this IO coroutine (zero extra threads or channels)
+                    exportParser.streamFileChunks(
+                        file = file,
+                        chunkSize = EVENT_BATCH_SIZE,
+                        nowMs = startMs,
+                        cancellationCheck = { coroutineContext.ensureActive() },
+                    ) { chunk ->
+                        processChunk(chunk)
+                    }
+
+                    flushActive()
+                    flushArchive()
+                    flushPendingMetadata()
+
+                    val durationSeconds = ((System.currentTimeMillis() - startMs) / 1000L).coerceAtLeast(1L)
+                    importMetadataDao.updateResults(
+                        id = importId,
+                        eventsImported = eventsImported,
+                        tracksCreated = tracksCreated,
+                        artistsCreated = artistsCreated,
+                        scrobblesArchived = scrobblesArchived,
+                        duplicatesSkipped = duplicatesSkipped,
+                    )
+                    importMetadataDao.markCompleted(
+                        id = importId,
+                        completedAt = System.currentTimeMillis(),
+                        syncCursor = scan.latestTimestampSec,
+                    )
+
+                    val result =
+                        ImportResult(
+                            success = true,
+                            eventsImported = eventsImported,
+                            tracksCreated = tracksCreated,
+                            artistsCreated = artistsCreated,
+                            scrobblesArchived = scrobblesArchived,
+                            duplicatesSkipped = duplicatesSkipped,
+                            totalProcessed = scrobblesProcessed,
+                            durationSeconds = durationSeconds,
+                        )
+
+                    _progress.value = ImportProgress.Completed(result)
+                    runPostImportOptimization()
+
+                    if (tracksCreated > 0) {
+                        me.avinas.tempo.worker.EnrichmentWorker.schedulePostImportEnrichment(
+                            context = context,
+                            tracksCreated = tracksCreated,
+                        )
+                    }
+
+                    Result.success(result)
+                } catch (e: CancellationException) {
+                    if (importId > 0L) {
+                        runCatching {
+                            importMetadataDao.markCancelled(importId, System.currentTimeMillis())
+                        }
+                    }
+                    _progress.value = ImportProgress.Idle
+                    throw e
+                } catch (e: Exception) {
+                    Log.e(TAG, "File import failed", e)
+                    val msg = e.message ?: "Failed to import Last.fm export file"
+                    if (importId > 0L) {
+                        runCatching {
+                            importMetadataDao.markFailed(importId, System.currentTimeMillis(), msg)
+                        }
+                    }
+                    _progress.value = ImportProgress.Failed(msg, isRecoverable = false)
+                    Result.failure(e)
+                } finally {
+                    deleteStagedImportFile(stagedFilePath)
+                    clearWorkingCaches()
+                    importMutex.unlock()
+                }
+            }
+
+        // -----------------------------------------------------------------------------------------
+        // Incremental Sync (Isolated from Import Progress & Watermark-Safe)
+        // -----------------------------------------------------------------------------------------
+
+        /**
+         * Sync new scrobbles since the last completed import for the currently connected user.
          *
-         * @return Number of new scrobbles imported, or -1 if sync failed
+         * Does NOT mutate [_progress] so background or manual sync never hijacks the full-import UI.
          */
         suspend fun syncNewScrobbles(): Result<Int> =
             withContext(Dispatchers.IO) {
+                if (importMutex.isLocked) {
+                    Log.d(TAG, "Skipping incremental sync while full Last.fm import is running")
+                    return@withContext Result.success(0)
+                }
+                if (!syncMutex.tryLock()) {
+                    Log.d(TAG, "Incremental sync already running, skipping overlapping trigger")
+                    return@withContext Result.success(0)
+                }
+
                 try {
-                    // Get the latest completed import
-                    val lastImport = importMetadataDao.getLatestCompleted()
+                    val prefs = userPreferencesDao.getSync()
+                    val connectedUsername = prefs?.lastfmUsername?.trim()?.takeIf { it.isNotEmpty() }
+
+                    val lastImport =
+                        if (connectedUsername != null) {
+                            importMetadataDao.getLatestCompletedForUsername(connectedUsername)
+                        } else {
+                            importMetadataDao.getLatestCompleted()
+                        }
+
                     if (lastImport == null) {
-                        Log.w(TAG, "No completed import found, cannot sync")
+                        Log.w(TAG, "No completed import found for '${connectedUsername ?: "any"}', cannot sync")
                         return@withContext Result.failure(IllegalStateException("No completed import found"))
                     }
 
                     val username = lastImport.lastfmUsername
-                    // Fall back to importCompletedAt (in seconds) so we catch any scrobbles
-                    // that happened after the initial import finished. Never fall back to "now"
-                    // because that would fetch zero results (asking for scrobbles in the future).
                     val syncCursor =
                         lastImport.lastSyncCursor
-                            ?: lastImport.importCompletedAt?.let { it / 1000 }
+                            ?: lastImport.importCompletedAt?.let { it / 1000L }
                             ?: 0L
 
-                    Log.i(TAG, "Syncing scrobbles for $username since ${java.util.Date(syncCursor * 1000)}")
-
-                    _progress.value = ImportProgress.Processing("Syncing recent scrobbles...")
+                    Log.i(TAG, "Syncing scrobbles for $username since ${java.util.Date(syncCursor * 1000L)}")
 
                     var newScrobbles = 0
                     var page = 1
                     var hasMore = true
                     var skippedPages = 0
-                    // Oldest/newest scrobble timestamps we actually saw this run. The cursor advances
-                    // only as far as we got - see the watermark update after the loop.
                     var minProcessedMs = Long.MAX_VALUE
                     var maxProcessedMs = Long.MIN_VALUE
                     var processedAny = false
-                    // Local resolved-track cache: sync resolves one track per scrobble, and without
-                    // this each resolution is 2-3 full scans of the tracks table.
-                    val syncTrackCache = HashMap<String, Track>()
+                    val syncTrackCache =
+                        object : LinkedHashMap<String, Track>(512, 0.75f, true) {
+                            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Track>?): Boolean =
+                                size > TRACK_CACHE_MAX_ENTRIES
+                        }
+                    val syncMetadataBatch = ArrayList<EnrichedMetadata>(METADATA_BATCH_SIZE)
+                    val syncArtistCache = artistLinkingService.preloadBulkArtistCache()
 
-                    // Fetch recent scrobbles after the sync cursor
+                    // Pin upper bound so newly arriving scrobbles during sync don't shift pages
+                    val syncUpperBoundSec = System.currentTimeMillis() / 1000L + 60L
+
                     while (hasMore && page <= SYNC_MAX_PAGES) {
+                        coroutineContext.ensureActive()
+
                         val apiResult =
-                            executeWithRetry("syncNewScrobbles page $page") {
+                            executeWithRetry(
+                                operation = "syncNewScrobbles page $page",
+                                emitRateLimitProgress = false,
+                                extractApiError = { it.error to it.message },
+                            ) {
                                 lastFmApi.getRecentTracks(
                                     user = username,
                                     apiKey = API_KEY,
                                     limit = PAGE_SIZE,
                                     page = page,
-                                    from = syncCursor, // Only get scrobbles after this timestamp
+                                    extended = 0,
+                                    from = syncCursor,
+                                    to = syncUpperBoundSec,
                                 )
                             }
 
                         val response =
                             apiResult.getOrElse { error ->
                                 Log.e(TAG, "Failed to fetch sync page $page", error)
+                                if (error is LastFmApiError && error.isFatal) {
+                                    return@withContext Result.failure(error)
+                                }
                                 skippedPages++
                                 break
                             }
@@ -793,56 +1433,48 @@ class LastFmImportService
                             break
                         }
 
-                        // Process each scrobble
-                        val eventsToInsert = mutableListOf<ListeningEvent>()
+                        val eventsToInsert = ArrayList<ListeningEvent>(scrobbles.size)
+                        val knownEmptyIds = HashSet<Long>()
+                        val syncReplayIndex = BatchReplayIndex()
 
                         for (scrobble in scrobbles) {
-                            // Skip "now playing" tracks (no timestamp)
                             if (scrobble.isNowPlaying()) continue
 
                             val timestamp = scrobble.getTimestampMs() ?: continue
                             val artistName = scrobble.artist?.getArtistName() ?: continue
-                            val trackTitle = scrobble.name ?: continue
+                            val trackTitle = scrobble.name?.trim()?.takeIf { it.isNotEmpty() } ?: continue
 
                             processedAny = true
                             if (timestamp < minProcessedMs) minProcessedMs = timestamp
                             if (timestamp > maxProcessedMs) maxProcessedMs = timestamp
 
-                            // Find or create track (cached per sync run)
-                            val cacheKey = cacheKeyFor(trackTitle, artistName)
+                            val cacheKey = LastFmModelSanitizer.normalizedKey(artistName, trackTitle)
                             var track = syncTrackCache[cacheKey]
                             if (track == null) {
-                                track =
-                                    trackResolver
-                                        .resolve(
-                                            TrackResolver.Query(
-                                                title = trackTitle,
-                                                artist = artistName,
-                                                album = scrobble.album?.name,
-                                                albumArtUrl = scrobble.getBestImageUrl(),
-                                                musicbrainzId = scrobble.mbid,
-                                            ),
-                                        ).track
-                                if (syncTrackCache.size >= TRACK_CACHE_MAX_ENTRIES) syncTrackCache.clear()
+                                val resolution =
+                                    trackResolver.resolve(
+                                        TrackResolver.Query(
+                                            title = trackTitle,
+                                            artist = artistName,
+                                            album = scrobble.getCleanAlbumName(),
+                                            albumArtUrl = scrobble.getBestImageUrl(),
+                                            musicbrainzId = scrobble.getCleanMbid(),
+                                        ),
+                                    )
+                                track = resolution.track
+                                if (resolution.isNewTrack) {
+                                    knownEmptyIds.add(track.id)
+                                    track = linkArtistsBulkSafely(track, syncArtistCache)
+                                    syncMetadataBatch.add(buildEnrichedMetadata(track, scrobble))
+                                }
                                 syncTrackCache[cacheKey] = track
                             }
                             val trackId = track.id
-                            // Real track length if the row has one, otherwise the app-wide assumed
-                            // play length. Only the real one is claimed as the track's duration.
-                            val knownDurationMs = track.duration?.takeIf { it > 0 }
+                            val knownDurationMs = track.duration?.takeIf { it > 0L }
                             val playDurationMs = knownDurationMs ?: DEFAULT_DURATION_MS
 
-                            // Replay detection from the page already in memory, matching the
-                            // import path. The old per-scrobble wasRecentlyPlayed() call was one
-                            // query per scrobble (up to 10k per sync) for a badge that is only
-                            // best-effort on imported data; a replay spanning a page boundary is
-                            // now missed.
-                            val isReplay =
-                                eventsToInsert.any { event ->
-                                    event.track_id == trackId &&
-                                        kotlin.math.abs(event.timestamp - timestamp) <= REPLAY_THRESHOLD_MS &&
-                                        event.timestamp != timestamp
-                                }
+                            val isReplay = syncReplayIndex.isReplay(trackId, timestamp, REPLAY_THRESHOLD_MS)
+                            syncReplayIndex.record(trackId, timestamp)
 
                             eventsToInsert.add(
                                 ListeningEvent(
@@ -859,9 +1491,8 @@ class LastFmImportService
                             )
                         }
 
-                        // Batch insert with deduplication
                         if (eventsToInsert.isNotEmpty()) {
-                            val insertResult = listeningEventDao.insertAllBatchedWithDedup(eventsToInsert)
+                            val insertResult = listeningEventDao.insertAllBatchedWithDedup(eventsToInsert, knownEmptyIds)
                             newScrobbles += insertResult.inserted
                             Log.d(
                                 TAG,
@@ -869,23 +1500,27 @@ class LastFmImportService
                             )
                         }
 
-                        // Check if there are more pages
-                        val attr = recentTracks?.attr
-                        val totalPages = attr?.getTotalPages() ?: 1
+                        if (syncMetadataBatch.size >= METADATA_BATCH_SIZE) {
+                            runCatching { enrichedMetadataDao.upsertAllFromAutomaticEnrichment(syncMetadataBatch.toList()) }
+                            syncMetadataBatch.clear()
+                        }
+
+                        val totalPages = recentTracks?.attr?.getTotalPages() ?: 1
                         hasMore = page < totalPages
                         page++
 
-                        delay(RATE_LIMIT_MS)
+                        if (hasMore) delay(rateLimiter.currentDelayMs())
                     }
 
-                    // Advance the cursor only as far as this run actually got - never to "now".
-                    // A failed or capped page would otherwise be skipped forever and those scrobbles
-                    // silently lost. On a clean full walk we can jump to the newest scrobble seen;
-                    // on an early stop we only advance to the oldest one, so the next sync re-reads
-                    // the gap (Last.fm's `from` is inclusive and dedup handles the overlap).
+                    if (syncMetadataBatch.isNotEmpty()) {
+                        runCatching { enrichedMetadataDao.upsertAllFromAutomaticEnrichment(syncMetadataBatch.toList()) }
+                        syncMetadataBatch.clear()
+                    }
+
                     if (page > SYNC_MAX_PAGES && hasMore) {
                         Log.w(TAG, "Sync stopped at the $SYNC_MAX_PAGES page cap with more history pending")
                     }
+
                     val now = System.currentTimeMillis()
                     if (processedAny) {
                         val fullyScanned = !hasMore && skippedPages == 0
@@ -898,68 +1533,58 @@ class LastFmImportService
                             )
                         if (newCursor > syncCursor) {
                             importMetadataDao.updateSyncCursor(id = lastImport.id, cursor = newCursor, timestamp = now)
-                            Log.i(TAG, "Sync cursor advanced $syncCursor → $newCursor (fullyScanned=$fullyScanned)")
+                            Log.i(TAG, "Sync cursor advanced $syncCursor -> $newCursor (fullyScanned=$fullyScanned)")
+                        } else if (fullyScanned) {
+                            importMetadataDao.updateSyncCursor(id = lastImport.id, cursor = syncCursor, timestamp = now)
                         }
-                    } else {
-                        // Nothing to process: just record that we checked.
+                    } else if (skippedPages == 0) {
                         importMetadataDao.updateSyncCursor(id = lastImport.id, cursor = syncCursor, timestamp = now)
                     }
 
-                    // Invalidate cache if we added new scrobbles
                     if (newScrobbles > 0) {
                         statsRepository.invalidateCache()
                     }
 
                     Log.i(TAG, "Sync complete: $newScrobbles new scrobbles imported (skippedPages=$skippedPages)")
-                    _progress.value =
-                        ImportProgress.Completed(
-                            ImportResult(
-                                success = true,
-                                eventsImported = newScrobbles.toLong(),
-                                tracksCreated = 0,
-                                artistsCreated = 0,
-                                scrobblesArchived = 0,
-                                duplicatesSkipped = 0,
-                                totalProcessed = newScrobbles.toLong(),
-                                skippedPages = skippedPages,
-                            ),
-                        )
-
                     Result.success(newScrobbles)
                 } catch (e: CancellationException) {
-                    _progress.value = ImportProgress.Idle
                     throw e
                 } catch (e: Exception) {
                     Log.e(TAG, "Sync failed", e)
-                    _progress.value = ImportProgress.Failed(e.message ?: "Sync failed")
                     Result.failure(e)
+                } finally {
+                    syncMutex.unlock()
                 }
             }
 
-        /**
-         * Build the active set from every loved track plus up to the tier's top-track count,
-         * logging the coverage reached. False when a critical fetch failed.
-         */
+        // -----------------------------------------------------------------------------------------
+        // Active Set Building & Disk Cache
+        // -----------------------------------------------------------------------------------------
+
         private suspend fun buildActiveSet(
             username: String,
             tier: TierConfig,
-        ): Boolean {
+        ): Result<Unit> {
             activeSetKeys.clear()
             lovedTrackKeys.clear()
             knownDurations.clear()
 
-            // Fetch loved tracks (always in active set)
+            // 1. Fetch loved tracks (limit = 1000 — 5x fewer requests than limit = 200)
             _progress.value = ImportProgress.Discovering("Fetching loved tracks...")
             var lovedPage = 1
             var lovedTracksProcessed = false
 
             do {
+                coroutineContext.ensureActive()
                 val result =
-                    executeWithRetry("getLovedTracks page $lovedPage") {
+                    executeWithRetry(
+                        operation = "getLovedTracks page $lovedPage",
+                        extractApiError = { it.error to it.message },
+                    ) {
                         lastFmApi.getLovedTracks(
                             user = username,
                             apiKey = API_KEY,
-                            limit = PAGE_SIZE,
+                            limit = TOP_AND_LOVED_PAGE_SIZE,
                             page = lovedPage,
                         )
                     }
@@ -967,77 +1592,65 @@ class LastFmImportService
                 val response =
                     result.getOrElse { error ->
                         Log.e(TAG, "Failed to fetch loved tracks page $lovedPage", error)
-                        // Continue with what we have if we got some pages
+                        if (error is LastFmApiError && error.isFatal) {
+                            return Result.failure(error)
+                        }
                         if (lovedTracksProcessed) {
                             Log.w(TAG, "Continuing with ${lovedTrackKeys.size} loved tracks from ${lovedPage - 1} pages")
                             break
                         }
-                        // First page failed - this is a critical error
-                        if (error is LastFmApiError.NetworkError || error is LastFmApiError.RateLimited) {
-                            return false
+                        if (error is LastFmApiError && error.isTransient) {
+                            return Result.failure(error)
                         }
                         break
                     }
 
-                // Check for API errors in response
-                val apiError = checkApiError(response.error, response.message)
-                if (apiError != null) {
-                    Log.e(TAG, "API error fetching loved tracks: ${apiError.message}")
-                    break
-                }
-
                 val tracks = response.lovedtracks?.track ?: break
                 tracks.forEach { track ->
-                    val key = track.getNormalizedKey()
-                    lovedTrackKeys.add(key)
-                    activeSetKeys.add(key)
+                    val artist = track.artist?.getArtistName()
+                    val title = track.name?.trim()?.takeIf { it.isNotEmpty() }
+                    if (artist != null && title != null) {
+                        val key = track.getNormalizedKey()
+                        lovedTrackKeys.add(key)
+                        activeSetKeys.add(key)
+                    }
                 }
                 lovedTracksProcessed = true
 
                 val totalPages = response.lovedtracks?.attr?.getTotalPages() ?: 0
                 lovedPage++
-                delay(RATE_LIMIT_MS)
-                // `totalPages` is remote input; the local cap keeps a bogus value from spinning
-                // this loop forever (the active set is a Set, so repeated pages never grow it).
+                if (lovedPage <= totalPages) delay(rateLimiter.currentDelayMs())
             } while (lovedPage <= totalPages && lovedPage <= MAX_IMPORT_PAGES)
-            if (lovedPage > MAX_IMPORT_PAGES) {
-                Log.w(TAG, "Loved tracks hit the $MAX_IMPORT_PAGES page cap")
-            }
 
             Log.i(TAG, "Added ${lovedTrackKeys.size} loved tracks to active set")
 
-            // For EVERYTHING tier, we don't need to fetch top tracks - everything goes to active.
-            // For other tiers, fetch top tracks to build the active set.
             if (tier.topTracksCount >= Int.MAX_VALUE) {
-                // EVERYTHING tier: all tracks will be processed as active during import
-                Log.i(TAG, "EVERYTHING tier selected - all tracks will be active (no top tracks fetch needed)")
-                return true
+                return Result.success(Unit)
             }
 
-            // Fetch top tracks (up to tier limit) with coverage calculation
+            // 2. Fetch top tracks (limit = 1000)
             _progress.value = ImportProgress.Discovering("Fetching top tracks...")
             var topPage = 1
-            var topTracksFromApi = 0 // Tracks received from API (may include duplicates with loved)
+            var topTracksFromApi = 0
             var topTracksProcessed = false
-
-            // Track play counts for coverage calculation
             var cumulativePlayCount = 0L
 
             do {
-                // Calculate how many more unique tracks we need
-                // activeSetKeys already contains loved tracks, so we need (tier limit - current unique top count)
+                coroutineContext.ensureActive()
                 val currentUniqueTopTracks = activeSetKeys.size - lovedTrackKeys.size
                 if (currentUniqueTopTracks >= tier.topTracksCount) {
-                    Log.i(TAG, "Already have enough unique top tracks ($currentUniqueTopTracks >= ${tier.topTracksCount})")
                     break
                 }
 
                 val result =
-                    executeWithRetry("getTopTracks page $topPage") {
+                    executeWithRetry(
+                        operation = "getTopTracks page $topPage",
+                        extractApiError = { it.error to it.message },
+                    ) {
                         lastFmApi.getTopTracks(
                             user = username,
                             apiKey = API_KEY,
-                            limit = PAGE_SIZE, // Always fetch full page, filter locally
+                            limit = TOP_AND_LOVED_PAGE_SIZE,
                             page = topPage,
                         )
                     }
@@ -1045,96 +1658,143 @@ class LastFmImportService
                 val response =
                     result.getOrElse { error ->
                         Log.e(TAG, "Failed to fetch top tracks page $topPage", error)
+                        if (error is LastFmApiError && error.isFatal) {
+                            return Result.failure(error)
+                        }
                         if (topTracksProcessed) {
                             Log.w(TAG, "Continuing with ${activeSetKeys.size} tracks from ${topPage - 1} pages")
                             break
                         }
-                        if (error is LastFmApiError.NetworkError || error is LastFmApiError.RateLimited) {
-                            return false
+                        if (error is LastFmApiError && error.isTransient) {
+                            return Result.failure(error)
                         }
                         break
                     }
 
-                // Check for API errors
-                val apiError = checkApiError(response.error, response.message)
-                if (apiError != null) {
-                    Log.e(TAG, "API error fetching top tracks: ${apiError.message}")
-                    break
-                }
-
                 val tracks = response.toptracks?.track ?: break
-
-                val sizeBefore = activeSetKeys.size
                 tracks.forEach { track ->
-                    activeSetKeys.add(track.getNormalizedKey())
-                    cumulativePlayCount += track.getPlayCountInt()
-                    topTracksFromApi++
-                    // Harvest real durations while we are here: scrobbles have no duration field,
-                    // and this is the only cheap source of one during import.
-                    val name = track.name
+                    val name = track.name?.trim()?.takeIf { it.isNotEmpty() }
                     val artist = track.artist?.getArtistName()
-                    val durationMs = track.getDurationMs()
-                    if (!name.isNullOrBlank() && !artist.isNullOrBlank() && durationMs != null && durationMs > 0) {
-                        knownDurations[cacheKeyFor(name, artist)] = durationMs
+                    if (name != null && artist != null) {
+                        val key = LastFmModelSanitizer.normalizedKey(artist, name)
+                        activeSetKeys.add(key)
+                        cumulativePlayCount += track.getPlayCountInt()
+                        topTracksFromApi++
+                        val durationMs = track.getDurationMs()
+                        if (durationMs != null && durationMs > 0L) {
+                            knownDurations[key] = durationMs
+                        }
                     }
                 }
-                val newUniqueAdded = activeSetKeys.size - sizeBefore
                 topTracksProcessed = true
-
-                Log.d(TAG, "Page $topPage: received ${tracks.size} tracks, $newUniqueAdded new unique added")
 
                 val totalPages = response.toptracks?.attr?.getTotalPages() ?: 0
                 topPage++
 
-                // Check if we've reached our target unique count
                 val uniqueTopTracks = activeSetKeys.size - lovedTrackKeys.size
                 if (uniqueTopTracks >= tier.topTracksCount) {
-                    Log.i(TAG, "Reached target of ${tier.topTracksCount} unique top tracks")
                     break
                 }
 
-                delay(RATE_LIMIT_MS)
-                // Same remote-input bound as the loved-tracks walk above. The tier target normally
-                // ends this loop; the cap covers a response that never adds new unique tracks.
+                if (topPage <= totalPages) delay(rateLimiter.currentDelayMs())
             } while (topPage <= totalPages && topPage <= MAX_IMPORT_PAGES)
-            if (topPage > MAX_IMPORT_PAGES) {
-                Log.w(TAG, "Top tracks hit the $MAX_IMPORT_PAGES page cap")
-            }
 
-            // Log coverage statistics
             val uniqueTopTracks = activeSetKeys.size - lovedTrackKeys.size
-            Log.i(TAG, "Fetched $topTracksFromApi top tracks from API, $uniqueTopTracks unique (excluding loved)")
-            Log.i(TAG, "Total active set: ${activeSetKeys.size} (${lovedTrackKeys.size} loved + $uniqueTopTracks top)")
-            Log.i(TAG, "Top tracks represent $cumulativePlayCount total plays")
-
-            // Calculate and log coverage milestones for future analytics
-            if (uniqueTopTracks >= 500) {
-                Log.i(TAG, "Coverage checkpoint: 500+ unique top tracks in active set")
-            }
-            if (uniqueTopTracks >= 1000) {
-                Log.i(TAG, "Coverage checkpoint: 1000+ unique top tracks in active set")
-            }
-            if (uniqueTopTracks >= 2000) {
-                Log.i(TAG, "Coverage checkpoint: 2000+ unique top tracks in active set")
-            }
-
-            return true
+            Log.i(
+                TAG,
+                "Active set ready: ${activeSetKeys.size} tracks (${lovedTrackKeys.size} loved + $uniqueTopTracks top, $cumulativePlayCount plays, ${knownDurations.size} durations)",
+            )
+            return Result.success(Unit)
         }
 
-        /**
-         * Import scrobbles from Last.fm.
-         */
+        private fun activeSetCacheFile(importId: Long): File =
+            File(context.cacheDir, "$ACTIVE_SET_CACHE_PREFIX$importId.txt")
+
+        private fun saveActiveSetCache(importId: Long) {
+            if (importId <= 0L) return
+            runCatching {
+                activeSetCacheFile(importId).bufferedWriter(Charsets.UTF_8).use { writer ->
+                    for (k in lovedTrackKeys) {
+                        writer.write("L\t")
+                        writer.write(k.replace('\n', ' ').replace('\r', ' '))
+                        writer.newLine()
+                    }
+                    for (k in activeSetKeys) {
+                        if (k !in lovedTrackKeys) {
+                            writer.write("A\t")
+                            writer.write(k.replace('\n', ' ').replace('\r', ' '))
+                            writer.newLine()
+                        }
+                    }
+                    for ((k, dur) in knownDurations) {
+                        writer.write("D\t")
+                        writer.write(dur.toString())
+                        writer.write("\t")
+                        writer.write(k.replace('\n', ' ').replace('\r', ' '))
+                        writer.newLine()
+                    }
+                }
+            }.onFailure { e ->
+                Log.w(TAG, "Failed to persist active set cache for import $importId", e)
+            }
+        }
+
+        private fun loadActiveSetCache(importId: Long): Boolean {
+            if (importId <= 0L) return false
+            val file = activeSetCacheFile(importId)
+            if (!file.exists() || !file.canRead()) return false
+            return runCatching {
+                activeSetKeys.clear()
+                lovedTrackKeys.clear()
+                knownDurations.clear()
+                file.bufferedReader(Charsets.UTF_8).useLines { lines ->
+                    for (line in lines) {
+                        when {
+                            line.startsWith("L\t") -> {
+                                val k = line.substring(2)
+                                lovedTrackKeys.add(k)
+                                activeSetKeys.add(k)
+                            }
+                            line.startsWith("A\t") -> {
+                                activeSetKeys.add(line.substring(2))
+                            }
+                            line.startsWith("D\t") -> {
+                                val rest = line.substring(2)
+                                val tab = rest.indexOf('\t')
+                                if (tab > 0) {
+                                    val dur = rest.substring(0, tab).toLongOrNull()
+                                    val k = rest.substring(tab + 1)
+                                    if (dur != null && dur > 0L) knownDurations[k] = dur
+                                }
+                            }
+                        }
+                    }
+                }
+                true
+            }.getOrDefault(false)
+        }
+
+        private fun deleteActiveSetCache(importId: Long) {
+            if (importId <= 0L) return
+            runCatching {
+                val f = activeSetCacheFile(importId)
+                if (f.exists()) f.delete()
+            }
+        }
+
+        // -----------------------------------------------------------------------------------------
+        // Main Scrobble Walk (Timestamp-Cursor Pagination)
+        // -----------------------------------------------------------------------------------------
+
         private suspend fun importScrobbles(
             username: String,
             importId: Long,
             totalScrobbles: Long,
             tier: TierConfig,
             startTimeMs: Long,
-            startPage: Int = 1,
-            resumeTotals: ImportTotals = ImportTotals(),
-        ): ImportResult {
-            // Seeded from the metadata row when this attempt is a resume, so the progress screen
-            // and the reported result describe the whole import rather than just this attempt.
+            resumeFrom: LastFmImportMetadata?,
+        ): ImportLoopOutcome {
+            val resumeTotals = resumeFrom?.let { ImportTotals.from(it) } ?: ImportTotals()
             var eventsImported = resumeTotals.eventsImported
             var tracksCreated = resumeTotals.tracksCreated
             var artistsCreated = resumeTotals.artistsCreated
@@ -1142,281 +1802,261 @@ class LastFmImportService
             var duplicatesSkipped = resumeTotals.duplicatesSkipped
             var scrobblesProcessed = resumeTotals.scrobblesProcessed
             var skippedPages = 0
-            var rateLimitRetries = 0
+            var pagesFetched = resumeFrom?.currentPage?.coerceAtLeast(0) ?: 0
+            var earliestScrobbleMs: Long? = resumeFrom?.earliestScrobble
+            var latestScrobbleMs: Long? = resumeFrom?.latestScrobble
+            var lastCheckpointProcessed = scrobblesProcessed
 
-            // Duration of *this attempt*, which differs from startTimeMs when resuming.
             val attemptStartMs = System.currentTimeMillis()
+            val archiveBatch = HashMap<String, ArchivePendingTrack>(256)
+            val activeEventsBatch = ArrayList<ListeningEvent>(EVENT_BATCH_SIZE)
+            val knownEmptyTrackIds = HashSet<Long>(EVENT_BATCH_SIZE)
+            val replayIndex = BatchReplayIndex()
 
-            // Track archived scrobbles for batch compression
-            val archiveBatch = mutableMapOf<String, ArchivePendingTrack>()
-
-            // Batch active events for efficient inserts
-            val activeEventsBatch = mutableListOf<ListeningEvent>()
-
-            // Calculate recent cutoff timestamp for tiered imports.
-            // Anchored to the import's start instant, not "now": a resumed import must classify
-            // the same scrobbles as recent that the original attempt did.
             val recentCutoffMs =
                 if (tier.recentMonths < Int.MAX_VALUE) {
-                    startTimeMs - (tier.recentMonths.toLong() * 30 * 24 * 60 * 60 * 1000)
+                    startTimeMs - (tier.recentMonths.toLong() * 30L * 24L * 60L * 60L * 1000L)
                 } else {
                     0L
                 }
 
-            var page = startPage.coerceAtLeast(1)
-            // A resume page can point past the end of the history (metadata left behind by an
-            // interrupted import, or an account whose history shrank). Last.fm answers such a page
-            // with an empty track list, and the old code read that as "no more history" and
-            // reported a successful import of zero scrobbles. Allow one restart from page 1.
-            var restartedAfterEmptyResumePage = false
-            var hasMore = true
+            val pinnedUpperBoundSec = (startTimeMs / 1000L).coerceAtLeast(2L)
+            var cursor = LastFmBackwardCursor.initial(pinnedUpperBoundSec, resumeFrom)
+            var restartedAfterEmptyLegacyResume = false
             var consecutiveErrors = 0
-            val maxConsecutiveErrors = 5
 
-            while (hasMore) {
+            while (pagesFetched < MAX_IMPORT_PAGES) {
+                coroutineContext.ensureActive()
+
                 val result =
-                    executeWithRetry("getRecentTracks page $page") {
+                    executeWithRetry(
+                        operation = "getRecentTracks to=${cursor.toSec} page=${cursor.page}",
+                        extractApiError = { it.error to it.message },
+                    ) {
                         lastFmApi.getRecentTracks(
                             user = username,
                             apiKey = API_KEY,
                             limit = PAGE_SIZE,
-                            page = page,
+                            page = cursor.page,
+                            extended = 0,
+                            to = cursor.toSec,
                         )
                     }
 
                 val response =
                     result.getOrElse { error ->
-                        Log.e(TAG, "Failed to fetch page $page after retries", error)
-                        consecutiveErrors++
-
-                        if (consecutiveErrors >= maxConsecutiveErrors) {
-                            Log.e(TAG, "Too many consecutive errors ($consecutiveErrors), aborting")
-                            return ImportResult(
-                                success = false,
-                                eventsImported = eventsImported,
-                                tracksCreated = tracksCreated,
-                                artistsCreated = artistsCreated,
-                                scrobblesArchived = scrobblesArchived,
-                                duplicatesSkipped = duplicatesSkipped,
-                                totalProcessed = scrobblesProcessed,
-                                skippedPages = skippedPages,
-                                errorMessage = "Import stopped after $consecutiveErrors consecutive errors: ${error.message}",
+                        if (error is LastFmApiError && error.isFatal) {
+                            Log.e(TAG, "Fatal Last.fm API error at cursor=$cursor: ${error.message}")
+                            return ImportLoopOutcome(
+                                result =
+                                    ImportResult(
+                                        success = false,
+                                        eventsImported = eventsImported,
+                                        tracksCreated = tracksCreated,
+                                        artistsCreated = artistsCreated,
+                                        scrobblesArchived = scrobblesArchived,
+                                        duplicatesSkipped = duplicatesSkipped,
+                                        totalProcessed = scrobblesProcessed,
+                                        durationSeconds = (System.currentTimeMillis() - attemptStartMs) / 1000L,
+                                        skippedPages = skippedPages,
+                                        errorMessage = friendlyErrorMessage(error, username),
+                                    ),
+                                latestScrobbleMs = latestScrobbleMs,
+                                isFatal = true,
+                                error = error,
                             )
                         }
 
-                        // Skip this page and continue with next
-                        skippedPages++
-                        page++
-                        delay(RATE_LIMIT_BACKOFF_MS)
-                        continue
-                    }
+                        consecutiveErrors++
+                        Log.w(TAG, "Transient failure at cursor=$cursor ($consecutiveErrors/$MAX_CONSECUTIVE_ERRORS)", error)
 
-                // Reset consecutive errors on successful fetch
-                consecutiveErrors = 0
-
-                // Check for API-level errors
-                val apiError = checkApiError(response.error, response.message)
-                if (apiError != null) {
-                    Log.e(TAG, "API error on page $page: ${apiError.message}")
-
-                    if (apiError is LastFmApiError.RateLimited) {
-                        // Bounded: Last.fm can keep answering 200 OK + "rate limit exceeded"
-                        // indefinitely, which used to spin this loop forever.
-                        rateLimitRetries++
-                        if (rateLimitRetries > MAX_RATE_LIMIT_RETRIES) {
-                            Log.e(TAG, "Page $page still rate limited after $rateLimitRetries attempts, skipping")
-                            rateLimitRetries = 0
-                            skippedPages++
-                            page++
-                            continue
+                        if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+                            return ImportLoopOutcome(
+                                result =
+                                    ImportResult(
+                                        success = false,
+                                        eventsImported = eventsImported,
+                                        tracksCreated = tracksCreated,
+                                        artistsCreated = artistsCreated,
+                                        scrobblesArchived = scrobblesArchived,
+                                        duplicatesSkipped = duplicatesSkipped,
+                                        totalProcessed = scrobblesProcessed,
+                                        durationSeconds = (System.currentTimeMillis() - attemptStartMs) / 1000L,
+                                        skippedPages = skippedPages,
+                                        errorMessage = friendlyErrorMessage(error, username),
+                                    ),
+                                latestScrobbleMs = latestScrobbleMs,
+                                isFatal = false,
+                                error = error,
+                            )
                         }
-                        _progress.value = ImportProgress.RateLimited(RATE_LIMIT_BACKOFF_MS)
-                        delay(RATE_LIMIT_BACKOFF_MS)
-                        // Retry same page
+
+                        // Retry the exact same cursor so no window of history is silently skipped.
+                        delay((RATE_LIMIT_BACKOFF_MS * consecutiveErrors).coerceAtMost(MAX_RETRY_AFTER_MS))
                         continue
                     }
 
-                    // Other API errors - skip page and continue
-                    rateLimitRetries = 0
-                    skippedPages++
-                    page++
-                    continue
-                }
-
-                rateLimitRetries = 0
+                consecutiveErrors = 0
+                pagesFetched++
 
                 val recentTracks = response.recenttracks
                 val scrobbles = recentTracks?.track ?: emptyList()
-                val totalPages = recentTracks?.attr?.getTotalPages() ?: 0
+                val totalPagesForWindow = recentTracks?.attr?.getTotalPages() ?: 0
 
                 if (scrobbles.isEmpty() &&
-                    !restartedAfterEmptyResumePage &&
-                    ImportResumePage.isPastEnd(requestedPage = page, reportedLastPage = totalPages)
+                    !restartedAfterEmptyLegacyResume &&
+                    ImportResumePage.isPastEnd(requestedPage = cursor.page, reportedLastPage = totalPagesForWindow)
                 ) {
-                    Log.w(
-                        TAG,
-                        "Resume page $page is past the end of the history (Last.fm reports $totalPages page(s)); " +
-                            "restarting from page 1 instead of reporting an empty import",
-                    )
-                    restartedAfterEmptyResumePage = true
-                    page = 1
-                    delay(RATE_LIMIT_MS)
+                    Log.w(TAG, "Legacy resume page ${cursor.page} past end ($totalPagesForWindow); restarting from page 1")
+                    restartedAfterEmptyLegacyResume = true
+                    cursor = cursor.copy(page = 1)
+                    delay(rateLimiter.currentDelayMs())
                     continue
                 }
 
+                if (scrobbles.isEmpty()) {
+                    break
+                }
+
+                val pageTimestampsSec = ArrayList<Long>(scrobbles.size)
+
                 for (scrobble in scrobbles) {
-                    // Skip currently playing track
                     if (scrobble.isNowPlaying()) continue
 
-                    val timestampMs = scrobble.getTimestampMs() ?: continue
-                    val normalizedKey = scrobble.getNormalizedKey()
+                    val timestampSec = scrobble.getTimestampSec() ?: continue
+                    val timestampMs = timestampSec * 1000L
+                    pageTimestampsSec.add(timestampSec)
 
+                    val trackTitle = scrobble.name?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+                    val artistName = scrobble.artist?.getArtistName() ?: continue
+
+                    if (earliestScrobbleMs == null || timestampMs < earliestScrobbleMs!!) {
+                        earliestScrobbleMs = timestampMs
+                    }
+                    if (latestScrobbleMs == null || timestampMs > latestScrobbleMs!!) {
+                        latestScrobbleMs = timestampMs
+                    }
+
+                    val normalizedKey = LastFmModelSanitizer.normalizedKey(artistName, trackTitle)
                     scrobblesProcessed++
 
-                    // Determine if this goes to active set or archive
                     val isInActiveSet = activeSetKeys.contains(normalizedKey)
                     val isRecent = timestampMs >= recentCutoffMs
                     val shouldBeActive = isInActiveSet || isRecent || tier.name == "EVERYTHING"
 
                     if (shouldBeActive) {
-                        // Process as active event with batch support
-                        val result = prepareScrobbleForActive(scrobble, timestampMs, activeEventsBatch)
-                        when (result) {
+                        val prep = prepareScrobbleForActive(normalizedKey, scrobble, timestampMs, replayIndex)
+                        when (prep) {
                             is ScrobblePrepareResult.Ready -> {
-                                activeEventsBatch.add(result.event)
-                                // Don't increment eventsImported here - wait for actual insert
-                                if (result.newTrack) tracksCreated++
-                                if (result.newArtist) artistsCreated++
+                                activeEventsBatch.add(prep.event)
+                                replayIndex.record(prep.event.track_id, timestampMs)
+                                if (prep.newTrack) {
+                                    tracksCreated++
+                                    knownEmptyTrackIds.add(prep.event.track_id)
+                                }
+                                if (prep.newArtist) artistsCreated++
                             }
-
-                            is ScrobblePrepareResult.Duplicate -> {
-                                duplicatesSkipped++
-                            }
-
-                            is ScrobblePrepareResult.Error -> {
-                                Log.w(TAG, "Failed to process: ${result.message}")
-                            }
+                            is ScrobblePrepareResult.Duplicate -> duplicatesSkipped++
+                            is ScrobblePrepareResult.Error -> Log.w(TAG, "Skipping scrobble: ${prep.message}")
                         }
 
-                        // Batch insert when we hit the threshold
                         if (activeEventsBatch.size >= EVENT_BATCH_SIZE) {
-                            val batchResult = listeningEventDao.insertAllBatchedWithDedup(activeEventsBatch)
-                            // Count actual insertions (not duplicates skipped at batch level)
+                            val batchResult = listeningEventDao.insertAllBatchedWithDedup(activeEventsBatch, knownEmptyTrackIds)
                             eventsImported += batchResult.inserted
                             duplicatesSkipped += batchResult.skipped
-                            if (batchResult.replaced > 0) {
-                                Log.d(
-                                    TAG,
-                                    "Batch: inserted ${batchResult.inserted}, skipped ${batchResult.skipped}, replaced ${batchResult.replaced}",
-                                )
-                            }
                             activeEventsBatch.clear()
+                            knownEmptyTrackIds.clear()
+                            replayIndex.clear()
                         }
                     } else {
-                        // Archived tracks store Last.fm album art without creating Track/EnrichedMetadata entities.
                         val pending =
                             archiveBatch.getOrPut(normalizedKey) {
                                 ArchivePendingTrack(
-                                    trackTitle = scrobble.name ?: "",
-                                    artistName = scrobble.artist?.getArtistName() ?: "",
-                                    albumName = scrobble.album?.name,
-                                    musicbrainzId = scrobble.mbid,
-                                    albumArtUrl = scrobble.getBestImageUrl(), // Last.fm art - NOT enriched later
+                                    trackTitle = trackTitle,
+                                    artistName = artistName,
+                                    albumName = scrobble.getCleanAlbumName(),
+                                    musicbrainzId = scrobble.getCleanMbid(),
+                                    albumArtUrl = scrobble.getBestImageUrl(),
                                     wasLoved = lovedTrackKeys.contains(normalizedKey),
-                                    timestamps = mutableListOf(),
+                                    timestamps = CompactLongList(4),
                                 )
                             }
                         pending.timestamps.add(timestampMs)
-                        scrobblesArchived++
-                    }
-
-                    // Update progress periodically
-                    if (scrobblesProcessed % 100 == 0L) {
-                        _progress.value =
-                            ImportProgress.Importing(
-                                phase = "Importing scrobbles",
-                                current = scrobblesProcessed,
-                                total = totalScrobbles,
-                                eventsCreated = eventsImported,
-                                tracksCreated = tracksCreated,
-                                archived = scrobblesArchived,
-                                tierName = tier.name,
-                            )
-
-                        importMetadataDao.updateProgress(
-                            id = importId,
-                            currentPage = page,
-                            scrobblesProcessed = scrobblesProcessed,
-                            eventsImported = eventsImported,
-                            tracksCreated = tracksCreated,
-                            artistsCreated = artistsCreated,
-                            scrobblesArchived = scrobblesArchived,
-                            duplicatesSkipped = duplicatesSkipped,
-                        )
                     }
                 }
 
-                // Flush *everything* pending at the end of every page, not on a size threshold.
-                // The persisted resume page is only `currentPage - 1`, so whatever is still
-                // buffered here when the worker is cancelled (or the process is killed) is never
-                // re-read and is lost for good. A size threshold let the archive batch span
-                // hundreds of pages, so a cancel could drop tens of thousands of scrobbles.
-                // One transaction per page is ~200 rows and the loop is network-bound anyway.
+                // Unconditional end-of-page flush BEFORE persisting progress cursor so crash/cancel
+                // exposure is strictly bounded to at most one page and counters stay honest.
                 if (activeEventsBatch.isNotEmpty()) {
-                    val batchResult = listeningEventDao.insertAllBatchedWithDedup(activeEventsBatch)
+                    val batchResult = listeningEventDao.insertAllBatchedWithDedup(activeEventsBatch, knownEmptyTrackIds)
                     eventsImported += batchResult.inserted
                     duplicatesSkipped += batchResult.skipped
                     activeEventsBatch.clear()
+                    knownEmptyTrackIds.clear()
+                    replayIndex.clear()
                 }
                 if (archiveBatch.isNotEmpty()) {
-                    saveArchiveBatch(archiveBatch, importId)
+                    val archiveStats = saveArchiveBatch(archiveBatch, importId)
+                    scrobblesArchived += archiveStats.newTimestamps
+                    duplicatesSkipped += archiveStats.duplicateTimestamps
                     archiveBatch.clear()
                 }
-                // Tracks only reach the enrichment sweep through their enriched_metadata row
-                // (every query there selects FROM enriched_metadata), so a dropped batch means
-                // those tracks are never enriched rather than merely enriched late.
                 flushPendingMetadata()
 
-                // `totalPages` is remote input. Bound the walk locally as well, so a bogus value
-                // cannot keep this loop alive (and the DB growing) indefinitely.
-                val morePagesRemain = page < totalPages
-                val cappedOut = morePagesRemain && page >= MAX_IMPORT_PAGES
-                if (cappedOut) {
-                    Log.e(TAG, "Import hit the $MAX_IMPORT_PAGES page cap with ${totalPages - page} page(s) pending")
-                    skippedPages++
+                // Periodic WAL checkpoint so multi-year imports (100K-500K+) never bloat the WAL.
+                if (scrobblesProcessed - lastCheckpointProcessed >= WAL_CHECKPOINT_INTERVAL) {
+                    checkpointWalSilently()
+                    lastCheckpointProcessed = scrobblesProcessed
                 }
-                hasMore = morePagesRemain && !cappedOut
-                page++
-                delay(RATE_LIMIT_MS)
+
+                // Persist cursor & exact flushed counters at the end of every page.
+                importMetadataDao.updateCursorProgress(
+                    id = importId,
+                    currentPage = pagesFetched,
+                    totalPages = totalPagesForWindow,
+                    earliestScrobble = earliestScrobbleMs,
+                    latestScrobble = latestScrobbleMs,
+                    scrobblesProcessed = scrobblesProcessed,
+                    eventsImported = eventsImported,
+                    tracksCreated = tracksCreated,
+                    artistsCreated = artistsCreated,
+                    scrobblesArchived = scrobblesArchived,
+                    duplicatesSkipped = duplicatesSkipped,
+                )
+
+                _progress.value =
+                    ImportProgress.Importing(
+                        phase = "Importing scrobbles",
+                        current = scrobblesProcessed,
+                        total = maxOf(totalScrobbles, scrobblesProcessed),
+                        eventsCreated = eventsImported,
+                        tracksCreated = tracksCreated,
+                        archived = scrobblesArchived,
+                        tierName = tier.name,
+                    )
+
+                val nextStep =
+                    LastFmBackwardCursor.advance(
+                        current = cursor,
+                        pageTimestampsSec = pageTimestampsSec,
+                        reportedTotalPages = totalPagesForWindow,
+                    )
+                when (nextStep) {
+                    is LastFmBackwardCursor.Step.Next -> cursor = nextStep.cursor
+                    LastFmBackwardCursor.Step.Done -> break
+                }
+
+                if (pagesFetched >= MAX_IMPORT_PAGES) {
+                    Log.e(TAG, "Import hit the $MAX_IMPORT_PAGES page cap")
+                    skippedPages++
+                    break
+                }
+
+                delay(rateLimiter.currentDelayMs())
             }
 
-            // Flush remaining active events batch
-            if (activeEventsBatch.isNotEmpty()) {
-                val batchResult = listeningEventDao.insertAllBatchedWithDedup(activeEventsBatch)
-                // Count actual insertions for final batch
-                eventsImported += batchResult.inserted
-                duplicatesSkipped += batchResult.skipped
-                activeEventsBatch.clear()
-            }
+            val durationSeconds = (System.currentTimeMillis() - attemptStartMs) / 1000L
 
-            // Save remaining archive batch
-            if (archiveBatch.isNotEmpty()) {
-                saveArchiveBatch(archiveBatch, importId)
-            }
-
-            // Flush any remaining pending metadata
-            flushPendingMetadata()
-
-            // Drop every per-run working cache, not just trackCache. knownDurations is keyed by
-            // every distinct track seen, so on a large history it held tens of thousands of
-            // entries resident in this singleton until the *next* import or a cancel.
-            clearWorkingCaches()
-            Log.d(TAG, "Import complete - working caches cleared")
-
-            // Calculate duration
-            val durationSeconds = (System.currentTimeMillis() - attemptStartMs) / 1000
-
-            // Update final results
             importMetadataDao.updateResults(
                 id = importId,
                 eventsImported = eventsImported,
@@ -1426,10 +2066,6 @@ class LastFmImportService
                 duplicatesSkipped = duplicatesSkipped,
             )
 
-            // Nothing was read from Last.fm at all. Reporting success here is what produced an
-            // "Import Complete! 0 scrobbles imported" screen, whose zeroed counters users read as
-            // a broken import. Every route to a zero-scrobble walk is an outcome the user needs
-            // told about, not a silent success.
             if (scrobblesProcessed == 0L) {
                 val message =
                     if (skippedPages > 0) {
@@ -1438,37 +2074,47 @@ class LastFmImportService
                         "Last.fm returned no scrobbles for '$username'"
                     }
                 Log.w(TAG, "Import produced no scrobbles: $message")
-                return ImportResult(
-                    success = false,
-                    eventsImported = eventsImported,
-                    tracksCreated = tracksCreated,
-                    artistsCreated = artistsCreated,
-                    scrobblesArchived = scrobblesArchived,
-                    duplicatesSkipped = duplicatesSkipped,
-                    totalProcessed = scrobblesProcessed,
-                    durationSeconds = durationSeconds,
-                    skippedPages = skippedPages,
-                    errorMessage = message,
+                return ImportLoopOutcome(
+                    result =
+                        ImportResult(
+                            success = false,
+                            eventsImported = eventsImported,
+                            tracksCreated = tracksCreated,
+                            artistsCreated = artistsCreated,
+                            scrobblesArchived = scrobblesArchived,
+                            duplicatesSkipped = duplicatesSkipped,
+                            totalProcessed = scrobblesProcessed,
+                            durationSeconds = durationSeconds,
+                            skippedPages = skippedPages,
+                            errorMessage = message,
+                        ),
+                    latestScrobbleMs = latestScrobbleMs,
+                    isFatal = skippedPages == 0,
+                    error = IllegalStateException(message),
                 )
             }
 
-            if (skippedPages > 0) {
-                Log.w(TAG, "Import finished with $skippedPages skipped page(s) - history has holes")
-            }
-            return ImportResult(
-                success = true,
-                eventsImported = eventsImported,
-                tracksCreated = tracksCreated,
-                artistsCreated = artistsCreated,
-                scrobblesArchived = scrobblesArchived,
-                duplicatesSkipped = duplicatesSkipped,
-                totalProcessed = scrobblesProcessed,
-                durationSeconds = durationSeconds,
-                skippedPages = skippedPages,
+            return ImportLoopOutcome(
+                result =
+                    ImportResult(
+                        success = true,
+                        eventsImported = eventsImported,
+                        tracksCreated = tracksCreated,
+                        artistsCreated = artistsCreated,
+                        scrobblesArchived = scrobblesArchived,
+                        duplicatesSkipped = duplicatesSkipped,
+                        totalProcessed = scrobblesProcessed,
+                        durationSeconds = durationSeconds,
+                        skippedPages = skippedPages,
+                    ),
+                latestScrobbleMs = latestScrobbleMs,
             )
         }
 
-        /** Outcome of preparing one scrobble for batch insertion. */
+        // -----------------------------------------------------------------------------------------
+        // Track Resolution, Artist Linking & Metadata Batching
+        // -----------------------------------------------------------------------------------------
+
         private sealed class ScrobblePrepareResult {
             data class Ready(
                 val event: ListeningEvent,
@@ -1484,18 +2130,45 @@ class LastFmImportService
         }
 
         private suspend fun prepareScrobbleForActive(
+            normalizedKey: String,
             scrobble: LastFmScrobble,
             timestampMs: Long,
-            pendingEvents: List<ListeningEvent>,
+            replayIndex: BatchReplayIndex,
         ): ScrobblePrepareResult {
-            val trackTitle = scrobble.name ?: return ScrobblePrepareResult.Error("No track name")
+            val trackTitle =
+                scrobble.name?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: return ScrobblePrepareResult.Error("No track name")
             val artistName =
                 scrobble.artist?.getArtistName()
                     ?: return ScrobblePrepareResult.Error("No artist name")
 
-            // PERFORMANCE OPTIMIZATION: Use in-memory cache
-            val cacheKey = cacheKeyFor(trackTitle, artistName)
-            var track = trackCache[cacheKey]
+            return prepareParsedScrobbleForActive(
+                normalizedKey = normalizedKey,
+                trackTitle = trackTitle,
+                artistName = artistName,
+                albumName = scrobble.getCleanAlbumName(),
+                albumArtUrl = scrobble.getBestImageUrl(),
+                trackMbid = scrobble.getCleanMbid(),
+                artistMbid = scrobble.getCleanArtistMbid(),
+                albumMbid = scrobble.getCleanAlbumMbid(),
+                timestampMs = timestampMs,
+                replayIndex = replayIndex,
+            )
+        }
+
+        private suspend fun prepareParsedScrobbleForActive(
+            normalizedKey: String,
+            trackTitle: String,
+            artistName: String,
+            albumName: String?,
+            albumArtUrl: String?,
+            trackMbid: String?,
+            artistMbid: String?,
+            albumMbid: String?,
+            timestampMs: Long,
+            replayIndex: BatchReplayIndex,
+        ): ScrobblePrepareResult {
+            var track = trackCache[normalizedKey]
             var isNewTrack = false
             var isNewArtist = false
 
@@ -1505,55 +2178,44 @@ class LastFmImportService
                         TrackResolver.Query(
                             title = trackTitle,
                             artist = artistName,
-                            album = scrobble.album?.name,
-                            albumArtUrl = scrobble.getBestImageUrl(),
-                            musicbrainzId = scrobble.mbid,
-                            // Persist the duration harvested from user.getTopTracks onto the track
-                            // row. Without this it only lives in the in-memory map for this run and
-                            // every later sync falls back to DEFAULT_DURATION_MS.
-                            duration = knownDurations[cacheKey],
+                            album = albumName,
+                            albumArtUrl = albumArtUrl,
+                            musicbrainzId = trackMbid,
+                            duration = knownDurations[normalizedKey],
                         ),
                     )
                 track = resolution.track
-                cacheTrack(cacheKey, resolution.track)
                 isNewTrack = resolution.isNewTrack
                 if (isNewTrack) {
-                    queueEnrichedMetadata(track, scrobble)
-                    isNewArtist = true
+                    val cache = bulkArtistCache
+                    track =
+                        if (cache != null) {
+                            linkArtistsBulkSafely(track, cache)
+                        } else {
+                            linkArtistsSafely(track)
+                            track
+                        }
+                    queueEnrichedMetadata(
+                        track = track,
+                        artistName = artistName,
+                        albumName = albumName,
+                        albumArtUrl = albumArtUrl,
+                        trackMbid = trackMbid,
+                        artistMbid = artistMbid,
+                        albumMbid = albumMbid,
+                    )
+                    val normArtist = artistName.lowercase(Locale.ROOT).trim()
+                    if (seenArtistKeys.size < SEEN_ARTISTS_MAX_ENTRIES && seenArtistKeys.add(normArtist)) {
+                        isNewArtist = true
+                    }
                 }
+                trackCache[normalizedKey] = track
             }
 
-            val finalTrack = track ?: return ScrobblePrepareResult.Error("Failed to create or find track")
+            val finalTrack = track
+            val isReplay = replayIndex.isReplay(finalTrack.id, timestampMs, REPLAY_THRESHOLD_MS)
 
-            // OPTIMIZATION: Skip per-scrobble duplicate check during import.
-            // The batch insert (insertAllBatchedWithDedup) handles deduplication efficiently
-            // by fetching all timestamps for the batch in one query instead of N queries.
-
-            // Calculate isReplay: Only check in-memory batch for replay detection during import.
-            // This avoids N database queries per scrobble. The replay flag is not critical
-            // for imported data - it's primarily for real-time listening feedback.
-            val hasNearbyInBatch =
-                pendingEvents.any { event ->
-                    event.track_id == finalTrack.id &&
-                        kotlin.math.abs(event.timestamp - timestampMs) <= REPLAY_THRESHOLD_MS &&
-                        event.timestamp != timestampMs // Not the same event
-                }
-
-            // Mark as replay only if there's a nearby play in the current batch
-            // (DB check skipped for performance - imported data replay detection is best-effort)
-            val isReplay = hasNearbyInBatch
-
-            // Create listening event.
-            // Duration: prefer the real value from user.getTopTracks, then whatever the resolved
-            // track already carries (e.g. learned from live playback). Last.fm scrobbles have no
-            // duration of their own.
-            //
-            // When neither source has it, playDuration falls back to the app-wide 3.5-minute
-            // assumption (Last.fm only scrobbles a play of at least 4 minutes or half the track, so
-            // this is a conservative estimate rather than a measurement). estimatedDurationMs and
-            // endTimestamp stay NULL in that case so nothing downstream mistakes the assumed length
-            // for the track's real length.
-            val knownDurationMs = knownDurations[cacheKey] ?: finalTrack.duration?.takeIf { it > 0 }
+            val knownDurationMs = knownDurations[normalizedKey] ?: finalTrack.duration?.takeIf { it > 0L }
             val playDurationMs = knownDurationMs ?: DEFAULT_DURATION_MS
             val event =
                 ListeningEvent(
@@ -1573,43 +2235,82 @@ class LastFmImportService
             return ScrobblePrepareResult.Ready(event, isNewTrack, isNewArtist)
         }
 
-        private suspend fun queueEnrichedMetadata(
+        private suspend fun linkArtistsBulkSafely(
+            track: Track,
+            artistCache: ArtistLinkingService.BulkArtistCache,
+        ): Track =
+            try {
+                artistLinkingService.linkArtistsForNewTrackBulk(track, artistCache)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed bulk artist link for track ${track.id}", e)
+                track
+            }
+
+        private suspend fun linkArtistsSafely(track: Track) {
+            try {
+                artistLinkingService.linkArtistsForTrack(track)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to link artists for track ${track.id}", e)
+            }
+        }
+
+        private fun buildEnrichedMetadata(
             track: Track,
             scrobble: LastFmScrobble,
-        ) {
+        ): EnrichedMetadata {
             val albumArtUrl = scrobble.getBestImageUrl()
+            return EnrichedMetadata(
+                trackId = track.id,
+                musicbrainzRecordingId = scrobble.getCleanMbid(),
+                musicbrainzArtistId = scrobble.getCleanArtistMbid(),
+                albumTitle = scrobble.getCleanAlbumName(),
+                musicbrainzReleaseId = scrobble.getCleanAlbumMbid(),
+                albumArtUrl = albumArtUrl,
+                // Use LOCAL so Last.fm thumbnails can still be upgraded to hi-res art during enrichment.
+                albumArtSource = if (albumArtUrl != null) AlbumArtSource.LOCAL else AlbumArtSource.NONE,
+                artistName = scrobble.artist?.getArtistName(),
+                enrichmentStatus = EnrichmentStatus.PENDING,
+                cacheTimestamp = System.currentTimeMillis(),
+            )
+        }
+
+        private suspend fun queueEnrichedMetadata(
+            track: Track,
+            artistName: String?,
+            albumName: String?,
+            albumArtUrl: String?,
+            trackMbid: String?,
+            artistMbid: String?,
+            albumMbid: String?,
+        ) {
             val metadata =
                 EnrichedMetadata(
                     trackId = track.id,
-                    musicbrainzRecordingId = scrobble.mbid,
-                    musicbrainzArtistId = scrobble.artist?.mbid,
-                    albumTitle = scrobble.album?.name,
-                    musicbrainzReleaseId = scrobble.album?.mbid,
+                    musicbrainzRecordingId = trackMbid,
+                    musicbrainzArtistId = artistMbid,
+                    albumTitle = albumName,
+                    musicbrainzReleaseId = albumMbid,
                     albumArtUrl = albumArtUrl,
-                    albumArtSource = if (albumArtUrl != null) AlbumArtSource.DEEZER else AlbumArtSource.NONE,
-                    artistName = scrobble.artist?.getArtistName(),
+                    // Mark Last.fm art as LOCAL priority so enrichment can upgrade it to Spotify/iTunes/MBZ.
+                    albumArtSource = if (albumArtUrl != null) AlbumArtSource.LOCAL else AlbumArtSource.NONE,
+                    artistName = artistName,
                     enrichmentStatus = EnrichmentStatus.PENDING,
                     cacheTimestamp = System.currentTimeMillis(),
                 )
-            // Size check must happen under the same lock as the add: reading it outside was the
-            // remaining unsynchronized access to this list.
-            val batchFull =
-                synchronized(pendingMetadata) {
-                    pendingMetadata.add(metadata)
-                    pendingMetadata.size >= METADATA_BATCH_SIZE
-                }
-            if (batchFull) flushPendingMetadata()
+            pendingMetadata.add(metadata)
+            if (pendingMetadata.size >= METADATA_BATCH_SIZE) {
+                flushPendingMetadata()
+            }
         }
 
         private suspend fun flushPendingMetadata() {
-            // Swap the batch out under the lock so no DAO call is made while holding it.
-            val batch =
-                synchronized(pendingMetadata) {
-                    if (pendingMetadata.isEmpty()) return
-                    val copy = pendingMetadata.toList()
-                    pendingMetadata.clear()
-                    copy
-                }
+            if (pendingMetadata.isEmpty()) return
+            val batch = ArrayList(pendingMetadata)
+            pendingMetadata.clear()
             try {
                 enrichedMetadataDao.upsertAllFromAutomaticEnrichment(batch)
                 Log.d(TAG, "Flushed ${batch.size} pending metadata records")
@@ -1620,85 +2321,178 @@ class LastFmImportService
             }
         }
 
-        /**
-         * Compress and save a batch of archived scrobbles, merging rows for tracks that span
-         * batches.
-         */
         private suspend fun saveArchiveBatch(
             batch: Map<String, ArchivePendingTrack>,
             importId: Long,
-        ) {
+        ): ScrobbleArchiveDao.ArchiveMergeStats {
             val archives = ArrayList<ScrobbleArchive>(batch.size)
             for ((_, pending) in batch) {
-                val timestamps = pending.timestamps.sorted()
-                if (timestamps.isEmpty()) continue
+                val uniqueCount = pending.timestamps.sortAndDeduplicateInPlace()
+                if (uniqueCount == 0) continue
+                val arr = pending.timestamps.rawArray()
 
                 archives.add(
                     ScrobbleArchive(
                         trackHash = ScrobbleArchive.generateTrackHash(pending.artistName, pending.trackTitle),
                         trackTitle = pending.trackTitle,
                         artistName = pending.artistName,
-                        artistNameNormalized = pending.artistName.lowercase().trim(),
+                        artistNameNormalized = pending.artistName.lowercase(Locale.ROOT).trim(),
                         albumName = pending.albumName,
                         musicbrainzId = pending.musicbrainzId,
-                        timestampsBlob = ArchiveTimestampCodec.compress(timestamps),
-                        playCount = timestamps.size,
-                        firstScrobble = timestamps.first(),
-                        lastScrobble = timestamps.last(),
+                        timestampsBlob = ArchiveTimestampCodec.compress(arr, uniqueCount),
+                        playCount = uniqueCount,
+                        firstScrobble = arr[0],
+                        lastScrobble = arr[uniqueCount - 1],
                         albumArtUrl = pending.albumArtUrl,
                         wasLoved = pending.wasLoved,
                         importId = importId,
                     ),
                 )
             }
-            if (archives.isEmpty()) return
+            if (archives.isEmpty()) return ScrobbleArchiveDao.ArchiveMergeStats(0, 0)
 
-            // One transaction for the whole batch. Merging per row means one implicit transaction
-            // (and one WAL fsync) per archive - ~105 of them on a 300K-scrobble history.
-            scrobbleArchiveDao.upsertAllWithMerge(
+            return scrobbleArchiveDao.upsertAllWithMergeStats(
                 archives = archives,
                 decompressTimestamps = ArchiveTimestampCodec::decompress,
                 compressTimestamps = ArchiveTimestampCodec::compress,
             )
         }
 
-        private data class ArchivePendingTrack(
+        private class ArchivePendingTrack(
             val trackTitle: String,
             val artistName: String,
             val albumName: String?,
             val musicbrainzId: String?,
             val albumArtUrl: String?,
             val wasLoved: Boolean,
-            val timestamps: MutableList<Long>,
+            val timestamps: CompactLongList,
         )
 
-        fun cancelImport() {
-            _progress.value = ImportProgress.Idle
-            clearWorkingCaches()
+        /**
+         * Primitive `LongArray`-backed list eliminating boxed `Long` overhead for archive batches
+         * and O(1) batch replay tracking.
+         */
+        private class CompactLongList(initialCapacity: Int = 4) {
+            private var data = LongArray(initialCapacity.coerceAtLeast(1))
+            var size: Int = 0
+                private set
+
+            fun add(value: Long) {
+                if (size == data.size) {
+                    data = data.copyOf(data.size * 2)
+                }
+                data[size++] = value
+            }
+
+            fun hasNearbyDifferent(
+                timestampMs: Long,
+                thresholdMs: Long,
+            ): Boolean {
+                for (i in 0 until size) {
+                    val existing = data[i]
+                    if (existing != timestampMs && kotlin.math.abs(existing - timestampMs) <= thresholdMs) {
+                        return true
+                    }
+                }
+                return false
+            }
+
+            fun sortAndDeduplicateInPlace(): Int {
+                if (size <= 1) return size
+                java.util.Arrays.sort(data, 0, size)
+                var write = 1
+                for (read in 1 until size) {
+                    if (data[read] != data[write - 1]) {
+                        data[write++] = data[read]
+                    }
+                }
+                size = write
+                return write
+            }
+
+            fun rawArray(): LongArray = data
         }
 
         /**
-         * Surface a terminal failure that happened before [startImport] could report one itself -
-         * e.g. the worker giving up after repeated process kills. Without this the UI keeps
-         * waiting on a run that is already over, which reads as an import frozen at zero.
+         * O(1) per-track replay index for the current active-event batch, replacing the O(B^2)
+         * linear scan over `activeEventsBatch`.
          */
+        private class BatchReplayIndex {
+            private val byTrackId = HashMap<Long, CompactLongList>(128)
+
+            fun isReplay(
+                trackId: Long,
+                timestampMs: Long,
+                thresholdMs: Long,
+            ): Boolean {
+                val list = byTrackId[trackId] ?: return false
+                return list.hasNearbyDifferent(timestampMs, thresholdMs)
+            }
+
+            fun record(
+                trackId: Long,
+                timestampMs: Long,
+            ) {
+                val list = byTrackId.getOrPut(trackId) { CompactLongList(2) }
+                list.add(timestampMs)
+            }
+
+            fun clear() {
+                byTrackId.clear()
+            }
+        }
+
+        // -----------------------------------------------------------------------------------------
+        // Lifecycle & State Helpers
+        // -----------------------------------------------------------------------------------------
+
+        /**
+         * Reset UI progress immediately on user cancellation. Working caches are intentionally NOT
+         * cleared here so an in-flight worker coroutine finishing its cancellation unwind does not
+         * misclassify tracks against empty caches; its `finally` block clears them safely.
+         */
+        fun cancelImport() {
+            _progress.value = ImportProgress.Idle
+        }
+
+        /**
+         * Mark any active import row as CANCELLED in the database and drop its active-set cache,
+         * so a user-cancelled import is not silently resumed on the next start.
+         */
+        suspend fun markActiveImportCancelled() =
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val active = importMetadataDao.getActiveImport()
+                    if (active != null) {
+                        importMetadataDao.markCancelled(active.id, System.currentTimeMillis())
+                        deleteActiveSetCache(active.id)
+                    }
+                }.onFailure { e ->
+                    Log.w(TAG, "Could not mark active import cancelled", e)
+                }
+            }
+
+        suspend fun getResumableImport(username: String? = null): LastFmImportMetadata? =
+            withContext(Dispatchers.IO) {
+                val row =
+                    if (!username.isNullOrBlank()) {
+                        importMetadataDao.getLatestForUsername(username.trim())
+                    } else {
+                        importMetadataDao.getActiveImport()
+                    }
+                row?.takeIf { it.isResumable && (it.earliestScrobble != null || it.currentPage > 0) }
+            }
+
         fun reportFailed(message: String) {
             _progress.value = ImportProgress.Failed(message, isRecoverable = true)
         }
 
-        /**
-         * Drop a terminal progress state (Completed/Failed) so the UI stops showing the previous
-         * import's result once the user dismisses it. In-flight states are left alone.
-         */
         fun resetProgress() {
             when (_progress.value) {
                 is ImportProgress.Completed, is ImportProgress.Failed, ImportProgress.Idle -> {
                     _progress.value = ImportProgress.Idle
                 }
-
-                else -> {
-                    Unit
-                }
+                else -> Unit
             }
         }
 
@@ -1707,36 +2501,21 @@ class LastFmImportService
             lovedTrackKeys.clear()
             trackCache.clear()
             knownDurations.clear()
-            synchronized(pendingMetadata) { pendingMetadata.clear() }
-        }
-
-        /** Cache key for resolved tracks and known durations: title|artist, case/space-insensitive. */
-        private fun cacheKeyFor(
-            title: String,
-            artist: String,
-        ): String = "${title.lowercase().trim()}|${artist.lowercase().trim()}"
-
-        /**
-         * Store a resolved track, evicting the whole cache when it grows past the ceiling.
-         * Re-resolving is cheap next to unbounded growth on a large history.
-         */
-        private fun cacheTrack(
-            key: String,
-            track: Track,
-        ) {
-            if (trackCache.size >= TRACK_CACHE_MAX_ENTRIES) trackCache.clear()
-            trackCache[key] = track
+            seenArtistKeys.clear()
+            bulkArtistCache?.clear()
+            bulkArtistCache = null
+            pendingMetadata.clear()
         }
 
         suspend fun hasActiveImport(): Boolean = importMetadataDao.getActiveImport() != null
 
-        suspend fun getLastImport(username: String): LastFmImportMetadata? = importMetadataDao.getLatestCompletedForUsername(username)
+        suspend fun getLastImport(username: String): LastFmImportMetadata? =
+            importMetadataDao.getLatestCompletedForUsername(username.trim())
 
-        // Archive Query Methods
+        // -----------------------------------------------------------------------------------------
+        // Archive Query & Promotion Methods
+        // -----------------------------------------------------------------------------------------
 
-        /**
-         * Search result that can come from either active tracks or archive.
-         */
         data class UnifiedSearchResult(
             val title: String,
             val artist: String,
@@ -1750,52 +2529,48 @@ class LastFmImportService
             val lastPlayed: Long? = null,
         )
 
-        /**
-         * Search both active tracks and archive, returning unified results.
-         * Archive results are marked with isFromArchive = true.
-         *
-         * N+1 for active tracks: three queries (play count, first and last play) per result.
-         */
         suspend fun searchUnified(
             query: String,
             limit: Int = 50,
         ): List<UnifiedSearchResult> {
-            val results = mutableListOf<UnifiedSearchResult>()
+            val activeTracks = trackRepository.searchTracks(query).take(limit)
+            val summariesByTrackId =
+                if (activeTracks.isEmpty()) {
+                    emptyMap()
+                } else {
+                    val map = HashMap<Long, ListeningEventDao.TrackPlaySummary>(activeTracks.size)
+                    activeTracks.map { it.id }.chunked(900).forEach { idChunk ->
+                        for (summary in listeningEventDao.getTrackPlaySummaries(idChunk)) {
+                            map[summary.trackId] = summary
+                        }
+                    }
+                    map
+                }
 
-            // Search active tracks first
-            val activeTracks = trackRepository.searchTracks(query)
-            for (track in activeTracks.take(limit)) {
-                // Get play count from listening events
-                val playCount = listeningEventDao.countByTrackId(track.id)
-                val firstPlayed = listeningEventDao.getFirstPlayTimestampForTrack(track.id)
-                val lastPlayed = listeningEventDao.getLastPlayTimestampForTrack(track.id)
-
+            val results = ArrayList<UnifiedSearchResult>(activeTracks.size + limit)
+            val seenKeys = HashSet<String>(activeTracks.size)
+            for (track in activeTracks) {
+                val summary = summariesByTrackId[track.id]
+                seenKeys.add(LastFmModelSanitizer.normalizedKey(track.artist, track.title))
                 results.add(
                     UnifiedSearchResult(
                         title = track.title,
                         artist = track.artist,
                         album = track.album,
-                        playCount = playCount,
+                        playCount = summary?.playCount ?: 0,
                         isFromArchive = false,
                         trackId = track.id,
                         albumArtUrl = track.albumArtUrl,
-                        firstPlayed = firstPlayed,
-                        lastPlayed = lastPlayed,
+                        firstPlayed = summary?.firstPlayed,
+                        lastPlayed = summary?.lastPlayed,
                     ),
                 )
             }
 
-            // Search archive for additional results
             val archiveResults = scrobbleArchiveDao.search(query, limit)
             for (archive in archiveResults) {
-                // Skip if we already have this track from active
-                val alreadyHave =
-                    results.any {
-                        it.title.equals(archive.trackTitle, ignoreCase = true) &&
-                            it.artist.equals(archive.artistName, ignoreCase = true)
-                    }
-
-                if (!alreadyHave) {
+                val key = LastFmModelSanitizer.normalizedKey(archive.artistName, archive.trackTitle)
+                if (key !in seenKeys) {
                     results.add(
                         UnifiedSearchResult(
                             title = archive.trackTitle,
@@ -1812,7 +2587,6 @@ class LastFmImportService
                 }
             }
 
-            // Sort by play count descending
             return results.sortedByDescending { it.playCount }.take(limit)
         }
 
@@ -1824,7 +2598,6 @@ class LastFmImportService
                         scrobbleArchiveDao.getById(archiveId)
                             ?: return@withContext Result.failure(Exception("Archive entry not found"))
 
-                    // Find or create the track
                     val resolution =
                         trackResolver.resolve(
                             TrackResolver.Query(
@@ -1839,30 +2612,20 @@ class LastFmImportService
                     val isNewTrack = resolution.isNewTrack
 
                     if (isNewTrack) {
-                        // Link artists
-                        try {
-                            artistLinkingService.linkArtistsForTrack(track)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            Log.w(TAG, "Failed to link artists during promotion", e)
-                        }
+                        linkArtistsSafely(track)
                     }
 
-                    // Decompress timestamps
                     val timestamps = ArchiveTimestampCodec.decompress(archive.timestampsBlob).sorted()
 
-                    // Create listening events for each timestamp, calculating isReplay
-                    val events = mutableListOf<ListeningEvent>()
+                    val events = ArrayList<ListeningEvent>(timestamps.size)
                     var previousTimestamp: Long? = null
 
                     for (timestampMs in timestamps) {
-                        // Check if this is a replay (same track within REPLAY_THRESHOLD_MS of previous)
                         val isReplay =
                             previousTimestamp != null &&
                                 (timestampMs - previousTimestamp) <= REPLAY_THRESHOLD_MS
 
-                        val knownDurationMs = track.duration?.takeIf { it > 0 }
+                        val knownDurationMs = track.duration?.takeIf { it > 0L }
                         val playDurationMs = knownDurationMs ?: DEFAULT_DURATION_MS
                         events.add(
                             ListeningEvent(
@@ -1870,7 +2633,9 @@ class LastFmImportService
                                 timestamp = timestampMs,
                                 playDuration = playDurationMs,
                                 completionPercentage = DEFAULT_COMPLETION_PERCENTAGE,
-                                source = "$IMPORT_SOURCE.promoted",
+                                // Keep IMPORT_SOURCE so StatsDao/HistoryScreen classify promoted plays
+                                // as Last.fm history instead of live device listens.
+                                source = IMPORT_SOURCE,
                                 wasSkipped = false,
                                 isReplay = isReplay,
                                 estimatedDurationMs = knownDurationMs,
@@ -1883,19 +2648,14 @@ class LastFmImportService
                         previousTimestamp = timestampMs
                     }
 
-                    // Batch insert with dedup
                     val insertResult = listeningEventDao.insertAllBatchedWithDedup(events)
-
-                    // Delete from archive
                     scrobbleArchiveDao.deleteById(archiveId)
-
-                    // Invalidate stats cache since play counts changed
                     statsRepository.invalidateCache()
 
                     Log.i(
                         TAG,
                         "Promoted ${archive.trackTitle} - ${archive.artistName}: " +
-                            "${insertResult.inserted} events created, ${insertResult.skipped} duplicates skipped, ${insertResult.replaced} replaced",
+                            "${insertResult.inserted} events created, ${insertResult.skipped} duplicates skipped",
                     )
 
                     Result.success(
@@ -1914,9 +2674,6 @@ class LastFmImportService
                 }
             }
 
-        /**
-         * Result of promoting an archived track.
-         */
         data class PromotionResult(
             val trackId: Long,
             val eventsCreated: Int,
@@ -1932,9 +2689,6 @@ class LastFmImportService
                 uniqueArtists = scrobbleArchiveDao.getUniqueArtistCount(),
             )
 
-        /**
-         * Archive statistics for display.
-         */
         data class ArchiveStats(
             val totalTracks: Int,
             val totalPlays: Long,
@@ -1942,11 +2696,6 @@ class LastFmImportService
             val uniqueArtists: Int,
         )
 
-        // History Timeline Integration
-
-        /**
-         * Represents a listening event from the archive for history display.
-         */
         data class ArchiveHistoryItem(
             val archiveId: Long,
             val trackTitle: String,
@@ -1964,32 +2713,19 @@ class LastFmImportService
             searchQuery: String? = null,
             limit: Int = 100,
         ): List<ArchiveHistoryItem> {
-            // Get archives that overlap with the date range
-            // Use a higher limit for archives since each archive can have multiple timestamps
-            // and we'll filter/limit after expanding
-            val archiveLimit = limit * 5 // Fetch more archives to account for filtering
+            val archiveLimit = (limit * 5).coerceAtLeast(100)
             val archives =
                 if (searchQuery.isNullOrBlank()) {
-                    scrobbleArchiveDao.getInDateRange(startTime, endTime, archiveLimit)
+                    scrobbleArchiveDao.getInDateRangeByRecency(startTime, endTime, archiveLimit)
                 } else {
-                    // Search within date range
-                    scrobbleArchiveDao.searchByTitle(searchQuery, limit).filter { archive ->
-                        // Check if any timestamps fall within range
+                    scrobbleArchiveDao.searchByTitle(searchQuery, archiveLimit).filter { archive ->
                         archive.firstScrobble <= endTime && archive.lastScrobble >= startTime
                     }
                 }
 
-            // Expand compressed timestamps and keep only the newest `limit` plays.
             return newestArchivePlays(archives, startTime, endTime, limit)
         }
 
-        /**
-         * Collect the newest [limit] archived plays in [startTime]..[endTime].
-         *
-         * Uses a bounded min-heap instead of expanding every timestamp of every candidate
-         * archive into a list: a `limit*5` archive window can carry hundreds of thousands of
-         * timestamps, all of which used to be materialised just to discard all but `limit`.
-         */
         private fun newestArchivePlays(
             archives: List<ScrobbleArchive>,
             startTime: Long,
@@ -1999,10 +2735,10 @@ class LastFmImportService
             if (limit <= 0) return emptyList()
             val newest = java.util.PriorityQueue<ArchiveHistoryItem>(limit + 1, compareBy { it.timestamp })
             for (archive in archives) {
-                for (ts in ArchiveTimestampCodec.decompress(archive.timestampsBlob)) {
-                    if (ts < startTime || ts > endTime) continue
+                ArchiveTimestampCodec.forEachTimestamp(archive.timestampsBlob) { ts ->
+                    if (ts < startTime || ts > endTime) return@forEachTimestamp
                     val oldestKept = newest.peek()
-                    if (oldestKept != null && newest.size >= limit && ts <= oldestKept.timestamp) continue
+                    if (oldestKept != null && newest.size >= limit && ts <= oldestKept.timestamp) return@forEachTimestamp
                     newest.add(
                         ArchiveHistoryItem(
                             archiveId = archive.id,
@@ -2020,29 +2756,35 @@ class LastFmImportService
         }
 
         /**
-         * Total archived plays in [startTime]..[endTime], for stats that must include the archive.
-         *
-         * Slow on large archives: O(n) in total archived scrobbles, since every archive's
-         * timestamps are decompressed and filtered.
+         * Total archived plays in [startTime]..[endTime], keyset-paged across the full archive
+         * using zero-allocation blob scanning so 10+ year histories are fast and untruncated.
          */
         suspend fun getArchivePlayCountInRange(
             startTime: Long,
             endTime: Long,
         ): Int {
-            // Use a very high limit to get all archives in range for accurate count
-            // This is a stats method, so accuracy is more important than speed
-            val archives = scrobbleArchiveDao.getInDateRange(startTime, endTime, limit = 10000)
-
             var totalCount = 0
-            for (archive in archives) {
-                val timestamps = ArchiveTimestampCodec.decompress(archive.timestampsBlob)
-                totalCount += timestamps.count { it in startTime..endTime }
+            var afterId = 0L
+            val pageSize = 1_000
+
+            while (true) {
+                val page = scrobbleArchiveDao.getInDateRangePage(startTime, endTime, afterId, pageSize)
+                if (page.isEmpty()) break
+                for (archive in page) {
+                    totalCount +=
+                        if (archive.firstScrobble >= startTime && archive.lastScrobble <= endTime) {
+                            archive.playCount
+                        } else {
+                            ArchiveTimestampCodec.countInRange(archive.timestampsBlob, startTime, endTime)
+                        }
+                }
+                afterId = page.last().id
+                if (page.size < pageSize) break
             }
 
             return totalCount
         }
 
-        /** Archived plays for one artist, for the complete-history view in artist details. */
         suspend fun getArchiveHistoryForArtist(
             artistName: String,
             startTime: Long? = null,
@@ -2059,138 +2801,123 @@ class LastFmImportService
             )
         }
 
-        /**
-         * Check if archive data exists for better UI hints.
-         */
         suspend fun hasArchiveData(): Boolean = scrobbleArchiveDao.getTotalCount() > 0
 
-        /**
-         * Post-import database maintenance: ANALYZE on the bulk-loaded tables, incremental VACUUM
-         * when free space justifies it, a WAL checkpoint, then stats-cache invalidation.
-         */
+        // -----------------------------------------------------------------------------------------
+        // Database Maintenance
+        // -----------------------------------------------------------------------------------------
+
+        private fun checkpointWalSilently() {
+            runCatching {
+                appDatabase.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(PASSIVE)").use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        Log.d(
+                            TAG,
+                            "Periodic WAL checkpoint: busy=${cursor.getInt(0)}, log=${cursor.getInt(1)}, checkpointed=${cursor.getInt(2)}",
+                        )
+                    }
+                }
+            }.onFailure { e ->
+                Log.w(TAG, "Periodic WAL checkpoint failed", e)
+            }
+        }
+
         private suspend fun runPostImportOptimization() {
             withContext(Dispatchers.IO) {
                 try {
                     Log.i(TAG, "Starting post-import optimization...")
-
-                    // 1. Run ANALYZE on key tables to update query planner statistics
-                    // This helps SQLite make better query plan decisions after bulk insert
                     appDatabase.openHelper.writableDatabase.let { db ->
-                        Log.d(TAG, "Running ANALYZE on listening_events...")
                         db.execSQL("ANALYZE listening_events")
-
-                        Log.d(TAG, "Running ANALYZE on scrobbles_archive...")
                         db.execSQL("ANALYZE scrobbles_archive")
-
-                        Log.d(TAG, "Running ANALYZE on tracks...")
                         db.execSQL("ANALYZE tracks")
 
-                        // 2. Check free space and run incremental VACUUM if needed.
-                        // A full VACUUM can be slow and doubles storage temporarily, so this
-                        // uses incremental vacuum, which is more efficient
                         val freeListCount =
                             db.query("PRAGMA freelist_count").use { cursor ->
                                 if (cursor.moveToFirst()) cursor.getInt(0) else 0
                             }
                         val pageCount =
                             db.query("PRAGMA page_count").use { cursor ->
-                                if (cursor.moveToFirst()) cursor.getInt(0) else 1
+                                if (cursor.moveToFirst()) cursor.getInt(0).coerceAtLeast(1) else 1
                             }
 
                         val freeSpaceRatio = freeListCount.toFloat() / pageCount
-                        Log.d(TAG, "Database free space: ${(freeSpaceRatio * 100).toInt()}% (freelist=$freeListCount, pages=$pageCount)")
-
-                        // PRAGMA incremental_vacuum only reclaims anything when the database was
-                        // created with auto_vacuum=INCREMENTAL. Nothing in DatabaseModule sets that
-                        // (Room 2.8 has no builder hook for it), so this is normally a silent no-op -
-                        // check first instead of logging a fake "freed N pages".
                         val autoVacuum =
                             db.query("PRAGMA auto_vacuum").use { cursor ->
                                 if (cursor.moveToFirst()) cursor.getInt(0) else 0
                             }
-                        if (autoVacuum != AUTO_VACUUM_INCREMENTAL) {
-                            Log.d(TAG, "Skipping incremental VACUUM: auto_vacuum=$autoVacuum (not INCREMENTAL)")
-                        } else if (freeSpaceRatio > 0.10) {
-                            Log.d(TAG, "Running incremental VACUUM (free space > 10%)...")
-                            // Vacuum up to 1000 pages at a time to avoid blocking.
-                            // PRAGMA incremental_vacuum returns a result set
+                        if (autoVacuum == AUTO_VACUUM_INCREMENTAL && freeSpaceRatio > 0.10f) {
                             db.query("PRAGMA incremental_vacuum(1000)").use { cursor ->
                                 if (cursor.moveToFirst()) {
-                                    val pagesFreed = cursor.getInt(0)
-                                    Log.d(TAG, "Incremental VACUUM freed $pagesFreed pages")
+                                    Log.d(TAG, "Incremental VACUUM freed ${cursor.getInt(0)} pages")
                                 }
                             }
                         }
 
-                        // 3. Checkpoint WAL to merge changes into main database.
-                        // PRAGMA wal_checkpoint returns a result set, so this must use query()
-                        // rather than execSQL(), which throws "Queries can be performed using
-                        // SQLiteDatabase query or rawQuery methods only" on some Android versions.
-                        Log.d(TAG, "Checkpointing WAL...")
                         db.query("PRAGMA wal_checkpoint(PASSIVE)").use { cursor ->
                             if (cursor.moveToFirst()) {
-                                val busy = cursor.getInt(0)
-                                val log = cursor.getInt(1)
-                                val checkpointed = cursor.getInt(2)
-                                Log.d(TAG, "WAL checkpoint result: busy=$busy, log=$log, checkpointed=$checkpointed")
+                                Log.d(
+                                    TAG,
+                                    "WAL checkpoint result: busy=${cursor.getInt(0)}, log=${cursor.getInt(1)}, checkpointed=${cursor.getInt(2)}",
+                                )
                             }
                         }
                     }
 
-                    // 4. Invalidate stats cache
-                    Log.d(TAG, "Invalidating stats cache...")
                     statsRepository.invalidateCache()
-
                     Log.i(TAG, "Post-import optimization complete")
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    // Log but don't fail - optimization is best-effort
                     Log.e(TAG, "Post-import optimization failed (non-critical)", e)
                 }
             }
         }
 
-        /**
-         * Drop archive rows whose plays the active set now covers. Batched, so a large archive
-         * table is never loaded whole.
-         */
         suspend fun prunePromotedArchives(): Int =
             withContext(Dispatchers.IO) {
                 var pruned = 0
 
                 try {
-                    // Process archives in batches to avoid OOM for large archives
-                    // Get candidates that might have been promoted (high play count suggests activity)
                     val candidates = scrobbleArchiveDao.getCandidatesForPromotion(minPlayCount = 1, limit = 500)
+                    val matchedTracks = ArrayList<Pair<ScrobbleArchive, Long>>(candidates.size)
 
                     for (archive in candidates) {
-                        // Check if this track now exists in active set
                         val existingTrack =
                             trackRepository.findByTitleAndArtist(
                                 title = archive.trackTitle,
                                 artist = archive.artistName,
                             )
-
                         if (existingTrack != null) {
-                            // Check if it has significant play history in active set
-                            val activePlayCount = listeningEventDao.countByTrackId(existingTrack.id)
+                            matchedTracks.add(archive to existingTrack.id)
+                        }
+                    }
 
-                            // Archive is redundant once active plays cover at least 50% of the
-                            // archived plays; (archiveCount + 1) / 2 rounds that up, so 3 archived
-                            // plays need 2 active ones.
+                    if (matchedTracks.isNotEmpty()) {
+                        val playCountsByTrackId = HashMap<Long, Int>(matchedTracks.size)
+                        matchedTracks.map { it.second }.distinct().chunked(900).forEach { idChunk ->
+                            for (summary in listeningEventDao.getTrackPlaySummaries(idChunk)) {
+                                playCountsByTrackId[summary.trackId] = summary.playCount
+                            }
+                        }
+
+                        val idsToDelete = ArrayList<Long>()
+                        for ((archive, trackId) in matchedTracks) {
+                            val activePlayCount = playCountsByTrackId[trackId] ?: 0
                             val threshold = (archive.playCount + 1) / 2
                             if (activePlayCount >= threshold) {
-                                scrobbleArchiveDao.delete(archive)
-                                pruned++
+                                idsToDelete.add(archive.id)
+                            }
+                        }
+
+                        if (idsToDelete.isNotEmpty()) {
+                            idsToDelete.chunked(900).forEach { chunk ->
+                                pruned += scrobbleArchiveDao.deleteByIds(chunk)
                             }
                         }
                     }
 
                     if (pruned > 0) {
                         Log.i(TAG, "Pruned $pruned redundant archives")
-
-                        // Run ANALYZE after pruning
                         appDatabase.openHelper.writableDatabase.execSQL("ANALYZE scrobbles_archive")
                     }
                 } catch (e: CancellationException) {
@@ -2206,15 +2933,14 @@ class LastFmImportService
 /**
  * Where the incremental-sync cursor is allowed to move to after a sync run.
  *
- * The cursor is the `from` timestamp of the next Last.fm `getRecentTracks` call, so moving it
- * too far forward loses scrobbles permanently: anything between the old and new cursor is never
- * fetched again. The rule is therefore "advance only as far as this run actually got":
- *
- * - nothing processed → leave the cursor alone (a failed first page must be retried);
- * - a clean full walk → the newest scrobble seen is safe, everything up to it is in the DB;
- * - early stop (page cap, fetch failure, skipped page) → only the *oldest* scrobble seen, so
- *   the next run re-reads the gap. Last.fm's `from` is inclusive and the dedup pass absorbs
- *   the overlap, so re-reading is free of duplicates.
+ * Last.fm's `user.getRecentTracks(from = currentCursor)` returns scrobbles **newest -> oldest**.
+ * Therefore:
+ * - On a clean full scan (`fullyScanned = true`), every page back to `currentCursor` was read, so
+ *   the cursor safely advances to `maxProcessedMs / 1000`.
+ * - On an early stop (`fullyScanned = false` — page cap reached or a page failed), the *older*
+ *   unscanned pages sit between `currentCursor` and `minProcessedMs`. Advancing to `minProcessedMs`
+ *   would skip that older gap permanently, so the cursor MUST stay at `currentCursor` until a run
+ *   scans all the way back to it (dedup handles re-reading the already-imported newest pages).
  */
 internal object SyncWatermark {
     fun nextCursor(
@@ -2223,21 +2949,121 @@ internal object SyncWatermark {
         maxProcessedMs: Long,
         fullyScanned: Boolean,
     ): Long {
-        val watermarkMs = if (fullyScanned) maxProcessedMs else minProcessedMs
-        return maxOf(watermarkMs / 1000, currentCursor)
+        if (!fullyScanned) return currentCursor
+        return maxOf(maxProcessedMs / 1000L, currentCursor)
     }
 }
 
 /**
- * Whether a page number restored from `lastfm_import_metadata` still exists in the history.
+ * Drift-free backwards timestamp cursor for full Last.fm history imports.
  *
- * Resume metadata records the page the previous attempt reached. When that page is past the last
- * page Last.fm reports - a stale row, or an account whose history shrank - the API answers with an
- * empty `track` list, which the import loop used to read as "history exhausted" and report as a
- * *successful* import of zero scrobbles ("0 active listens"). Callers restart from page 1 instead.
- *
- * `reportedLastPage` of 0 means the response carried no pagination attributes at all; that is not
- * evidence of an out-of-range page, so it does not trigger a restart.
+ * Walks newest -> oldest by advancing the `to` Unix-second upper bound instead of deep page
+ * offsets. Each window is fetched at `page = 1` unless >200 scrobbles share the exact same
+ * second, in which case `page` increments within the fixed `to` until timestamps drop.
+ */
+internal object LastFmBackwardCursor {
+    data class Cursor(
+        val toSec: Long,
+        val page: Int,
+    )
+
+    sealed class Step {
+        data class Next(val cursor: Cursor) : Step()
+
+        data object Done : Step()
+    }
+
+    fun initial(
+        pinnedUpperBoundSec: Long,
+        resumeFrom: LastFmImportMetadata?,
+    ): Cursor {
+        val safeUpper = pinnedUpperBoundSec.coerceAtLeast(2L)
+        val savedEarliestMs = resumeFrom?.earliestScrobble
+        if (savedEarliestMs != null && savedEarliestMs > 0L) {
+            // +1s overlap absorbs `<` vs `<=` `to`-bound semantics and same-second siblings;
+            // Layer 1 dedup & archive set merge drop the overlap cleanly.
+            val resumeTo = ((savedEarliestMs / 1000L) + 1L).coerceIn(2L, safeUpper)
+            return Cursor(toSec = resumeTo, page = 1)
+        }
+        val legacyPage = resumeFrom?.currentPage?.let { (it - 1).coerceAtLeast(1) } ?: 1
+        return Cursor(toSec = safeUpper, page = legacyPage)
+    }
+
+    fun advance(
+        current: Cursor,
+        pageTimestampsSec: List<Long>,
+        reportedTotalPages: Int,
+    ): Step {
+        if (reportedTotalPages in 1..current.page) {
+            return Step.Done
+        }
+
+        val validTimestamps = pageTimestampsSec.filter { it > 0L }
+        val oldestSec = validTimestamps.minOrNull()
+            ?: return if (reportedTotalPages > current.page) {
+                Step.Next(Cursor(toSec = current.toSec, page = current.page + 1))
+            } else {
+                Step.Done
+            }
+
+        // Never pass `to <= 1` to Last.fm (Last.fm treats `to=0` as unset and restarts from now).
+        val candidateNextTo = oldestSec + 1L
+        if (candidateNextTo <= 1L) {
+            return Step.Done
+        }
+
+        return if (candidateNextTo < current.toSec) {
+            Step.Next(Cursor(toSec = candidateNextTo, page = 1))
+        } else {
+            // All scrobbles on this page share the boundary second (or >= current.toSec):
+            // paginate deeper within the same `toSec` so no same-second scrobbles are lost.
+            Step.Next(Cursor(toSec = current.toSec, page = current.page + 1))
+        }
+    }
+}
+
+/**
+ * Adaptive AIMD request pacer that respects Last.fm's ~5 req/sec ceiling while backing off
+ * smoothly on HTTP 429 / Error 29 or backend slowdowns and recovering after consecutive successes.
+ */
+internal class LastFmRateLimiter(
+    private val baseDelayMs: Long = 250L,
+    private val maxDelayMs: Long = 5_000L,
+) {
+    @Volatile
+    private var delayMs: Long = baseDelayMs
+
+    @Volatile
+    private var consecutiveSuccesses: Int = 0
+
+    fun currentDelayMs(): Long = delayMs
+
+    fun onSuccess() {
+        consecutiveSuccesses++
+        if (delayMs > baseDelayMs && consecutiveSuccesses >= 10) {
+            delayMs = (delayMs - 100L).coerceAtLeast(baseDelayMs)
+            consecutiveSuccesses = 0
+        }
+    }
+
+    fun onRateLimited() {
+        consecutiveSuccesses = 0
+        delayMs = (delayMs * 2L).coerceIn(1_000L, maxDelayMs)
+    }
+
+    fun onTransientError() {
+        consecutiveSuccesses = 0
+        delayMs = (delayMs + 250L).coerceAtMost(maxDelayMs)
+    }
+
+    fun reset() {
+        delayMs = baseDelayMs
+        consecutiveSuccesses = 0
+    }
+}
+
+/**
+ * Whether a legacy page number restored from `lastfm_import_metadata` still exists in the history.
  */
 internal object ImportResumePage {
     fun isPastEnd(

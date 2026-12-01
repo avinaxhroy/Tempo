@@ -712,6 +712,15 @@ interface StatsDao {
     @Query("SELECT tz_offset_minutes FROM listening_events ORDER BY timestamp DESC LIMIT 1")
     suspend fun getLatestListeningOffsetMinutes(): Int?
 
+    @Query(LocalTimeSql.STREAK_DAYS_QUERY)
+    suspend fun getStreakDayRecords(): List<StreakDayRecord>
+
+    @Query(LocalTimeSql.LATEST_VALID_OFFSET_QUERY)
+    suspend fun getLatestValidListeningOffsetMinutes(maxTimestampMs: Long): Int?
+
+    @Query("SELECT longest_streak FROM user_level WHERE id = 1")
+    suspend fun getStoredLongestStreak(): Int?
+
     @Query(
         """
         SELECT COUNT(DISTINCT strftime('%Y-%m-%d', ${LocalTimeSql.LOCAL_DATETIME}))
@@ -863,12 +872,13 @@ interface StatsDao {
         FROM (
             SELECT COUNT(le.id) as play_count
             FROM listening_events le
+            WHERE le.timestamp >= :startTime AND le.timestamp <= :endTime
             GROUP BY le.track_id
             HAVING play_count > :playCount
         )
     """,
     )
-    suspend fun getTrackRankAllTime(playCount: Int): Int
+    suspend fun getTrackRankInRange(playCount: Int, startTime: Long, endTime: Long): Int
 
     @Query(
         """
@@ -1428,17 +1438,17 @@ interface StatsDao {
 
     // Single Entity Stats
 
-    @Query("SELECT COUNT(*) FROM listening_events WHERE track_id = :trackId")
-    suspend fun getTrackPlayCount(trackId: Long): Int
+    @Query("SELECT COUNT(*) FROM listening_events WHERE track_id = :trackId AND timestamp >= :startTime AND timestamp <= :endTime")
+    suspend fun getTrackPlayCount(trackId: Long, startTime: Long, endTime: Long): Int
 
-    @Query("SELECT COALESCE(SUM(playDuration), 0) FROM listening_events WHERE track_id = :trackId")
-    suspend fun getTrackTotalTime(trackId: Long): Long
+    @Query("SELECT COALESCE(SUM(playDuration), 0) FROM listening_events WHERE track_id = :trackId AND timestamp >= :startTime AND timestamp <= :endTime")
+    suspend fun getTrackTotalTime(trackId: Long, startTime: Long, endTime: Long): Long
 
-    @Query("SELECT MIN(timestamp) FROM listening_events WHERE track_id = :trackId")
-    suspend fun getTrackFirstPlayed(trackId: Long): Long?
+    @Query("SELECT MIN(timestamp) FROM listening_events WHERE track_id = :trackId AND timestamp >= :startTime AND timestamp <= :endTime")
+    suspend fun getTrackFirstPlayed(trackId: Long, startTime: Long, endTime: Long): Long?
 
-    @Query("SELECT MAX(timestamp) FROM listening_events WHERE track_id = :trackId")
-    suspend fun getTrackLastPlayed(trackId: Long): Long?
+    @Query("SELECT MAX(timestamp) FROM listening_events WHERE track_id = :trackId AND timestamp >= :startTime AND timestamp <= :endTime")
+    suspend fun getTrackLastPlayed(trackId: Long, startTime: Long, endTime: Long): Long?
 
     // Optimized Track Engagement Queries
 
@@ -1462,10 +1472,10 @@ interface StatsDao {
             SUM(pause_count) as total_pause_count,
             COUNT(DISTINCT session_id) as unique_sessions_count
         FROM listening_events 
-        WHERE track_id = :trackId
+        WHERE track_id = :trackId AND timestamp >= :startTime AND timestamp <= :endTime
     """,
     )
-    suspend fun getTrackEngagementStats(trackId: Long): TrackEngagementStats?
+    suspend fun getTrackEngagementStats(trackId: Long, startTime: Long, endTime: Long): TrackEngagementStats?
 
     @Query("SELECT COUNT(*) FROM listening_events WHERE track_id = :trackId AND (was_skipped = 1 OR completionPercentage < 30)")
     suspend fun getTrackSkipCount(trackId: Long): Int
@@ -1798,12 +1808,15 @@ interface StatsDao {
         INNER JOIN tracks t ON le.track_id = t.id
         WHERE t.album = :albumName
         AND (t.primary_artist_id = :artistId OR LOWER(t.artist) = LOWER(:artistName))
+        AND le.timestamp >= :startTime AND le.timestamp <= :endTime
     """,
     )
     suspend fun getAlbumPlayCount(
         albumName: String,
         artistName: String,
         artistId: Long,
+        startTime: Long,
+        endTime: Long,
     ): Int
 
     @Query(
@@ -1813,12 +1826,15 @@ interface StatsDao {
         INNER JOIN tracks t ON le.track_id = t.id
         WHERE t.album = :albumName
         AND (t.primary_artist_id = :artistId OR LOWER(t.artist) = LOWER(:artistName))
+        AND le.timestamp >= :startTime AND le.timestamp <= :endTime
     """,
     )
     suspend fun getAlbumTotalTime(
         albumName: String,
         artistName: String,
         artistId: Long,
+        startTime: Long,
+        endTime: Long,
     ): Long
 
     @Query(
@@ -1839,6 +1855,7 @@ interface StatsDao {
             COALESCE(SUM(le.playDuration), 0) as total_time_ms
         FROM tracks t
         LEFT JOIN listening_events le ON t.id = le.track_id
+            AND le.timestamp >= :startTime AND le.timestamp <= :endTime
         LEFT JOIN enriched_metadata em ON t.id = em.track_id
         WHERE t.album = :albumName
         AND (t.primary_artist_id = :artistId OR LOWER(t.artist) = LOWER(:artistName))
@@ -1850,6 +1867,8 @@ interface StatsDao {
         albumName: String,
         artistName: String,
         artistId: Long,
+        startTime: Long,
+        endTime: Long,
     ): List<TrackWithStatsRaw>
 
     @Query(
@@ -1890,13 +1909,24 @@ interface StatsDao {
 
     @Query(
         """
+        SELECT COUNT(le.id)
+        FROM listening_events le
+        INNER JOIN tracks t ON le.track_id = t.id
+        WHERE (LOWER(t.artist) = LOWER(:artistName) OR LOWER(t.artist) LIKE '%' || LOWER(:artistName) || '%')
+          AND le.timestamp >= :startTime AND le.timestamp <= :endTime
+    """,
+    )
+    suspend fun getArtistPlayCountByPartialMatchInRange(artistName: String, startTime: Long, endTime: Long): Int
+
+    @Query(
+        """
         SELECT COALESCE(SUM(le.playDuration), 0)
         FROM listening_events le
         INNER JOIN tracks t ON le.track_id = t.id
-        WHERE LOWER(t.artist) = LOWER(:artistName) OR LOWER(t.artist) LIKE '%' || LOWER(:artistName) || '%'
+        WHERE (LOWER(t.artist) = LOWER(:artistName) OR LOWER(t.artist) LIKE '%' || LOWER(:artistName) || '%') AND le.timestamp >= :startTime AND le.timestamp <= :endTime
     """,
     )
-    suspend fun getArtistTotalTimeByPartialMatch(artistName: String): Long
+    suspend fun getArtistTotalTimeByPartialMatch(artistName: String, startTime: Long, endTime: Long): Long
 
     @SuppressWarnings("RoomWarnings.QUERY_MISMATCH")
     @Query(
@@ -1916,7 +1946,7 @@ interface StatsDao {
         FROM listening_events le
         INNER JOIN tracks t ON le.track_id = t.id
         LEFT JOIN enriched_metadata em ON t.id = em.track_id
-        WHERE LOWER(t.artist) = LOWER(:artistName) OR LOWER(t.artist) LIKE '%' || LOWER(:artistName) || '%'
+        WHERE (LOWER(t.artist) = LOWER(:artistName) OR LOWER(t.artist) LIKE '%' || LOWER(:artistName) || '%') AND le.timestamp >= :startTime AND le.timestamp <= :endTime
         GROUP BY t.id
         ORDER BY play_count DESC
         LIMIT :limit
@@ -1925,6 +1955,8 @@ interface StatsDao {
     suspend fun getTopTracksForArtistPartialMatch(
         artistName: String,
         limit: Int,
+        startTime: Long,
+        endTime: Long,
     ): List<TopTrack>
 
     @Query(
@@ -1950,45 +1982,45 @@ interface StatsDao {
         FROM listening_events le
         INNER JOIN tracks t ON le.track_id = t.id
         LEFT JOIN enriched_metadata em ON t.id = em.track_id
-        WHERE (LOWER(t.artist) = LOWER(:artistName) OR LOWER(t.artist) LIKE '%' || LOWER(:artistName) || '%')
+        WHERE (LOWER(t.artist) = LOWER(:artistName) OR LOWER(t.artist) LIKE '%' || LOWER(:artistName) || '%') AND le.timestamp >= :startTime AND le.timestamp <= :endTime
               AND t.album IS NOT NULL AND t.album != ''
               AND (em.release_type IS NULL OR LOWER(em.release_type) != 'single')
     """,
     )
-    suspend fun getArtistUniqueAlbumsPlayedPartialMatch(artistName: String): Int
+    suspend fun getArtistUniqueAlbumsPlayedPartialMatch(artistName: String, startTime: Long, endTime: Long): Int
 
     @Query(
         """
         SELECT COUNT(DISTINCT t.id)
         FROM listening_events le
         INNER JOIN tracks t ON le.track_id = t.id
-        WHERE LOWER(t.artist) = LOWER(:artistName) OR LOWER(t.artist) LIKE '%' || LOWER(:artistName) || '%'
+        WHERE (LOWER(t.artist) = LOWER(:artistName) OR LOWER(t.artist) LIKE '%' || LOWER(:artistName) || '%') AND le.timestamp >= :startTime AND le.timestamp <= :endTime
     """,
     )
-    suspend fun getArtistUniqueTracksPlayedPartialMatch(artistName: String): Int
+    suspend fun getArtistUniqueTracksPlayedPartialMatch(artistName: String, startTime: Long, endTime: Long): Int
 
     @Query(
         """
         SELECT MIN(le.timestamp) as first_listened, MAX(le.timestamp) as last_listened
         FROM listening_events le
         INNER JOIN tracks t ON le.track_id = t.id
-        WHERE LOWER(t.artist) = LOWER(:artistName) OR LOWER(t.artist) LIKE '%' || LOWER(:artistName) || '%'
+        WHERE (LOWER(t.artist) = LOWER(:artistName) OR LOWER(t.artist) LIKE '%' || LOWER(:artistName) || '%') AND le.timestamp >= :startTime AND le.timestamp <= :endTime
     """,
     )
-    suspend fun getArtistListeningDatesPartialMatch(artistName: String): ArtistListeningDates?
+    suspend fun getArtistListeningDatesPartialMatch(artistName: String, startTime: Long, endTime: Long): ArtistListeningDates?
 
     @Query(
         """
         SELECT CAST(strftime('%H', ${LocalTimeSql.LOCAL_DATETIME_LE}) AS INTEGER) as hour
         FROM listening_events le
         INNER JOIN tracks t ON le.track_id = t.id
-        WHERE LOWER(t.artist) = LOWER(:artistName) OR LOWER(t.artist) LIKE '%' || LOWER(:artistName) || '%'
+        WHERE (LOWER(t.artist) = LOWER(:artistName) OR LOWER(t.artist) LIKE '%' || LOWER(:artistName) || '%') AND le.timestamp >= :startTime AND le.timestamp <= :endTime
         GROUP BY hour
         ORDER BY COUNT(*) DESC
         LIMIT 1
     """,
     )
-    suspend fun getArtistPeakListeningHourPartialMatch(artistName: String): Int?
+    suspend fun getArtistPeakListeningHourPartialMatch(artistName: String, startTime: Long, endTime: Long): Int?
 
     /**
      * Excludes singles - only returns actual albums and EPs.
@@ -2006,11 +2038,17 @@ interface StatsDao {
         FROM listening_events le
         INNER JOIN tracks t ON le.track_id = t.id
         LEFT JOIN enriched_metadata em ON t.id = em.track_id
-        WHERE (LOWER(t.artist) = LOWER(:artistName) OR LOWER(t.artist) LIKE '%' || LOWER(:artistName) || '%')
+        WHERE (LOWER(t.artist) = LOWER(:artistName) OR LOWER(t.artist) LIKE '%' || LOWER(:artistName) || '%') AND le.timestamp >= :startTime AND le.timestamp <= :endTime
               AND t.album IS NOT NULL AND t.album != ''
               AND (em.release_type IS NULL OR LOWER(em.release_type) != 'single')
         GROUP BY t.album
-        HAVING COUNT(DISTINCT t.id) > 1
+        HAVING (
+            SELECT COUNT(DISTINCT le2.track_id)
+            FROM listening_events le2
+            INNER JOIN tracks t2 ON le2.track_id = t2.id
+            WHERE t2.album = t.album
+              AND (LOWER(t2.artist) = LOWER(:artistName) OR LOWER(t2.artist) LIKE '%' || LOWER(:artistName) || '%')
+        ) > 1
         ORDER BY play_count DESC
         LIMIT :limit
     """,
@@ -2018,6 +2056,8 @@ interface StatsDao {
     suspend fun getTopAlbumsForArtistPartialMatch(
         artistName: String,
         limit: Int,
+        startTime: Long,
+        endTime: Long,
     ): List<TopAlbum>
 
     // ARTIST ID-BASED QUERIES (using track_artists junction table)
@@ -2029,10 +2069,10 @@ interface StatsDao {
         FROM listening_events le
         INNER JOIN tracks t ON le.track_id = t.id
         INNER JOIN track_artists ta ON ta.track_id = t.id
-        WHERE ta.artist_id = :artistId
+        WHERE ta.artist_id = :artistId AND le.timestamp >= :startTime AND le.timestamp <= :endTime
     """,
     )
-    suspend fun getArtistPlayCountById(artistId: Long): Int
+    suspend fun getArtistPlayCountById(artistId: Long, startTime: Long, endTime: Long): Int
 
     @Query(
         """
@@ -2052,10 +2092,10 @@ interface StatsDao {
         FROM listening_events le
         INNER JOIN tracks t ON le.track_id = t.id
         INNER JOIN track_artists ta ON ta.track_id = t.id
-        WHERE ta.artist_id = :artistId
+        WHERE ta.artist_id = :artistId AND le.timestamp >= :startTime AND le.timestamp <= :endTime
     """,
     )
-    suspend fun getArtistTotalTimeById(artistId: Long): Long
+    suspend fun getArtistTotalTimeById(artistId: Long, startTime: Long, endTime: Long): Long
 
     @SuppressWarnings("RoomWarnings.QUERY_MISMATCH")
     @Query(
@@ -2076,7 +2116,7 @@ interface StatsDao {
         INNER JOIN tracks t ON le.track_id = t.id
         INNER JOIN track_artists ta ON ta.track_id = t.id
         LEFT JOIN enriched_metadata em ON t.id = em.track_id
-        WHERE ta.artist_id = :artistId
+        WHERE ta.artist_id = :artistId AND le.timestamp >= :startTime AND le.timestamp <= :endTime
         GROUP BY t.id
         ORDER BY play_count DESC
         LIMIT :limit
@@ -2085,6 +2125,8 @@ interface StatsDao {
     suspend fun getTopTracksForArtistById(
         artistId: Long,
         limit: Int,
+        startTime: Long,
+        endTime: Long,
     ): List<TopTrack>
 
     @Query(
@@ -2109,11 +2151,11 @@ interface StatsDao {
         INNER JOIN tracks t ON le.track_id = t.id
         INNER JOIN track_artists ta ON ta.track_id = t.id
         LEFT JOIN enriched_metadata em ON t.id = em.track_id
-        WHERE ta.artist_id = :artistId AND t.album IS NOT NULL AND t.album != ''
+        WHERE ta.artist_id = :artistId AND le.timestamp >= :startTime AND le.timestamp <= :endTime AND t.album IS NOT NULL AND t.album != ''
         AND (em.release_type IS NULL OR LOWER(em.release_type) != 'single')
     """,
     )
-    suspend fun getArtistUniqueAlbumsPlayedById(artistId: Long): Int
+    suspend fun getArtistUniqueAlbumsPlayedById(artistId: Long, startTime: Long, endTime: Long): Int
 
     @Query(
         """
@@ -2121,10 +2163,10 @@ interface StatsDao {
         FROM listening_events le
         INNER JOIN tracks t ON le.track_id = t.id
         INNER JOIN track_artists ta ON ta.track_id = t.id
-        WHERE ta.artist_id = :artistId
+        WHERE ta.artist_id = :artistId AND le.timestamp >= :startTime AND le.timestamp <= :endTime
     """,
     )
-    suspend fun getArtistUniqueTracksPlayedById(artistId: Long): Int
+    suspend fun getArtistUniqueTracksPlayedById(artistId: Long, startTime: Long, endTime: Long): Int
 
     @Query(
         """
@@ -2132,10 +2174,10 @@ interface StatsDao {
         FROM listening_events le
         INNER JOIN tracks t ON le.track_id = t.id
         INNER JOIN track_artists ta ON ta.track_id = t.id
-        WHERE ta.artist_id = :artistId
+        WHERE ta.artist_id = :artistId AND le.timestamp >= :startTime AND le.timestamp <= :endTime
     """,
     )
-    suspend fun getArtistListeningDatesById(artistId: Long): ArtistListeningDates?
+    suspend fun getArtistListeningDatesById(artistId: Long, startTime: Long, endTime: Long): ArtistListeningDates?
 
     @Query(
         """
@@ -2143,13 +2185,13 @@ interface StatsDao {
         FROM listening_events le
         INNER JOIN tracks t ON le.track_id = t.id
         INNER JOIN track_artists ta ON ta.track_id = t.id
-        WHERE ta.artist_id = :artistId
+        WHERE ta.artist_id = :artistId AND le.timestamp >= :startTime AND le.timestamp <= :endTime
         GROUP BY hour
         ORDER BY COUNT(*) DESC
         LIMIT 1
     """,
     )
-    suspend fun getArtistPeakListeningHourById(artistId: Long): Int?
+    suspend fun getArtistPeakListeningHourById(artistId: Long, startTime: Long, endTime: Long): Int?
 
     @Query(
         """
@@ -2164,10 +2206,16 @@ interface StatsDao {
         INNER JOIN tracks t ON le.track_id = t.id
         INNER JOIN track_artists ta ON ta.track_id = t.id
         LEFT JOIN enriched_metadata em ON t.id = em.track_id
-        WHERE ta.artist_id = :artistId AND t.album IS NOT NULL AND t.album != ''
+        WHERE ta.artist_id = :artistId AND le.timestamp >= :startTime AND le.timestamp <= :endTime AND t.album IS NOT NULL AND t.album != ''
         AND (em.release_type IS NULL OR LOWER(em.release_type) != 'single')
         GROUP BY t.album
-        HAVING COUNT(DISTINCT t.id) > 1
+        HAVING (
+            SELECT COUNT(DISTINCT le2.track_id)
+            FROM listening_events le2
+            INNER JOIN tracks t2 ON le2.track_id = t2.id
+            INNER JOIN track_artists ta2 ON ta2.track_id = t2.id
+            WHERE ta2.artist_id = :artistId AND t2.album = t.album
+        ) > 1
         ORDER BY play_count DESC
         LIMIT :limit
     """,
@@ -2175,6 +2223,8 @@ interface StatsDao {
     suspend fun getTopAlbumsForArtistById(
         artistId: Long,
         limit: Int,
+        startTime: Long,
+        endTime: Long,
     ): List<TopAlbum>
 
     // Content-Type Filtered Stats Queries

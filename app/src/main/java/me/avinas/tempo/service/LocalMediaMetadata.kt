@@ -82,61 +82,15 @@ data class LocalMediaMetadata(
      * - No album art (ads often don't have cover art)
      * - Title matches common ad patterns
      */
-    fun isLikelyAdvertisement(): Boolean {
-        val lowerTitle = title.lowercase()
-        val lowerArtist = artist.lowercase()
-        
-        // Common ad title patterns
-        val adTitlePatterns = listOf(
-            "advertisement", "sponsored", "ad break",
-            "premium", "upgrade", "subscribe",
-            "commercial", "promo", "promotion"
+    fun isLikelyAdvertisement(): Boolean =
+        MediaAdDetector.isLikelyAdvertisement(
+            title = title,
+            artist = artist,
+            album = album,
+            packageName = sourcePackage,
+            durationMs = durationMs,
+            hasAlbumArt = (albumArtBitmap != null || albumArtUri != null || artUri != null),
         )
-        
-        // Check title for ad keywords
-        if (adTitlePatterns.any { lowerTitle.contains(it) }) {
-            return true
-        }
-        
-        // Spotify-specific ad detection
-        if (sourcePackage == "com.spotify.music") {
-            // Spotify ads typically have "Spotify" as artist or specific patterns
-            if (lowerArtist == "spotify" || lowerArtist.contains("spotify")) {
-                return true
-            }
-            // Spotify ads often have no album or "Spotify" as album
-            if (album?.lowercase()?.contains("spotify") == true) {
-                return true
-            }
-        }
-        
-        // YouTube Music ad detection
-        if (sourcePackage == "com.google.android.apps.youtube.music") {
-            // YTM ads typically have no album art and very short duration
-            if (albumArtBitmap == null && albumArtUri == null && 
-                durationMs != null && durationMs < 30_000) {
-                return true
-            }
-        }
-        
-        // Generic ad detection: very short content with no album info
-        // Be careful not to filter out short intros/interludes
-        if (durationMs != null && durationMs < 10_000 && album == null) {
-            // Likely an ad if it's under 10 seconds with no album
-            return true
-        }
-        
-        // Artist name matches common ad sources
-        val adArtists = listOf(
-            "advertisement", "ad", "spotify", "youtube", 
-            "google", "amazon", "apple", "commercial"
-        )
-        if (adArtists.any { lowerArtist == it || lowerArtist.startsWith("$it ") }) {
-            return true
-        }
-        
-        return false
-    }
     
     /**
      * Get the best available album art source.
@@ -325,11 +279,13 @@ data class LocalMediaMetadata(
             metadata: MediaMetadata,
             sourcePackage: String? = null
         ): LocalMediaMetadata? {
-            val rawTitle = metadata.getString(MediaMetadata.METADATA_KEY_TITLE)
-                ?: metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+            val rawTitle = metadata.getString(MediaMetadata.METADATA_KEY_TITLE)?.trim()?.takeIf { it.isNotBlank() }
+                ?: metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)?.trim()?.takeIf { it.isNotBlank() }
                 ?: return null
-            
-            val artist = sequenceOf(
+
+            val titleSplit = TrackTitleArtistMatcher.splitTitleAndArtist(rawTitle, ::isPlaceholderArtist)
+
+            val metadataArtist = sequenceOf(
                 metadata.getString(MediaMetadata.METADATA_KEY_ARTIST),
                 metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST),
                 metadata.getString(MediaMetadata.METADATA_KEY_AUTHOR),
@@ -340,17 +296,9 @@ data class LocalMediaMetadata(
                 .filterNotNull()
                 .map { it.trim() }
                 .firstOrNull { it.isNotBlank() && !isPlaceholderArtist(it) }
-                ?: extractArtistFromTitle(rawTitle)
-                ?: "Unknown Artist"
-            
-            // Clean title if artist was extracted from it
-            val title = if (extractArtistFromTitle(rawTitle) == artist) {
-                TITLE_ARTIST_PATTERNS.fold(rawTitle) { t, pattern ->
-                    pattern.find(t)?.groupValues?.get(1)?.trim() ?: t
-                }
-            } else {
-                rawTitle.trim()
-            }
+
+            val artist = metadataArtist ?: titleSplit?.second ?: "Unknown Artist"
+            val title = if (metadataArtist == null && titleSplit != null) titleSplit.first else rawTitle
             
             return LocalMediaMetadata(
                 title = title,

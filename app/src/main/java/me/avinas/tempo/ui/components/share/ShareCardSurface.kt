@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,6 +65,10 @@ fun ShareCardSurface(
     brandingBottomPadding: Dp = 16.dp,
     content: @Composable BoxScope.(palette: ShareThemePalette) -> Unit,
 ) {
+    // A photo the user picked replaces the theme's backdrop outright. Only the
+    // photo page carries one, and that page has no scene, so nothing else on
+    // the card needs to know.
+    val photo = card.background
     val motion = card.motion
     val motionTime = card.motionTime
     // While a motion export is being composited, this card paints only its top
@@ -91,13 +96,17 @@ fun ShareCardSurface(
         // selected. This is the whole backdrop: the aura, the theme's treatment
         // of it and the readability scrim underneath the copy all come from
         // there, whichever kind of art the card handed in.
-        ShareThemeDecorations(
-            palette = palette,
-            art = art,
-            motion = motion,
-            motionTime = motionTime,
-            motionPalette = scenePalette,
-        )
+        if (photo != null) {
+            ShareCustomBackdrop(image = photo, palette = palette)
+        } else {
+            ShareThemeDecorations(
+                palette = palette,
+                art = art,
+                motion = motion,
+                motionTime = motionTime,
+                motionPalette = scenePalette,
+            )
+        }
 
         // A scene is a background, not a poster: it is bright where it is
         // busiest, and the card's rows are white text. This scrim holds the copy
@@ -116,61 +125,69 @@ fun ShareCardSurface(
         // pushes the print back toward the sheet under the copy, so it is applied
         // on both, only lighter where the page is already light.
         if (motion != null) {
-            val tone = scenePalette.background
-            // A dark page's veil is heavy and even. A moving scene is a *field*
-            // of mid tones — the halftone's masses reach near-white — and white
-            // type only survives it if the page underneath is taken most of the
-            // way back to its own colour. The picture still reads: what is left
-            // is its motion and the colour of its masses.
-            //
-            // A paper page needs the same, for the opposite reason: its type is
-            // dark, its print is mid-toned, and a label in the cover's amber can
-            // land on a mass of the same tone.
-            val veil =
-                if (scenePalette.isDark) {
-                    listOf(0.88f, 0.80f, 0.76f, 0.80f, 0.90f)
-                } else {
-                    listOf(0.80f, 0.72f, 0.60f, 0.64f, 0.76f)
+            val brush =
+                remember(motion, scenePalette) {
+                    val tone = scenePalette.background
+                    // A dark page's veil is heavy and even. A moving scene is a *field*
+                    // of mid tones — the halftone's masses reach near-white — and white
+                    // type only survives it if the page underneath is taken most of the
+                    // way back to its own colour. The picture still reads: what is left
+                    // is its motion and the colour of its masses.
+                    //
+                    // A paper page needs the same, for the opposite reason: its type is
+                    // dark, its print is mid-toned, and a label in the cover's amber can
+                    // land on a mass of the same tone.
+                    if (motion == ShareMotion.GRADIENT_ASCII) {
+                        // Keep the ReactBits horizon, blazing solar core, and pitch-black
+                        // lower arch vibrant behind the card.
+                        Brush.verticalGradient(
+                            0.00f to tone.copy(alpha = 0.16f),
+                            0.25f to tone.copy(alpha = 0.12f),
+                            0.62f to tone.copy(alpha = 0.10f),
+                            0.85f to tone.copy(alpha = 0.04f),
+                            1.00f to tone.copy(alpha = 0.00f),
+                        )
+                    } else {
+                        val veil =
+                            if (scenePalette.isDark) {
+                                listOf(0.88f, 0.80f, 0.76f, 0.80f, 0.90f)
+                            } else {
+                                listOf(0.80f, 0.72f, 0.60f, 0.64f, 0.76f)
+                            }
+                        // Not every scene loads the page the same way. A print covers the
+                        // card with mid tones and needs the heavy veil; a dot field leaves
+                        // the page dark and only puts bright specks on it, and veiling that
+                        // as hard turns the blast into a smudge. The weight scales the veil
+                        // to how much of the page the scene actually fills.
+                        val weight =
+                            when (motion) {
+                                // The print is the point of this scene; the full veil buried
+                                // it. Keep enough page for white type without flattening the
+                                // masses back to maroon.
+                                ShareMotion.DITHERING -> 0.82f
+                                ShareMotion.PIXEL_BLAST -> 0.55f
+                                // A paper scene's type is dark, but the bars are a dense
+                                // field: at 0.45 they ran through every label. The veil is
+                                // the paper colour, so it mutes the meter without touching
+                                // the black type.
+                                ShareMotion.VERTICAL_BARS -> 1f
+                                else -> 1f
+                            }
+                        val scrim = { a: Float -> tone.copy(alpha = a * weight) }
+                        Brush.verticalGradient(
+                            0.00f to scrim(veil[0]),
+                            0.13f to scrim(veil[1]),
+                            0.45f to scrim(veil[2]),
+                            0.80f to scrim(veil[3]),
+                            1.00f to scrim(veil[4]),
+                        )
+                    }
                 }
-            // Not every scene loads the page the same way. A print covers the
-            // card with mid tones and needs the heavy veil; a dot field leaves
-            // the page dark and only puts bright specks on it, and veiling that
-            // as hard turns the blast into a smudge. The weight scales the veil
-            // to how much of the page the scene actually fills.
-            val weight =
-                when (motion) {
-                    // The print is the point of this scene; the full veil buried
-                    // it. Keep enough page for white type without flattening the
-                    // masses back to maroon.
-                    ShareMotion.DITHERING -> 0.82f
-                    ShareMotion.PIXEL_BLAST -> 0.55f
-                    // A paper scene's type is dark, but the bars are a dense
-                    // field: at 0.45 they ran through every label. The veil is
-                    // the paper colour, so it mutes the meter without touching
-                    // the black type.
-                    ShareMotion.VERTICAL_BARS -> 1f
-                    // This scene keeps its own page dark and only adds light on
-                    // top of it, so type already has its contrast. Veiling it
-                    // heavily was the last thing flattening the ramp: at 0.9 the
-                    // background tone was laid over the whole card at ~0.7 alpha
-                    // and every hue came back as a tint of that one colour.
-                    ShareMotion.GRADIENT_ASCII -> 0.28f
-                    else -> 1f
-                }
-            val scrim = { a: Float -> tone.copy(alpha = a * weight) }
             Box(
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0.00f to scrim(veil[0]),
-                                0.13f to scrim(veil[1]),
-                                0.45f to scrim(veil[2]),
-                                0.80f to scrim(veil[3]),
-                                1.00f to scrim(veil[4]),
-                            ),
-                        ),
+                        .background(brush),
             )
         }
 

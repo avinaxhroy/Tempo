@@ -1,5 +1,11 @@
 package me.avinas.tempo.data.stats
 
+import me.avinas.tempo.data.local.LocalTimeSql
+import me.avinas.tempo.data.local.dao.StreakDayRecord
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import kotlin.math.floor
 import kotlin.math.pow
 
@@ -27,6 +33,11 @@ object GamificationEngine {
 
     // Discovery
     const val XP_NEW_ARTIST = 20L
+
+    // Daily Challenge Full-Sweep Bonus (awarded per day where all >=4 daily challenges are completed)
+    const val DAILY_SWEEP_BONUS_XP = 50L
+
+    private const val MAX_COMPUTABLE_LEVEL = 1_000_000
     
     // Level Computation
     
@@ -36,7 +47,9 @@ object GamificationEngine {
      */
     fun cumulativeXpForLevel(level: Int): Long {
         if (level <= 0) return 0
-        return floor(130.0 * level.toDouble().pow(1.5)).toLong()
+        val clamped = level.coerceAtMost(MAX_COMPUTABLE_LEVEL)
+        val raw = floor(130.0 * clamped.toDouble().pow(1.5))
+        return if (raw >= Long.MAX_VALUE.toDouble()) Long.MAX_VALUE else raw.toLong()
     }
     
     /**
@@ -45,8 +58,13 @@ object GamificationEngine {
      */
     fun computeLevel(totalXp: Long): Int {
         if (totalXp <= 0) return 0
-        var level = 0
-        while (cumulativeXpForLevel(level + 1) <= totalXp) {
+        var level = floor((totalXp.toDouble() / 130.0).pow(2.0 / 3.0))
+            .toInt()
+            .coerceIn(0, MAX_COMPUTABLE_LEVEL)
+        while (level > 0 && cumulativeXpForLevel(level) > totalXp) {
+            level--
+        }
+        while (level < MAX_COMPUTABLE_LEVEL && cumulativeXpForLevel(level + 1) <= totalXp) {
             level++
         }
         return level
@@ -76,74 +94,208 @@ object GamificationEngine {
                (uniqueArtistCount * XP_NEW_ARTIST)
     }
     
+    const val MAX_TIMEZONE_SKIP_ELAPSED_MS = 36L * 60L * 60L * 1000L
+    const val LATEST_OFFSET_FUTURE_TOLERANCE_MS = 24L * 60L * 60L * 1000L
+    const val MIN_EASTWARD_JUMP_MINUTES = 180
+
     /**
      * Calculate the current and longest listening streak from a descending list of local dates
      * (YYYY-MM-DD), as produced by the timezone-aware date queries.
      *
-     * [today] is the current date *in the timezone the most recent play was recorded in* -- see
-     * [me.avinas.tempo.data.local.DeviceTimeZone.todayIn]. Passing the device date instead is what
-     * made a streak lurch on a flight: after travelling west the newest recorded day sits ahead of
-     * the phone's, so it was passed over as "in the future" and the streak lost a day.
-     *
-     * The anchor is also clamped to the newest recorded day, so a clock that lags (or a play
-     * recorded in a zone ahead of the phone) can never drop the most recent day from the count.
+     * Delegates to [calculateStreakDetails] so all streak consumers share identical rules for
+     * westward-travel tolerance (`today + 1`) and future-date filtering.
      */
     fun calculateStreak(
         dates: List<String>,
-        today: java.time.LocalDate = java.time.LocalDate.now(),
+        today: LocalDate = LocalDate.now(),
     ): StreakInfo {
         if (dates.isEmpty()) return StreakInfo(0, 0)
-        
-        val parsedDates = dates.mapNotNull { 
-            try { java.time.LocalDate.parse(it) } catch (e: Exception) { null }
-        }.sortedDescending()
-        
-        if (parsedDates.isEmpty()) return StreakInfo(0, 0)
-        
-        // Current streak (from today backwards). The anchor is never earlier than the newest
-        // recorded day, so a phone clock behind the zone a play was recorded in cannot drop it.
-        var currentStreak = 0
-        var expectedDate = maxOf(today, parsedDates.first())
-        
-        for (date in parsedDates) {
-            if (date == expectedDate || date == expectedDate.minusDays(1)) {
-                if (date == expectedDate) {
-                    currentStreak++
-                    expectedDate = date.minusDays(1)
-                } else if (date == expectedDate.minusDays(1)) {
-                    // Allow 1-day gap if today hasn't been listened yet
-                    if (currentStreak == 0) {
-                        currentStreak++
-                        expectedDate = date.minusDays(1)
-                    } else {
-                        break
-                    }
-                }
-            } else if (date < expectedDate.minusDays(1)) {
-                break
-            }
-            // Skip duplicate dates
+        val days = dates.mapNotNull { raw ->
+            runCatching { LocalDate.parse(raw) }.getOrNull()?.let { StreakDay(date = it) }
         }
-        
-        // Longest streak ever
-        var longestStreak = 0
-        var currentRun = 1
-        for (i in 1 until parsedDates.size) {
-            val diff = parsedDates[i - 1].toEpochDay() - parsedDates[i].toEpochDay()
-            if (diff == 1L) {
-                currentRun++
-            } else if (diff > 1L) {
-                longestStreak = maxOf(longestStreak, currentRun)
-                currentRun = 1
-            }
-            // diff == 0 means same day (duplicate), skip
-        }
-        longestStreak = maxOf(longestStreak, currentRun)
-        
+        val details = calculateStreakDetails(days, today)
         return StreakInfo(
-            currentStreak = currentStreak,
-            longestStreak = longestStreak
+            currentStreak = details.currentStreak,
+            longestStreak = details.longestStreak,
         )
+    }
+
+    fun calculateStreakFromRecords(
+        records: List<StreakDayRecord>,
+        today: LocalDate = LocalDate.now(),
+    ): DetailedStreakResult {
+        if (records.isEmpty()) return DetailedStreakResult()
+        val days = records.mapNotNull { rec ->
+            val parsedDate = runCatching { LocalDate.parse(rec.listenDate) }.getOrNull()
+                ?: return@mapNotNull null
+            StreakDay(
+                date = parsedDate,
+                minTimestampMs = rec.minTimestamp,
+                maxTimestampMs = rec.maxTimestamp,
+                firstOffsetMinutes = rec.firstOffsetMinutes,
+                lastOffsetMinutes = rec.lastOffsetMinutes,
+            )
+        }
+        return calculateStreakDetails(days, today)
+    }
+
+    fun calculateStreakDetails(
+        days: List<StreakDay>,
+        today: LocalDate = LocalDate.now(),
+    ): DetailedStreakResult {
+        if (days.isEmpty()) return DetailedStreakResult()
+
+        val mergedByDate = LinkedHashMap<LocalDate, StreakDay>()
+        for (day in days) {
+            val existing = mergedByDate[day.date]
+            if (existing == null) {
+                mergedByDate[day.date] = day
+            } else {
+                val newMinTs = minOfNullable(existing.minTimestampMs, day.minTimestampMs)
+                val firstOffset = pickFirstOffset(existing, day)
+                val newMaxTs = maxOfNullable(existing.maxTimestampMs, day.maxTimestampMs)
+                val lastOffset = pickLastOffset(existing, day)
+                mergedByDate[day.date] = StreakDay(
+                    date = day.date,
+                    minTimestampMs = newMinTs,
+                    maxTimestampMs = newMaxTs,
+                    firstOffsetMinutes = firstOffset,
+                    lastOffsetMinutes = lastOffset,
+                )
+            }
+        }
+
+        val maxAllowedDate = today.plusDays(1)
+        val validDays = mergedByDate.values
+            .filter { !it.date.isAfter(maxAllowedDate) }
+            .sortedByDescending { it.date }
+
+        if (validDays.isEmpty()) return DetailedStreakResult()
+
+        val newest = validDays.first()
+        var currentStreak = 0
+        var currentStreakStart: LocalDate? = null
+        if (!newest.date.isBefore(today.minusDays(1))) {
+            currentStreak = 1
+            currentStreakStart = newest.date
+            for (i in 1 until validDays.size) {
+                if (areConsecutive(validDays[i - 1], validDays[i])) {
+                    currentStreak++
+                    currentStreakStart = validDays[i].date
+                } else {
+                    break
+                }
+            }
+        }
+
+        var longestStreak = 1
+        var longestStart = newest.date
+        var longestEnd = newest.date
+        var runLength = 1
+        var runEnd = newest.date
+        var runStart = newest.date
+
+        for (i in 1 until validDays.size) {
+            if (areConsecutive(validDays[i - 1], validDays[i])) {
+                runLength++
+                runStart = validDays[i].date
+            } else {
+                if (runLength > longestStreak) {
+                    longestStreak = runLength
+                    longestStart = runStart
+                    longestEnd = runEnd
+                }
+                runLength = 1
+                runEnd = validDays[i].date
+                runStart = validDays[i].date
+            }
+        }
+        if (runLength > longestStreak) {
+            longestStreak = runLength
+            longestStart = runStart
+            longestEnd = runEnd
+        }
+
+        return DetailedStreakResult(
+            currentStreak = currentStreak,
+            longestStreak = longestStreak,
+            currentStreakStartDate = currentStreakStart,
+            longestStreakStartDate = longestStart,
+            longestStreakEndDate = longestEnd,
+            lastStreakDate = newest.date,
+            totalActiveDays = validDays.size,
+        )
+    }
+
+    private fun areConsecutive(newer: StreakDay, older: StreakDay): Boolean {
+        val gap = ChronoUnit.DAYS.between(older.date, newer.date)
+        if (gap == 1L) return true
+        if (gap != 2L) return false
+
+        val olderMaxTs = older.maxTimestampMs ?: return false
+        val newerMinTs = newer.minTimestampMs ?: return false
+        if (olderMaxTs <= 0L || newerMinTs <= 0L) return false
+        val olderOffset = older.lastOffsetMinutes ?: return false
+        val newerOffset = newer.firstOffsetMinutes ?: return false
+
+        if (olderOffset !in LocalTimeSql.MIN_VALID_OFFSET_MINUTES..LocalTimeSql.MAX_VALID_OFFSET_MINUTES) return false
+        if (newerOffset !in LocalTimeSql.MIN_VALID_OFFSET_MINUTES..LocalTimeSql.MAX_VALID_OFFSET_MINUTES) return false
+        if (newerOffset - olderOffset < MIN_EASTWARD_JUMP_MINUTES) return false
+
+        val elapsed = newerMinTs - olderMaxTs
+        if (elapsed < 0L || elapsed > MAX_TIMEZONE_SKIP_ELAPSED_MS) return false
+
+        val olderInNewerZone = Instant.ofEpochMilli(olderMaxTs)
+            .atOffset(ZoneOffset.ofTotalSeconds(newerOffset * 60))
+            .toLocalDate()
+        val newerInOlderZone = Instant.ofEpochMilli(newerMinTs)
+            .atOffset(ZoneOffset.ofTotalSeconds(olderOffset * 60))
+            .toLocalDate()
+
+        return ChronoUnit.DAYS.between(olderInNewerZone, newer.date) <= 1L ||
+            ChronoUnit.DAYS.between(older.date, newerInOlderZone) <= 1L
+    }
+
+    private fun pickFirstOffset(a: StreakDay, b: StreakDay): Int? {
+        val aTs = a.minTimestampMs
+        val bTs = b.minTimestampMs
+        return when {
+            aTs != null && bTs != null -> when {
+                aTs < bTs -> a.firstOffsetMinutes ?: b.firstOffsetMinutes
+                bTs < aTs -> b.firstOffsetMinutes ?: a.firstOffsetMinutes
+                else -> a.firstOffsetMinutes ?: b.firstOffsetMinutes
+            }
+            aTs != null -> a.firstOffsetMinutes ?: b.firstOffsetMinutes
+            bTs != null -> b.firstOffsetMinutes ?: a.firstOffsetMinutes
+            else -> a.firstOffsetMinutes ?: b.firstOffsetMinutes
+        }
+    }
+
+    private fun pickLastOffset(a: StreakDay, b: StreakDay): Int? {
+        val aTs = a.maxTimestampMs
+        val bTs = b.maxTimestampMs
+        return when {
+            aTs != null && bTs != null -> when {
+                aTs > bTs -> a.lastOffsetMinutes ?: b.lastOffsetMinutes
+                bTs > aTs -> b.lastOffsetMinutes ?: a.lastOffsetMinutes
+                else -> a.lastOffsetMinutes ?: b.lastOffsetMinutes
+            }
+            aTs != null -> a.lastOffsetMinutes ?: b.lastOffsetMinutes
+            bTs != null -> b.lastOffsetMinutes ?: a.lastOffsetMinutes
+            else -> a.lastOffsetMinutes ?: b.lastOffsetMinutes
+        }
+    }
+
+    private fun minOfNullable(a: Long?, b: Long?): Long? = when {
+        a == null -> b
+        b == null -> a
+        else -> minOf(a, b)
+    }
+
+    private fun maxOfNullable(a: Long?, b: Long?): Long? = when {
+        a == null -> b
+        b == null -> a
+        else -> maxOf(a, b)
     }
     
     // Titles
@@ -371,5 +523,23 @@ object GamificationEngine {
     data class StreakInfo(
         val currentStreak: Int,
         val longestStreak: Int
+    )
+
+    data class StreakDay(
+        val date: LocalDate,
+        val minTimestampMs: Long? = null,
+        val maxTimestampMs: Long? = null,
+        val firstOffsetMinutes: Int? = null,
+        val lastOffsetMinutes: Int? = null,
+    )
+
+    data class DetailedStreakResult(
+        val currentStreak: Int = 0,
+        val longestStreak: Int = 0,
+        val currentStreakStartDate: LocalDate? = null,
+        val longestStreakStartDate: LocalDate? = null,
+        val longestStreakEndDate: LocalDate? = null,
+        val lastStreakDate: LocalDate? = null,
+        val totalActiveDays: Int = 0,
     )
 }
