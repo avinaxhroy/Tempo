@@ -21,8 +21,8 @@ val localProperties =
 // Declared once so archiveReleaseMapping below names the archived mapping file after the
 // exact version it deobfuscates. Without the matching mapping.txt a release stack trace
 // cannot be read back, so these two must never drift apart.
-val appVersionCode = 4838
-val appVersionName = "4.8.38 "
+val appVersionCode = 4839
+val appVersionName = "4.8.39"
 
 android {
     namespace = "me.avinas.tempo"
