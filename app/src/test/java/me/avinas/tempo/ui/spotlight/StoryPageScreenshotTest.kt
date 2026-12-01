@@ -7,10 +7,14 @@ import android.graphics.Paint
 import android.graphics.Shader
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -35,13 +39,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Renders the three story slides whose list items are laid out by hand — the
- * artist grid, the song grid, and the closing slide at each item count — at the
- * card's design size, so a padding or wrapping regression is visible without a
- * device.
- *
- * The closing slide is printed three times because its lists are sized by the
- * 3/5/10 deck: one capture cannot say what ten rows do to the page.
+ * Renders the Spotlight story slides (both share-card aspect and playback viewports)
+ * so layout, type, contrast, and spacing regressions are visible without a device.
  *
  * ./gradlew :app:testDebugUnitTest --tests "*StoryPageScreenshotTest*" \
  *     -Proborazzi.test.record=true
@@ -50,7 +49,7 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w360dp-h640dp-xhdpi", application = android.app.Application::class)
+@Config(sdk = [35], qualifiers = "w360dp-h800dp-xxhdpi", application = android.app.Application::class)
 class StoryPageScreenshotTest {
 
     @get:Rule
@@ -58,12 +57,13 @@ class StoryPageScreenshotTest {
 
     /** Tag on the box that holds the slide, so the capture is the slide alone. */
     private val caseTag = "story_page_case"
+    private val playbackTag = "story_playback_case"
 
     private val frame = mutableStateOf(Frame.SONGS)
+    private val playbackFrame = mutableStateOf(PlaybackFrame.MINUTES)
 
     /**
-     * Ink of a light share-card theme. The closing slide's two panels pick a
-     * different wash per ink, so the light case needs its own capture.
+     * Ink of a light share-card theme.
      */
     private val lightInk = StoryInk(
         ink = Color(0xFF1C1917),
@@ -71,16 +71,14 @@ class StoryPageScreenshotTest {
         border = Color(0xFF1C1917).copy(alpha = 0.12f),
     )
 
+    @OptIn(coil3.annotation.DelicateCoilApi::class)
     @Before
     fun fakeArt() {
-        // The slides draw real covers through Coil; a ColorImage would stub the
-        // decode, but the pages clip and round those bitmaps, so the intercepts
-        // are real ones. Same reasoning as the share card harness.
         val builder = FakeImageLoaderEngine.Builder()
         COVER_URLS.forEachIndexed { index, url -> builder.intercept(url, coverArt(index).asImage()) }
         val engine = builder.default(coverArt(COVER_URLS.size).asImage()).build()
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        SingletonImageLoader.setSafe {
+        SingletonImageLoader.setUnsafe {
             ImageLoader.Builder(context).components { add(engine) }.build()
         }
     }
@@ -98,9 +96,7 @@ class StoryPageScreenshotTest {
                         .testTag(caseTag)
                 ) {
                     CompositionLocalProvider(
-                        // Capture skips the entrance animations, as the real capture path does.
                         LocalInCaptureContext provides true,
-                        // The frame a shared card gives a slide: status row on top, branding below.
                         LocalStoryCardFrame provides StoryCardFrame(top = 52.dp, bottom = 56.dp),
                         LocalStoryInk provides if (spec.light) lightInk else StoryInk.Dark,
                     ) {
@@ -120,11 +116,109 @@ class StoryPageScreenshotTest {
         }
     }
 
-    /**
-     * One slide per capture. The two grids print nine entries beside the hero and
-     * a tenth on its own card; the closing slide prints whichever count is on the
-     * deck, which is what the preview is supposed to honour.
-     */
+    @Test
+    fun storyPlaybackAllSlides() {
+        compose.setContent {
+            TempoTheme {
+                val spec = playbackFrame.value
+                val colors = spotlightStoryColors(spec.page)
+                Box(
+                    Modifier
+                        .width(360.dp)
+                        .height(800.dp)
+                        .testTag(playbackTag)
+                ) {
+                    SpotlightStoryBackground(
+                        primaryColor = colors.primary,
+                        secondaryColor = colors.secondary,
+                        tertiaryColor = colors.tertiary,
+                    ) {
+                        CompositionLocalProvider(
+                            LocalInCaptureContext provides true,
+                        ) {
+                            SpotlightStoryPageContent(
+                                page = spec.page,
+                                showWatermark = false,
+                                conclusionItemCount = 5,
+                            )
+                        }
+                        StoryWatermark(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 16.dp)
+                        )
+                    }
+                }
+            }
+        }
+        PlaybackFrame.entries.forEach { spec ->
+            if (spec != playbackFrame.value) compose.runOnIdle { playbackFrame.value = spec }
+            compose.waitForIdle()
+            compose.onNodeWithTag(playbackTag).captureRoboImage("build/outputs/roborazzi/story_${spec.slug}.png")
+        }
+    }
+
+    @Test
+    fun storyPlayerChrome() {
+        val chromePages = listOf(
+            listeningMinutesPage(),
+            topArtistsPage().copy(
+                previewUrl = "https://example.com/preview.mp3",
+                previewTrackLabel = "Nobody · Mitski",
+            ),
+            topSongsPage(),
+            conclusionPage(),
+        )
+        val chromeIndex = mutableStateOf(1)
+        val chromeTag = "story_player_chrome_case"
+
+        compose.setContent {
+            TempoTheme {
+                val targetIndex = chromeIndex.value
+                val pagerState = rememberPagerState(initialPage = 1, pageCount = { chromePages.size })
+                androidx.compose.runtime.LaunchedEffect(targetIndex) {
+                    if (pagerState.currentPage != targetIndex) {
+                        pagerState.scrollToPage(targetIndex)
+                    }
+                }
+                Box(
+                    Modifier
+                        .width(360.dp)
+                        .height(800.dp)
+                        .testTag(chromeTag)
+                ) {
+                    CompositionLocalProvider(LocalInCaptureContext provides true) {
+                        SpotlightStoryPlayerChrome(
+                            storyPages = chromePages,
+                            pagerState = pagerState,
+                            seenPages = null,
+                            currentProgress = { if (targetIndex == 1) 0.58f else 0.85f },
+                            storyColors = spotlightStoryColors(chromePages[targetIndex]),
+                            isHoldPaused = false,
+                            isDraggingToDismiss = false,
+                            isSharing = false,
+                            isMuted = false,
+                            showMuteButton = targetIndex == 1,
+                            conclusionItemCount = 5,
+                            onToggleMute = {},
+                            onClose = {},
+                            onShare = {},
+                            onReplay = {},
+                            onSelectPage = {},
+                        )
+                    }
+                }
+            }
+        }
+
+        compose.waitForIdle()
+        compose.onNodeWithTag(chromeTag).captureRoboImage("build/outputs/roborazzi/story_player_chrome.png")
+
+        compose.runOnIdle { chromeIndex.value = chromePages.lastIndex }
+        compose.waitForIdle()
+        compose.onNodeWithTag(chromeTag).captureRoboImage("build/outputs/roborazzi/story_player_chrome_conclusion.png")
+    }
+
     private enum class Frame(
         val slug: String,
         val page: SpotlightStoryPage,
@@ -137,6 +231,43 @@ class StoryPageScreenshotTest {
         CONCLUSION_5("conclusion_five", conclusionPage(), 5),
         CONCLUSION_10("conclusion_ten", conclusionPage(), 10),
         CONCLUSION_LIGHT("conclusion_light", conclusionPage(), 10, light = true),
+        LIGHT_MINUTES("light_minutes", listeningMinutesPage(), light = true),
+        LIGHT_STREAK("light_streak", listeningStreakPage(), light = true),
+        LIGHT_CLOCK("light_clock", listeningClockPage(), light = true),
+        LIGHT_ALBUM("light_album", topAlbumPage(), light = true),
+        LIGHT_GENRES("light_genres", topGenresPage(), light = true),
+        LIGHT_DISCOVERY("light_discovery", discoveryCountPage(), light = true),
+        LIGHT_WEEKEND("light_weekday_weekend", weekdayVsWeekendPage(), light = true),
+        LIGHT_TIME_OF_DAY("light_time_of_day", timeOfDayVibesPage(), light = true),
+        LIGHT_MOOD("light_audio_mood", audioMoodPage(), light = true),
+        LIGHT_PERSONALITY("light_personality", personalityPage(), light = true),
+        LIGHT_BADGES("light_badges", badgesEarnedPage(), light = true),
+        LIGHT_LEVEL_UP("light_level_up", levelUpPage(), light = true),
+        LIGHT_TITLE("light_title_earned", titleEarnedPage(), light = true),
+    }
+
+    private enum class PlaybackFrame(
+        val slug: String,
+        val page: SpotlightStoryPage,
+    ) {
+        MINUTES("play_01_listening_minutes", listeningMinutesPage()),
+        STREAK("play_02_listening_streak", listeningStreakPage()),
+        CLOCK("play_03_listening_clock", listeningClockPage()),
+        TOP_ARTIST("play_04_top_artist", topArtistsPage()),
+        TOP_ALBUM("play_05_top_album", topAlbumPage()),
+        TRACK_SETUP("play_06_top_track_setup", topTrackSetupPage()),
+        TOP_SONGS("play_07_top_songs", topSongsPage()),
+        TOP_GENRES("play_08_top_genres", topGenresPage()),
+        DISCOVERY("play_09_discovery_count", discoveryCountPage()),
+        WEEKDAY_WEEKEND("play_10_weekday_vs_weekend", weekdayVsWeekendPage()),
+        BINGE("play_11_binge_session", bingeSessionPage()),
+        TIME_OF_DAY("play_12_time_of_day_vibes", timeOfDayVibesPage()),
+        AUDIO_MOOD("play_13_audio_mood", audioMoodPage()),
+        PERSONALITY("play_14_personality", personalityPage()),
+        BADGES("play_15_badges_earned", badgesEarnedPage()),
+        LEVEL_UP("play_16_level_up", levelUpPage()),
+        TITLE_EARNED("play_17_title_earned", titleEarnedPage()),
+        CONCLUSION("play_18_conclusion", conclusionPage()),
     }
 
     companion object {
@@ -187,12 +318,40 @@ class StoryPageScreenshotTest {
             return bitmap
         }
 
+        private fun listeningMinutesPage(): SpotlightStoryPage.ListeningMinutes =
+            SpotlightStoryPage.ListeningMinutes(
+                conversationalText = "A steady rhythm, not background noise.",
+                totalMinutes = 24_860,
+                userName = "Avinash",
+                year = 2026,
+                timeRange = TimeRange.THIS_YEAR,
+                comparativeText = "More than 90% of listeners",
+            )
+
+        private fun listeningStreakPage(): SpotlightStoryPage.ListeningStreak =
+            SpotlightStoryPage.ListeningStreak(
+                conversationalText = "Two weeks strong — the habit has formed.",
+                currentStreakDays = 18,
+                longestStreakDays = 24,
+                totalActiveDays = 192,
+                comparativeText = "Longer streak than 85% of users",
+            )
+
+        private fun listeningClockPage(): SpotlightStoryPage.ListeningClock =
+            SpotlightStoryPage.ListeningClock(
+                conversationalText = "You come alive when the world sleeps.",
+                hourlyLevels = listOf(88, 64, 32, 12, 5, 8, 18, 30, 42, 48, 52, 58, 60, 54, 48, 55, 62, 70, 78, 84, 92, 96, 100, 94),
+                peakHour = 22,
+                peakHourLabel = "10 PM",
+                listenerType = "Night Owl 🦉",
+            )
+
         private fun topArtistsPage(): SpotlightStoryPage.TopArtist =
             SpotlightStoryPage.TopArtist(
                 conversationalText = "They defined your sound this year.",
                 topArtistName = ARTIST_NAMES.first(),
                 topArtistImageUrl = COVER_URLS.first(),
-                topArtistPercentage = 0,
+                topArtistPercentage = 18,
                 topArtists = ARTIST_NAMES.mapIndexed { index, name ->
                     SpotlightStoryPage.TopArtist.ArtistEntry(
                         rank = index + 1,
@@ -201,6 +360,27 @@ class StoryPageScreenshotTest {
                         imageUrl = COVER_URLS[index],
                     )
                 },
+            )
+
+        private fun topAlbumPage(): SpotlightStoryPage.TopAlbum =
+            SpotlightStoryPage.TopAlbum(
+                conversationalText = "You lived inside this album.",
+                albumName = "Be the Cowboy",
+                artistName = "Mitski",
+                albumArtUrl = COVER_URLS[1],
+                playCount = 142,
+                totalTimeMs = 4L * 60 * 60 * 1000 + 28L * 60 * 1000,
+                uniqueTracksPlayed = 14,
+            )
+
+        private fun topTrackSetupPage(): SpotlightStoryPage.TopTrackSetup =
+            SpotlightStoryPage.TopTrackSetup(
+                conversationalText = "But one song set the tone.",
+                topSongTitle = SONG_TITLES.first(),
+                topSongArtist = ARTIST_NAMES.first(),
+                topSongImageUrl = COVER_URLS.first(),
+                timeRange = TimeRange.THIS_YEAR,
+                previewUrl = null,
             )
 
         private fun topSongsPage(): SpotlightStoryPage.TopSongs =
@@ -223,19 +403,125 @@ class StoryPageScreenshotTest {
                 previewUrl = null,
             )
 
+        private fun topGenresPage(): SpotlightStoryPage.TopGenres =
+            SpotlightStoryPage.TopGenres(
+                conversationalText = "This vibe was your home base.",
+                topGenre = "Indie Rock",
+                topGenrePercentage = 42,
+                genres = listOf(
+                    SpotlightStoryPage.TopGenres.GenreEntry(1, "Indie Rock", 42),
+                    SpotlightStoryPage.TopGenres.GenreEntry(2, "Dream Pop", 24),
+                    SpotlightStoryPage.TopGenres.GenreEntry(3, "Shoegaze", 16),
+                    SpotlightStoryPage.TopGenres.GenreEntry(4, "Synth Pop", 11),
+                    SpotlightStoryPage.TopGenres.GenreEntry(5, "Chamber Folk", 7),
+                ),
+            )
+
+        private fun discoveryCountPage(): SpotlightStoryPage.DiscoveryCount =
+            SpotlightStoryPage.DiscoveryCount(
+                conversationalText = "You've built quite a universe.",
+                uniqueArtists = 184,
+                uniqueTracks = 1_246,
+                newArtistsThisPeriod = 47,
+                timeRangeLabel = "this year",
+                comparativeText = "More diverse than 85% of listeners",
+            )
+
+        private fun weekdayVsWeekendPage(): SpotlightStoryPage.WeekdayVsWeekend =
+            SpotlightStoryPage.WeekdayVsWeekend(
+                conversationalText = "Weekends are your real listening sessions.",
+                weekdayAvgMinutes = 52,
+                weekendAvgMinutes = 98,
+                weekdayLabel = "Work Soundtrack",
+                weekendLabel = "Weekend Binger 🎉",
+                dominantSide = "weekend",
+                dailyIntensity = listOf(45, 58, 50, 62, 74, 100, 88),
+            )
+
+        private fun bingeSessionPage(): SpotlightStoryPage.BingeSession =
+            SpotlightStoryPage.BingeSession(
+                conversationalText = "You found your groove and stayed there.",
+                artistName = "Phoebe Bridgers",
+                bingeCount = 24,
+                totalBingeMinutes = 94,
+            )
+
+        private fun timeOfDayVibesPage(): SpotlightStoryPage.TimeOfDayVibes =
+            SpotlightStoryPage.TimeOfDayVibes(
+                conversationalText = "Your best music moments happen as the sun sets.",
+                morningPercent = 14,
+                afternoonPercent = 24,
+                eveningPercent = 38,
+                nightPercent = 24,
+                dominantPeriod = "evening",
+            )
+
+        private fun audioMoodPage(): SpotlightStoryPage.AudioMood =
+            SpotlightStoryPage.AudioMood(
+                conversationalText = "Your sound has real emotional depth.",
+                energyPercent = 72,
+                valencePercent = 48,
+                danceabilityPercent = 64,
+                acousticnessPercent = 31,
+                dominantMood = "Deeply Emotive",
+            )
+
+        private fun personalityPage(): SpotlightStoryPage.Personality =
+            SpotlightStoryPage.Personality(
+                conversationalText = "You find magic off the beaten path.",
+                personalityType = "Indie Spirit",
+                personalityKey = "Indie Spirit",
+                description = "You gravitate toward raw authenticity, poetic lyrics, and independent voices.",
+            )
+
+        private fun badgesEarnedPage(): SpotlightStoryPage.BadgesEarned =
+            SpotlightStoryPage.BadgesEarned(
+                conversationalText = "Your trophy case is looking impressive.",
+                badges = listOf(
+                    SpotlightStoryPage.BadgesEarned.BadgeEntry("Grand Maestro", "Master 1,000 tracks", "star", "MILESTONE", 4, true),
+                    SpotlightStoryPage.BadgesEarned.BadgeEntry("Centurion", "100 hours of listening", "hourglass_full", "TIME", 3, false),
+                    SpotlightStoryPage.BadgesEarned.BadgeEntry("Monthly Maven", "30-day listening streak", "whatshot", "STREAK", 2, true),
+                    SpotlightStoryPage.BadgesEarned.BadgeEntry("Connoisseur", "Discover 100 unique artists", "public", "DISCOVERY", 5, false),
+                    SpotlightStoryPage.BadgesEarned.BadgeEntry("Night Owl", "Late-night plays (12–5 AM)", "nightlight", "ENGAGEMENT", 3, true),
+                    SpotlightStoryPage.BadgesEarned.BadgeEntry("Quarter Century", "Reach Level 25", "military_tech", "LEVEL", 2, false),
+                ),
+                totalEarned = 14,
+                totalPossible = 28,
+            )
+
+        private fun levelUpPage(): SpotlightStoryPage.LevelUp =
+            SpotlightStoryPage.LevelUp(
+                conversationalText = "Quarter century of levels. You're dedicated.",
+                currentLevel = 26,
+                currentTitle = "Music Enthusiast",
+                totalXp = 17_450,
+                xpForNextLevel = 18_300,
+                levelProgress = 0.68f,
+                xpEarnedThisPeriod = 1_420,
+            )
+
+        private fun titleEarnedPage(): SpotlightStoryPage.TitleEarned =
+            SpotlightStoryPage.TitleEarned(
+                conversationalText = "Music isn't just entertainment for you — it's a ritual.",
+                newTitle = "Dedicated Listener",
+                previousTitle = "Music Enthusiast",
+                currentLevel = 35,
+                uniqueArtists = 268,
+            )
+
         private fun conclusionPage(): SpotlightStoryPage.Conclusion =
             SpotlightStoryPage.Conclusion(
                 conversationalText = "See you next time.",
-                totalMinutes = 4234,
-                personalityType = "The Melophile",
-                personalityKey = "melophile",
+                totalMinutes = 24_860,
+                personalityType = "Indie Spirit",
+                personalityKey = "Indie Spirit",
                 topArtists = ARTIST_NAMES.mapIndexed { index, name ->
                     SpotlightStoryPage.Conclusion.ArtistEntry(name, COVER_URLS[index])
                 },
                 topSongs = SONG_TITLES.mapIndexed { index, title ->
                     SpotlightStoryPage.Conclusion.SongEntry(title, COVER_URLS[index])
                 },
-                topGenres = listOf("Indie Rock", "Shoegaze", "Dream Pop"),
+                topGenres = listOf("Indie Rock", "Dream Pop", "Shoegaze"),
                 timeRange = TimeRange.THIS_YEAR,
             )
     }

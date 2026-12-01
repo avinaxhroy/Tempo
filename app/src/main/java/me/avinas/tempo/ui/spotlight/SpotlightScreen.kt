@@ -1,5 +1,6 @@
 package me.avinas.tempo.ui.spotlight
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -23,11 +24,13 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -58,7 +61,11 @@ fun SpotlightScreen(
 
     // For direct launches, show the story overlay immediately so the
     // dashboard never flashes underneath before the story is ready to play.
-    var showStory by remember { mutableStateOf(directLaunch) }
+    // Saveable so rotation neither re-opens a story the user closed (directLaunch) nor drops an open one.
+    var showStory by rememberSaveable { mutableStateOf(directLaunch) }
+
+    // System Back closes the active story overlay instead of popping the whole Spotlight screen.
+    BackHandler(enabled = showStory) { showStory = false }
 
     // Apply initial time range if provided (e.g., from reminder)
     LaunchedEffect(initialTimeRange) {
@@ -67,11 +74,27 @@ fun SpotlightScreen(
         }
     }
 
-    // Direct launch fallback: if the story can't be played (locked or no data),
-    // dismiss the overlay to reveal the dashboard instead of being stuck on a spinner.
-    LaunchedEffect(directLaunch, uiState.storyLoading, uiState.isStoryLocked, uiState.storyPages.isEmpty()) {
-        if (!directLaunch) return@LaunchedEffect
-        if (uiState.storyLoading) return@LaunchedEffect
+    // While a direct launch is still switching from the ViewModel's default range to
+    // initialTimeRange, don't treat the previous range's lock/page state as final.
+    // This only applies until the requested range has been reached once; afterwards the user
+    // may pick any other period without the story overlay waiting for the old one forever.
+    var initialRangeReached by rememberSaveable(initialTimeRange) { mutableStateOf(initialTimeRange == null) }
+    LaunchedEffect(initialTimeRange, uiState.selectedTimeRange) {
+        if (uiState.selectedTimeRange == initialTimeRange) initialRangeReached = true
+    }
+    val awaitingInitialRange = !initialRangeReached && uiState.selectedTimeRange != initialTimeRange
+
+    // Fallback: if the open story can't be played (locked or no data), dismiss the overlay
+    // instead of leaving the user on a spinner or a flash of an empty story.
+    LaunchedEffect(
+        showStory,
+        awaitingInitialRange,
+        uiState.storyLoading,
+        uiState.isStoryLocked,
+        uiState.storyPages.isEmpty(),
+    ) {
+        if (!showStory) return@LaunchedEffect
+        if (awaitingInitialRange || uiState.storyLoading) return@LaunchedEffect
         if (uiState.isStoryLocked || uiState.storyPages.isEmpty()) {
             showStory = false
         }
@@ -243,7 +266,7 @@ fun SpotlightScreen(
 
             // Fullscreen Story Overlay
             // Trigger analytics once when story playback starts.
-            val storyPlaying = showStory && !uiState.storyLoading && uiState.storyPages.isNotEmpty()
+            val storyPlaying = showStory && !awaitingInitialRange && !uiState.storyLoading && uiState.storyPages.isNotEmpty()
             LaunchedEffect(storyPlaying) {
                 if (storyPlaying) viewModel.trackStoryOpened()
             }
@@ -252,11 +275,12 @@ fun SpotlightScreen(
                 enter = fadeIn(animationSpec = tween(300)),
                 exit = fadeOut(animationSpec = tween(250))
             ) {
-                if (uiState.storyLoading) {
+                if (awaitingInitialRange || uiState.storyLoading) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.94f)),
+                            .background(Color.Black.copy(alpha = 0.94f))
+                            .pointerInput(Unit) {},
                         contentAlignment = Alignment.Center
                     ) {
                         Box(
@@ -268,7 +292,7 @@ fun SpotlightScreen(
                         ) {
                             FrostedIconButton(
                                 icon = Icons.Default.Close,
-                                contentDescription = "Close",
+                                contentDescription = stringResource(R.string.spotlight_recap_close),
                                 onClick = { showStory = false }
                             )
                         }
@@ -295,12 +319,11 @@ fun SpotlightScreen(
                 } else {
                     // The streak page is generated with the rest of the story; it is dropped here
                     // rather than at generation so turning the setting off needs no regeneration.
-                    val storyPages =
-                        if (me.avinas.tempo.ui.components.LocalHideStreaks.current) {
-                            uiState.storyPages.filterNot { it is SpotlightStoryPage.ListeningStreak }
-                        } else {
-                            uiState.storyPages
-                        }
+                    val storyPages = filterVisibleStoryPages(
+                        pages = uiState.storyPages,
+                        hideStreaks = me.avinas.tempo.ui.components.LocalHideStreaks.current,
+                        isGamificationEnabled = uiState.isGamificationEnabled,
+                    )
                     SpotlightStoryScreen(
                         storyPages = storyPages,
                         onClose = { showStory = false }
@@ -429,7 +452,7 @@ fun SpotlightStoryHeroCard(
                 } else if (!leadArtUrl.isNullOrBlank()) {
                     CachedAsyncImage(
                         imageUrl = leadArtUrl,
-                        contentDescription = "Story preview",
+                        contentDescription = stringResource(R.string.spotlight_story_preview_cd),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
@@ -450,7 +473,7 @@ fun SpotlightStoryHeroCard(
             // actually has instead of clipping a contract that grows per language.
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (isLocked) "Story Locked" else buttonText,
+                    text = if (isLocked) stringResource(R.string.spotlight_story_locked) else buttonText,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = DisplayFontFamily,
                         fontWeight = FontWeight.Bold,
@@ -469,9 +492,9 @@ fun SpotlightStoryHeroCard(
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = when {
-                        isLocked -> lockMessage.ifBlank { "Unlocks at the end of the period" }
-                        storyLoading -> "Composing your story..."
-                        else -> "Tap to play your interactive story"
+                        isLocked -> lockMessage.ifBlank { stringResource(R.string.spotlight_unlocks_end_of_period) }
+                        storyLoading -> stringResource(R.string.spotlight_composing_story)
+                        else -> stringResource(R.string.spotlight_tap_to_play_story)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
@@ -510,7 +533,7 @@ private fun SpotlightLoadingView(
             )
             Spacer(modifier = Modifier.height(20.dp))
             Text(
-                text = "Analyzing $periodLabel…",
+                text = stringResource(R.string.spotlight_analyzing_period, periodLabel),
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontFamily = DisplayFontFamily,
                     fontWeight = FontWeight.Bold,
@@ -520,7 +543,7 @@ private fun SpotlightLoadingView(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Building your personalized music cards and story",
+                text = stringResource(R.string.spotlight_building_cards_subtitle),
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary,
                 textAlign = TextAlign.Center
@@ -574,7 +597,7 @@ private fun SpotlightEmptyView(
                 Spacer(modifier = Modifier.height(18.dp))
 
                 Text(
-                    text = "No Insights for $periodLabel",
+                    text = stringResource(R.string.spotlight_no_insights_for, periodLabel),
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = DisplayFontFamily,
                         fontWeight = FontWeight.Bold,
@@ -586,7 +609,7 @@ private fun SpotlightEmptyView(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
-                    text = "Keep listening to your favorite tracks or switch time periods below to see your music visualized.",
+                    text = stringResource(R.string.spotlight_no_insights_subtitle),
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                     textAlign = TextAlign.Center,
