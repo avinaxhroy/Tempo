@@ -1,6 +1,8 @@
 package me.avinas.tempo.ui.spotlight
 
 import android.util.Log
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -72,6 +74,8 @@ class InsightCardGenerator @Inject constructor(
 ) {
     companion object {
         private const val TAG = "InsightCardGenerator"
+        private val LAST_STORY_LEVEL_KEY = intPreferencesKey("spotlight_last_level")
+        private val LAST_STORY_TITLE_KEY = stringPreferencesKey("spotlight_last_title")
     }
 
     /**
@@ -726,11 +730,25 @@ class InsightCardGenerator @Inject constructor(
     
     // Story Generation (Optimized with parallel data fetching)
     
-    suspend fun generateStory(timeRange: TimeRange): List<SpotlightStoryPage> = kotlinx.coroutines.coroutineScope {
+    suspend fun generateStory(
+        timeRange: TimeRange,
+        hideStreaks: Boolean = false,
+        isGamificationEnabled: Boolean = true,
+        now: java.time.LocalDate = java.time.LocalDate.now(),
+    ): List<SpotlightStoryPage> = kotlinx.coroutines.coroutineScope {
         val storyPages = mutableListOf<SpotlightStoryPage>()
         // Collects eligible optional slides; 2–4 are selected per session via seeded random.
         // LevelUp / TitleEarned are inserted directly into storyPages (milestone-triggered permanent).
         val optionalPool = mutableListOf<SpotlightStoryPage>()
+
+        val nowDateTime = if (now == java.time.LocalDate.now()) {
+            java.time.LocalDateTime.now()
+        } else {
+            now.atTime(23, 59, 59)
+        }
+        val zone = java.time.ZoneId.systemDefault()
+        val periodStartMs = timeRange.getStartTimestamp(now = nowDateTime, zone = zone)
+        val periodEndMs = timeRange.getEndTimestamp(now = nowDateTime, zone = zone)
 
         // PARALLEL DATA FETCH: All repository calls run concurrently
         val topTracksDeferred = async { 
@@ -742,12 +760,17 @@ class InsightCardGenerator @Inject constructor(
         }
         val topGenresDeferred = async { repository.getTopGenres(timeRange, limit = 5) }
         // NEW: Additional parallel fetches for new pages
-        val streakDeferred = async { repository.getListeningStreak() }
+        val streakDeferred = if (!hideStreaks) async { repository.getListeningStreak() } else null
         val hourlyDistDeferred = async { repository.getHourlyDistribution(timeRange) }
         val topAlbumsDeferred = async { repository.getTopAlbums(timeRange, pageSize = 5) }
         val discoveryStatsDeferred = async { repository.getDiscoveryStats(timeRange) }
         val audioFeaturesDeferred = async { repository.getAudioFeaturesStats(timeRange) }
         val dayOfWeekDistDeferred = async { repository.getDayOfWeekDistribution(timeRange) }
+        val earliestTimestampDeferred = async {
+            try { repository.getEarliestDataTimestamp() }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { null }
+        }
         
         // Await all data in parallel
         val topTracksResult = topTracksDeferred.await()
@@ -755,19 +778,24 @@ class InsightCardGenerator @Inject constructor(
         val topArtistsResult = topArtistsDeferred.await()
         val topGenres = topGenresDeferred.await()
         // NEW: Await additional data
-        val streak = try { streakDeferred.await() } catch (e: Exception) { null }
-        val hourlyDist = try { hourlyDistDeferred.await() } catch (e: Exception) { emptyList() }
-        val topAlbumsList = try { topAlbumsDeferred.await().items } catch (e: Exception) { emptyList() }
-        val discoveryStats = try { discoveryStatsDeferred.await() } catch (e: Exception) { null }
-        val audioFeatures = try { audioFeaturesDeferred.await() } catch (e: Exception) { null }
-        val dayOfWeekDist = try { dayOfWeekDistDeferred.await() } catch (e: Exception) { emptyList() }
+        val streak = try { streakDeferred?.await() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+        val hourlyDist = try { hourlyDistDeferred.await() } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
+        val topAlbumsList = try { topAlbumsDeferred.await().items } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
+        val discoveryStats = try { discoveryStatsDeferred.await() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+        val audioFeatures = try { audioFeaturesDeferred.await() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+        val dayOfWeekDist = try { dayOfWeekDistDeferred.await() } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
+        val earliestTimestamp = earliestTimestampDeferred.await()
+
+        if (overview.totalPlayCount == 0 && overview.totalListeningTimeMs == 0L) {
+            return@coroutineScope emptyList()
+        }
         
         val topTracksList = topTracksResult.items
         
-        // "Soundtrack Pool": Tracks that strictly HAVE a previewUrl.
+        // "Soundtrack Pool": Tracks that strictly HAVE a non-blank previewUrl.
         // Prioritize iTunes (stable URLs) over Deezer (expire quickly with auth tokens).
         val soundtrackList = topTracksList
-            .filter { it.previewUrl != null }
+            .filter { !it.previewUrl.isNullOrBlank() }
             .sortedBy { if (it.previewUrl!!.contains("itunes.apple.com")) 0 else 1 }
         
         // Critical: The "Reveal" MUST be the actual #1 track (visuals), even if it has no audio.
@@ -777,11 +805,11 @@ class InsightCardGenerator @Inject constructor(
         val totalMinutes = (overview.totalListeningTimeMs / 60000).toInt()
         
         val minutesText = when {
-            totalMinutes > 100000 -> "Music isn't just a hobby, it's your oxygen."
-            totalMinutes > 50000 -> "That's more than most people listen in a lifetime."
-            totalMinutes > 20000 -> "A steady rhythm, not background noise."
-            totalMinutes > 5000 -> "You kept the vibe going strong."
-            else -> "Quality over quantity, always."
+            totalMinutes > 100000 -> context.getString(R.string.spotlight_story_minutes_1)
+            totalMinutes > 50000 -> context.getString(R.string.spotlight_story_minutes_2)
+            totalMinutes > 20000 -> context.getString(R.string.spotlight_story_minutes_3)
+            totalMinutes > 5000 -> context.getString(R.string.spotlight_story_minutes_4)
+            else -> context.getString(R.string.spotlight_story_minutes_5)
         }
         
         storyPages.add(
@@ -789,7 +817,7 @@ class InsightCardGenerator @Inject constructor(
                 conversationalText = minutesText,
                 totalMinutes = totalMinutes,
                 userName = "User",
-                year = java.time.LocalDate.now().year,
+                year = SpotlightPeriodFormatter.effectivePeriodStart(timeRange, now).year,
                 timeRange = timeRange,
                 comparativeText = when {
                     totalMinutes > 50000 -> context.getString(R.string.spotlight_compare_top_percent, 99)
@@ -803,13 +831,13 @@ class InsightCardGenerator @Inject constructor(
         )
 
         // 1b. Listening Streak (fire-themed, right after minutes)
-        if (streak != null && streak.currentStreakDays >= 1) {
+        if (!hideStreaks && streak != null && streak.currentStreakDays >= 1) {
             val streakText = when {
-                streak.currentStreakDays >= 30 -> "Unstoppable. Music is part of you."
-                streak.currentStreakDays >= 14 -> "Two weeks strong — the habit has formed."
-                streak.currentStreakDays >= 7 -> "A full week. Your rhythm is solid."
-                streak.currentStreakDays >= 3 -> "Three days and counting. Keep the fire alive."
-                else -> "Every day counts. Keep listening."
+                streak.currentStreakDays >= 30 -> context.getString(R.string.story_streak_text_30)
+                streak.currentStreakDays >= 14 -> context.getString(R.string.story_streak_text_14)
+                streak.currentStreakDays >= 7 -> context.getString(R.string.story_streak_text_7)
+                streak.currentStreakDays >= 3 -> context.getString(R.string.story_streak_text_3)
+                else -> context.getString(R.string.story_streak_text_default)
             }
             optionalPool.add(
                 SpotlightStoryPage.ListeningStreak(
@@ -837,9 +865,9 @@ class InsightCardGenerator @Inject constructor(
                 val bingeMinutes = (topBingeArtist.totalTimeMs / 60_000L).toInt().coerceAtMost(600)
                 if (bingeCount >= 5) {
                     val bingeText = when {
-                        bingeCount >= 30 -> "That's dedication. Or obsession. Probably both."
-                        bingeCount >= 15 -> "You found your groove and stayed there."
-                        else -> "When you love an artist, you commit."
+                        bingeCount >= 30 -> context.getString(R.string.story_binge_text_30)
+                        bingeCount >= 15 -> context.getString(R.string.story_binge_text_15)
+                        else -> context.getString(R.string.story_binge_text_default)
                     }
                     optionalPool.add(
                         SpotlightStoryPage.BingeSession(
@@ -847,6 +875,7 @@ class InsightCardGenerator @Inject constructor(
                             artistName = topBingeArtist.artist,
                             bingeCount = bingeCount,
                             totalBingeMinutes = bingeMinutes,
+                            artistImageUrl = topBingeArtist.imageUrl,
                             previewUrl = null
                         )
                     )
@@ -862,25 +891,27 @@ class InsightCardGenerator @Inject constructor(
                 ((count.toDouble() / maxCount) * 100).toInt()
             }
             val peakHour = hourlyDist.maxByOrNull { it.playCount }?.hour ?: 20
-            val peakHourLabel = when {
-                peakHour == 0 -> "12 AM"
-                peakHour < 12 -> "$peakHour AM"
-                peakHour == 12 -> "12 PM"
-                else -> "${peakHour - 12} PM"
+            val peakHourLabel = formatStoryHour(context, peakHour)
+            val listenerKey = when {
+                peakHour >= 22 || peakHour < 4 -> "night_owl"
+                peakHour in 4..8 -> "early_bird"
+                peakHour in 9..12 -> "morning_listener"
+                peakHour in 13..17 -> "afternoon_groover"
+                else -> "evening_vibes"
             }
-            val listenerType = when {
-                peakHour >= 22 || peakHour < 4 -> "Night Owl 🦉"
-                peakHour in 4..8 -> "Early Bird 🐦"
-                peakHour in 9..12 -> "Morning Listener ☀️"
-                peakHour in 13..17 -> "Afternoon Groover 🎧"
-                else -> "Evening Vibes 🌙"
+            val listenerType = when (listenerKey) {
+                "night_owl" -> context.getString(R.string.story_clock_night_owl)
+                "early_bird" -> context.getString(R.string.story_clock_early_bird)
+                "morning_listener" -> context.getString(R.string.story_clock_morning_listener)
+                "afternoon_groover" -> context.getString(R.string.story_clock_afternoon_groover)
+                else -> context.getString(R.string.story_clock_evening_vibes)
             }
             val clockText = when (peakHour) {
-                in 22..23, in 0..3 -> "You come alive when the world sleeps."
-                in 4..8 -> "The early hours belong to you and your music."
-                in 9..12 -> "Mornings hit different with the right soundtrack."
-                in 13..17 -> "Afternoons fuel the groove."
-                else -> "The evening is your listening hour."
+                in 22..23, in 0..3 -> context.getString(R.string.story_clock_text_night)
+                in 4..8 -> context.getString(R.string.story_clock_text_early)
+                in 9..12 -> context.getString(R.string.story_clock_text_morning)
+                in 13..17 -> context.getString(R.string.story_clock_text_afternoon)
+                else -> context.getString(R.string.story_clock_text_evening)
             }
             optionalPool.add(
                 SpotlightStoryPage.ListeningClock(
@@ -889,6 +920,7 @@ class InsightCardGenerator @Inject constructor(
                     peakHour = peakHour,
                     peakHourLabel = peakHourLabel,
                     listenerType = listenerType,
+                    listenerKey = listenerKey,
                     previewUrl = null
                 )
             )
@@ -896,32 +928,63 @@ class InsightCardGenerator @Inject constructor(
 
         // 1d. Weekday vs Weekend (from pre-fetched day-of-week distribution)
         if (dayOfWeekDist.isNotEmpty()) {
+            val rangeEndDate = java.time.Instant.ofEpochMilli(periodEndMs).atZone(zone).toLocalDate()
+            val earliestDate = earliestTimestamp?.let {
+                java.time.Instant.ofEpochMilli(it).atZone(zone).toLocalDate()
+            }
+            val rangeStartDate = if (timeRange == TimeRange.ALL_TIME) {
+                earliestDate ?: rangeEndDate
+            } else {
+                java.time.Instant.ofEpochMilli(periodStartMs).atZone(zone).toLocalDate()
+            }
+            val spanStart = if (earliestDate != null && earliestDate.isAfter(rangeStartDate) && !earliestDate.isAfter(rangeEndDate)) {
+                earliestDate
+            } else {
+                rangeStartDate
+            }
+            val dayCounts = countDaysByDayOfWeek(spanStart, rangeEndDate)
             val weekdayEntries = dayOfWeekDist.filter { it.dayOfWeek in 1..5 }
             val weekendEntries = dayOfWeekDist.filter { it.dayOfWeek in 6..7 }
-            val weekdayAvg = if (weekdayEntries.isNotEmpty())
-                (weekdayEntries.sumOf { it.totalTimeMs / 60_000L } / weekdayEntries.size).toInt() else 0
-            val weekendAvg = if (weekendEntries.isNotEmpty())
-                (weekendEntries.sumOf { it.totalTimeMs / 60_000L } / weekendEntries.size).toInt() else 0
+            val weekdayTotalMins = weekdayEntries.sumOf { it.totalTimeMs } / 60_000L
+            val weekendTotalMins = weekendEntries.sumOf { it.totalTimeMs } / 60_000L
+            val weekdayDenom = maxOf(
+                (1..5).sumOf { dayCounts[it] },
+                weekdayEntries.count { it.playCount > 0 },
+            )
+            val weekendDenom = maxOf(
+                (6..7).sumOf { dayCounts[it] },
+                weekendEntries.count { it.playCount > 0 },
+            )
+            val weekdayAvg = if (weekdayDenom > 0) (weekdayTotalMins / weekdayDenom).toInt() else 0
+            val weekendAvg = if (weekendDenom > 0) (weekendTotalMins / weekendDenom).toInt() else 0
             if (weekdayAvg > 0 || weekendAvg > 0) {
-                val maxMinutes = dayOfWeekDist.maxOfOrNull { it.totalTimeMs / 60_000L }?.toFloat() ?: 1f
-                val intensities = (1..7).map { d ->
+                val dailyAvgByDay = (1..7).map { d ->
                     val entry = dayOfWeekDist.find { it.dayOfWeek == d }
-                    ((entry?.totalTimeMs?.toFloat()?.div(60_000f) ?: 0f) / maxMinutes * 100).toInt()
+                    val mins = (entry?.totalTimeMs ?: 0L) / 60_000.0
+                    val denom = maxOf(dayCounts[d], if ((entry?.playCount ?: 0) > 0) 1 else 0)
+                    if (denom > 0) mins / denom else 0.0
                 }
-                val dominant = if (weekendAvg > weekdayAvg) "weekend" else "weekday"
+                val maxDailyAvg = dailyAvgByDay.maxOrNull()?.takeIf { it > 0.0 } ?: 1.0
+                val intensities = dailyAvgByDay.map { avg -> ((avg / maxDailyAvg) * 100.0).toInt() }
+                val dominant = when {
+                    weekendAvg > weekdayAvg -> "weekend"
+                    weekdayAvg > weekendAvg -> "weekday"
+                    else -> "balanced"
+                }
                 val wkdLabel = when {
-                    weekdayAvg > 60 -> "Daily Grinder 💼"
-                    weekdayAvg > 30 -> "Work Soundtrack"
-                    else -> "Casual Weekdayer"
+                    weekdayAvg > 60 -> context.getString(R.string.story_weekday_grinder)
+                    weekdayAvg > 30 -> context.getString(R.string.story_weekday_soundtrack)
+                    else -> context.getString(R.string.story_weekday_casual)
                 }
                 val wkndLabel = when {
-                    weekendAvg > 90 -> "Weekend Binger 🎉"
-                    weekendAvg > 45 -> "Relaxed Weekender"
-                    else -> "Balanced Listener"
+                    weekendAvg > 90 -> context.getString(R.string.story_weekend_binger)
+                    weekendAvg > 45 -> context.getString(R.string.story_weekend_relaxed)
+                    else -> context.getString(R.string.story_weekend_balanced)
                 }
                 val wkText = when (dominant) {
-                    "weekend" -> "Weekends are your real listening sessions."
-                    else -> "You keep the music going even on busy days."
+                    "weekend" -> context.getString(R.string.story_weekday_text_weekend)
+                    "weekday" -> context.getString(R.string.story_weekday_text_weekday)
+                    else -> context.getString(R.string.story_weekday_text_balanced)
                 }
                 optionalPool.add(
                     SpotlightStoryPage.WeekdayVsWeekend(
@@ -944,19 +1007,23 @@ class InsightCardGenerator @Inject constructor(
         if (topArtistsList.isNotEmpty()) {
             val topArtist = topArtistsList.first()
             
-            val timeText = when (timeRange) {
-                TimeRange.THIS_WEEK -> "this week"
-                TimeRange.THIS_MONTH -> "this month"
-                TimeRange.ALL_TIME -> "of all time"
-                else -> "this year"
+            val artistText = when (timeRange) {
+                TimeRange.THIS_WEEK -> context.getString(R.string.spotlight_story_artist_week)
+                TimeRange.THIS_MONTH -> context.getString(R.string.spotlight_story_artist_month)
+                TimeRange.ALL_TIME -> context.getString(R.string.spotlight_story_artist_all_time)
+                else -> context.getString(R.string.spotlight_story_artist_year)
             }
-            val artistText = "They defined your sound $timeText."
+            val topArtistPercentage = if (overview.totalListeningTimeMs > 0) {
+                ((topArtist.totalTimeMs.toDouble() / overview.totalListeningTimeMs) * 100).toInt().coerceIn(0, 100)
+            } else {
+                0
+            }
 
             val topArtistEntry = SpotlightStoryPage.TopArtist(
                 conversationalText = artistText,
                 topArtistName = topArtist.artist,
                 topArtistImageUrl = topArtist.imageUrl,
-                topArtistPercentage = 0,
+                topArtistPercentage = topArtistPercentage,
                 topArtists = topArtistsList.mapIndexed { index, artist ->
                     SpotlightStoryPage.TopArtist.ArtistEntry(
                         rank = index + 1,
@@ -974,9 +1041,9 @@ class InsightCardGenerator @Inject constructor(
         val topAlbumCandidate = topAlbumsList.firstOrNull { it.uniqueTracks > 1 }
         if (topAlbumCandidate != null) {
             val albumText = when {
-                topAlbumCandidate.playCount > 50 -> "You lived inside this album."
-                topAlbumCandidate.playCount > 20 -> "This was your go-to record."
-                else -> "This album resonated with you."
+                topAlbumCandidate.playCount > 50 -> context.getString(R.string.story_album_text_50)
+                topAlbumCandidate.playCount > 20 -> context.getString(R.string.story_album_text_20)
+                else -> context.getString(R.string.story_album_text_default)
             }
             optionalPool.add(
                 SpotlightStoryPage.TopAlbum(
@@ -997,7 +1064,7 @@ class InsightCardGenerator @Inject constructor(
             val topTrack = trueTopTrack
             
             // 3a. Top Track Setup (Slide 1: Audio starts gently)
-            val setupText = "But one song set the tone."
+            val setupText = context.getString(R.string.spotlight_story_track_setup)
             val setupEntry = SpotlightStoryPage.TopTrackSetup(
                 conversationalText = setupText,
                 topSongTitle = topTrack.title,
@@ -1009,10 +1076,10 @@ class InsightCardGenerator @Inject constructor(
             storyPages.add(setupEntry)
 
             // 3b. Top Songs Highlight (Slide 2: Volume ramps up)
-            val songText = if (topTrack.playCount > 50) 
-                "You clearly couldn't get enough of this one."
-            else 
-                "The track that stuck with you."
+            val songText = if (topTrack.playCount > 50)
+                context.getString(R.string.spotlight_story_track_obsessed)
+            else
+                context.getString(R.string.spotlight_story_track_stuck)
 
             val topSongsEntry = SpotlightStoryPage.TopSongs(
                 conversationalText = songText,
@@ -1038,12 +1105,11 @@ class InsightCardGenerator @Inject constructor(
         // 4. Top Genres (using pre-fetched data)
         if (topGenres.isNotEmpty()) {
             val topGenre = topGenres.first()
-            val totalGenreTime = topGenres.sumOf { it.totalTimeMs }
-            val topGenrePercentage = if (overview.totalListeningTimeMs > 0) 
-                (topGenre.totalTimeMs.toDouble() / overview.totalListeningTimeMs * 100).toInt() 
+            val topGenrePercentage = if (overview.totalListeningTimeMs > 0)
+                (topGenre.totalTimeMs.toDouble() / overview.totalListeningTimeMs * 100).toInt()
             else 0
-            
-            val genreText = "This vibe was your home base."
+
+            val genreText = context.getString(R.string.spotlight_story_genre_base)
             
             val genreEntry = SpotlightStoryPage.TopGenres(
                 conversationalText = genreText,
@@ -1066,17 +1132,17 @@ class InsightCardGenerator @Inject constructor(
         // 4b. Discovery Count (unique universe page)
         if (overview.uniqueArtistsCount > 0 || overview.uniqueTracksCount > 0) {
             val timeRangeLabel = when (timeRange) {
-                TimeRange.THIS_WEEK -> "this week"
-                TimeRange.THIS_MONTH -> "this month"
-                TimeRange.THIS_YEAR -> "this year"
-                TimeRange.ALL_TIME -> "all time"
-                else -> "recently"
+                TimeRange.THIS_WEEK -> context.getString(R.string.period_this_week)
+                TimeRange.THIS_MONTH -> context.getString(R.string.period_this_month)
+                TimeRange.THIS_YEAR -> context.getString(R.string.period_this_year)
+                TimeRange.ALL_TIME -> context.getString(R.string.period_all_time)
+                else -> context.getString(R.string.insight_recently).lowercase(Locale.getDefault())
             }
             val discoveryText = when {
-                overview.uniqueArtistsCount > 200 -> "Your musical world knows no limits."
-                overview.uniqueArtistsCount > 100 -> "You've built quite a universe."
-                overview.uniqueArtistsCount > 50 -> "A rich and varied collection."
-                else -> "Every artist counts in your world."
+                overview.uniqueArtistsCount > 200 -> context.getString(R.string.story_discovery_text_200)
+                overview.uniqueArtistsCount > 100 -> context.getString(R.string.story_discovery_text_100)
+                overview.uniqueArtistsCount > 50 -> context.getString(R.string.story_discovery_text_50)
+                else -> context.getString(R.string.story_discovery_text_default)
             }
             optionalPool.add(
                 SpotlightStoryPage.DiscoveryCount(
@@ -1111,10 +1177,10 @@ class InsightCardGenerator @Inject constructor(
             )
             val dominantPeriod = domMap.maxByOrNull { it.value }?.key ?: "evening"
             val vibeText = when (dominantPeriod) {
-                "morning"   -> "You start the day with a soundtrack."
-                "afternoon" -> "The midday slump doesn't stand a chance."
-                "evening"   -> "Your best music moments happen as the sun sets."
-                else        -> "The night is yours — and so is the music."
+                "morning"   -> context.getString(R.string.story_vibe_text_morning)
+                "afternoon" -> context.getString(R.string.story_vibe_text_afternoon)
+                "evening"   -> context.getString(R.string.story_vibe_text_evening)
+                else        -> context.getString(R.string.story_vibe_text_night)
             }
             optionalPool.add(
                 SpotlightStoryPage.TimeOfDayVibes(
@@ -1147,13 +1213,13 @@ class InsightCardGenerator @Inject constructor(
             if (topGenreNames.isNotEmpty()) {
                  determineMusicalPersonality(0.5f, 0.5f, 0.5f, topGenreNames, discoveryStats?.newArtistsCount ?: 0, varietyScore)
             } else {
-                 "The Melophile" to Triple("The Melophile", "You simply love music in all its forms.", "Good music is good music, period.")
+                 "The Melophile" to getDynamicPersonalityText("The Melophile")
             }
         }
 
         // 5a. Audio Mood page (only if Spotify audio features are available)
         if (audioFeatures != null && audioFeatures.tracksWithFeatures >= 3) {
-            val dominantMood = when {
+            val moodKey = when {
                 audioFeatures.averageValence >= 0.65f && audioFeatures.averageEnergy >= 0.65f -> "Euphoric"
                 audioFeatures.averageValence >= 0.6f && audioFeatures.averageDanceability >= 0.6f -> "Joyful"
                 audioFeatures.averageEnergy >= 0.7f && audioFeatures.averageValence < 0.4f -> "Intense"
@@ -1164,15 +1230,26 @@ class InsightCardGenerator @Inject constructor(
                 audioFeatures.averageValence >= 0.5f -> "Positive Vibes"
                 else -> "Deeply Emotive"
             }
-            val moodText = when (dominantMood) {
-                "Euphoric" -> "Your playlist is basically serotonin."
-                "Joyful" -> "Good music and good moods go hand in hand."
-                "Intense" -> "You channel raw emotion through sound."
-                "Melancholic" -> "You feel music where words fall short."
-                "Acoustic Soul" -> "Stripped-back sounds speak to you loudest."
-                "Rhythm-Driven" -> "Your body moves even before you notice."
-                "High Energy" -> "You run at full volume."
-                else -> "Your sound has real emotional depth."
+            val dominantMood = when (moodKey) {
+                "Euphoric" -> context.getString(R.string.story_mood_euphoric)
+                "Joyful" -> context.getString(R.string.story_mood_joyful)
+                "Intense" -> context.getString(R.string.story_mood_intense)
+                "Melancholic" -> context.getString(R.string.story_mood_melancholic)
+                "Acoustic Soul" -> context.getString(R.string.story_mood_acoustic_soul)
+                "Rhythm-Driven" -> context.getString(R.string.story_mood_rhythm_driven)
+                "High Energy" -> context.getString(R.string.story_mood_high_energy)
+                "Positive Vibes" -> context.getString(R.string.story_mood_positive_vibes)
+                else -> context.getString(R.string.story_mood_deeply_emotive)
+            }
+            val moodText = when (moodKey) {
+                "Euphoric" -> context.getString(R.string.story_mood_text_euphoric)
+                "Joyful" -> context.getString(R.string.story_mood_text_joyful)
+                "Intense" -> context.getString(R.string.story_mood_text_intense)
+                "Melancholic" -> context.getString(R.string.story_mood_text_melancholic)
+                "Acoustic Soul" -> context.getString(R.string.story_mood_text_acoustic_soul)
+                "Rhythm-Driven" -> context.getString(R.string.story_mood_text_rhythm_driven)
+                "High Energy" -> context.getString(R.string.story_mood_text_high_energy)
+                else -> context.getString(R.string.story_mood_text_default)
             }
             optionalPool.add(
                 SpotlightStoryPage.AudioMood(
@@ -1182,6 +1259,7 @@ class InsightCardGenerator @Inject constructor(
                     danceabilityPercent = (audioFeatures.averageDanceability * 100).toInt(),
                     acousticnessPercent = (audioFeatures.averageAcousticness * 100).toInt(),
                     dominantMood = dominantMood,
+                    moodKey = moodKey,
                     previewUrl = null
                 )
             )
@@ -1198,8 +1276,7 @@ class InsightCardGenerator @Inject constructor(
         )
 
         // 5b. Gamification Pages (Badges, Level, Title)
-        val LAST_STORY_LEVEL_KEY = intPreferencesKey("spotlight_last_level")
-        val LAST_STORY_TITLE_KEY = stringPreferencesKey("spotlight_last_title")
+        if (isGamificationEnabled) {
         try {
             // Parallelize gamification + DataStore reads
             val userLevelDeferred = async { gamificationRepository.getUserLevel() }
@@ -1215,6 +1292,12 @@ class InsightCardGenerator @Inject constructor(
             val lastSeenTitle = prefs[LAST_STORY_TITLE_KEY] ?: ""
             val currentTitle = GamificationEngine.computeTitle(userLevel.currentLevel, uniqueArtists)
 
+            val newBadgeCutoffMs = if (timeRange == TimeRange.ALL_TIME) {
+                periodEndMs - 30L * 24 * 60 * 60 * 1000
+            } else {
+                periodStartMs
+            }
+
             val recentlyEarned = allBadges
                 .filter { it.isEarned }
                 .sortedByDescending { it.earnedAt }
@@ -1223,10 +1306,10 @@ class InsightCardGenerator @Inject constructor(
                 val totalEarned = allBadges.count { it.isEarned }
                 val totalPossible = allBadges.size
                 val badgeText = when {
-                    totalEarned >= totalPossible -> "You've earned every badge. Absolute legend."
-                    totalEarned > 10 -> "Your trophy case is looking impressive."
-                    totalEarned > 5 -> "You've been earning your stripes."
-                    else -> "Every badge tells a story about your listening."
+                    totalEarned >= totalPossible -> context.getString(R.string.story_badges_text_all)
+                    totalEarned > 10 -> context.getString(R.string.story_badges_text_10)
+                    totalEarned > 5 -> context.getString(R.string.story_badges_text_5)
+                    else -> context.getString(R.string.story_badges_text_default)
                 }
                 optionalPool.add(
                     SpotlightStoryPage.BadgesEarned(
@@ -1238,7 +1321,8 @@ class InsightCardGenerator @Inject constructor(
                                 iconName = badge.iconName,
                                 category = badge.category,
                                 stars = badge.stars,
-                                isNewThisPeriod = badge.earnedAt > 0
+                                isNewThisPeriod = badge.earnedAt in newBadgeCutoffMs..periodEndMs,
+                                badgeId = badge.badgeId,
                             )
                         },
                         totalEarned = totalEarned,
@@ -1250,24 +1334,23 @@ class InsightCardGenerator @Inject constructor(
 
             val isNewLevel = userLevel.currentLevel > lastSeenLevel && lastSeenLevel >= 0
             if (isNewLevel) {
-                val xpForCurrentLevel = userLevel.xpForCurrentLevel
                 val xpEarnedThisPeriod = when (timeRange) {
                     TimeRange.THIS_WEEK -> (overview.totalPlayCount * 7L).coerceAtMost(userLevel.totalXp)
                     TimeRange.THIS_MONTH -> (overview.totalPlayCount * 8L).coerceAtMost(userLevel.totalXp)
                     else -> (overview.totalPlayCount * 9L).coerceAtMost(userLevel.totalXp)
                 }
                 val levelText = when {
-                    userLevel.currentLevel >= 50 -> "You're operating at an elite level."
-                    userLevel.currentLevel >= 25 -> "Quarter century of levels. You're dedicated."
-                    userLevel.currentLevel >= 10 -> "Double digits. You're no casual listener."
-                    userLevel.currentLevel >= 5  -> "Level ${userLevel.currentLevel}. The journey is just beginning."
-                    else -> "Level ${userLevel.currentLevel} — keep listening, keep growing."
+                    userLevel.currentLevel >= 50 -> context.getString(R.string.story_level_text_50)
+                    userLevel.currentLevel >= 25 -> context.getString(R.string.story_level_text_25)
+                    userLevel.currentLevel >= 10 -> context.getString(R.string.story_level_text_10)
+                    userLevel.currentLevel >= 5 -> context.getString(R.string.story_level_text_5, userLevel.currentLevel)
+                    else -> context.getString(R.string.story_level_text_default, userLevel.currentLevel)
                 }
                 storyPages.add(
                     SpotlightStoryPage.LevelUp(
                         conversationalText = levelText,
                         currentLevel = userLevel.currentLevel,
-                        currentTitle = userLevel.title,
+                        currentTitle = localizedStoryTitle(context, userLevel.title),
                         totalXp = userLevel.totalXp,
                         xpForNextLevel = userLevel.xpForNextLevel,
                         levelProgress = userLevel.levelProgress,
@@ -1279,42 +1362,40 @@ class InsightCardGenerator @Inject constructor(
 
             val isTitleNew = currentTitle != lastSeenTitle && lastSeenTitle.isNotEmpty() && currentTitle != "Newcomer"
             if (isTitleNew) {
-                val prevLevel = (userLevel.currentLevel - 1).coerceAtLeast(0)
-                val prevTitle = GamificationEngine.computeTitle(prevLevel, (uniqueArtists - 5).coerceAtLeast(0))
                 val titleText = when (currentTitle) {
-                    "Sound God" -> "You have transcended the ordinary. This is your legacy."
-                    "Audiophile" -> "Only the most devoted reach this. You've arrived."
-                    "Music Legend" -> "Legends aren't born. They're made, track by track."
-                    "Music Connoisseur" -> "Your ears have developed a taste few can match."
-                    "Dedicated Listener" -> "Music isn't just entertainment for you — it's a ritual."
-                    "Music Enthusiast" -> "You're more than a fan. Music is part of how you live."
-                    "Music Fan" -> "Your library speaks for itself."
-                    else -> "You've earned your place in the listener's hall."
+                    "Sound God" -> context.getString(R.string.story_title_text_sound_god)
+                    "Audiophile" -> context.getString(R.string.story_title_text_audiophile)
+                    "Music Legend" -> context.getString(R.string.story_title_text_music_legend)
+                    "Music Connoisseur" -> context.getString(R.string.story_title_text_music_connoisseur)
+                    "Dedicated Listener" -> context.getString(R.string.story_title_text_dedicated_listener)
+                    "Music Enthusiast" -> context.getString(R.string.story_title_text_music_enthusiast)
+                    "Music Fan" -> context.getString(R.string.story_title_text_music_fan)
+                    else -> context.getString(R.string.story_title_text_default)
                 }
                 storyPages.add(
                     SpotlightStoryPage.TitleEarned(
                         conversationalText = titleText,
-                        newTitle = currentTitle,
-                        previousTitle = lastSeenTitle,
+                        newTitle = localizedStoryTitle(context, currentTitle),
+                        previousTitle = localizedStoryTitle(context, lastSeenTitle),
                         currentLevel = userLevel.currentLevel,
                         uniqueArtists = uniqueArtists,
+                        titleKey = currentTitle,
                         previewUrl = null
                     )
                 )
             }
 
-            context.dataStore.edit { settings ->
-                settings[LAST_STORY_LEVEL_KEY] = userLevel.currentLevel
-                settings[LAST_STORY_TITLE_KEY] = currentTitle
-            }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             android.util.Log.w(TAG, "Gamification pages skipped: ${e.message}")
+        }
         }
 
         // 6. Conclusion
         storyPages.add(
             SpotlightStoryPage.Conclusion(
-                conversationalText = "See you next time.", 
+                conversationalText = context.getString(R.string.spotlight_story_conclusion),
                 totalMinutes = totalMinutes,
                 personalityType = personalityResult.second.first,
                 personalityKey = personalityResult.first,
@@ -1332,16 +1413,9 @@ class InsightCardGenerator @Inject constructor(
             )
         )
 
-        // Deterministic slide selection seeded by period key: consistent within same period,
-        // updates when the period rolls over.
-        val now = java.time.LocalDate.now()
-        val periodKey: Long = when (timeRange) {
-            TimeRange.THIS_WEEK  -> now.year * 100L + now.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR)
-            TimeRange.THIS_MONTH -> now.year * 100L + now.monthValue
-            TimeRange.THIS_YEAR  -> now.year.toLong()
-            else                 -> now.year.toLong() // ALL_TIME: stable per year
-        }
-        val seed = timeRange.ordinal * 10_000L + periodKey
+        // Deterministic slide selection seeded by effective period key: consistent across
+        // leeway windows, avoids ISO week-year collisions, and rotates ALL_TIME monthly.
+        val seed = computeStorySeed(timeRange, now)
         val rng = kotlin.random.Random(seed)
         val maxOptionalCount = rng.nextInt(3) + 2
         val selectedOptional = optionalPool.shuffled(rng).take(maxOptionalCount)
@@ -1358,38 +1432,83 @@ class InsightCardGenerator @Inject constructor(
     }
 
     /**
-     * Returns the id of the permanent anchor slide that this optional slide should be inserted
-     * after, keeping the story's narrative arc intact regardless of which optional subset is shown.
+     * Persists the user's current level and title as seen when they actually open the story,
+     * rather than during background story pre-generation (which runs even while locked or on
+     * silent scrobble refreshes).
      */
-    private fun optionalSlideAnchorId(page: SpotlightStoryPage): String = when (page) {
-        // Intro-zone: right after the listening-minutes opener
-        is SpotlightStoryPage.ListeningStreak  -> "listening_minutes"
-        is SpotlightStoryPage.BingeSession     -> "listening_minutes"
-        is SpotlightStoryPage.ListeningClock   -> "listening_minutes"
-        is SpotlightStoryPage.WeekdayVsWeekend -> "listening_minutes"
-        // Artist-zone: after the TopArtist reveal (album is a natural follow-up)
-        is SpotlightStoryPage.TopAlbum         -> "top_artist"
-        // Discovery-zone: after TopGenres (thematically connected to breadth of taste)
-        is SpotlightStoryPage.DiscoveryCount   -> "top_genres"
-        is SpotlightStoryPage.TimeOfDayVibes   -> "top_genres"
-        is SpotlightStoryPage.AudioMood        -> "top_genres"
-        // Gamification-zone: after Personality (reward / celebration moment)
-        is SpotlightStoryPage.BadgesEarned     -> "personality"
-        else                                   -> "personality"
+    suspend fun markStoryMilestonesSeen() {
+        try {
+            val userLevel = gamificationRepository.getUserLevel()
+            val uniqueArtists = gamificationRepository.getUniqueArtistCount()
+            val currentTitle = GamificationEngine.computeTitle(userLevel.currentLevel, uniqueArtists)
+            context.dataStore.edit { settings ->
+                settings[LAST_STORY_LEVEL_KEY] = userLevel.currentLevel
+                settings[LAST_STORY_TITLE_KEY] = currentTitle
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to persist seen story milestones: ${e.message}")
+        }
+    }
+
+    internal fun computeStorySeed(
+        timeRange: TimeRange,
+        now: java.time.LocalDate = java.time.LocalDate.now(),
+    ): Long {
+        val effectiveStart = SpotlightPeriodFormatter.effectivePeriodStart(timeRange, now)
+        val periodKey: Long = when (timeRange) {
+            TimeRange.THIS_WEEK ->
+                effectiveStart.get(java.time.temporal.IsoFields.WEEK_BASED_YEAR) * 100L +
+                    effectiveStart.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR)
+            TimeRange.THIS_MONTH -> effectiveStart.year * 100L + effectiveStart.monthValue
+            TimeRange.THIS_YEAR -> effectiveStart.year.toLong()
+            else -> effectiveStart.year * 100L + effectiveStart.monthValue
+        }
+        return timeRange.ordinal * 1_000_000L + periodKey
+    }
+
+    /**
+     * Returns the best available anchor id present in [presentIds] so optional slides are
+     * placed at their natural narrative position and never silently dropped when an optional
+     * permanent slide (e.g. `top_genres` or `top_artist`) is absent.
+     */
+    private fun resolveOptionalSlideAnchorId(
+        page: SpotlightStoryPage,
+        presentIds: Set<String>,
+    ): String {
+        val candidates = when (page) {
+            // Intro-zone: right after the listening-minutes opener
+            is SpotlightStoryPage.ListeningStreak,
+            is SpotlightStoryPage.BingeSession,
+            is SpotlightStoryPage.ListeningClock,
+            is SpotlightStoryPage.WeekdayVsWeekend -> listOf("listening_minutes")
+            // Artist-zone: after the TopArtist reveal (fall back to opener if artist slide absent)
+            is SpotlightStoryPage.TopAlbum -> listOf("top_artist", "listening_minutes")
+            // Discovery-zone: after TopGenres (fall back right before Personality if genres absent)
+            is SpotlightStoryPage.DiscoveryCount,
+            is SpotlightStoryPage.TimeOfDayVibes,
+            is SpotlightStoryPage.AudioMood -> listOf("top_genres", "top_songs", "top_artist", "listening_minutes")
+            // Gamification-zone: after Personality (reward / celebration moment)
+            is SpotlightStoryPage.BadgesEarned -> listOf("personality", "listening_minutes")
+            else -> listOf("personality", "listening_minutes")
+        }
+        return candidates.firstOrNull { it in presentIds } ?: presentIds.first()
     }
 
     /**
      * Inserts [selectedOptional] slides in-place into [permanentPages] immediately after their
-     * designated anchor slide (see [optionalSlideAnchorId]).  Multiple slides sharing the same
-     * anchor are inserted together, preserving their relative order from [selectedOptional].
+     * designated (or fallback) anchor slide. Multiple slides sharing an anchor preserve their
+     * selection order from [selectedOptional].
      */
-    private fun mergeOptionalIntoStory(
+    internal fun mergeOptionalIntoStory(
         permanentPages: MutableList<SpotlightStoryPage>,
         selectedOptional: List<SpotlightStoryPage>
     ) {
-        if (selectedOptional.isEmpty()) return
-        // Group by anchor id, preserving selection order within each group
-        val byAnchor = selectedOptional.groupBy { optionalSlideAnchorId(it) }
+        if (selectedOptional.isEmpty() || permanentPages.isEmpty()) return
+        val presentIds = permanentPages.map { it.id }.toSet()
+        // Group by resolved anchor id, preserving selection order within each group
+        val byAnchor = selectedOptional.groupBy { resolveOptionalSlideAnchorId(it, presentIds) }
         // Walk forward; track a running offset as earlier insertions shift later indices
         var offset = 0
         val originalSize = permanentPages.size
@@ -1501,7 +1620,7 @@ class InsightCardGenerator @Inject constructor(
      * - The #1 track is NEVER used outside TopTrackSetup/TopSongs (protects the reveal)
      * - No song repeats unless the pool is exhausted
      */
-    private fun assignPreviewUrlsDynamically(
+    internal fun assignPreviewUrlsDynamically(
         pages: MutableList<SpotlightStoryPage>,
         soundtrackPool: List<TopTrack>,
         trueTopTrack: TopTrack?,
@@ -1509,15 +1628,38 @@ class InsightCardGenerator @Inject constructor(
     ) {
         if (pages.isEmpty()) return
 
-        // Pool for general slides: EXCLUDE the #1 track to protect the reveal
-        val generalPool = soundtrackPool.filter { it.title != trueTopTrack?.title }
+        val validSoundtrackPool = soundtrackPool.filter { !it.previewUrl.isNullOrBlank() }
 
-        // Fallback URL: first track from the general pool (never the #1 track)
+        fun isTrueTopTrack(track: TopTrack): Boolean =
+            trueTopTrack != null &&
+                track.title.equals(trueTopTrack.title, ignoreCase = true) &&
+                track.artist.equals(trueTopTrack.artist, ignoreCase = true)
+
+        // Compute the reveal song ONCE for TopTrackSetup/TopSongs:
+        // 1. #1 track's own preview
+        // 2. Another track from #1's artist
+        // 3. Highest-ranked artist (from top tracks list) that has a preview
+        // 4. Fallback to first valid soundtrack
+        val revealSongUrl = trueTopTrack?.previewUrl?.takeIf { it.isNotBlank() }
+            ?: validSoundtrackPool.firstOrNull {
+                !isTrueTopTrack(it) && it.artist.equals(trueTopTrack?.artist ?: "", ignoreCase = true)
+            }?.previewUrl
+            ?: allTopTracks.firstOrNull {
+                !it.artist.equals(trueTopTrack?.artist, ignoreCase = true) && !it.previewUrl.isNullOrBlank()
+            }?.previewUrl
+            ?: validSoundtrackPool.firstOrNull()?.previewUrl
+
+        // Pool for general slides: EXCLUDE the #1 track (and the exact reveal URL) to protect the reveal
+        val generalPool = validSoundtrackPool.filter {
+            !isTrueTopTrack(it) && it.previewUrl != revealSongUrl
+        }
+
+        // Fallback URL: first track from the general pool (never the #1 track unless no other track exists)
         val fallbackUrl = generalPool.firstOrNull()?.previewUrl
-            ?: soundtrackPool.firstOrNull()?.previewUrl
+            ?: validSoundtrackPool.firstOrNull()?.previewUrl
 
-        // Build a map of artist -> tracks with previews (for contextual matching)
-        val tracksByArtist = soundtrackPool.groupBy { it.artist.lowercase() }
+        // Build a map of artist -> general-pool tracks with previews (never leaks #1 track)
+        val tracksByArtist = generalPool.groupBy { it.artist.lowercase() }
 
         // Helper: find a preview URL for a given artist, skipping already-used URLs
         fun findPreviewForArtist(artistName: String, skipUrls: Set<String?>): String? {
@@ -1526,110 +1668,185 @@ class InsightCardGenerator @Inject constructor(
                 ?.previewUrl
         }
 
-        // Compute the reveal song ONCE for TopTrackSetup/TopSongs:
-        // 1. #1 track's own preview
-        // 2. Another track from #1's artist
-        // 3. Highest-ranked artist (from top tracks list) that has a preview
-        // 4. Fallback to general pool
-        val revealSongUrl = trueTopTrack?.previewUrl
-            ?: findPreviewForArtist(trueTopTrack?.artist ?: "", emptySet())
-            ?: run {
-                allTopTracks
-                    .filter { it.artist != trueTopTrack?.artist && it.previewUrl != null }
-                    .firstOrNull()
-                    ?.previewUrl
-            }
-            ?: fallbackUrl
-
-        // Track used URLs to avoid repetition
+        // Track used URLs to avoid repetition and keep revealSongUrl reserved for reveal slides
         val usedUrls = mutableSetOf<String?>()
+        if (revealSongUrl != null) {
+            usedUrls.add(revealSongUrl)
+        }
 
         // Identify special vs normal pages
         val specialIndices = mutableListOf<Int>()
-        val normalIndices = mutableListOf<Int>()
-
         for (i in pages.indices) {
             when (pages[i]) {
                 is SpotlightStoryPage.TopTrackSetup,
                 is SpotlightStoryPage.TopSongs,
                 is SpotlightStoryPage.TopArtist,
                 is SpotlightStoryPage.TopAlbum -> specialIndices.add(i)
-                else -> normalIndices.add(i)
+                else -> Unit
+            }
+        }
+        val specialIndicesSet = specialIndices.toSet()
+
+        // Track URL -> "Title · Artist" label so the Story player can display what's playing
+        val labelByUrl = buildMap<String, String> {
+            trueTopTrack?.previewUrl?.takeIf { it.isNotBlank() }?.let {
+                put(it, "${trueTopTrack.title} · ${trueTopTrack.artist}")
+            }
+            validSoundtrackPool.forEach { track ->
+                val url = track.previewUrl
+                if (!url.isNullOrBlank()) {
+                    putIfAbsent(url, "${track.title} · ${track.artist}")
+                }
+            }
+            allTopTracks.forEach { track ->
+                val url = track.previewUrl
+                if (!url.isNullOrBlank()) {
+                    putIfAbsent(url, "${track.title} · ${track.artist}")
+                }
             }
         }
 
-        // STEP 1: Assign special pages FIRST (contextual songs)
-        for (i in specialIndices) {
+        // STEP 1: Assign reveal slides first, then contextual TopArtist / TopAlbum
+        val orderedSpecial = specialIndices.sortedBy { i ->
+            when (pages[i]) {
+                is SpotlightStoryPage.TopTrackSetup,
+                is SpotlightStoryPage.TopSongs -> 0
+                else -> 1
+            }
+        }
+        for (i in orderedSpecial) {
             val page = pages[i]
             val assignedUrl = when (page) {
                 is SpotlightStoryPage.TopTrackSetup -> revealSongUrl
                 is SpotlightStoryPage.TopSongs -> revealSongUrl
                 is SpotlightStoryPage.TopArtist -> {
-                    val artistSong = findPreviewForArtist(page.topArtistName, usedUrls)
-                    
-                    if (artistSong != null) {
-                        artistSong // Found a song from this artist
-                    } else {
-                        // No songs from this artist — pick next available from pool
-                        generalPool.firstOrNull { it.previewUrl !in usedUrls }?.previewUrl
-                            ?: revealSongUrl // Absolute fallback if pool exhausted
-                    }
+                    findPreviewForArtist(page.topArtistName, usedUrls)
+                        ?: generalPool.firstOrNull { it.previewUrl !in usedUrls }?.previewUrl
+                        ?: fallbackUrl
                 }
                 is SpotlightStoryPage.TopAlbum -> {
-                    val albumTracks = soundtrackPool.filter {
-                        it.artist.lowercase() == page.artistName.lowercase() && it.title != trueTopTrack?.title
-                    }
-                    albumTracks.firstOrNull { it.previewUrl !in usedUrls }?.previewUrl
-                        ?: revealSongUrl
+                    val albumSpecific = generalPool.firstOrNull {
+                        it.album.equals(page.albumName, ignoreCase = true) &&
+                            it.artist.equals(page.artistName, ignoreCase = true) &&
+                            it.previewUrl !in usedUrls
+                    }?.previewUrl
+                    albumSpecific
+                        ?: findPreviewForArtist(page.artistName, usedUrls)
+                        ?: generalPool.firstOrNull { it.previewUrl !in usedUrls }?.previewUrl
+                        ?: fallbackUrl
                 }
                 else -> null
             }
-            if (assignedUrl != null) {
-                pages[i] = pages[i].copyWithPreview(assignedUrl)
+            if (!assignedUrl.isNullOrBlank()) {
+                pages[i] = pages[i].copyWithPreview(assignedUrl, labelByUrl[assignedUrl])
                 usedUrls.add(assignedUrl)
             }
         }
 
-        // STEP 2: Assign normal pages from remaining pool (2 per song, cycling)
+        // STEP 2: Assign normal pages in contiguous pairs between special slides so a track
+        // never splits across special slides and restarts from 0:00 later.
         val availablePool = generalPool.filter { it.previewUrl !in usedUrls }
-        var poolIndex = 0
+        val normalPlaylist = if (availablePool.isNotEmpty()) {
+            availablePool + generalPool.filter { it.previewUrl in usedUrls }
+        } else {
+            generalPool
+        }
+        var songCursor = 0
+        var runCount = 0
 
-        for (i in normalIndices) {
-            val songIndex = poolIndex / 2
-            val url = if (availablePool.isNotEmpty()) {
-                val wrappedIndex = songIndex % availablePool.size
-                availablePool[wrappedIndex].previewUrl
-            } else {
-                // Pool exhausted — cycle through all general pool (repeats are OK now)
-                val wrappedIndex = if (generalPool.isNotEmpty()) songIndex % generalPool.size else 0
-                generalPool.getOrNull(wrappedIndex)?.previewUrl ?: fallbackUrl
+        for (i in pages.indices) {
+            if (i in specialIndicesSet) {
+                if (runCount > 0) {
+                    songCursor++
+                    runCount = 0
+                }
+                continue
             }
-            pages[i] = pages[i].copyWithPreview(url)
-            poolIndex++
+            val url = if (normalPlaylist.isNotEmpty()) {
+                normalPlaylist[songCursor % normalPlaylist.size].previewUrl
+            } else {
+                fallbackUrl
+            }
+            pages[i] = pages[i].copyWithPreview(url, url?.let { labelByUrl[it] })
+            runCount++
+            if (runCount >= 2) {
+                songCursor++
+                runCount = 0
+            }
         }
     }
 
-    /** Recreates [SpotlightStoryPage] variants with the updated [previewUrl]. */
-    private fun SpotlightStoryPage.copyWithPreview(newPreviewUrl: String?): SpotlightStoryPage {
+    /** Recreates [SpotlightStoryPage] variants with the updated [previewUrl] and [previewTrackLabel]. */
+    private fun SpotlightStoryPage.copyWithPreview(
+        newPreviewUrl: String?,
+        newTrackLabel: String? = null,
+    ): SpotlightStoryPage {
         return when (this) {
-            is SpotlightStoryPage.ListeningMinutes -> copy(previewUrl = newPreviewUrl)
-            is SpotlightStoryPage.TopArtist -> copy(previewUrl = newPreviewUrl)
-            is SpotlightStoryPage.TopTrackSetup -> copy(previewUrl = newPreviewUrl)
-            is SpotlightStoryPage.TopSongs -> copy(previewUrl = newPreviewUrl)
-            is SpotlightStoryPage.TopGenres -> copy(previewUrl = newPreviewUrl)
-            is SpotlightStoryPage.Personality -> copy(previewUrl = newPreviewUrl)
-            is SpotlightStoryPage.ListeningStreak -> copy(previewUrl = newPreviewUrl)
-            is SpotlightStoryPage.ListeningClock -> copy(previewUrl = newPreviewUrl)
-            is SpotlightStoryPage.TopAlbum -> copy(previewUrl = newPreviewUrl)
-            is SpotlightStoryPage.DiscoveryCount -> copy(previewUrl = newPreviewUrl)
-            is SpotlightStoryPage.AudioMood -> copy(previewUrl = newPreviewUrl)
-            is SpotlightStoryPage.WeekdayVsWeekend -> copy(previewUrl = newPreviewUrl)
-            is SpotlightStoryPage.BingeSession -> copy(previewUrl = newPreviewUrl)
-            is SpotlightStoryPage.TimeOfDayVibes -> copy(previewUrl = newPreviewUrl)
-            is SpotlightStoryPage.BadgesEarned -> copy(previewUrl = newPreviewUrl)
-            is SpotlightStoryPage.LevelUp -> copy(previewUrl = newPreviewUrl)
-            is SpotlightStoryPage.TitleEarned -> copy(previewUrl = newPreviewUrl)
-            is SpotlightStoryPage.Conclusion -> copy(previewUrl = newPreviewUrl)
+            is SpotlightStoryPage.ListeningMinutes -> copy(previewUrl = newPreviewUrl, previewTrackLabel = newTrackLabel)
+            is SpotlightStoryPage.TopArtist -> copy(previewUrl = newPreviewUrl, previewTrackLabel = newTrackLabel)
+            is SpotlightStoryPage.TopTrackSetup -> copy(previewUrl = newPreviewUrl, previewTrackLabel = newTrackLabel)
+            is SpotlightStoryPage.TopSongs -> copy(previewUrl = newPreviewUrl, previewTrackLabel = newTrackLabel)
+            is SpotlightStoryPage.TopGenres -> copy(previewUrl = newPreviewUrl, previewTrackLabel = newTrackLabel)
+            is SpotlightStoryPage.Personality -> copy(previewUrl = newPreviewUrl, previewTrackLabel = newTrackLabel)
+            is SpotlightStoryPage.ListeningStreak -> copy(previewUrl = newPreviewUrl, previewTrackLabel = newTrackLabel)
+            is SpotlightStoryPage.ListeningClock -> copy(previewUrl = newPreviewUrl, previewTrackLabel = newTrackLabel)
+            is SpotlightStoryPage.TopAlbum -> copy(previewUrl = newPreviewUrl, previewTrackLabel = newTrackLabel)
+            is SpotlightStoryPage.DiscoveryCount -> copy(previewUrl = newPreviewUrl, previewTrackLabel = newTrackLabel)
+            is SpotlightStoryPage.AudioMood -> copy(previewUrl = newPreviewUrl, previewTrackLabel = newTrackLabel)
+            is SpotlightStoryPage.WeekdayVsWeekend -> copy(previewUrl = newPreviewUrl, previewTrackLabel = newTrackLabel)
+            is SpotlightStoryPage.BingeSession -> copy(previewUrl = newPreviewUrl, previewTrackLabel = newTrackLabel)
+            is SpotlightStoryPage.TimeOfDayVibes -> copy(previewUrl = newPreviewUrl, previewTrackLabel = newTrackLabel)
+            is SpotlightStoryPage.BadgesEarned -> copy(previewUrl = newPreviewUrl, previewTrackLabel = newTrackLabel)
+            is SpotlightStoryPage.LevelUp -> copy(previewUrl = newPreviewUrl, previewTrackLabel = newTrackLabel)
+            is SpotlightStoryPage.TitleEarned -> copy(previewUrl = newPreviewUrl, previewTrackLabel = newTrackLabel)
+            is SpotlightStoryPage.Conclusion -> copy(previewUrl = newPreviewUrl, previewTrackLabel = newTrackLabel)
         }
     }
+
+    private fun formatStoryHour(context: Context, hour: Int): String {
+        val clamped = hour.coerceIn(0, 23)
+        if (android.text.format.DateFormat.is24HourFormat(context)) {
+            return String.format(java.util.Locale.getDefault(), "%02d:00", clamped)
+        }
+        val cal = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, clamped)
+            set(java.util.Calendar.MINUTE, 0)
+        }
+        val pattern = android.text.format.DateFormat.getBestDateTimePattern(java.util.Locale.getDefault(), "ha")
+        return android.text.format.DateFormat.format(pattern, cal).toString()
+    }
+
+    private fun localizedStoryTitle(context: Context, key: String): String = when (key) {
+        "Sound God" -> context.getString(R.string.story_title_sound_god)
+        "Audiophile" -> context.getString(R.string.story_title_audiophile)
+        "Music Legend" -> context.getString(R.string.story_title_music_legend)
+        "Music Connoisseur" -> context.getString(R.string.story_title_music_connoisseur)
+        "Dedicated Listener" -> context.getString(R.string.story_title_dedicated_listener)
+        "Music Enthusiast" -> context.getString(R.string.story_title_music_enthusiast)
+        "Music Fan" -> context.getString(R.string.story_title_music_fan)
+        "Casual Listener" -> context.getString(R.string.story_title_casual_listener)
+        "Newcomer" -> context.getString(R.string.story_title_newcomer)
+        else -> key
+    }
+}
+
+/**
+ * Counts how many calendar occurrences of each ISO day-of-week (`1..7`, Monday..Sunday)
+ * appear within the inclusive date span `[startDate, endDate]`. Index 0 is unused.
+ */
+internal fun countDaysByDayOfWeek(
+    startDate: java.time.LocalDate,
+    endDate: java.time.LocalDate,
+): IntArray {
+    val counts = IntArray(8)
+    if (endDate.isBefore(startDate)) return counts
+    val totalDays = java.time.temporal.ChronoUnit.DAYS.between(startDate, endDate) + 1L
+    val fullWeeks = (totalDays / 7L).toInt()
+    val remainder = (totalDays % 7L).toInt()
+    val startDow = startDate.dayOfWeek.value
+    for (d in 1..7) {
+        val offset = (d - startDow + 7) % 7
+        counts[d] = fullWeeks + if (offset < remainder) 1 else 0
+    }
+    return counts
 }

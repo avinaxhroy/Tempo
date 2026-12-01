@@ -3,90 +3,155 @@ package me.avinas.tempo.ui.spotlight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
+import kotlin.math.max
+import kotlin.math.min
 
 /**
- * Colour palette a Spotlight story page draws its content with. The same pages are
- * now rendered over share-card themes, some of them light, so the white ink they
- * used to hardcode has to become a source the theme can override.
+ * Colour palette a Spotlight story page draws its content with.
+ * Supports both dark story playback and light/dark share-card themes while
+ * preserving WCAG contrast for accents, pills, and text shadows.
  */
 @Immutable
 data class StoryInk(
     /** Text, icons, and any ink drawn over the page background. */
     val ink: Color,
-    /** Fill of the frosted content cards the pages draw (today `Color.White.copy(alpha = 0.08f)`). */
+    /** Fill of the frosted content cards the pages draw. */
     val surface: Color,
-    /** Border of those cards (today `Color.White.copy(alpha = 0.12f)`). */
+    /** Border of those cards. */
     val border: Color,
+    /** True when the underlying canvas is dark (playback or dark share theme). */
+    val isDark: Boolean = ink.luminance() >= 0.5f,
 ) {
     /**
-     * The playback palette. Every value is exactly what the pages drew before the
-     * local existed, so watching a story stays pixel-identical.
+     * Adjusts a bright playback [darkAccent] so it maintains >= 4.5:1 contrast
+     * against light paper themes (e.g. Daylight, Minimum, Dither) without losing its hue.
      */
+    fun adaptiveAccent(darkAccent: Color): Color {
+        if (isDark) return darkAccent
+        val paperReference = Color(0xFFF2EDE4)
+        var candidate = darkAccent
+        // Darken & enrich in small steps toward warm deep charcoal until contrast >= 4.5:1
+        val deepAnchor = lerp(darkAccent, Color(0xFF1C1917), 0.72f)
+        for (step in 0..10) {
+            val t = step / 10f
+            candidate = lerp(darkAccent, deepAnchor, t)
+            val l1 = max(candidate.luminance(), paperReference.luminance()) + 0.05f
+            val l2 = min(candidate.luminance(), paperReference.luminance()) + 0.05f
+            if (l1 / l2 >= 4.55f) break
+        }
+        return candidate
+    }
+
+    /**
+     * Returns a soft text shadow on dark surfaces and `null` on light surfaces
+     * so light cards never get smeared dark halos.
+     */
+    fun adaptiveShadow(
+        color: Color = Color.Black.copy(alpha = 0.32f),
+        offset: Offset = Offset(0f, 4f),
+        blurRadius: Float = 12f,
+    ): Shadow? = if (isDark) Shadow(color = color, offset = offset, blurRadius = blurRadius) else null
+
+    /**
+     * Returns (background, border, content) colors for an accented pill/chip.
+     */
+    fun pillColors(darkAccent: Color): Triple<Color, Color, Color> {
+        return if (isDark) {
+            Triple(
+                darkAccent.copy(alpha = 0.16f),
+                darkAccent.copy(alpha = 0.36f),
+                darkAccent,
+            )
+        } else {
+            val fg = adaptiveAccent(darkAccent)
+            Triple(
+                fg.copy(alpha = 0.11f),
+                fg.copy(alpha = 0.28f),
+                fg,
+            )
+        }
+    }
+
+    /**
+     * Returns (background, content) colors for a solid high-contrast accent tag/pill.
+     */
+    fun solidBadgeColors(darkAccent: Color): Pair<Color, Color> {
+        val bg = if (isDark) darkAccent else adaptiveAccent(darkAccent)
+        val fg = if (bg.luminance() > 0.18f) Color(0xFF141210) else Color.White
+        return bg to fg
+    }
+
+    /** Classic editorial solid invert plaque background (ivory on dark, deep ink on light paper). */
+    val plaqueBackground: Color
+        get() = if (isDark) Color(0xFFFAF7F2) else Color(0xFF1C1917)
+
+    /** Classic editorial solid invert plaque foreground. */
+    val plaqueContent: Color
+        get() = if (isDark) Color(0xFF161412) else Color(0xFFFAF7F2)
+
+    /** Clean opaque matte card fill without uniform glassmorphism fog. */
+    val matteSurface: Color
+        get() = if (isDark) Color(0xFF141720).copy(alpha = 0.86f) else Color.White.copy(alpha = 0.96f)
+
+    /** Crisp hairline rule border for matte/outlined editorial blocks. */
+    val matteBorder: Color
+        get() = if (isDark) Color.White.copy(alpha = 0.16f) else Color(0xFF1C1917).copy(alpha = 0.14f)
+
+    /** Fine typographic rule / hairline divider ink. */
+    val hairline: Color
+        get() = if (isDark) Color.White.copy(alpha = 0.18f) else Color(0xFF1C1917).copy(alpha = 0.15f)
+
     companion object {
         val Dark = StoryInk(
             ink = Color.White,
-            surface = Color.White.copy(alpha = 0.08f),
-            border = Color.White.copy(alpha = 0.12f),
+            surface = Color.White.copy(alpha = 0.09f),
+            border = Color.White.copy(alpha = 0.14f),
+            isDark = true,
         )
     }
 }
 
-/**
- * Palette the current story page draws with. Pages read it only through the helpers
- * below so a share-card theme can provide its own; the default is playback's white.
- */
 val LocalStoryInk = staticCompositionLocalOf { StoryInk.Dark }
+val LocalStorySlideColors = staticCompositionLocalOf<SpotlightStoryColors?> { null }
+val LocalStoryStaticPreview = staticCompositionLocalOf { false }
 
-/**
- * Ink for text and icons drawn over the page background. Defaults to white so
- * playback renders exactly as it always did.
- */
+@Composable
+fun isStoryDark(): Boolean = LocalStoryInk.current.isDark
+
 @Composable
 fun storyInk(): Color = LocalStoryInk.current.ink
 
-/**
- * Ink at a translucent strength — secondary copy, hairlines, soft fills. A pure
- * white ink keeps the literal alpha the pages used; a themed ink is scaled by it.
- */
 @Composable
 fun storyInk(alpha: Float): Color = LocalStoryInk.current.ink.let {
     if (it == Color.White) Color.White.copy(alpha = alpha) else it.copy(alpha = it.alpha * alpha)
 }
 
-/**
- * Fill of the frosted content cards. Defaults to the same white wash the pages
- * have always drawn, so playback is unchanged.
- */
 @Composable
 fun storySurface(): Color = LocalStoryInk.current.surface
 
-/**
- * Border of the frosted content cards. Defaults to the same white hairline the
- * pages have always drawn, so playback is unchanged.
- */
 @Composable
 fun storyBorder(): Color = LocalStoryInk.current.border
 
-/**
- * How much of the slide the page keeps clear at its top and bottom edges.
- *
- * Playback and a shared card have the same job at the top — clear the host app's
- * status area, or a story's username row — but different jobs at the bottom: on
- * screen the "Share your story" button sits there, while in a card the only thing
- * below the copy is the branding footer. Reusing playback's bottom inset inside a
- * card would leave a fifth of the exported image empty, which is why the frame is
- * a value the page reads from here instead of a constant baked into every page.
- */
+@Composable
+fun storyAdaptiveAccent(darkAccent: Color): Color = LocalStoryInk.current.adaptiveAccent(darkAccent)
+
+@Composable
+fun storyAdaptiveShadow(
+    color: Color = Color.Black.copy(alpha = 0.32f),
+    offset: Offset = Offset(0f, 4f),
+    blurRadius: Float = 12f,
+): Shadow? = LocalStoryInk.current.adaptiveShadow(color, offset, blurRadius)
+
 @Immutable
 data class StoryCardFrame(
     val top: Dp,
     val bottom: Dp,
 )
 
-/**
- * The frame the current slide is drawn in. Null means playback, where each page
- * uses its own height-derived padding as it always has.
- */
 val LocalStoryCardFrame = staticCompositionLocalOf<StoryCardFrame?> { null }

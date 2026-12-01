@@ -12,17 +12,19 @@ sealed interface SpotlightStoryPage {
     val id: String
     val conversationalText: String
     val previewUrl: String?
+    val previewTrackLabel: String?
 
     @Immutable
     data class ListeningMinutes(
         override val id: String = "listening_minutes",
         override val conversationalText: String,
         val totalMinutes: Int,
-        val userName: String = "User", // Placeholder, ideally fetch from user profile
+        val userName: String = "User",
         val year: Int,
         val timeRange: TimeRange = TimeRange.THIS_YEAR,
-        val comparativeText: String? = null, // e.g., "More than 95% of listeners"
-        override val previewUrl: String? = null
+        val comparativeText: String? = null,
+        override val previewUrl: String? = null,
+        override val previewTrackLabel: String? = null,
     ) : SpotlightStoryPage
 
     @Immutable
@@ -31,19 +33,20 @@ sealed interface SpotlightStoryPage {
         override val conversationalText: String,
         val topArtistName: String,
         val topArtistImageUrl: String?,
-        val topArtistPercentage: Int, // e.g., top 1%
+        val topArtistPercentage: Int,
         val topArtists: List<ArtistEntry>,
-        override val previewUrl: String? = null
+        override val previewUrl: String? = null,
+        override val previewTrackLabel: String? = null,
     ) : SpotlightStoryPage {
         @Immutable
         data class ArtistEntry(
             val rank: Int,
             val name: String,
             val hoursListened: Int,
-            val imageUrl: String? = null
+            val imageUrl: String? = null,
         )
     }
-    
+
     @Immutable
     data class TopTrackSetup(
         override val id: String = "top_track_setup",
@@ -52,7 +55,8 @@ sealed interface SpotlightStoryPage {
         val topSongArtist: String,
         val topSongImageUrl: String?,
         val timeRange: TimeRange,
-        override val previewUrl: String?
+        override val previewUrl: String?,
+        override val previewTrackLabel: String? = null,
     ) : SpotlightStoryPage
 
     @Immutable
@@ -65,7 +69,8 @@ sealed interface SpotlightStoryPage {
         val playCount: Int,
         val totalTimeMs: Long = 0L,
         val topSongs: List<SongEntry>,
-        override val previewUrl: String?
+        override val previewUrl: String?,
+        override val previewTrackLabel: String? = null,
     ) : SpotlightStoryPage {
         @Immutable
         data class SongEntry(
@@ -73,7 +78,7 @@ sealed interface SpotlightStoryPage {
             val title: String,
             val artist: String,
             val playCount: Int,
-            val imageUrl: String? = null
+            val imageUrl: String? = null,
         )
     }
 
@@ -84,13 +89,14 @@ sealed interface SpotlightStoryPage {
         val topGenre: String,
         val topGenrePercentage: Int,
         val genres: List<GenreEntry>,
-        override val previewUrl: String? = null
+        override val previewUrl: String? = null,
+        override val previewTrackLabel: String? = null,
     ) : SpotlightStoryPage {
         @Immutable
         data class GenreEntry(
             val rank: Int,
             val name: String,
-            val percentage: Int
+            val percentage: Int,
         )
     }
 
@@ -99,11 +105,10 @@ sealed interface SpotlightStoryPage {
         override val id: String = "personality",
         override val conversationalText: String,
         val personalityType: String,
-        // Stable English key from the generator ("Hip Hop Head", ...) — never localized,
-        // so icon/color mapping survives locale changes. Display name is personalityType.
         val personalityKey: String = "The Melophile",
         val description: String,
-        override val previewUrl: String? = null
+        override val previewUrl: String? = null,
+        override val previewTrackLabel: String? = null,
     ) : SpotlightStoryPage
 
     @Immutable
@@ -113,19 +118,22 @@ sealed interface SpotlightStoryPage {
         val currentStreakDays: Int,
         val longestStreakDays: Int,
         val totalActiveDays: Int,
-        val comparativeText: String? = null, // e.g., "Longer streak than 90% of users"
-        override val previewUrl: String? = null
+        val comparativeText: String? = null,
+        override val previewUrl: String? = null,
+        override val previewTrackLabel: String? = null,
     ) : SpotlightStoryPage
 
     @Immutable
     data class ListeningClock(
         override val id: String = "listening_clock",
         override val conversationalText: String,
-        val hourlyLevels: List<Int>,    // 24 values, 0-100 intensity per hour
-        val peakHour: Int,               // 0-23
-        val peakHourLabel: String,       // e.g. "11 PM"
-        val listenerType: String,        // e.g. "Night Owl" / "Early Bird"
-        override val previewUrl: String? = null
+        val hourlyLevels: List<Int>,
+        val peakHour: Int,
+        val peakHourLabel: String,
+        val listenerType: String,
+        val listenerKey: String = "",
+        override val previewUrl: String? = null,
+        override val previewTrackLabel: String? = null,
     ) : SpotlightStoryPage
 
     @Immutable
@@ -138,7 +146,8 @@ sealed interface SpotlightStoryPage {
         val playCount: Int,
         val totalTimeMs: Long,
         val uniqueTracksPlayed: Int,
-        override val previewUrl: String? = null
+        override val previewUrl: String? = null,
+        override val previewTrackLabel: String? = null,
     ) : SpotlightStoryPage
 
     @Immutable
@@ -149,34 +158,37 @@ sealed interface SpotlightStoryPage {
         val uniqueTracks: Int,
         val newArtistsThisPeriod: Int,
         val timeRangeLabel: String,
-        val comparativeText: String? = null, // e.g., "More diverse than 85% of listeners"
-        override val previewUrl: String? = null
+        val comparativeText: String? = null,
+        override val previewUrl: String? = null,
+        override val previewTrackLabel: String? = null,
     ) : SpotlightStoryPage
 
     @Immutable
     data class AudioMood(
         override val id: String = "audio_mood",
         override val conversationalText: String,
-        val energyPercent: Int,          // 0-100
-        val valencePercent: Int,         // 0-100
-        val danceabilityPercent: Int,    // 0-100
-        val acousticnessPercent: Int,    // 0-100
-        val dominantMood: String,        // e.g. "Energetic", "Melancholic", "Chill"
-        override val previewUrl: String? = null
+        val energyPercent: Int,
+        val valencePercent: Int,
+        val danceabilityPercent: Int,
+        val acousticnessPercent: Int,
+        val dominantMood: String,
+        val moodKey: String = dominantMood,
+        override val previewUrl: String? = null,
+        override val previewTrackLabel: String? = null,
     ) : SpotlightStoryPage
 
     @Immutable
     data class WeekdayVsWeekend(
         override val id: String = "weekday_vs_weekend",
         override val conversationalText: String,
-        val weekdayAvgMinutes: Int,     // avg minutes per weekday
-        val weekendAvgMinutes: Int,     // avg minutes per weekend day
-        val weekdayLabel: String,       // e.g. "Weekday Warrior"
-        val weekendLabel: String,       // e.g. "Weekend Binger"
-        val dominantSide: String,       // "weekday" or "weekend"
-        // Day breakdown: list of 7 (Mon=0..Sun=6), each 0-100 intensity
+        val weekdayAvgMinutes: Int,
+        val weekendAvgMinutes: Int,
+        val weekdayLabel: String,
+        val weekendLabel: String,
+        val dominantSide: String, // "weekday" | "weekend" | "balanced"
         val dailyIntensity: List<Int>,
-        override val previewUrl: String? = null
+        override val previewUrl: String? = null,
+        override val previewTrackLabel: String? = null,
     ) : SpotlightStoryPage
 
     @Immutable
@@ -184,40 +196,45 @@ sealed interface SpotlightStoryPage {
         override val id: String = "binge_session",
         override val conversationalText: String,
         val artistName: String,
-        val bingeCount: Int,            // tracks in a row
-        val totalBingeMinutes: Int,     // total time in that session
-        override val previewUrl: String? = null
+        val bingeCount: Int,
+        val totalBingeMinutes: Int,
+        val artistImageUrl: String? = null,
+        override val previewUrl: String? = null,
+        override val previewTrackLabel: String? = null,
     ) : SpotlightStoryPage
 
     @Immutable
     data class TimeOfDayVibes(
         override val id: String = "time_of_day_vibes",
         override val conversationalText: String,
-        val morningPercent: Int,        // 5-11
-        val afternoonPercent: Int,      // 12-17
-        val eveningPercent: Int,        // 18-21
-        val nightPercent: Int,          // 22-4
-        val dominantPeriod: String,     // "morning" | "afternoon" | "evening" | "night"
-        override val previewUrl: String? = null
+        val morningPercent: Int,
+        val afternoonPercent: Int,
+        val eveningPercent: Int,
+        val nightPercent: Int,
+        val dominantPeriod: String,
+        override val previewUrl: String? = null,
+        override val previewTrackLabel: String? = null,
     ) : SpotlightStoryPage
 
     @Immutable
     data class BadgesEarned(
         override val id: String = "badges_earned",
         override val conversationalText: String,
-        val badges: List<BadgeEntry>,       // Recently earned / recently starred badges
-        val totalEarned: Int,               // Total earned badge count
-        val totalPossible: Int,             // Total badge count
-        override val previewUrl: String? = null
+        val badges: List<BadgeEntry>,
+        val totalEarned: Int,
+        val totalPossible: Int,
+        override val previewUrl: String? = null,
+        override val previewTrackLabel: String? = null,
     ) : SpotlightStoryPage {
         @Immutable
         data class BadgeEntry(
             val name: String,
             val description: String,
-            val iconName: String,           // Material icon name for rendering
+            val iconName: String,
             val category: String,
-            val stars: Int,                 // 0-5
-            val isNewThisPeriod: Boolean    // False = star upgrade, True = newly earned
+            val stars: Int,
+            val isNewThisPeriod: Boolean,
+            val badgeId: String = "",
         )
     }
 
@@ -229,9 +246,10 @@ sealed interface SpotlightStoryPage {
         val currentTitle: String,
         val totalXp: Long,
         val xpForNextLevel: Long,
-        val levelProgress: Float,           // 0.0-1.0
+        val levelProgress: Float,
         val xpEarnedThisPeriod: Long,
-        override val previewUrl: String? = null
+        override val previewUrl: String? = null,
+        override val previewTrackLabel: String? = null,
     ) : SpotlightStoryPage
 
     @Immutable
@@ -242,7 +260,9 @@ sealed interface SpotlightStoryPage {
         val previousTitle: String,
         val currentLevel: Int,
         val uniqueArtists: Int,
-        override val previewUrl: String? = null
+        val titleKey: String = newTitle,
+        override val previewUrl: String? = null,
+        override val previewTrackLabel: String? = null,
     ) : SpotlightStoryPage
 
     @Immutable
@@ -256,11 +276,33 @@ sealed interface SpotlightStoryPage {
         val topSongs: List<SongEntry>,
         val topGenres: List<String>,
         val timeRange: TimeRange = TimeRange.THIS_YEAR,
-        override val previewUrl: String? = null
+        override val previewUrl: String? = null,
+        override val previewTrackLabel: String? = null,
     ) : SpotlightStoryPage {
         @Immutable
         data class ArtistEntry(val name: String, val imageUrl: String?)
+
         @Immutable
         data class SongEntry(val title: String, val imageUrl: String?)
+    }
+}
+
+/**
+ * Filters optional user-preference-gated slides out of [pages] without needing story
+ * regeneration when settings toggle.
+ */
+fun filterVisibleStoryPages(
+    pages: List<SpotlightStoryPage>,
+    hideStreaks: Boolean,
+    isGamificationEnabled: Boolean,
+): List<SpotlightStoryPage> {
+    if (!hideStreaks && isGamificationEnabled) return pages
+    return pages.filterNot { page ->
+        (hideStreaks && page is SpotlightStoryPage.ListeningStreak) ||
+            (!isGamificationEnabled && (
+                page is SpotlightStoryPage.BadgesEarned ||
+                    page is SpotlightStoryPage.LevelUp ||
+                    page is SpotlightStoryPage.TitleEarned
+                ))
     }
 }

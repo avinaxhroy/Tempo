@@ -1,380 +1,474 @@
 package me.avinas.tempo.ui.spotlight
 
+import android.util.Log
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.*
-import android.util.Log
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.*
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateMap
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.snapshots.SnapshotStateMap
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.material.icons.filled.Pause
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import coil3.SingletonImageLoader
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import me.avinas.tempo.R
 import me.avinas.tempo.ui.components.asShareArt
+import me.avinas.tempo.ui.components.share.ShareCardBrandingInset
 import me.avinas.tempo.ui.components.share.ShareCardSheet
 import me.avinas.tempo.ui.components.share.ShareCardSurface
 import me.avinas.tempo.ui.components.share.ShareItemCount
 import me.avinas.tempo.ui.components.share.ShareItemCountDeck
 import me.avinas.tempo.ui.components.share.SharePage
-import me.avinas.tempo.ui.components.share.rememberShareCardPalettes
-import me.avinas.tempo.ui.components.share.ShareCardBrandingInset
 import me.avinas.tempo.ui.components.share.ShareStorySafeTop
+import me.avinas.tempo.ui.components.share.rememberShareCardPalettes
+import me.avinas.tempo.ui.theme.rememberReducedMotion
+import kotlin.math.absoluteValue
+
+internal const val STORY_PAGE_DURATION_MS = 15_000L
+private const val STORY_PAGE_DURATION_NS = STORY_PAGE_DURATION_MS * 1_000_000L
+private const val HOLD_PAUSE_THRESHOLD_MS = 130L
+private const val DISMISS_VELOCITY_THRESHOLD_PX_S = 1400f
+
+/**
+ * Advances [progress] from its current fraction to `1f` using real monotonic frame time
+ * rather than `Animatable.animateTo`.
+ */
+internal suspend fun runStorySlideTimer(
+    progress: MutableFloatState,
+    durationNs: Long = STORY_PAGE_DURATION_NS,
+) {
+    if (progress.floatValue >= 1f) return
+    val elapsedBeforeNs = (progress.floatValue.coerceAtLeast(0f) * durationNs).toLong()
+    val startNanos = withFrameNanos { it }
+    while (progress.floatValue < 1f) {
+        val frameNanos = withFrameNanos { it }
+        val elapsedNs = elapsedBeforeNs + (frameNanos - startNanos).coerceAtLeast(0L)
+        progress.floatValue = (elapsedNs.toFloat() / durationNs).coerceIn(0f, 1f)
+    }
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SpotlightStoryScreen(
     storyPages: List<SpotlightStoryPage>,
-    onClose: () -> Unit
+    onClose: () -> Unit,
 ) {
-    // Freeze the page list for the whole playback session. The ViewModel regenerates
-    // story pages reactively on every new listening event; if the live list were used,
-    // a scrobble landing mid-story could change the page count (optional slides vary),
-    // clamping the pager's current page and restarting the timer mid-playback.
-    val storyPages = remember { storyPages }
-    val pagerState = rememberPagerState(pageCount = { storyPages.size })
+    // Freeze the page list for the whole playback session so live scrobbles cannot shift indices mid-story.
+    val frozenPages = remember { storyPages }
+    if (frozenPages.isEmpty()) {
+        LaunchedEffect(Unit) { onClose() }
+        return
+    }
+
+    val pagerState = rememberPagerState(pageCount = { frozenPages.size })
     val coroutineScope = rememberCoroutineScope()
-    val currentProgress = remember { Animatable(0f) }
+    val currentProgress = remember { mutableFloatStateOf(0f) }
     var isPaused by remember { mutableStateOf(false) }
-
-    // Sharing is a modal over the story: the sheet covers the screen, so the
-    // timer must not advance behind it or the user returns to a different slide
-    // than the one they were customising.
+    var isHoldPaused by remember { mutableStateOf(false) }
     var isSharing by remember { mutableStateOf(false) }
-
-    // How many artists and songs the closing slide lists. Only the closing slide
-    // reads it, and only its sheet offers the control — every other slide has
-    // nothing to configure, which is why the sheet shows no deck for them.
     var conclusionItemCount by remember { mutableStateOf(ShareItemCount.TOP_5) }
 
-    // Audio Controller
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val audioController = remember { SpotlightAudioController(context = context, scope = coroutineScope) }
     val isMuted by audioController.isMuted.collectAsState()
+    val hasAnyAudio = remember(frozenPages) { frozenPages.any { !it.previewUrl.isNullOrBlank() } }
 
     DisposableEffect(Unit) {
         onDispose { audioController.release() }
     }
 
-    // Manage Audio Playback
+    var isLifecyclePaused by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, audioController) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> {
+                    isLifecyclePaused = true
+                    audioController.pause()
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    isLifecyclePaused = false
+                    if (!isHoldPaused) audioController.resume()
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
-    // Preload the first track immediately to reduce latency
+    // Preload the first preview track immediately
     LaunchedEffect(Unit) {
-        // Find the first page that has a preview URL (usually the Intro)
-        val firstAudioPage = storyPages.firstOrNull { it.previewUrl != null }
-        val preloadUrl = firstAudioPage?.previewUrl
-
-        if (preloadUrl != null) {
+        val firstAudioPage = frozenPages.firstOrNull { !it.previewUrl.isNullOrBlank() }
+        firstAudioPage?.previewUrl?.let { preloadUrl ->
             Log.d("SpotlightStoryScreen", "Preloading audio: $preloadUrl")
             audioController.prepare(preloadUrl)
         }
     }
 
     LaunchedEffect(pagerState.currentPage) {
-            val page = storyPages.getOrNull(pagerState.currentPage)
-            val previewUrl = page?.previewUrl
+        val page = frozenPages.getOrNull(pagerState.currentPage)
+        val previewUrl = page?.previewUrl
 
-            Log.d("SpotlightStoryScreen", "Page: ${page?.id}, PreviewUrl: $previewUrl")
-
-            if (previewUrl != null) {
-                if (page is SpotlightStoryPage.TopTrackSetup) {
-                    // Lower volume build-up for the top track reveal
-                    audioController.playSetup(previewUrl)
-                } else {
-                    // Standard/High volume for all other pages (Intro, Highlight, Genres, etc.)
-                    audioController.playHighlight(previewUrl)
-                }
+        if (!previewUrl.isNullOrBlank()) {
+            if (page is SpotlightStoryPage.TopTrackSetup) {
+                audioController.playSetup(previewUrl)
             } else {
-                Log.d("SpotlightStoryScreen", "Page has NULL previewUrl, stopping audio")
-                audioController.fadeOutAndStop()
+                audioController.playHighlight(previewUrl)
             }
+            if (isHoldPaused || isLifecyclePaused) {
+                audioController.pause()
+            }
+        } else {
+            audioController.fadeOutAndStop()
+        }
+
+        val nextAudioUrl = frozenPages
+            .drop(pagerState.currentPage + 1)
+            .firstOrNull { !it.previewUrl.isNullOrBlank() && it.previewUrl != previewUrl }
+            ?.previewUrl
+        if (nextAudioUrl != null) {
+            audioController.preloadNext(nextAudioUrl)
+        }
+
+        val nextPage = frozenPages.getOrNull(pagerState.currentPage + 1)
+        val nextArtUrls = storyPageImageUrls(nextPage)
+        if (nextArtUrls.isNotEmpty()) {
+            val imageLoader = SingletonImageLoader.get(context)
+            nextArtUrls.forEach { url ->
+                imageLoader.enqueue(
+                    ImageRequest.Builder(context)
+                        .data(url)
+                        .memoryCachePolicy(CachePolicy.ENABLED)
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .build()
+                )
+            }
+        }
     }
 
-    // The slide's narrative colours. The script itself lives in
-    // `SpotlightStoryColors.kt`, because the share sheet needs to know what the
-    // current slide's backdrop is painted in to offer it as a choice.
-    val currentPage = storyPages.getOrNull(pagerState.currentPage)
+    val currentPage = frozenPages.getOrNull(pagerState.currentPage)
     val storyColors = spotlightStoryColors(currentPage)
 
-    // Tracks which page the current progress bar value belongs to. Progress must be
-    // reset inside the auto-advance coroutine itself, not in a separate LaunchedEffect:
-    // a sibling reset effect races this one over the Animatable's mutex, and if the
-    // timer reads the previous page's near-1f progress before the snap lands, the
-    // remaining duration collapses to ~0ms and the story skips pages instantly.
     val timerPageIndex = remember { mutableIntStateOf(-1) }
+    var timerRestartToken by remember { mutableIntStateOf(0) }
+    var lastHandledRestartToken by remember { mutableIntStateOf(0) }
 
-    // Tracks viewed pages so re-visits skip entry animations
+    val density = LocalDensity.current
+    val dragOffsetY = remember { Animatable(0f) }
+    var isDraggingToDismiss by remember { mutableStateOf(false) }
+    val dismissThresholdPx = with(density) { 120.dp.toPx() }
+    val dismissExitY = with(density) { 900.dp.toPx() }
+    var crossedDismissThreshold by remember { mutableStateOf(false) }
+
+    val goToSlide: (Int) -> Unit = { target ->
+        val clamped = target.coerceIn(0, frozenPages.lastIndex)
+        if (clamped != pagerState.currentPage) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            coroutineScope.launch {
+                pagerState.animateScrollToPage(clamped)
+            }
+        } else {
+            currentProgress.floatValue = 0f
+            timerRestartToken += 1
+        }
+    }
+    val goToPreviousSlide: () -> Unit = {
+        if (pagerState.currentPage > 0) {
+            goToSlide(pagerState.currentPage - 1)
+        } else {
+            currentProgress.floatValue = 0f
+            timerRestartToken += 1
+        }
+    }
+    val goToNextSlide: () -> Unit = {
+        if (pagerState.currentPage < frozenPages.size - 1) {
+            goToSlide(pagerState.currentPage + 1)
+        } else {
+            onClose()
+        }
+    }
+    val replayStory: () -> Unit = {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        currentProgress.floatValue = 0f
+        timerRestartToken += 1
+        coroutineScope.launch {
+            pagerState.animateScrollToPage(0)
+        }
+    }
+
+    // Track viewed pages so re-visits skip entrance choreography
     val seenPages = remember { SnapshotStateMap<String, Boolean>() }
     var lastViewedIndex by remember { mutableIntStateOf(0) }
     LaunchedEffect(pagerState.currentPage) {
         if (pagerState.currentPage != lastViewedIndex) {
-            storyPages.getOrNull(lastViewedIndex)?.let { seenPages[it.id] = true }
+            frozenPages.getOrNull(lastViewedIndex)?.let { seenPages[it.id] = true }
             lastViewedIndex = pagerState.currentPage
         }
     }
 
-    // Auto-advance logic with pause support
-    LaunchedEffect(pagerState.currentPage, isPaused, isSharing) {
-        if (!isPaused && !isSharing) {             if (timerPageIndex.value != pagerState.currentPage) {
-                 currentProgress.snapTo(0f)
-                 timerPageIndex.value = pagerState.currentPage
-             }
-             val remainingTime = (1f - currentProgress.value) * 15000
-             if (remainingTime > 0) {
-                 currentProgress.animateTo(
-                     targetValue = 1f,
-                     animationSpec = tween(durationMillis = remainingTime.toInt(), easing = LinearEasing)
-                 )
-                 if (pagerState.currentPage < storyPages.size - 1) {
-                     // Launch in outer coroutineScope so scroll animation survives currentPage change
-                     coroutineScope.launch {
-                         pagerState.animateScrollToPage(pagerState.currentPage + 1)
-                     }
-                 } else {
-                     onClose()
-                 }
-             }
+    LaunchedEffect(
+        pagerState.currentPage,
+        isPaused,
+        isHoldPaused,
+        isSharing,
+        isLifecyclePaused,
+        isDraggingToDismiss,
+        timerRestartToken,
+    ) {
+        if (!isPaused && !isHoldPaused && !isSharing && !isLifecyclePaused && !isDraggingToDismiss) {
+            if (timerPageIndex.intValue != pagerState.currentPage || lastHandledRestartToken != timerRestartToken) {
+                currentProgress.floatValue = 0f
+                timerPageIndex.intValue = pagerState.currentPage
+                lastHandledRestartToken = timerRestartToken
+            }
+            runStorySlideTimer(currentProgress)
+            if (pagerState.currentPage < frozenPages.size - 1) {
+                coroutineScope.launch {
+                    pagerState.animateScrollToPage(pagerState.currentPage + 1)
+                }
+            } else {
+                onClose()
+            }
         }
     }
 
-    // Main Content Box
-    Box(modifier = Modifier.fillMaxSize()) {
+    val slideProgressLabel = stringResource(
+        R.string.spotlight_story_slide_progress,
+        pagerState.currentPage + 1,
+        frozenPages.size,
+    )
+    val actionNextLabel = stringResource(R.string.spotlight_story_action_next)
+    val actionPreviousLabel = stringResource(R.string.spotlight_story_action_previous)
+    val actionPauseResumeLabel = stringResource(
+        if (isPaused || isHoldPaused) R.string.spotlight_story_action_resume else R.string.spotlight_story_action_pause
+    )
 
-        // 1. Visible Content (Background + Pager)
-        SpotlightStoryBackground(
-            primaryColor = storyColors.primary,
-            secondaryColor = storyColors.secondary,
-            tertiaryColor = storyColors.tertiary
-        ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier.fillMaxSize(),
-                    userScrollEnabled = false // Disable swipe to rely on taps
-                ) { pageIndex ->
-                    val page = storyPages[pageIndex]
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        CompositionLocalProvider(
-                            LocalStorySeenPages provides seenPages,
-                            LocalStoryPageId provides page.id
-                        ) {
-                            // One mapping for the pager, the share card and the
-                            // export: eighteen branches used to be written out
-                            // here and again in the offscreen renderer.
-                            SpotlightStoryPageContent(
-                                page = page,
-                                showWatermark = false,
-                                conclusionItemCount = conclusionItemCount.count,
-                            )
-                        }
+    val dismissFraction = (dragOffsetY.value / dismissThresholdPx).coerceIn(0f, 1f)
+    val backdropScrimAlpha = 1f - 0.55f * dismissFraction
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = backdropScrimAlpha)),
+    ) {
+        SpotlightStoryPlayerChrome(
+            storyPages = frozenPages,
+            pagerState = pagerState,
+            seenPages = seenPages,
+            currentProgress = { currentProgress.floatValue },
+            storyColors = storyColors,
+            isHoldPaused = isHoldPaused,
+            isDraggingToDismiss = isDraggingToDismiss,
+            isSharing = isSharing,
+            isMuted = isMuted,
+            showMuteButton = hasAnyAudio,
+            conclusionItemCount = conclusionItemCount.count,
+            onToggleMute = { audioController.toggleMute() },
+            onClose = onClose,
+            onShare = { if (!isSharing) isSharing = true },
+            onReplay = replayStory,
+            onSelectPage = goToSlide,
+            shellModifier = Modifier
+                .graphicsLayer {
+                    val offset = dragOffsetY.value
+                    translationY = offset
+                    if (offset > 0f) {
+                        val fraction = (offset / dismissThresholdPx).coerceIn(0f, 1f)
+                        val scale = 1f - 0.08f * fraction
+                        scaleX = scale
+                        scaleY = scale
+                        clip = true
+                        shape = RoundedCornerShape(28.dp * fraction)
                     }
+                },
+            gestureOverlayModifier = Modifier
+                .semantics {
+                    contentDescription = slideProgressLabel
+                    customActions = listOf(
+                        CustomAccessibilityAction(actionNextLabel) {
+                            goToNextSlide()
+                            true
+                        },
+                        CustomAccessibilityAction(actionPreviousLabel) {
+                            goToPreviousSlide()
+                            true
+                        },
+                        CustomAccessibilityAction(actionPauseResumeLabel) {
+                            isPaused = !isPaused
+                            true
+                        },
+                    )
                 }
-
-                // Watermark (Visible on screen too, optional but keeps consistency)
-                StoryWatermark(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 24.dp)
-                )
-            }
-        }
-
-        // 2. Gesture Overlay (Interactive layer, NOT captured)
-        // Placed ABOVE Content to intercept touches throughout the screen.
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onPress = {
-                            isPaused = true
-                            tryAwaitRelease()
-                            isPaused = false
+                            var pausedHere = false
+                            val holdJob: Job = coroutineScope.launch {
+                                delay(HOLD_PAUSE_THRESHOLD_MS)
+                                pausedHere = true
+                                isHoldPaused = true
+                                audioController.pause()
+                            }
+                            try {
+                                tryAwaitRelease()
+                            } finally {
+                                holdJob.cancel()
+                                if (pausedHere) {
+                                    isHoldPaused = false
+                                    if (!isLifecyclePaused) audioController.resume()
+                                }
+                            }
                         },
                         onTap = { offset ->
                             val width = size.width
-                            coroutineScope.launch {
-                                if (offset.x < width * 0.3f) {
-                                    // Previous
-                                    if (pagerState.currentPage > 0) {
-                                        pagerState.animateScrollToPage(pagerState.currentPage - 1)
-                                    }
-                                } else {
-                                    // Next
-                                    if (pagerState.currentPage < storyPages.size - 1) {
-                                        pagerState.animateScrollToPage(pagerState.currentPage + 1)
-                                    } else {
-                                        onClose()
-                                    }
-                                }
+                            if (offset.x < width * 0.3f) {
+                                goToPreviousSlide()
+                            } else {
+                                goToNextSlide()
                             }
-                        }
+                        },
                     )
                 }
+                .pointerInput(Unit) {
+                    val velocityTracker = VelocityTracker()
+                    detectVerticalDragGestures(
+                        onDragStart = {
+                            velocityTracker.resetTracking()
+                            isDraggingToDismiss = true
+                            crossedDismissThreshold = false
+                        },
+                        onVerticalDrag = { change, dragAmount ->
+                            velocityTracker.addPosition(change.uptimeMillis, change.position)
+                            val next = (dragOffsetY.value + dragAmount).coerceAtLeast(0f)
+                            if (!crossedDismissThreshold && next >= dismissThresholdPx) {
+                                crossedDismissThreshold = true
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            } else if (crossedDismissThreshold && next < dismissThresholdPx) {
+                                crossedDismissThreshold = false
+                            }
+                            coroutineScope.launch { dragOffsetY.snapTo(next) }
+                        },
+                        onDragEnd = {
+                            val vy = velocityTracker.calculateVelocity().y
+                            val shouldDismiss = dragOffsetY.value >= dismissThresholdPx ||
+                                (vy >= DISMISS_VELOCITY_THRESHOLD_PX_S && dragOffsetY.value > dismissThresholdPx * 0.35f)
+                            isDraggingToDismiss = false
+                            if (shouldDismiss) {
+                                coroutineScope.launch {
+                                    dragOffsetY.animateTo(
+                                        targetValue = dismissExitY,
+                                        animationSpec = tween(190, easing = FastOutSlowInEasing),
+                                    )
+                                    onClose()
+                                }
+                            } else {
+                                coroutineScope.launch { dragOffsetY.animateTo(0f) }
+                            }
+                        },
+                        onDragCancel = {
+                            isDraggingToDismiss = false
+                            coroutineScope.launch { dragOffsetY.animateTo(0f) }
+                        },
+                    )
+                },
         )
-
-        // 3. UI Overlays (Top Bar, Share Button, etc.)
-
-        // Visual indicator shown during hold-to-pause
-        AnimatedVisibility(
-            visible = isPaused,
-            enter = fadeIn(tween(150)),
-            exit = fadeOut(tween(200)),
-            modifier = Modifier
-                .align(Alignment.Center)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50))
-                    .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(50))
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Pause,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.spotlight_paused),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White
-                )
-            }
-        }
-
-        // Top Bar (Progress & Close)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 32.dp, start = 16.dp, end = 16.dp)
-                .align(Alignment.TopCenter)
-        ) {
-            // Progress Indicators
-            StoryProgressRow(
-                pageCount = storyPages.size,
-                currentPage = pagerState.currentPage,
-                progress = { currentProgress.value },
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // Top Controls Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Mute Button
-                IconButton(
-                    onClick = { audioController.toggleMute() },
-                    modifier = Modifier
-                        .size(40.dp)
-                        .background(Color.Black.copy(alpha = 0.3f), CircleShape)
-                        .border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape)
-                ) {
-                    Icon(
-                        imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                        contentDescription = if (isMuted) "Unmute" else "Mute",
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                // Close Button
-                IconButton(
-                    onClick = onClose,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .background(Color.Black.copy(alpha = 0.3f), CircleShape)
-                        .border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Close",
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
-        }
-
-        // Share Button (Bottom)
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 64.dp) // Moved up slightly to avoid overlapping watermark if visible
-        ) {
-             Button(
-                onClick = { if (!isSharing) isSharing = true },
-                enabled = !isSharing,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color.White.copy(alpha = 0.2f),
-                    contentColor = Color.White
-                ),
-                shape = RoundedCornerShape(50),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)),
-                contentPadding = PaddingValues(horizontal = 32.dp, vertical = 16.dp),
-                modifier = Modifier.height(56.dp)
-            ) {
-                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                    stringResource(R.string.spotlight_share_your_story),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
     }
 
-    // The share sheet. Same component, same capture pipeline and same gallery
-    // write as every card surface in the app; the only thing that differs is the
-    // strip it offers, whose first entry is the story's own backdrop rather than
-    // a card theme.
     if (isSharing && currentPage != null) {
         val storyChoices = rememberStoryShareChoices(storyColors)
         val storyChoice = rememberStoryShareChoice(storyColors)
@@ -384,9 +478,6 @@ fun SpotlightStoryScreen(
             artworkUrls = storyShareArtwork(currentPage),
             choices = storyChoices,
             initial = storyChoice,
-            // A story slide has nothing to configure — except the closing slide,
-            // where list length matters: three rows of large print is a different
-            // slide from ten rows of small.
             controls =
                 if (currentPage is SpotlightStoryPage.Conclusion) {
                     { enabled ->
@@ -413,13 +504,334 @@ fun SpotlightStoryScreen(
 }
 
 /**
- * The cover a gradient theme should sample, per slide.
- *
- * The story's own backdrop ignores it, but the card themes are built around
- * artwork — the ones that blur a cover or pull their palette from one would sit
- * on a blank page without it. Mirrors the lead-art mapping the story ring uses,
- * so the slide the user came from is the cover the card gets.
+ * Stateless visual player shell separating the background, pager, safe insets, and HUD chrome
+ * from ExoPlayer lifecycle so it can also be screenshot-tested cleanly.
  */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun SpotlightStoryPlayerChrome(
+    storyPages: List<SpotlightStoryPage>,
+    pagerState: PagerState,
+    seenPages: SnapshotStateMap<String, Boolean>?,
+    currentProgress: () -> Float,
+    storyColors: SpotlightStoryColors,
+    isHoldPaused: Boolean,
+    isDraggingToDismiss: Boolean,
+    isSharing: Boolean,
+    isMuted: Boolean,
+    showMuteButton: Boolean,
+    conclusionItemCount: Int,
+    onToggleMute: () -> Unit,
+    onClose: () -> Unit,
+    onShare: () -> Unit,
+    onReplay: () -> Unit,
+    onSelectPage: (Int) -> Unit,
+    shellModifier: Modifier = Modifier,
+    gestureOverlayModifier: Modifier = Modifier,
+) {
+    val reducedMotion = rememberReducedMotion()
+    val currentPage = storyPages.getOrNull(pagerState.currentPage)
+    val isLastSlide = pagerState.currentPage == storyPages.lastIndex
+
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    // Fade out chrome cleanly during hold-to-pause so the user can inspect art unobstructed
+    val hudAlpha by animateFloatAsState(
+        targetValue = if (isHoldPaused && !isDraggingToDismiss) 0f else 1f,
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 160),
+        label = "hudAlpha",
+    )
+
+    BoxWithConstraints(modifier = shellModifier.fillMaxSize()) {
+        val isCompactViewport = maxHeight < 640.dp || maxWidth < 340.dp
+        val chromeMaxWidth = if (maxWidth >= 560.dp) 540.dp else maxWidth
+        val playerFrame = remember(statusTop, navBottom, isCompactViewport) {
+            StoryCardFrame(
+                top = statusTop + if (isCompactViewport) 76.dp else 92.dp,
+                bottom = navBottom + if (isCompactViewport) 88.dp else 112.dp,
+            )
+        }
+        val actionBottomPad = if (isCompactViewport) 30.dp else 44.dp
+        val actionButtonHeight = if (isCompactViewport) 44.dp else 50.dp
+        val watermarkBottomPad = if (isCompactViewport) 8.dp else 14.dp
+        // 1. Visible Content (Background + Pager + Watermark)
+        SpotlightStoryBackground(
+            primaryColor = storyColors.primary,
+            secondaryColor = storyColors.secondary,
+            tertiaryColor = storyColors.tertiary,
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxSize(),
+                    userScrollEnabled = true,
+                ) { pageIndex ->
+                    val page = storyPages[pageIndex]
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                if (!reducedMotion) {
+                                    val pageOffset = (
+                                        (pagerState.currentPage - pageIndex) +
+                                            pagerState.currentPageOffsetFraction
+                                        ).absoluteValue.coerceIn(0f, 1f)
+                                    val s = 1f - (0.03f * pageOffset)
+                                    scaleX = s
+                                    scaleY = s
+                                    alpha = 1f - (0.18f * pageOffset)
+                                }
+                            },
+                    ) {
+                        CompositionLocalProvider(
+                            LocalStorySeenPages provides seenPages,
+                            LocalStoryPageId provides page.id,
+                            LocalStoryCardFrame provides playerFrame,
+                            LocalStorySlideColors provides spotlightStoryColors(page),
+                        ) {
+                            SpotlightStoryPageContent(
+                                page = page,
+                                showWatermark = false,
+                                conclusionItemCount = conclusionItemCount,
+                            )
+                        }
+                    }
+                }
+
+                StoryWatermark(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = watermarkBottomPad)
+                        .graphicsLayer { alpha = hudAlpha },
+                )
+            }
+        }
+
+        // 2. Gesture Overlay (Tap left/right, Hold-to-pause, Vertical drag-to-dismiss)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(gestureOverlayModifier),
+        )
+
+        // 3. Discreet Top Hold-Paused Pill (leaves center hero completely clear)
+        AnimatedVisibility(
+            visible = isHoldPaused && !isDraggingToDismiss,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(180)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 26.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .background(Color.Black.copy(alpha = 0.58f), RoundedCornerShape(50))
+                    .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(50))
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Pause,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.spotlight_paused),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                )
+            }
+        }
+
+        // 4. Top Chrome (Progress Segments + Now Playing Pill + Controls)
+        Column(
+            modifier = Modifier
+                .widthIn(max = chromeMaxWidth)
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(top = if (isCompactViewport) 6.dp else 10.dp, start = 16.dp, end = 16.dp)
+                .align(Alignment.TopCenter)
+                .graphicsLayer { alpha = hudAlpha },
+        ) {
+            StoryProgressRow(
+                pageCount = storyPages.size,
+                currentPage = pagerState.currentPage,
+                progress = currentProgress,
+                onSelectPage = onSelectPage,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                // Now Playing Audio Pill
+                val trackLabel = currentPage?.previewTrackLabel
+                if (!trackLabel.isNullOrBlank() && !currentPage.previewUrl.isNullOrBlank()) {
+                    val pillDesc = stringResource(R.string.story_audio_preview_cd, trackLabel)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .widthIn(max = 220.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.Black.copy(alpha = 0.32f))
+                            .border(0.8.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(50))
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .semantics { contentDescription = pillDesc },
+                    ) {
+                        Icon(
+                            imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.Default.GraphicEq,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = if (isMuted) 0.55f else 0.9f),
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = trackLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White.copy(alpha = if (isMuted) 0.6f else 0.92f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                } else {
+                    Spacer(modifier = Modifier.width(1.dp))
+                }
+
+                // Controls (48.dp minimum accessible touch targets around 38.dp visual circles)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (showMuteButton) {
+                        StoryChromeIconButton(
+                            onClick = onToggleMute,
+                            contentDescription = stringResource(
+                                if (isMuted) R.string.spotlight_story_unmute else R.string.spotlight_story_mute
+                            ),
+                            icon = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                            iconSize = 18.dp,
+                        )
+                    }
+
+                    StoryChromeIconButton(
+                        onClick = onClose,
+                        contentDescription = stringResource(R.string.spotlight_recap_close),
+                        icon = Icons.Default.Close,
+                        iconSize = 20.dp,
+                    )
+                }
+            }
+        }
+
+        // 5. Bottom Actions (Solid Ivory Share CTA + Dark Matte Replay on final slide)
+        Row(
+            modifier = Modifier
+                .widthIn(max = chromeMaxWidth)
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = actionBottomPad, start = 20.dp, end = 20.dp)
+                .graphicsLayer { alpha = hudAlpha },
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (isLastSlide) {
+                OutlinedButton(
+                    onClick = onReplay,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color(0xFF14161D).copy(alpha = 0.72f),
+                        contentColor = Color.White,
+                    ),
+                    contentPadding = PaddingValues(horizontal = if (isCompactViewport) 12.dp else 16.dp, vertical = 0.dp),
+                    modifier = Modifier.height(actionButtonHeight),
+                ) {
+                    Icon(Icons.Default.Replay, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = stringResource(R.string.story_replay),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+
+            Button(
+                onClick = onShare,
+                enabled = !isSharing,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFFFAF7F2),
+                    contentColor = Color(0xFF161412),
+                ),
+                shape = RoundedCornerShape(50),
+                contentPadding = PaddingValues(horizontal = if (isCompactViewport) 16.dp else 24.dp, vertical = 0.dp),
+                modifier = Modifier.height(actionButtonHeight),
+            ) {
+                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(if (isCompactViewport) 6.dp else 10.dp))
+                Text(
+                    text = stringResource(R.string.spotlight_share_your_story),
+                    style = if (isCompactViewport) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StoryChromeIconButton(
+    onClick: () -> Unit,
+    contentDescription: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconSize: androidx.compose.ui.unit.Dp,
+) {
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Button,
+                onClickLabel = contentDescription,
+                onClick = onClick,
+            )
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .background(Color.Black.copy(alpha = 0.34f), CircleShape)
+                .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(iconSize),
+            )
+        }
+    }
+}
+
 private fun storyShareArtwork(page: SpotlightStoryPage?): List<String?> =
     listOfNotNull(
         when (page) {
@@ -427,21 +839,26 @@ private fun storyShareArtwork(page: SpotlightStoryPage?): List<String?> =
             is SpotlightStoryPage.TopTrackSetup -> page.topSongImageUrl
             is SpotlightStoryPage.TopSongs -> page.topSongImageUrl
             is SpotlightStoryPage.TopAlbum -> page.albumArtUrl
+            is SpotlightStoryPage.BingeSession -> page.artistImageUrl
             is SpotlightStoryPage.Conclusion ->
                 page.topSongs.firstOrNull()?.imageUrl ?: page.topArtists.firstOrNull()?.imageUrl
             else -> null
         }?.takeIf { it.isNotBlank() }
     )
 
-/**
- * One story slide as a share card.
- *
- * Two shapes, because the strip offers two kinds of choice. The story backdrop is
- * the slide exactly as it plays, over its own drifting background. A card theme
- * puts the same slide on that theme's card — and since a theme may be light, the
- * slide's ink is switched over to the theme's palette; without that, white type
- * on a paper card is invisible.
- */
+internal fun storyPageImageUrls(page: SpotlightStoryPage?): List<String> = when (page) {
+    is SpotlightStoryPage.TopArtist ->
+        listOfNotNull(page.topArtistImageUrl) + page.topArtists.mapNotNull { it.imageUrl }
+    is SpotlightStoryPage.TopTrackSetup -> listOfNotNull(page.topSongImageUrl)
+    is SpotlightStoryPage.TopSongs ->
+        listOfNotNull(page.topSongImageUrl) + page.topSongs.mapNotNull { it.imageUrl }
+    is SpotlightStoryPage.TopAlbum -> listOfNotNull(page.albumArtUrl)
+    is SpotlightStoryPage.BingeSession -> listOfNotNull(page.artistImageUrl)
+    is SpotlightStoryPage.Conclusion ->
+        page.topArtists.mapNotNull { it.imageUrl } + page.topSongs.mapNotNull { it.imageUrl }
+    else -> emptyList()
+}.filter { it.isNotBlank() }.distinct()
+
 @Composable
 private fun StorySharePage(
     storyPage: SpotlightStoryPage,
@@ -449,17 +866,13 @@ private fun StorySharePage(
     conclusionItemCount: Int,
     page: SharePage,
 ) {
-    // The frame a slide gets when it is a picture rather than a screen: the same
-    // story-safe top margin the card sheets use, so the host app's username row
-    // does not land on the heading, and just enough bottom room for the credit.
-    // Without it the pages keep their player padding, which leaves a fifth of the
-    // export empty below the copy.
     val frame = remember { StoryCardFrame(top = ShareStorySafeTop, bottom = 56.dp) }
-    CompositionLocalProvider(LocalStoryCardFrame provides frame) {
+    CompositionLocalProvider(
+        LocalStoryCardFrame provides frame,
+        LocalStorySlideColors provides colors,
+        LocalStoryStaticPreview provides true,
+    ) {
         if (page.choice is StoryShareChoice) {
-            // The slide as it plays: same background, same ink. The watermark
-            // stays — it is the story's own credit, and it was in the shared
-            // image before this sheet existed.
             SpotlightStoryBackground(
                 primaryColor = colors.primary,
                 secondaryColor = colors.secondary,
@@ -478,13 +891,11 @@ private fun StorySharePage(
                 if (ink.isDark) {
                     StoryInk.Dark
                 } else {
-                    // A light card needs dark type. The theme already knows which
-                    // colour that is and how strong each surface should be, so the
-                    // story borrows its answer instead of guessing a grey.
                     StoryInk(
                         ink = ink.textStrong,
                         surface = ink.surface,
                         border = ink.divider,
+                        isDark = false,
                     )
                 }
             ShareCardSurface(
@@ -506,17 +917,14 @@ private fun StorySharePage(
 }
 
 /**
- * Story progress segments.
- *
- * [progress] is invoked from the draw phase on purpose: the caller animates it with an
- * [Animatable] that ticks every frame, and reading its value in composition re-composed this
- * entire screen ~900 times per 15 s story. A draw-phase read invalidates only the fill rect.
+ * Sleek 3dp story progress segments with generous touch targets to jump directly to any slide.
  */
 @Composable
 private fun StoryProgressRow(
     pageCount: Int,
     currentPage: Int,
     progress: () -> Float,
+    onSelectPage: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -524,36 +932,49 @@ private fun StoryProgressRow(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         repeat(pageCount) { index ->
-            // Dim upcoming segments and brighten watched ones
-            val trackAlpha =
-                when {
-                    index < currentPage -> 0.5f
-                    index == currentPage -> 0.3f
-                    else -> 0.16f
-                }
+            val trackAlpha = when {
+                index < currentPage -> 0.55f
+                index == currentPage -> 0.30f
+                else -> 0.18f
+            }
+            val segmentLabel = stringResource(R.string.story_segment_cd, index + 1, pageCount)
 
             Box(
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .height(8.dp)
-                        .clip(RoundedCornerShape(4.dp))
+                modifier = Modifier
+                    .weight(1f)
+                    .height(16.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Tab,
+                        onClickLabel = segmentLabel,
+                        onClick = { onSelectPage(index) },
+                    )
+                    .semantics { contentDescription = segmentLabel },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(50))
                         .background(Color.White.copy(alpha = trackAlpha))
                         .drawBehind {
-                            val fill =
-                                when {
-                                    index < currentPage -> 1f
-                                    index == currentPage -> progress()
-                                    else -> 0f
-                                }
+                            val fill = when {
+                                index < currentPage -> 1f
+                                index == currentPage -> progress()
+                                else -> 0f
+                            }
                             if (fill > 0f) {
-                                drawRect(
+                                drawRoundRect(
                                     color = Color.White,
                                     size = Size(size.width * fill.coerceIn(0f, 1f), size.height),
+                                    cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
                                 )
                             }
                         },
-            )
+                )
+            }
         }
     }
 }

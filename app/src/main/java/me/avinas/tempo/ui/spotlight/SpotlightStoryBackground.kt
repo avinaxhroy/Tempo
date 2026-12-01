@@ -1,10 +1,12 @@
 package me.avinas.tempo.ui.spotlight
 
-import me.avinas.tempo.ui.theme.TempoDarkBackground
-
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.EaseInOutSine
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -12,9 +14,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import me.avinas.tempo.ui.components.LocalInCaptureContext
+import me.avinas.tempo.ui.theme.TempoDarkBackground
+import me.avinas.tempo.ui.theme.rememberReducedMotion
 
 @Composable
 fun SpotlightStoryBackground(
@@ -22,107 +31,150 @@ fun SpotlightStoryBackground(
     secondaryColor: Color,
     tertiaryColor: Color,
     modifier: Modifier = Modifier,
-    content: @Composable BoxScope.() -> Unit
+    content: @Composable BoxScope.() -> Unit,
 ) {
-    // Animate colors for smooth transitions between pages
-    val animatedPrimary by animateColorAsState(
-        targetValue = primaryColor,
-        animationSpec = tween(durationMillis = 800),
-        label = "primaryColor"
-    )
-    val animatedSecondary by animateColorAsState(
-        targetValue = secondaryColor,
-        animationSpec = tween(durationMillis = 800),
-        label = "secondaryColor"
-    )
-    val animatedTertiary by animateColorAsState(
-        targetValue = tertiaryColor,
-        animationSpec = tween(durationMillis = 800),
-        label = "tertiaryColor"
-    )
+    val staticVisuals = rememberReducedMotion() || LocalInCaptureContext.current || LocalStoryStaticPreview.current
 
-    // Infinite transitions for "Living" feel
-    val infiniteTransition = rememberInfiniteTransition(label = "SpotlightBg")
+    val animatedPrimary: Color
+    val animatedSecondary: Color
+    val animatedTertiary: Color
+    val driftPX: Float
+    val driftPY: Float
+    val driftSX: Float
+    val driftSY: Float
+    val driftTX: Float
 
-    // Slow Drift Animations
-    val driftP_X by infiniteTransition.animateFloat(
-        initialValue = -30f,
-        targetValue = 30f,
-        animationSpec = infiniteRepeatable(
-             animation = tween(8000, easing = EaseInOutSine),
-             repeatMode = RepeatMode.Reverse
-        ), label = "DriftPX"
-    )
-    val driftP_Y by infiniteTransition.animateFloat(
-        initialValue = -20f,
-        targetValue = 20f,
-        animationSpec = infiniteRepeatable(
-             animation = tween(11000, easing = EaseInOutSine),
-             repeatMode = RepeatMode.Reverse
-        ), label = "DriftPY"
-    )
+    val density = LocalDensity.current
+    val rangePX = with(density) { 42.dp.toPx() }
+    val rangePY = with(density) { 30.dp.toPx() }
+    val rangeSX = with(density) { 48.dp.toPx() }
+    val rangeSY = with(density) { 32.dp.toPx() }
+    val rangeTX = with(density) { 28.dp.toPx() }
 
-    val driftS_X by infiniteTransition.animateFloat(
-        initialValue = 40f,
-        targetValue = -40f,
-        animationSpec = infiniteRepeatable(
-             animation = tween(13000, easing = EaseInOutSine),
-             repeatMode = RepeatMode.Reverse
-        ), label = "DriftSX"
-    )
-    val driftS_Y by infiniteTransition.animateFloat(
-        initialValue = 20f,
-        targetValue = -20f,
-        animationSpec = infiniteRepeatable(
-             animation = tween(9000, easing = EaseInOutSine),
-             repeatMode = RepeatMode.Reverse
-        ), label = "DriftSY"
-    )
+    if (staticVisuals) {
+        animatedPrimary = primaryColor
+        animatedSecondary = secondaryColor
+        animatedTertiary = tertiaryColor
+        driftPX = 0f
+        driftPY = 0f
+        driftSX = 0f
+        driftSY = 0f
+        driftTX = 0f
+    } else {
+        animatedPrimary = animateColorAsState(
+            targetValue = primaryColor,
+            animationSpec = tween(durationMillis = 800),
+            label = "primaryColor",
+        ).value
+        animatedSecondary = animateColorAsState(
+            targetValue = secondaryColor,
+            animationSpec = tween(durationMillis = 800),
+            label = "secondaryColor",
+        ).value
+        animatedTertiary = animateColorAsState(
+            targetValue = tertiaryColor,
+            animationSpec = tween(durationMillis = 800),
+            label = "tertiaryColor",
+        ).value
+
+        val infiniteTransition = rememberInfiniteTransition(label = "SpotlightBg")
+        driftPX = infiniteTransition.animateFloat(
+            initialValue = -rangePX,
+            targetValue = rangePX,
+            animationSpec = infiniteRepeatable(
+                animation = tween(8000, easing = EaseInOutSine),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "DriftPX",
+        ).value
+        driftPY = infiniteTransition.animateFloat(
+            initialValue = -rangePY,
+            targetValue = rangePY,
+            animationSpec = infiniteRepeatable(
+                animation = tween(11000, easing = EaseInOutSine),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "DriftPY",
+        ).value
+        driftSX = infiniteTransition.animateFloat(
+            initialValue = rangeSX,
+            targetValue = -rangeSX,
+            animationSpec = infiniteRepeatable(
+                animation = tween(13000, easing = EaseInOutSine),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "DriftSX",
+        ).value
+        driftSY = infiniteTransition.animateFloat(
+            initialValue = rangeSY,
+            targetValue = -rangeSY,
+            animationSpec = infiniteRepeatable(
+                animation = tween(9000, easing = EaseInOutSine),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "DriftSY",
+        ).value
+        driftTX = infiniteTransition.animateFloat(
+            initialValue = -rangeTX,
+            targetValue = rangeTX,
+            animationSpec = infiniteRepeatable(
+                animation = tween(10500, easing = EaseInOutSine),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "DriftTX",
+        ).value
+    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(TempoDarkBackground) // Base background (Slate 900)
+            .background(TempoDarkBackground)
+            .drawWithCache {
+                val width = size.width
+                val height = size.height
+
+                val primaryRadius = width * 0.9f
+                val primaryBrush = Brush.radialGradient(
+                    colors = listOf(animatedPrimary.copy(alpha = 0.34f), Color.Transparent),
+                    center = Offset.Zero,
+                    radius = primaryRadius,
+                )
+
+                val secondaryRadius = width * 0.95f
+                val secondaryBrush = Brush.radialGradient(
+                    colors = listOf(animatedSecondary.copy(alpha = 0.24f), Color.Transparent),
+                    center = Offset.Zero,
+                    radius = secondaryRadius,
+                )
+
+                val tertiaryRadius = width * 0.7f
+                val tertiaryBrush = Brush.radialGradient(
+                    colors = listOf(animatedTertiary.copy(alpha = 0.18f), Color.Transparent),
+                    center = Offset.Zero,
+                    radius = tertiaryRadius,
+                )
+
+                val vignetteBrush = Brush.verticalGradient(
+                    0.0f to TempoDarkBackground.copy(alpha = 0.28f),
+                    0.22f to Color.Transparent,
+                    0.78f to Color.Transparent,
+                    1.0f to TempoDarkBackground.copy(alpha = 0.34f),
+                )
+
+                onDrawBehind {
+                    withTransform({ translate(left = width * 0.12f + driftPX, top = height * 0.10f + driftPY) }) {
+                        drawCircle(brush = primaryBrush, center = Offset.Zero, radius = primaryRadius)
+                    }
+                    withTransform({ translate(left = width * 0.92f + driftSX, top = height * 0.88f + driftSY) }) {
+                        drawCircle(brush = secondaryBrush, center = Offset.Zero, radius = secondaryRadius)
+                    }
+                    withTransform({ translate(left = width * 0.32f + driftTX, top = height * 0.44f) }) {
+                        drawCircle(brush = tertiaryBrush, center = Offset.Zero, radius = tertiaryRadius)
+                    }
+                    drawRect(brush = vignetteBrush)
+                }
+            },
     ) {
-        // Ambient Background Blobs
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val width = size.width
-            val height = size.height
-            
-            // Top-left blob (Primary) - Drifting
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(animatedPrimary.copy(alpha = 0.3f), Color.Transparent),
-                    center = Offset(driftP_X, driftP_Y),
-                    radius = width * 0.8f
-                ),
-                center = Offset(driftP_X, driftP_Y),
-                radius = width * 0.8f
-            )
-            
-            // Bottom-right blob (Secondary) - Drifting
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(animatedSecondary.copy(alpha = 0.2f), Color.Transparent),
-                    center = Offset(width + driftS_X, height + driftS_Y),
-                    radius = width * 0.9f
-                ),
-                center = Offset(width + driftS_X, height + driftS_Y),
-                radius = width * 0.9f
-            )
-            
-            // Center blob (Tertiary) - Static Anchor
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(animatedTertiary.copy(alpha = 0.15f), Color.Transparent),
-                    center = Offset(width * 0.3f, height * 0.4f),
-                    radius = width * 0.6f
-                ),
-                center = Offset(width * 0.3f, height * 0.4f),
-                radius = width * 0.6f
-            )
-        }
-        
         content()
     }
 }

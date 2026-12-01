@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Story player controls & metadata -->
+    <string name="story_replay">Replay</string>
+    <string name="story_audio_preview_cd">Playing preview: %1$s</string>
+    <string name="story_segment_cd">Jump to slide %1$d of %2$d</string>
+    <string name="spotlight_story_slide_progress">Slide %1$d of %2$d</string>
+    <string name="spotlight_story_action_next">Next slide</string>
+    <string name="spotlight_story_action_previous">Previous slide</string>
+    <string name="spotlight_story_action_pause">Pause story</string>
+    <string name="spotlight_story_action_resume">Resume story</string>
+    <string name="spotlight_story_mute">Mute preview audio</string>
+    <string name="spotlight_story_unmute">Unmute preview audio</string>
+
+    <!-- Spotlight hub & lock states -->
+    <string name="spotlight_story_preview_cd">Story preview</string>
+    <string name="spotlight_story_locked">Story Locked</string>
+    <string name="spotlight_unlocks_end_of_period">Unlocks at the end of the period</string>
+    <string name="spotlight_composing_story">Composing your story…</string>
+    <string name="spotlight_tap_to_play_story">Tap to play your interactive story</string>
+    <string name="spotlight_analyzing_period">Analyzing %1$s…</string>
+    <string name="spotlight_building_cards_subtitle">Building your personalized music cards and story</string>
+    <string name="spotlight_no_insights_for">No Insights for %1$s</string>
+    <string name="spotlight_no_insights_subtitle">Keep listening to your favorite tracks or switch time periods below to see your music visualized.</string>
+    <string name="spotlight_lock_monthly">Your %1$s Wrapped arrives on %2$s %3$d</string>
+    <string name="spotlight_lock_yearly">Your %1$d Wrapped arrives on Dec 1st</string>
+    <string name="spotlight_lock_all_time_unlocks">Needs 6 months of data. Unlocks on %1$s</string>
+    <string name="spotlight_lock_all_time_empty">Start listening to unlock your All Time story</string>
+    <string name="spotlight_lock_weekly">Your Weekly Wrapped arrives on Sunday</string>
+
+    <!-- Listening Minutes equivalences -->
+    <plurals name="story_hours_of_music">
+        <item quantity="one">That\'s %1$d hour of music</item>
+        <item quantity="other">That\'s %1$d hours of music</item>
+    </plurals>
+    <plurals name="story_days_nonstop">
+        <item quantity="one">That\'s over %1$d day non-stop</item>
+        <item quantity="other">That\'s over %1$d days non-stop</item>
+    </plurals>
+    <string name="story_approx_hours">≈ %1$s hours</string>
+
+    <!-- Top Artists & Songs -->
+    <string name="story_top_artist_share">%1$d%% of your listening</string>
+    <string name="story_hours_short">%1$dh</string>
+    <string name="spotlight_story_artist_week">They defined your sound this week.</string>
+    <plurals name="story_plays_count">
+        <item quantity="one">%1$d play</item>
+        <item quantity="other">%1$d plays</item>
+    </plurals>
+
+    <!-- Listening Streak -->
+    <plurals name="story_streak_days_unit">
+        <item quantity="one">day in a row</item>
+        <item quantity="other">days in a row</item>
+    </plurals>
+    <string name="story_streak_new_record">New personal record</string>
+    <string name="story_streak_text_30">Unstoppable. Music is part of you.</string>
+    <string name="story_streak_text_14">Two weeks strong — the habit has formed.</string>
+    <string name="story_streak_text_7">A full week. Your rhythm is solid.</string>
+    <string name="story_streak_text_3">Three days and counting. Keep the fire alive.</string>
+    <string name="story_streak_text_default">Every day counts. Keep listening.</string>
+
+    <!-- Binge Session -->
+    <string name="story_binge_text_30">That\'s dedication. Or obsession. Probably both.</string>
+    <string name="story_binge_text_15">You found your groove and stayed there.</string>
+    <string name="story_binge_text_default">When you love an artist, you commit.</string>
+
+    <!-- Listening Clock -->
+    <string name="story_clock_night_owl">Night Owl</string>
+    <string name="story_clock_early_bird">Early Bird</string>
+    <string name="story_clock_morning_listener">Morning Listener</string>
+    <string name="story_clock_afternoon_groover">Afternoon Groover</string>
+    <string name="story_clock_evening_vibes">Evening Vibes</string>
+    <string name="story_clock_text_night">You come alive when the world sleeps.</string>
+    <string name="story_clock_text_early">The early hours belong to you and your music.</string>
+    <string name="story_clock_text_morning">Mornings hit different with the right soundtrack.</string>
+    <string name="story_clock_text_afternoon">Afternoons fuel the groove.</string>
+    <string name="story_clock_text_evening">The evening is your listening hour.</string>
+
+    <!-- Weekday vs Weekend -->
+    <string name="story_weekday_grinder">Daily Grinder</string>
+    <string name="story_weekday_soundtrack">Work Soundtrack</string>
+    <string name="story_weekday_casual">Casual Weekdayer</string>
+    <string name="story_weekend_binger">Weekend Binger</string>
+    <string name="story_weekend_relaxed">Relaxed Weekender</string>
+    <string name="story_weekend_balanced">Balanced Listener</string>
+    <string name="story_balanced_schedule">Balanced Rhythm</string>
+    <string name="story_weekday_text_weekend">Weekends are your real listening sessions.</string>
+    <string name="story_weekday_text_weekday">You keep the music going even on busy days.</string>
+    <string name="story_weekday_text_balanced">Your music stays steady all week long.</string>
+
+    <!-- Top Album -->
+    <string name="story_album_text_50">You lived inside this album.</string>
+    <string name="story_album_text_20">This was your go-to record.</string>
+    <string name="story_album_text_default">This album resonated with you.</string>
+
+    <!-- Discovery Count -->
+    <plurals name="story_new_artists_chip">
+        <item quantity="one">+%1$d new artist %2$s</item>
+        <item quantity="other">+%1$d new artists %2$s</item>
+    </plurals>
+    <string name="story_discovery_text_200">Your musical world knows no limits.</string>
+    <string name="story_discovery_text_100">You\'ve built quite a universe.</string>
+    <string name="story_discovery_text_50">A rich and varied collection.</string>
+    <string name="story_discovery_text_default">Every artist counts in your world.</string>
+
+    <!-- Time of Day Vibes -->
+    <string name="story_period_listener_format">%1$s listener</string>
+    <string name="story_vibe_text_morning">You start the day with a soundtrack.</string>
+    <string name="story_vibe_text_afternoon">The midday slump doesn\'t stand a chance.</string>
+    <string name="story_vibe_text_evening">Your best music moments happen as the sun sets.</string>
+    <string name="story_vibe_text_night">The night is yours — and so is the music.</string>
+
+    <!-- Audio Mood -->
+    <string name="story_mood_euphoric">Euphoric</string>
+    <string name="story_mood_joyful">Joyful</string>
+    <string name="story_mood_intense">Intense</string>
+    <string name="story_mood_melancholic">Melancholic</string>
+    <string name="story_mood_acoustic_soul">Acoustic Soul</string>
+    <string name="story_mood_rhythm_driven">Rhythm-Driven</string>
+    <string name="story_mood_high_energy">High Energy</string>
+    <string name="story_mood_positive_vibes">Positive Vibes</string>
+    <string name="story_mood_deeply_emotive">Deeply Emotive</string>
+    <string name="story_mood_text_euphoric">Your playlist is basically serotonin.</string>
+    <string name="story_mood_text_joyful">Good music and good moods go hand in hand.</string>
+    <string name="story_mood_text_intense">You channel raw emotion through sound.</string>
+    <string name="story_mood_text_melancholic">You feel music where words fall short.</string>
+    <string name="story_mood_text_acoustic_soul">Stripped-back sounds speak to you loudest.</string>
+    <string name="story_mood_text_rhythm_driven">Your body moves even before you notice.</string>
+    <string name="story_mood_text_high_energy">You run at full volume.</string>
+    <string name="story_mood_text_default">Your sound has real emotional depth.</string>
+
+    <!-- Gamification: Badges, Level Up, Titles -->
+    <string name="story_new_badge">NEW</string>
+    <string name="story_badges_text_all">You\'ve earned every badge. Absolute legend.</string>
+    <string name="story_badges_text_10">Your trophy case is looking impressive.</string>
+    <string name="story_badges_text_5">You\'ve been earning your stripes.</string>
+    <string name="story_badges_text_default">Every badge tells a story about your listening.</string>
+
+    <string name="story_xp_progress_format">%1$s / %2$s XP</string>
+    <string name="story_level_text_50">You\'re operating at an elite level.</string>
+    <string name="story_level_text_25">Quarter century of levels. You\'re dedicated.</string>
+    <string name="story_level_text_10">Double digits. You\'re no casual listener.</string>
+    <string name="story_level_text_5">Level %1$d. The journey is just beginning.</string>
+    <string name="story_level_text_default">Level %1$d — keep listening, keep growing.</string>
+
+    <string name="story_title_sound_god">Sound God</string>
+    <string name="story_title_audiophile">Audiophile</string>
+    <string name="story_title_music_legend">Music Legend</string>
+    <string name="story_title_music_connoisseur">Music Connoisseur</string>
+    <string name="story_title_dedicated_listener">Dedicated Listener</string>
+    <string name="story_title_music_enthusiast">Music Enthusiast</string>
+    <string name="story_title_music_fan">Music Fan</string>
+    <string name="story_title_casual_listener">Casual Listener</string>
+    <string name="story_title_newcomer">Newcomer</string>
+    <string name="story_title_text_sound_god">You have transcended the ordinary. This is your legacy.</string>
+    <string name="story_title_text_audiophile">Only the most devoted reach this. You\'ve arrived.</string>
+    <string name="story_title_text_music_legend">Legends aren\'t born. They\'re made, track by track.</string>
+    <string name="story_title_text_music_connoisseur">Your ears have developed a taste few can match.</string>
+    <string name="story_title_text_dedicated_listener">Music isn\'t just entertainment for you — it\'s a ritual.</string>
+    <string name="story_title_text_music_enthusiast">You\'re more than a fan. Music is part of how you live.</string>
+    <string name="story_title_text_music_fan">Your library speaks for itself.</string>
+    <string name="story_title_text_default">You\'ve earned your place in the listener\'s hall.</string>
+</resources>
