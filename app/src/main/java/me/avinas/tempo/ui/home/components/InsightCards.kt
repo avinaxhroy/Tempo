@@ -7,7 +7,11 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,6 +28,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,14 +48,7 @@ import me.avinas.tempo.ui.details.formatListeningTime
 import me.avinas.tempo.ui.theme.CaptionSmall
 import me.avinas.tempo.ui.theme.DisplayFontFamily
 import me.avinas.tempo.ui.theme.GlassBorderSoft
-import me.avinas.tempo.ui.theme.InsightBinge
-import me.avinas.tempo.ui.theme.InsightDiscovery
-import me.avinas.tempo.ui.theme.InsightEngagement
-import me.avinas.tempo.ui.theme.InsightMood
-import me.avinas.tempo.ui.theme.InsightPeakTime
-import me.avinas.tempo.ui.theme.InsightStreak
-import me.avinas.tempo.ui.theme.TempoPop
-import me.avinas.tempo.ui.theme.TempoPrimary
+import me.avinas.tempo.ui.theme.HomeAccentMuted
 import me.avinas.tempo.ui.theme.TextPrimary
 import me.avinas.tempo.ui.theme.TextSecondary
 import me.avinas.tempo.ui.theme.TextTertiary
@@ -89,17 +90,17 @@ fun InsightCard(
     }
 }
 
-/** The colour the card is about: its own subject, used for its accents and its dot in the web. */
+/** Muted print-editorial subject colour for each insight card and constellation node. */
 internal fun accentOf(payload: InsightPayload): Color = when (payload) {
-    is InsightPayload.PersonalityData -> TempoPop
-    is InsightPayload.MoodData -> InsightMood
-    is InsightPayload.BingeData -> InsightBinge
-    is InsightPayload.EngagementData -> InsightEngagement
-    is InsightPayload.StreakData -> InsightStreak
-    is InsightPayload.PeakTimeData -> InsightPeakTime
-    is InsightPayload.DiscoveryData -> InsightDiscovery
-    is InsightPayload.AudioProfileData -> TempoPrimary
-    is InsightPayload.TopArtistData -> InsightBinge
+    is InsightPayload.PersonalityData -> Color(0xFFC48B9F)
+    is InsightPayload.MoodData -> Color(0xFF9B95C9)
+    is InsightPayload.BingeData -> Color(0xFFC7858E)
+    is InsightPayload.EngagementData -> Color(0xFFB589A6)
+    is InsightPayload.StreakData -> Color(0xFFC9926B)
+    is InsightPayload.PeakTimeData -> Color(0xFFC8A972)
+    is InsightPayload.DiscoveryData -> Color(0xFF7EA894)
+    is InsightPayload.AudioProfileData -> HomeAccentMuted
+    is InsightPayload.TopArtistData -> Color(0xFFC7858E)
     else -> TextSecondary
 }
 
@@ -144,25 +145,6 @@ private fun AccentSurface(
     }
 }
 
-/** A card whose whole plane is tinted by its subject — used once, for the loudest insight. */
-@Composable
-private fun TintedSurface(
-    accent: Color,
-    modifier: Modifier = Modifier,
-    contentPadding: PaddingValues = PaddingValues(18.dp),
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    GlassCard(
-        modifier = modifier,
-        shape = RoundedCornerShape(20.dp),
-        variant = GlassCardVariant.TintedSolid,
-        accentColor = accent,
-        contentPadding = contentPadding,
-    ) {
-        Column(content = content)
-    }
-}
-
 @Composable
 private fun CardHeading(text: String, modifier: Modifier = Modifier) {
     Text(
@@ -179,14 +161,15 @@ private fun CardHeading(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-// 1. Personality — the type is the card, on a plane tinted by the finding.
+// 1. Personality — editorial serif statement on a quiet obsidian card.
 
 @Composable
 private fun PersonalityStatement(
     data: InsightPayload.PersonalityData,
     modifier: Modifier,
 ) {
-    TintedSurface(accent = TempoPop, modifier = modifier) {
+    val accent = Color(0xFFC48B9F)
+    AccentSurface(accent = accent, modifier = modifier, contentPadding = PaddingValues(18.dp)) {
         Text(
             text = stringResource(personalityNameRes(data.personality)),
             style = MaterialTheme.typography.displaySmall.copy(
@@ -210,7 +193,7 @@ private fun PersonalityStatement(
             Text(
                 text = stringResource(R.string.insight_personality_anchor, genre, share),
                 style = CaptionSmall,
-                color = TempoPop,
+                color = accent,
             )
         }
     }
@@ -275,28 +258,44 @@ private fun MoodField(
                     strokeWidth = axis,
                 )
                 val point = Offset(size.width * plottedX, size.height * (1f - plottedY))
-                // Halo: the point sits on a black field, and a bare 6dp dot is a speck.
                 drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(accent.copy(alpha = 0.45f), Color.Transparent),
-                        center = point,
-                        radius = 26.dp.toPx(),
-                    ),
+                    color = accent.copy(alpha = 0.18f),
                     center = point,
-                    radius = 26.dp.toPx(),
+                    radius = 11.dp.toPx(),
                 )
-                drawCircle(color = accent, radius = 6.dp.toPx(), center = point)
+                drawCircle(color = accent, radius = 5.dp.toPx(), center = point)
             }
             AxisLabel(
-                text = stringResource(R.string.insight_mood_axis_energy, (energy * 100).roundToInt()),
+                text = stringResource(R.string.insight_mood_intense),
                 modifier = Modifier.align(Alignment.TopStart),
             )
             AxisLabel(
-                text = stringResource(
-                    R.string.insight_mood_axis_valence,
-                    (valence * 100).roundToInt(),
-                ),
+                text = stringResource(R.string.insight_mood_upbeat),
+                modifier = Modifier.align(Alignment.TopEnd),
+            )
+            AxisLabel(
+                text = stringResource(R.string.insight_mood_melancholic),
+                modifier = Modifier.align(Alignment.BottomStart),
+            )
+            AxisLabel(
+                text = stringResource(R.string.insight_mood_chill),
                 modifier = Modifier.align(Alignment.BottomEnd),
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = stringResource(R.string.insight_mood_axis_energy, (energy * 100).roundToInt()),
+                style = CaptionSmall,
+                color = accent,
+            )
+            Text(
+                text = stringResource(R.string.insight_mood_axis_valence, (valence * 100).roundToInt()),
+                style = CaptionSmall,
+                color = accent,
             )
         }
     }
@@ -308,7 +307,7 @@ private fun AxisLabel(text: String, modifier: Modifier = Modifier) {
         text = text,
         modifier = modifier,
         style = CaptionSmall,
-        color = TextTertiary,
+        color = TextTertiary.copy(alpha = 0.78f),
     )
 }
 
@@ -321,7 +320,12 @@ private fun ArtistArtwork(
     onNavigateToArtist: ((String) -> Unit)?,
 ) {
     val clickable = if (onNavigateToArtist != null) {
-        Modifier.premiumClickable(onClick = { onNavigateToArtist(data.artist) })
+        Modifier
+            .semantics {
+                role = Role.Button
+                contentDescription = data.artist
+            }
+            .premiumClickable(onClick = { onNavigateToArtist(data.artist) })
     } else {
         Modifier
     }
@@ -352,6 +356,24 @@ private fun ArtistArtwork(
                         ),
                     ),
             )
+            if (onNavigateToArtist != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(12.dp)
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.45f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.88f),
+                        modifier = Modifier.size(11.dp),
+                    )
+                }
+            }
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
@@ -393,19 +415,39 @@ private fun BingeCount(
     onNavigateToArtist: ((String) -> Unit)?,
 ) {
     val clickable = if (onNavigateToArtist != null) {
-        Modifier.premiumClickable(onClick = { onNavigateToArtist(data.artist) })
+        Modifier
+            .semantics {
+                role = Role.Button
+                contentDescription = data.artist
+            }
+            .premiumClickable(onClick = { onNavigateToArtist(data.artist) })
     } else {
         Modifier
     }
-    Column(modifier = modifier.then(clickable)) {
-        Text(
-            text = data.artist,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = accent,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+    AccentSurface(accent = accent, modifier = modifier.then(clickable)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = data.artist,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (onNavigateToArtist != null) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                    contentDescription = null,
+                    tint = accent.copy(alpha = 0.85f),
+                    modifier = Modifier.size(12.dp),
+                )
+            }
+        }
         Spacer(Modifier.height(4.dp))
         Row {
             Text(
@@ -449,7 +491,7 @@ private fun ListeningSplit(
     accent: Color,
     modifier: Modifier,
 ) {
-    Column(modifier = modifier) {
+    AccentSurface(accent = accent, modifier = modifier) {
         Row(horizontalArrangement = Arrangement.spacedBy(36.dp)) {
             SplitValue(data.fullListens.toString(), stringResource(R.string.insight_full_listens))
             SplitValue(data.skips.toString(), stringResource(R.string.insight_skips))
@@ -583,7 +625,11 @@ private fun PeakHours(
             verticalAlignment = Alignment.Bottom,
         ) {
             counts.forEachIndexed { hour, count ->
-                val fraction = if (peakCount > 0) count.toFloat() / peakCount else 0f
+                val fraction = if (peakCount > 0 && count > 0) {
+                    (count.toFloat() / peakCount).coerceIn(0.14f, 1f)
+                } else {
+                    0.08f
+                }
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -591,7 +637,11 @@ private fun PeakHours(
                         .fillMaxHeight(fraction)
                         .clip(RoundedCornerShape(2.dp))
                         .background(
-                            if (hour == data.peakHour) accent else accent.copy(alpha = 0.22f),
+                            when {
+                                hour == data.peakHour && count > 0 -> accent
+                                count > 0 -> accent.copy(alpha = 0.28f)
+                                else -> GlassBorderSoft
+                            },
                         ),
                 )
             }
@@ -619,7 +669,7 @@ private fun DiscoveryLedger(
 ) {
     val months = remember(data.trends) { data.trends.take(6).reversed() }
 
-    Column(modifier = modifier) {
+    AccentSurface(accent = accent, modifier = modifier) {
         CardHeading(insight.title)
         if (insight.description.isNotBlank()) {
             Spacer(Modifier.height(6.dp))
@@ -745,7 +795,7 @@ private fun MeasurementRow(
 
 @Composable
 private fun TextOnlyInsight(insight: InsightCardData, modifier: Modifier) {
-    Column(modifier = modifier) {
+    AccentSurface(accent = TextSecondary, modifier = modifier) {
         CardHeading(insight.title)
         if (insight.description.isNotBlank()) {
             Spacer(Modifier.height(6.dp))

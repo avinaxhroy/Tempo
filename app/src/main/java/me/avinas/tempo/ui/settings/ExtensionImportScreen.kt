@@ -3,65 +3,40 @@ package me.avinas.tempo.ui.settings
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.FileOpen
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.avinas.tempo.R
 import me.avinas.tempo.data.desktop.ExtensionPlaysImportService
-import me.avinas.tempo.ui.components.DeepOceanBackground
-import me.avinas.tempo.ui.components.GlassCard
-import me.avinas.tempo.ui.theme.GlassFrostSoft
-import me.avinas.tempo.ui.theme.TempoError
+import me.avinas.tempo.ui.components.importflow.ImportCompletedCard
+import me.avinas.tempo.ui.components.importflow.ImportErrorCard
+import me.avinas.tempo.ui.components.importflow.ImportFileHeroCard
+import me.avinas.tempo.ui.components.importflow.ImportHowToCard
+import me.avinas.tempo.ui.components.importflow.ImportNote
+import me.avinas.tempo.ui.components.importflow.ImportProgressCard
+import me.avinas.tempo.ui.components.importflow.ImportScreenScaffold
+import me.avinas.tempo.ui.components.importflow.formatImportCount
+import me.avinas.tempo.ui.components.importflow.rememberImportSelectionLabel
 import me.avinas.tempo.ui.theme.TempoPrimary
-import me.avinas.tempo.ui.theme.TempoSuccessBright
-import me.avinas.tempo.ui.theme.TempoWarningBright
-import me.avinas.tempo.ui.theme.TextPrimary
 import me.avinas.tempo.ui.theme.TextSecondary
+
+private val EXTENSION_IMPORT_MIME_TYPES =
+    arrayOf("application/json", "text/plain", "application/octet-stream")
 
 /**
  * Screen for importing plays exported from the Tempo Stats browser extension.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExtensionImportScreen(
     onNavigateBack: () -> Unit,
@@ -92,421 +67,144 @@ fun ExtensionImportScreen(
             }
         }
 
-    DeepOceanBackground {
-        Scaffold(
-            containerColor = Color.Transparent,
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Extension,
-                                contentDescription = null,
-                                tint = TempoPrimary,
-                                modifier = Modifier.size(22.dp),
-                            )
-                            Spacer(modifier = Modifier.size(8.dp))
-                            Text(
-                                text = stringResource(R.string.extension_import_title),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = TextPrimary,
-                            )
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onNavigateBack) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.settings_back),
-                                tint = TextPrimary,
-                            )
-                        }
-                    },
-                    colors =
-                        TopAppBarDefaults.topAppBarColors(
-                            containerColor = Color.Transparent,
-                            titleContentColor = TextPrimary,
-                            navigationIconContentColor = TextPrimary,
-                        ),
-                )
+    val isTerminalState =
+        uiState is ExtensionImportUiState.Completed || uiState is ExtensionImportUiState.Error
+
+    val extensionIcon = ImageVector.vectorResource(id = R.drawable.ic_import_browser_extension)
+
+    ImportScreenScaffold(
+        title = stringResource(R.string.extension_import_title),
+        serviceIcon = extensionIcon,
+        serviceAccent = TempoPrimary,
+        onNavigateBack = onNavigateBack,
+        onBackOverride =
+            if (isTerminalState) {
+                {
+                    viewModel.resetState()
+                    onNavigateBack()
+                }
+            } else {
+                null
             },
-        ) { padding ->
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .padding(padding)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Spacer(modifier = Modifier.height(16.dp))
-
-                when (val state = uiState) {
-                    ExtensionImportUiState.Idle -> {
-                        IdleContent(
-                            selectedCount = selectedUris.size,
-                            onChooseFiles = {
-                                filePicker.launch(
-                                    arrayOf(
-                                        "application/json",
-                                        "text/plain",
-                                        "application/octet-stream",
-                                    ),
-                                )
-                            },
-                            onImport = { viewModel.startImport() },
-                        )
-                    }
-
-                    ExtensionImportUiState.Importing -> {
-                        ImportingContent(importState)
-                    }
-
-                    is ExtensionImportUiState.Completed -> {
-                        CompletedContent(
-                            result = state.result,
-                            onDone = {
-                                viewModel.resetState()
-                                onNavigateBack()
-                            },
-                        )
-                    }
-
-                    is ExtensionImportUiState.Error -> {
-                        ErrorContent(
-                            message = state.message,
-                            onRetry = viewModel::resetState,
-                            onNavigateBack = onNavigateBack,
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(32.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun IdleContent(
-    selectedCount: Int,
-    onChooseFiles: () -> Unit,
-    onImport: () -> Unit,
-) {
-    GlassCard(contentPadding = PaddingValues(20.dp)) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Icon(
-                imageVector = Icons.Default.Extension,
-                contentDescription = null,
-                tint = TempoPrimary,
-                modifier = Modifier.size(44.dp),
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Text(
-                text = stringResource(R.string.extension_import_headline),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary,
-                textAlign = TextAlign.Center,
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = stringResource(R.string.extension_import_how_to),
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary,
-            )
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            OutlinedButton(
-                onClick = onChooseFiles,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(
-                    imageVector = Icons.Default.FileOpen,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.size(8.dp))
-                Text(stringResource(R.string.extension_import_choose_file))
-            }
-
-            if (selectedCount > 0) {
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Text(
-                    text = stringResource(R.string.extension_import_selected_files, selectedCount),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TempoSuccessBright,
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Button(
-                    onClick = onImport,
-                    colors =
-                        ButtonDefaults.buttonColors(
-                            containerColor = TempoPrimary,
-                            contentColor = Color.White,
-                        ),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(stringResource(R.string.extension_import_button))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ImportingContent(importState: ExtensionPlaysImportService.ImportState) {
-    GlassCard(contentPadding = PaddingValues(24.dp)) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            CircularProgressIndicator(
-                color = TempoPrimary,
-                modifier = Modifier.size(44.dp),
-            )
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            Text(
-                text = stringResource(R.string.extension_import_running),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary,
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            when (importState) {
-                is ExtensionPlaysImportService.ImportState.Parsing -> {
-                    Text(
-                        text = stringResource(R.string.extension_import_parsing, importState.fileName),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
-                        textAlign = TextAlign.Center,
-                    )
-                    if (importState.fileCount > 1) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text =
-                                stringResource(
-                                    R.string.extension_import_file_counter,
-                                    importState.fileIndex + 1,
-                                    importState.fileCount,
-                                ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary,
-                        )
-                    }
-                }
-
-                is ExtensionPlaysImportService.ImportState.Importing -> {
-                    Text(
-                        text = stringResource(R.string.extension_import_progress, importState.processed),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(R.string.extension_import_progress_added, importState.imported),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TempoSuccessBright,
-                    )
-                }
-
-                else -> Unit
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth(),
-                color = TempoPrimary,
-                trackColor = GlassFrostSoft,
-            )
-        }
-    }
-}
-
-@Composable
-private fun CompletedContent(
-    result: ExtensionPlaysImportService.ImportResult,
-    onDone: () -> Unit,
-) {
-    GlassCard(contentPadding = PaddingValues(20.dp)) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Icon(
-                imageVector = Icons.Default.CheckCircle,
-                contentDescription = null,
-                tint = TempoSuccessBright,
-                modifier = Modifier.size(44.dp),
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Text(
-                text = stringResource(R.string.extension_import_result_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary,
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Column(modifier = Modifier.fillMaxWidth()) {
-                StatRow(stringResource(R.string.extension_import_stat_imported), result.eventsImported)
-                StatRow(stringResource(R.string.extension_import_stat_duplicates), result.duplicatesSkipped)
-                StatRow(stringResource(R.string.extension_import_stat_tracks), result.tracksCreated)
-                StatRow(stringResource(R.string.extension_import_stat_too_short), result.tooShortSkipped)
-                StatRow(stringResource(R.string.extension_import_stat_unreadable), result.malformedSkipped)
-                StatRow(stringResource(R.string.extension_import_stat_files), result.filesProcessed)
-            }
-
-            if (result.truncated) {
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = stringResource(R.string.extension_import_truncated),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TempoWarningBright,
-                )
-            }
-
-            if (result.errors.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(12.dp))
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    result.errors.forEach { warning ->
-                        Text(
-                            text = warning,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TempoWarningBright,
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            Button(
-                onClick = onDone,
-                colors =
-                    ButtonDefaults.buttonColors(
-                        containerColor = TempoPrimary,
-                        contentColor = Color.White,
-                    ),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.extension_import_done))
-            }
-        }
-    }
-}
-
-@Composable
-private fun ErrorContent(
-    message: String,
-    onRetry: () -> Unit,
-    onNavigateBack: () -> Unit,
-) {
-    GlassCard(contentPadding = PaddingValues(20.dp)) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Icon(
-                imageVector = Icons.Default.Error,
-                contentDescription = null,
-                tint = TempoError,
-                modifier = Modifier.size(44.dp),
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Text(
-                text = stringResource(R.string.extension_import_failed_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary,
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary,
-                textAlign = TextAlign.Center,
-            )
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedButton(
-                    onClick = onNavigateBack,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(stringResource(R.string.settings_cancel))
-                }
-
-                Button(
-                    onClick = onRetry,
-                    colors =
-                        ButtonDefaults.buttonColors(
-                            containerColor = TempoPrimary,
-                            contentColor = Color.White,
-                        ),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(stringResource(R.string.extension_import_retry))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StatRow(label: String, value: Int) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = TextSecondary,
-        )
-        Text(
-            text = value.toString(),
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Bold,
-            color = TextPrimary,
-        )
+        when (val state = uiState) {
+            ExtensionImportUiState.Idle -> {
+                val selectionLabel = rememberImportSelectionLabel(context = context, uris = selectedUris)
+                ImportFileHeroCard(
+                    serviceIcon = extensionIcon,
+                    serviceAccent = TempoPrimary,
+                    title = stringResource(R.string.extension_import_headline),
+                    description = stringResource(R.string.settings_import_extension_desc),
+                    selectLabel = stringResource(R.string.extension_import_choose_file),
+                    startImportLabel = stringResource(R.string.extension_import_button),
+                    selectedLabel = selectionLabel,
+                    onSelect = { filePicker.launch(EXTENSION_IMPORT_MIME_TYPES) },
+                    onClear = viewModel::clearSelectedUris,
+                    onImport = viewModel::startImport,
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                ImportHowToCard(
+                    title = stringResource(R.string.extension_import_headline),
+                ) {
+                    Text(
+                        text = stringResource(R.string.extension_import_how_to),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                    )
+                }
+            }
+
+            ExtensionImportUiState.Importing -> {
+                val message =
+                    when (val current = importState) {
+                        is ExtensionPlaysImportService.ImportState.Parsing -> {
+                            val fileMsg = stringResource(R.string.extension_import_parsing, current.fileName)
+                            if (current.fileCount > 1) {
+                                "$fileMsg (${stringResource(R.string.extension_import_file_counter, current.fileIndex + 1, current.fileCount)})"
+                            } else {
+                                fileMsg
+                            }
+                        }
+
+                        is ExtensionPlaysImportService.ImportState.Importing ->
+                            stringResource(R.string.extension_import_progress, current.processed)
+
+                        else -> stringResource(R.string.extension_import_running)
+                    }
+
+                val liveStats =
+                    when (val current = importState) {
+                        is ExtensionPlaysImportService.ImportState.Importing ->
+                            listOf(
+                                stringResource(R.string.extension_import_stat_imported) to formatImportCount(current.imported),
+                            )
+
+                        else -> emptyList()
+                    }
+
+                ImportProgressCard(
+                    serviceIcon = extensionIcon,
+                    serviceAccent = TempoPrimary,
+                    title = stringResource(R.string.extension_import_running),
+                    message = message,
+                    progress = null,
+                    stats = liveStats,
+                    onCancel = viewModel::cancelImport,
+                )
+            }
+
+            is ExtensionImportUiState.Completed -> {
+                val result = state.result
+                val stats =
+                    buildList {
+                        add(stringResource(R.string.extension_import_stat_imported) to formatImportCount(result.eventsImported))
+                        add(stringResource(R.string.extension_import_stat_duplicates) to formatImportCount(result.duplicatesSkipped))
+                        add(stringResource(R.string.extension_import_stat_tracks) to formatImportCount(result.tracksCreated))
+                        if (result.tooShortSkipped > 0) {
+                            add(stringResource(R.string.extension_import_stat_too_short) to formatImportCount(result.tooShortSkipped))
+                        }
+                        if (result.malformedSkipped > 0) {
+                            add(stringResource(R.string.extension_import_stat_unreadable) to formatImportCount(result.malformedSkipped))
+                        }
+                        add(stringResource(R.string.extension_import_stat_files) to formatImportCount(result.filesProcessed))
+                    }
+                val notes =
+                    if (result.truncated) {
+                        listOf(ImportNote(stringResource(R.string.extension_import_truncated), isWarning = true))
+                    } else {
+                        emptyList()
+                    }
+
+                ImportCompletedCard(
+                    title = stringResource(R.string.extension_import_result_title),
+                    stats = stats,
+                    notes = notes,
+                    warnings = result.errors.take(5),
+                    doneLabel = stringResource(R.string.extension_import_done),
+                    onDone = {
+                        viewModel.resetState()
+                        onNavigateBack()
+                    },
+                    importAnotherLabel = stringResource(R.string.import_common_import_another),
+                    onImportAnother = { viewModel.resetState() },
+                )
+            }
+
+            is ExtensionImportUiState.Error -> {
+                ImportErrorCard(
+                    title = stringResource(R.string.extension_import_failed_title),
+                    message = state.message,
+                    retryLabel = stringResource(R.string.extension_import_retry),
+                    backLabel = stringResource(R.string.settings_back),
+                    onRetry = viewModel::resetUiToIdle,
+                    onBack = {
+                        viewModel.resetState()
+                        onNavigateBack()
+                    },
+                )
+            }
+        }
     }
 }
-
-

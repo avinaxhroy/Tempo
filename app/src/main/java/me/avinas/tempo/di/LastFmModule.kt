@@ -27,13 +27,20 @@ object LastFmModule {
     @Singleton
     @Named("lastfm")
     fun provideLastFmOkHttpClient(): OkHttpClient {
-        val logging = HttpLoggingInterceptor().apply {
-            level = if (BuildConfig.DEBUG) {
-                HttpLoggingInterceptor.Level.BASIC
-            } else {
-                HttpLoggingInterceptor.Level.NONE
+        val redactedLogger =
+            HttpLoggingInterceptor.Logger { message ->
+                val sanitized = message.replace(Regex("api_key=[^&\\s]+"), "api_key=REDACTED")
+                HttpLoggingInterceptor.Logger.DEFAULT.log(sanitized)
             }
-        }
+        val logging =
+            HttpLoggingInterceptor(redactedLogger).apply {
+                level =
+                    if (BuildConfig.DEBUG) {
+                        HttpLoggingInterceptor.Level.BASIC
+                    } else {
+                        HttpLoggingInterceptor.Level.NONE
+                    }
+            }
 
         // Retries and rate-limit backoff are handled in coroutine code inside LastFmImportService
         // so cancellation is immediate and retries are never multiplied across layers.

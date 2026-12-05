@@ -8,6 +8,7 @@ import me.avinas.tempo.data.local.AppDatabase
 import me.avinas.tempo.data.local.entities.LastFmImportMetadata
 import me.avinas.tempo.data.local.entities.UserPreferences
 import me.avinas.tempo.data.remote.lastfm.LastFmApi
+import me.avinas.tempo.data.remote.lastfm.LastFmApiKeyStorage
 import me.avinas.tempo.data.remote.lastfm.LastFmImage
 import me.avinas.tempo.data.remote.lastfm.LastFmLovedTracks
 import me.avinas.tempo.data.remote.lastfm.LastFmLovedTracksResponse
@@ -99,6 +100,178 @@ class LastFmImportServiceRobustnessTest {
             assertTrue(result.isFailure)
             assertTrue(result.exceptionOrNull() is LastFmImportService.LastFmApiError.PrivateProfile)
             assertTrue(service.progress.value is LastFmImportService.ImportProgress.Failed)
+        }
+
+    @Test
+    fun `discoverUser maps HTTP 403 error 33 to ProRequired instead of PrivateProfile`() =
+        runTest {
+            val api =
+                fakeApi(
+                    onUserInfo = {
+                        Response.error(
+                            403,
+                            """{"message":"Pro Required - The owner of this API key must have an active Pro subscription to call this method","error":33}"""
+                                .toResponseBody("application/json".toMediaType()),
+                        )
+                    },
+                )
+
+            val storage = createTestApiKeyStorage()
+            val service = createService(api, preseedApiKey = null, apiKeyStorage = storage)
+            val result = service.discoverUser("alice", rawApiKey = "non-pro-key")
+
+            assertTrue(result.isFailure)
+            assertTrue(result.exceptionOrNull() is LastFmImportService.LastFmApiError.ProRequired)
+            assertFalse(storage.hasApiKey())
+        }
+
+    @Test
+    fun `discoverUser with no saved or supplied API key fails fast with MissingApiKey`() =
+        runTest {
+            var apiCalled = false
+            val api =
+                fakeApi(
+                    onUserInfo = {
+                        apiCalled = true
+                        Response.success(LastFmUserInfoResponse(user = LastFmUser(name = "alice", playcount = "10")))
+                    },
+                )
+
+            val storage = createTestApiKeyStorage()
+            val service = createService(api, preseedApiKey = null, apiKeyStorage = storage)
+            val result = service.discoverUser("alice")
+
+            assertTrue(result.isFailure)
+            assertTrue(result.exceptionOrNull() is LastFmImportService.LastFmApiError.MissingApiKey)
+            assertFalse(apiCalled)
+        }
+
+    @Test
+    fun `discoverUser persists supplied API key only after discovery succeeds`() =
+        runTest {
+            val api = fakeApi()
+            val storage = createTestApiKeyStorage()
+            val service = createService(api, preseedApiKey = null, apiKeyStorage = storage)
+
+            val result = service.discoverUser("alice", rawApiKey = "  my-pro-key-123  ")
+
+            assertTrue(result.isSuccess)
+            assertEquals("my-pro-key-123", storage.getApiKey())
+        }
+
+    @Test
+    fun `verifyAndSaveApiKey persists on success and rejects without persisting on error 33`() =
+        runTest {
+            val storage = createTestApiKeyStorage()
+            val rejectingApi =
+                fakeApi(
+                    onUserInfo = {
+                        Response.error(
+                            403,
+                            """{"message":"Pro Required","error":33}"""
+                                .toResponseBody("application/json".toMediaType()),
+                        )
+                    },
+                )
+            val rejectingService = createService(rejectingApi, preseedApiKey = null, apiKeyStorage = storage)
+
+            val rejected = rejectingService.verifyAndSaveApiKey("non-pro-key", "alice")
+            assertTrue(rejected.isFailure)
+            assertTrue(rejected.exceptionOrNull() is LastFmImportService.LastFmApiError.ProRequired)
+            assertFalse(storage.hasApiKey())
+
+            val acceptingService = createService(fakeApi(), preseedApiKey = null, apiKeyStorage = storage)
+            val accepted = acceptingService.verifyAndSaveApiKey("valid-pro-key", "alice")
+            assertTrue(accepted.isSuccess)
+            assertEquals("valid-pro-key", storage.getApiKey())
+        }
+
+    @Test
+    fun `verifyAndSaveApiKey rejects unexpected response with null user without saving`() =
+        runTest {
+            val storage = createTestApiKeyStorage()
+            val emptyUserApi = fakeApi(onUserInfo = { Response.success(LastFmUserInfoResponse(user = null)) })
+            val service = createService(emptyUserApi, preseedApiKey = null, apiKeyStorage = storage)
+
+            val result = service.verifyAndSaveApiKey("valid-looking-key", "alice")
+
+            assertTrue(result.isFailure)
+            assertTrue(result.exceptionOrNull() is LastFmImportService.LastFmApiError.InvalidApiKey)
+            assertFalse(storage.hasApiKey())
+        }
+
+    @Test
+    fun `LastFmApiKeyStorage updates hasApiKeyFlow and returns false when prefs drop writes`() {
+        val storage = createTestApiKeyStorage()
+        assertFalse(storage.hasApiKeyFlow.value)
+
+        assertTrue(storage.saveApiKey("pro-key-1"))
+        assertTrue(storage.hasApiKeyFlow.value)
+
+        storage.clearApiKey()
+        assertFalse(storage.hasApiKeyFlow.value)
+
+        // Simulate broken Android Keystore dropping writes while returning null on reads
+        val droppingEditor =
+            object : android.content.SharedPreferences.Editor {
+                override fun putString(key: String?, value: String?) = this
+                override fun putStringSet(key: String?, values: MutableSet<String>?) = this
+                override fun putInt(key: String?, value: Int) = this
+                override fun putLong(key: String?, value: Long) = this
+                override fun putFloat(key: String?, value: Float) = this
+                override fun putBoolean(key: String?, value: Boolean) = this
+                override fun remove(key: String?) = this
+                override fun clear() = this
+                override fun commit() = true
+                override fun apply() {}
+            }
+        val droppingPrefs =
+            proxy<android.content.SharedPreferences> { method, _ ->
+                when (method.name) {
+                    "edit" -> droppingEditor
+                    "getString" -> null
+                    else -> null
+                }
+            }
+        val brokenStorage = LastFmApiKeyStorage.forTesting(droppingPrefs)
+        assertFalse(brokenStorage.saveApiKey("pro-key-2"))
+        assertFalse(brokenStorage.hasApiKeyFlow.value)
+    }
+
+    @Test
+    fun `LastFmEnrichmentService trips circuit breaker on HTTP 401 and error 33`() =
+        runTest {
+            val storage = createTestApiKeyStorage()
+            storage.saveApiKey("bad-key")
+
+            val api =
+                proxy<LastFmApi> { method, _ ->
+                    when (method.name) {
+                        "getArtistTopTags" ->
+                            Response.error<me.avinas.tempo.data.remote.lastfm.LastFmTopTagsResponse>(
+                                403,
+                                """{"message":"Pro Required","error":33}"""
+                                    .toResponseBody("application/json".toMediaType()),
+                            )
+                        "getTrackInfo" ->
+                            Response.error<me.avinas.tempo.data.remote.lastfm.LastFmScrobbleResponse>(
+                                401,
+                                """{"message":"Invalid API key","error":10}"""
+                                    .toResponseBody("application/json".toMediaType()),
+                            )
+                        else -> null
+                    }
+                }
+            val enrichment =
+                me.avinas.tempo.data.enrichment.LastFmEnrichmentService(
+                    lastFmApi = api,
+                    apiKeyStorage = storage,
+                    enrichedMetadataDao = database.enrichedMetadataDao(),
+                )
+
+            assertTrue(enrichment.isAvailable())
+            enrichment.searchTrackInfo("Creep", "Radiohead")
+            assertFalse(enrichment.isAvailable())
         }
 
     @Test
@@ -387,7 +560,19 @@ class LastFmImportServiceRobustnessTest {
             }
         }
 
-    private fun createService(api: LastFmApi): LastFmImportService {
+    private fun createTestApiKeyStorage(): LastFmApiKeyStorage =
+        LastFmApiKeyStorage.forTesting(
+            context.getSharedPreferences("test_lastfm_key_${System.nanoTime()}", Context.MODE_PRIVATE),
+        )
+
+    private fun createService(
+        api: LastFmApi,
+        preseedApiKey: String? = "test-pro-api-key",
+        apiKeyStorage: LastFmApiKeyStorage = createTestApiKeyStorage(),
+    ): LastFmImportService {
+        if (preseedApiKey != null) {
+            apiKeyStorage.saveApiKey(preseedApiKey)
+        }
         val trackRepository =
             RoomTrackRepository(
                 context = context,
@@ -410,6 +595,7 @@ class LastFmImportServiceRobustnessTest {
         return LastFmImportService(
             context = context,
             lastFmApi = api,
+            apiKeyStorage = apiKeyStorage,
             trackRepository = trackRepository,
             trackResolver = trackResolver,
             listeningRepository = listeningRepository,

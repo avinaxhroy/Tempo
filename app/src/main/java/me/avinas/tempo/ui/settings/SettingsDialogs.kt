@@ -12,8 +12,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -36,6 +38,7 @@ import me.avinas.tempo.ui.components.TempoDialogBody
 import me.avinas.tempo.ui.components.TempoDialogButtonRow
 import me.avinas.tempo.ui.components.TempoDialogDangerButton
 import me.avinas.tempo.ui.components.TempoDialogIcon
+import me.avinas.tempo.ui.components.TempoDialogPrimaryButton
 import me.avinas.tempo.ui.components.TempoDialogSecondaryButton
 import me.avinas.tempo.ui.components.TempoDialogSurface
 import me.avinas.tempo.ui.components.TempoDialogTextField
@@ -48,13 +51,12 @@ import me.avinas.tempo.ui.theme.TempoDarkSurfaceElevated
 import me.avinas.tempo.ui.theme.TempoDarkSurfaceSunken
 import me.avinas.tempo.ui.theme.TempoError
 import me.avinas.tempo.ui.theme.TempoPrimary
-import me.avinas.tempo.ui.theme.TempoSurfaceDialog
+import me.avinas.tempo.ui.theme.TempoWarning
 import me.avinas.tempo.ui.theme.TextPrimary
 import me.avinas.tempo.ui.theme.TextSecondary
 import me.avinas.tempo.ui.theme.TextTertiary
 
 private val DialogOptionShape = RoundedCornerShape(12.dp)
-private val DialogShape24 = RoundedCornerShape(24.dp)
 
 @Composable
 internal fun ProfileEditDialog(
@@ -180,6 +182,8 @@ internal fun LanguageSelectorDialog(
     onSelectLanguage: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var pendingLocale by remember(currentLocale) { mutableStateOf(currentLocale) }
+
     Dialog(onDismissRequest = onDismiss) {
         TempoDialogSurface {
             Column(
@@ -204,15 +208,16 @@ internal fun LanguageSelectorDialog(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     languages.forEach { (langTag, langName) ->
-                        val selected = currentLocale == langTag
+                        val selected = pendingLocale == langTag
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 48.dp)
                                 .clip(DialogOptionShape)
                                 .background(if (selected) TempoDarkSurfaceElevated else Color.Transparent)
                                 .selectable(
                                     selected = selected,
-                                    onClick = { onSelectLanguage(langTag) },
+                                    onClick = { pendingLocale = langTag },
                                     role = Role.RadioButton,
                                 )
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -235,9 +240,12 @@ internal fun LanguageSelectorDialog(
                 }
 
                 Spacer(modifier = Modifier.height(18.dp))
-                TempoDialogSecondaryButton(
-                    text = stringResource(R.string.settings_cancel),
-                    onClick = onDismiss,
+                TempoDialogButtonRow(
+                    primaryText = stringResource(R.string.settings_apply),
+                    onPrimary = { onSelectLanguage(pendingLocale) },
+                    secondaryText = stringResource(R.string.settings_cancel),
+                    onSecondary = onDismiss,
+                    primaryEnabled = pendingLocale != currentLocale,
                 )
             }
         }
@@ -251,6 +259,8 @@ internal fun CoverSourceSelectorDialog(
     onSelectSource: (AlbumArtSource?) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var pendingSource by remember(selectedSource) { mutableStateOf(selectedSource) }
+
     Dialog(onDismissRequest = onDismiss) {
         TempoDialogSurface {
             Column(
@@ -275,15 +285,16 @@ internal fun CoverSourceSelectorDialog(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     options.forEach { (source, name) ->
-                        val selected = source == selectedSource
+                        val selected = source == pendingSource
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 48.dp)
                                 .clip(DialogOptionShape)
                                 .background(if (selected) TempoDarkSurfaceElevated else Color.Transparent)
                                 .selectable(
                                     selected = selected,
-                                    onClick = { onSelectSource(source) },
+                                    onClick = { pendingSource = source },
                                     role = Role.RadioButton,
                                 )
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -306,9 +317,12 @@ internal fun CoverSourceSelectorDialog(
                 }
 
                 Spacer(modifier = Modifier.height(18.dp))
-                TempoDialogSecondaryButton(
-                    text = stringResource(R.string.settings_cancel),
-                    onClick = onDismiss,
+                TempoDialogButtonRow(
+                    primaryText = stringResource(R.string.settings_apply),
+                    onPrimary = { onSelectSource(pendingSource) },
+                    secondaryText = stringResource(R.string.settings_cancel),
+                    onSecondary = onDismiss,
+                    primaryEnabled = pendingSource != selectedSource,
                 )
             }
         }
@@ -319,8 +333,10 @@ internal fun CoverSourceSelectorDialog(
 internal fun ClearDataConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    isClearing: Boolean = false,
+    onBackupFirst: (() -> Unit)? = null,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(onDismissRequest = { if (!isClearing) onDismiss() }) {
         TempoDialogSurface {
             TempoDialogIcon(
                 icon = TempoIcons.Trash,
@@ -331,68 +347,104 @@ internal fun ClearDataConfirmDialog(
             TempoDialogTitle(text = stringResource(R.string.settings_clear_data_title))
             Spacer(modifier = Modifier.height(8.dp))
             TempoDialogBody(text = stringResource(R.string.settings_clear_data_msg))
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(22.dp))
+            if (onBackupFirst != null) {
+                TempoDialogSecondaryButton(
+                    text = stringResource(R.string.settings_backup_first),
+                    onClick = onBackupFirst,
+                    enabled = !isClearing,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
             TempoDialogDangerButton(
-                text = stringResource(R.string.settings_clear_everything),
+                text = stringResource(
+                    if (isClearing) R.string.settings_clearing_data else R.string.settings_clear_everything,
+                ),
                 onClick = onConfirm,
+                enabled = !isClearing,
                 icon = TempoIcons.Trash,
             )
             Spacer(modifier = Modifier.height(6.dp))
             TempoDialogSecondaryButton(
                 text = stringResource(R.string.settings_cancel),
                 onClick = onDismiss,
+                enabled = !isClearing,
             )
         }
     }
 }
 
 @Composable
-internal fun ImportProgressDialog(progress: ImportExportProgress) {
-    AlertDialog(
-        onDismissRequest = { /* Cannot dismiss while in progress */ },
-        containerColor = TempoSurfaceDialog,
-        shape = DialogShape24,
-        title = {
-            Text(
-                text = stringResource(R.string.settings_processing),
-                color = TextPrimary,
-                fontWeight = FontWeight.SemiBold,
+internal fun ResetAnalyticsIdConfirmDialog(
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        TempoDialogSurface {
+            TempoDialogIcon(
+                icon = Icons.Rounded.Refresh,
+                tint = TempoPrimary,
+                size = 48,
             )
-        },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = progress.phase,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
-                    textAlign = TextAlign.Center,
+            Spacer(modifier = Modifier.height(16.dp))
+            TempoDialogTitle(text = stringResource(R.string.settings_analytics_reset_confirm_title))
+            Spacer(modifier = Modifier.height(8.dp))
+            TempoDialogBody(text = stringResource(R.string.settings_analytics_reset_confirm_body))
+            Spacer(modifier = Modifier.height(22.dp))
+            TempoDialogButtonRow(
+                primaryText = stringResource(R.string.settings_analytics_reset_confirm_action),
+                onPrimary = onConfirm,
+                secondaryText = stringResource(R.string.settings_cancel),
+                onSecondary = onDismiss,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ImportProgressDialog(
+    progress: ImportExportProgress,
+    onCancel: (() -> Unit)? = null,
+) {
+    Dialog(onDismissRequest = { /* Cannot dismiss outside while in progress */ }) {
+        TempoDialogSurface {
+            TempoDialogIcon(
+                icon = Icons.Rounded.Backup,
+                tint = TempoPrimary,
+                size = 48,
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            TempoDialogTitle(text = stringResource(R.string.settings_processing))
+            Spacer(modifier = Modifier.height(6.dp))
+            TempoDialogBody(text = progress.phase)
+            Spacer(modifier = Modifier.height(18.dp))
+            if (progress.isIndeterminate) {
+                CircularProgressIndicator(color = TempoPrimary, strokeWidth = 2.5.dp)
+            } else {
+                LinearProgressIndicator(
+                    progress = { progress.percentage.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(4.dp)),
+                    color = TempoPrimary,
+                    trackColor = GlassFrostSoft,
                 )
-                Spacer(modifier = Modifier.height(16.dp))
-                if (progress.isIndeterminate) {
-                    CircularProgressIndicator(color = TempoPrimary, strokeWidth = 2.dp)
-                } else {
-                    LinearProgressIndicator(
-                        progress = { progress.percentage.coerceIn(0f, 1f) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(4.dp)),
-                        color = TempoPrimary,
-                        trackColor = GlassFrostSoft,
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "${progress.current}%",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextTertiary,
-                    )
-                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "${progress.current}%",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextTertiary,
+                )
             }
-        },
-        confirmButton = {},
-    )
+            if (onCancel != null) {
+                Spacer(modifier = Modifier.height(18.dp))
+                TempoDialogSecondaryButton(
+                    text = stringResource(R.string.settings_cancel),
+                    onClick = onCancel,
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -401,41 +453,40 @@ internal fun ImportConflictDialog(
     onSkip: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onCancel,
-        containerColor = TempoSurfaceDialog,
-        shape = DialogShape24,
-        title = {
-            Text(
-                text = stringResource(R.string.settings_import_options),
-                color = TextPrimary,
-                fontWeight = FontWeight.SemiBold,
+    Dialog(onDismissRequest = onCancel) {
+        TempoDialogSurface {
+            TempoDialogIcon(
+                icon = Icons.Rounded.Backup,
+                tint = TempoWarning,
+                size = 48,
             )
-        },
-        text = {
-            Text(
-                text = stringResource(R.string.settings_import_conflict_msg),
-                color = TextSecondary,
+            Spacer(modifier = Modifier.height(14.dp))
+            TempoDialogTitle(text = stringResource(R.string.settings_import_options))
+            Spacer(modifier = Modifier.height(8.dp))
+            TempoDialogBody(text = stringResource(R.string.settings_import_conflict_msg))
+            Spacer(modifier = Modifier.height(22.dp))
+            TempoDialogPrimaryButton(
+                text = stringResource(R.string.settings_replace_existing),
+                onClick = onReplace,
             )
-        },
-        confirmButton = {
-            TextButton(onClick = onReplace) {
+            Spacer(modifier = Modifier.height(8.dp))
+            TempoDialogSecondaryButton(
+                text = stringResource(R.string.settings_skip_duplicates),
+                onClick = onSkip,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            TextButton(
+                onClick = onCancel,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+            ) {
                 Text(
-                    text = stringResource(R.string.settings_replace_existing),
-                    color = TempoPrimary,
-                    fontWeight = FontWeight.SemiBold,
+                    text = stringResource(R.string.settings_cancel),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextTertiary,
                 )
             }
-        },
-        dismissButton = {
-            Row {
-                TextButton(onClick = onCancel) {
-                    Text(stringResource(R.string.settings_cancel), color = TextTertiary)
-                }
-                TextButton(onClick = onSkip) {
-                    Text(stringResource(R.string.settings_skip_duplicates), color = TextSecondary)
-                }
-            }
-        },
-    )
+        }
+    }
 }

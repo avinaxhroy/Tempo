@@ -1,37 +1,43 @@
 package me.avinas.tempo.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.animation.core.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.ui.tooling.preview.Preview
-import me.avinas.tempo.ui.theme.TempoTheme
+import me.avinas.tempo.ui.theme.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import me.avinas.tempo.data.stats.TimeRange
-import me.avinas.tempo.ui.theme.TempoRed
+import me.avinas.tempo.ui.permissions.isNotificationListenerEnabled
 import androidx.compose.ui.res.stringResource
 import me.avinas.tempo.R
 
@@ -42,17 +48,18 @@ import me.avinas.tempo.R
 fun EmptyState(
     modifier: Modifier = Modifier,
     timeRange: TimeRange? = null,
-    onCheckSupportedApps: () -> Unit
+    onCheckSupportedApps: () -> Unit,
+    onViewAllTime: (() -> Unit)? = null
 ) {
-    // Container that fills the available space
     Box(
-         modifier = modifier.fillMaxSize(),
-         contentAlignment = Alignment.Center
+        modifier = modifier,
+        contentAlignment = Alignment.Center
     ) {
-        if (timeRange != null && timeRange != TimeRange.ALL_TIME && timeRange != TimeRange.TODAY) {
+        if (timeRange != null && timeRange != TimeRange.ALL_TIME) {
             TimeRangeEmptyState(
                 timeRange = timeRange,
-                onCheckSupportedApps = onCheckSupportedApps
+                onCheckSupportedApps = onCheckSupportedApps,
+                onViewAllTime = onViewAllTime
             )
         } else {
             SetupGuideEmptyState(onCheckSupportedApps = onCheckSupportedApps)
@@ -63,16 +70,32 @@ fun EmptyState(
 @Composable
 private fun TimeRangeEmptyState(
     timeRange: TimeRange,
-    onCheckSupportedApps: () -> Unit
+    onCheckSupportedApps: () -> Unit,
+    onViewAllTime: (() -> Unit)? = null
 ) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isTrackingEnabled by remember { mutableStateOf(isNotificationListenerEnabled(context)) }
+    var currentDate by remember { mutableStateOf(java.time.LocalDate.now()) }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME || event == Lifecycle.Event.ON_START) {
+                isTrackingEnabled = isNotificationListenerEnabled(context)
+                currentDate = java.time.LocalDate.now()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     // Calculate precise date label for the "Context"
-    val contextLabel = remember(timeRange) {
-        val now = java.time.LocalDate.now()
-        val formatter = java.time.format.DateTimeFormatter.ofPattern("MMM d")
-        
+    val contextLabel = remember(timeRange, currentDate) {
+        val now = currentDate
+        val formatter = java.time.format.DateTimeFormatter.ofPattern("MMM d", java.util.Locale.getDefault())
+
         when (timeRange) {
+            TimeRange.TODAY -> formatter.format(now)
             TimeRange.THIS_WEEK -> {
-                // Assuming Monday start for simplicity, or localized
                 val startOfWeek = now.minusDays(now.dayOfWeek.value.toLong() - 1)
                 val endOfWeek = startOfWeek.plusDays(6)
                 "${startOfWeek.format(formatter)} - ${endOfWeek.format(formatter)}"
@@ -83,125 +106,183 @@ private fun TimeRangeEmptyState(
         }
     }
 
-    // Distinct copy for "Reassurance" vs just "Empty"
-    // The goal is to tell the user: "We are looking, just nothing found YET."
     val (icon, title, message) = when (timeRange) {
+        TimeRange.TODAY -> Triple(
+            Icons.Rounded.DateRange,
+            stringResource(R.string.empty_today_title),
+            stringResource(R.string.empty_today_message)
+        )
         TimeRange.THIS_WEEK -> Triple(
-            Icons.Rounded.DateRange, 
-            "Quiet week so far", 
-            "We're listening, but haven't seen any plays yet. Start streaming to see your weekly pulse."
+            Icons.Rounded.DateRange,
+            stringResource(R.string.empty_week_title),
+            stringResource(R.string.empty_week_message)
         )
         TimeRange.THIS_MONTH -> Triple(
-            Icons.Rounded.DateRange, 
-            "Fresh month, fresh start", 
-            "Your history is safe. Play music to spark this month's stats."
+            Icons.Rounded.DateRange,
+            stringResource(R.string.empty_month_title),
+            stringResource(R.string.empty_month_message)
         )
-        TimeRange.THIS_YEAR -> Triple(
-            Icons.Rounded.AutoAwesome, 
-            "2026 has begun", 
-            "Your year in review starts now. Keep listening to build your story."
-        )
+        TimeRange.THIS_YEAR -> {
+            val currentYear = currentDate.year
+            Triple(
+                Icons.Rounded.AutoAwesome,
+                stringResource(R.string.empty_year_title, currentYear),
+                stringResource(R.string.empty_year_message)
+            )
+        }
         else -> Triple(
-            Icons.Rounded.DateRange, 
-            "No Data Yet", 
-            "Start listening to see your stats here."
+            Icons.Rounded.DateRange,
+            stringResource(R.string.empty_default_title),
+            stringResource(R.string.empty_default_message)
         )
     }
 
     GlassCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp), // Standard outer margins
-        backgroundColor = TempoRed.copy(alpha = 0.1f),
-        contentPadding = PaddingValues(32.dp)
+            .padding(horizontal = 16.dp),
+        variant = GlassCardVariant.Obsidian,
+        shape = RoundedCornerShape(24.dp),
+        borderColor = GlassBorderSoft,
+        borderWidth = 0.8.dp,
+        contentPadding = PaddingValues(24.dp)
     ) {
         Column(
+            modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            // "System Status" Badge - Reassures the user the app is working
+            // Honest system status badge reflecting live notification-listener permission
+            val statusColor = if (isTrackingEnabled) HomeSuccessMuted else HomeWarningMuted
             Surface(
-                color = Color(0xFF22C55E).copy(alpha = 0.15f), 
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(100),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF22C55E).copy(alpha = 0.3f)),
-                modifier = Modifier.padding(bottom = 24.dp)
+                color = statusColor.copy(alpha = 0.11f),
+                shape = RoundedCornerShape(100),
+                border = BorderStroke(0.8.dp, statusColor.copy(alpha = 0.24f)),
+                modifier = Modifier.padding(bottom = 20.dp)
             ) {
                 Row(
-                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Pulsing Dot effect (Radar Animation)
-                    PulsingRadar(modifier = Modifier.size(24.dp), color = Color(0xFF22C55E))
+                    if (isTrackingEnabled) {
+                        PulsingRadar(modifier = Modifier.size(20.dp), color = HomeSuccessMuted)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Warning,
+                            contentDescription = null,
+                            tint = HomeWarningMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = stringResource(R.string.empty_tracking_active),
+                        text = stringResource(
+                            if (isTrackingEnabled) R.string.empty_tracking_active
+                            else R.string.empty_tracking_paused
+                        ),
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF22C55E),
+                        color = statusColor,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.5.sp
+                        letterSpacing = 0.4.sp
                     )
                 }
             }
-            
-            // Icon
+
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.8f),
-                modifier = Modifier.size(48.dp)
+                tint = TextSecondary,
+                modifier = Modifier.size(40.dp)
             )
-            
-            Spacer(modifier = Modifier.height(24.dp))
-            
-            // Title & Context
+
+            Spacer(modifier = Modifier.height(16.dp))
+
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontFamily = DisplayFontFamily,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = TextPrimary,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
-            
-            // Explicit Date Context
-            // Helps user understand "Oh, this is why it's empty, it's a new week"
+
             if (contextLabel.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = contextLabel,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Medium,
-                    color = Color.White.copy(alpha = 0.5f), 
+                    color = TextTertiary,
                     textAlign = TextAlign.Center
                 )
             }
-            
-            Spacer(modifier = Modifier.height(16.dp))
-            
-            // Reassuring Body
+
+            Spacer(modifier = Modifier.height(12.dp))
+
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyMedium,
-                lineHeight = 24.sp,
-                fontWeight = FontWeight.Normal,
-                color = Color.White.copy(alpha = 0.7f),
+                lineHeight = 22.sp,
+                color = TextSecondary,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
-            // Secondary Action - Just in case they suspect a connection issue
-            Button(
-                onClick = onCheckSupportedApps,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = TempoRed, 
-                    contentColor = Color.White
-                ),
-                shape = MaterialTheme.shapes.large,
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
-            ) {
-               Text(stringResource(R.string.empty_check_apps), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold) 
+            if (onViewAllTime != null) {
+                Button(
+                    onClick = onViewAllTime,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = TempoPrimary,
+                        contentColor = TextOnAccent
+                    ),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.empty_view_all_time),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                TextButton(
+                    onClick = onCheckSupportedApps,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.empty_check_apps),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextSecondary
+                    )
+                }
+            } else {
+                Button(
+                    onClick = onCheckSupportedApps,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = TempoPrimary,
+                        contentColor = TextOnAccent
+                    ),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.empty_check_apps),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
     }
@@ -211,88 +292,88 @@ private fun TimeRangeEmptyState(
 private fun SetupGuideEmptyState(
     onCheckSupportedApps: () -> Unit
 ) {
-    // Logic: Provide clear instruction in a premium container.
-    // Differentiator: This card is "Louder" (HighProminence) and focused on ACTION.
-    
     GlassCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp),
-        backgroundColor = TempoRed.copy(alpha = 0.12f),
-        variant = GlassCardVariant.HighProminence, // Stand out more
-        contentPadding = PaddingValues(32.dp)
+            .padding(horizontal = 16.dp),
+        variant = GlassCardVariant.Obsidian,
+        shape = RoundedCornerShape(24.dp),
+        borderColor = GlassBorderSoft,
+        borderWidth = 0.8.dp,
+        contentPadding = PaddingValues(24.dp)
     ) {
         Column(
+            modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            // Header
             Text(
                 text = stringResource(R.string.empty_getting_started),
-                style = MaterialTheme.typography.headlineSmall, // Bigger than titleLarge
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontFamily = DisplayFontFamily,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = TextPrimary,
                 textAlign = TextAlign.Center
             )
-            
+
             Spacer(modifier = Modifier.height(8.dp))
-            
+
             Text(
                 text = stringResource(R.string.empty_stats_flowing),
-                style = MaterialTheme.typography.bodyLarge,
-                color = Color.White.copy(alpha = 0.7f),
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextSecondary,
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // Trust Signal
             Surface(
-                color = Color(0xFF22C55E).copy(alpha = 0.1f), 
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF22C55E).copy(alpha = 0.2f))
+                color = GlassFrostMedium,
+                shape = RoundedCornerShape(100),
+                border = BorderStroke(0.8.dp, GlassBorderSoft)
             ) {
-                 Text(
+                Text(
                     text = stringResource(R.string.empty_no_account),
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color(0xFF22C55E),
+                    color = TextSecondary,
+                    fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             }
-            
-            Spacer(modifier = Modifier.height(32.dp))
-            
-            // Visual Steps - Compact & Clean
+
+            Spacer(modifier = Modifier.height(24.dp))
+
             Column(
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 StepItem(
-                    icon = Icons.AutoMirrored.Rounded.QueueMusic, 
+                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
                     text = stringResource(R.string.empty_open_apps)
                 )
                 StepItem(
-                    icon = Icons.Rounded.Headphones, 
+                    icon = Icons.Rounded.Headphones,
                     text = stringResource(R.string.empty_play_songs)
                 )
                 StepItem(
-                    icon = Icons.Rounded.GraphicEq, 
+                    icon = Icons.Rounded.GraphicEq,
                     text = stringResource(R.string.empty_return_insights)
                 )
             }
-            
-            Spacer(modifier = Modifier.height(32.dp))
-            
-            // Primary Action
+
+            Spacer(modifier = Modifier.height(24.dp))
+
             Button(
                 onClick = onCheckSupportedApps,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = TempoRed,
-                    contentColor = Color.White
+                    containerColor = TextPrimary,
+                    contentColor = TextOnAccent
                 ),
-                shape = MaterialTheme.shapes.extraLarge,
-                contentPadding = PaddingValues(horizontal = 32.dp, vertical = 14.dp),
-                modifier = Modifier.fillMaxWidth()
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
             ) {
                 Text(
                     text = stringResource(R.string.empty_check_apps),
@@ -306,7 +387,7 @@ private fun SetupGuideEmptyState(
 
 @Composable
 private fun StepItem(
-    icon: androidx.compose.ui.graphics.vector.ImageVector, 
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     text: String
 ) {
     Row(
@@ -317,23 +398,24 @@ private fun StepItem(
         Box(
             modifier = Modifier
                 .size(36.dp)
-                .background(Color.White.copy(alpha = 0.1f), androidx.compose.foundation.shape.CircleShape),
+                .background(TempoDarkSurfaceElevated, CircleShape)
+                .border(0.8.dp, GlassBorderSoft, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = icon, 
-                contentDescription = null, 
-                tint = TempoRed, 
+                imageVector = icon,
+                contentDescription = null,
+                tint = TextPrimary,
                 modifier = Modifier.size(18.dp)
             )
         }
-        
-        Spacer(modifier = Modifier.width(16.dp))
-        
+
+        Spacer(modifier = Modifier.width(14.dp))
+
         Text(
-            text = text, 
+            text = text,
             style = MaterialTheme.typography.bodyMedium,
-            color = Color.White.copy(alpha = 0.9f),
+            color = TextPrimary,
             fontWeight = FontWeight.Medium,
             lineHeight = 20.sp
         )
@@ -345,45 +427,48 @@ private fun PulsingRadar(
     modifier: Modifier = Modifier,
     color: Color = Color(0xFF22C55E)
 ) {
-    val infiniteTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "Radar")
-    
-    val scale by infiniteTransition.animateFloat(
-        initialValue = 0.8f,
-        targetValue = 1.9f, // Expand outward
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            animation = androidx.compose.animation.core.tween(2000, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Restart
-        ),
-        label = "RadarScale"
-    )
-
-    val alpha by infiniteTransition.animateFloat(
-        initialValue = 0.5f,
-        targetValue = 0.0f, // Fade out
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            animation = androidx.compose.animation.core.tween(2000, easing = androidx.compose.animation.core.FastOutLinearInEasing),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Restart
-        ),
-        label = "RadarAlpha"
-    )
-
+    val reducedMotion = rememberReducedMotion()
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        // Ripple — animated properties are read in the draw/layer phases only, so the 60 fps
-        // animation never triggers recomposition of the empty state.
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .drawBehind { drawCircle(color.copy(alpha = alpha)) }
-        )
+        if (!reducedMotion) {
+            val infiniteTransition = rememberInfiniteTransition(label = "Radar")
+
+            val scale by infiniteTransition.animateFloat(
+                initialValue = 0.8f,
+                targetValue = 1.9f, // Expand outward
+                animationSpec = infiniteRepeatable(
+                    animation = tween(2000, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "RadarScale"
+            )
+
+            val alpha by infiniteTransition.animateFloat(
+                initialValue = 0.5f,
+                targetValue = 0.0f, // Fade out
+                animationSpec = infiniteRepeatable(
+                    animation = tween(2000, easing = FastOutLinearInEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "RadarAlpha"
+            )
+
+            // Ripple — animated properties are read in the draw/layer phases only, so the 60 fps
+            // animation never triggers recomposition of the empty state.
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .drawBehind { drawCircle(color.copy(alpha = alpha)) }
+            )
+        }
         // Core Dot (Static)
         Box(
             modifier = Modifier
                 .size(8.dp)
-                .background(color, androidx.compose.foundation.shape.CircleShape)
+                .background(color, CircleShape)
         )
     }
 }

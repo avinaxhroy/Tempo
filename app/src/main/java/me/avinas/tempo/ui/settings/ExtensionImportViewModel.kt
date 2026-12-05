@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,6 +44,10 @@ class ExtensionImportViewModel @Inject constructor(
         _selectedUris.value = uris
     }
 
+    fun clearSelectedUris() {
+        _selectedUris.value = emptyList()
+    }
+
     fun startImport() {
         if (importJob?.isActive == true) return
 
@@ -74,6 +79,12 @@ class ExtensionImportViewModel @Inject constructor(
                     } else {
                         ExtensionImportUiState.Error(result.errors.firstOrNull() ?: "Import failed")
                     }
+            } catch (e: CancellationException) {
+                importService.resetState()
+                if (_uiState.value is ExtensionImportUiState.Importing) {
+                    _uiState.value = ExtensionImportUiState.Idle
+                }
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Extension plays import failed", e)
                 tracker.track(
@@ -90,7 +101,24 @@ class ExtensionImportViewModel @Inject constructor(
         }
     }
 
+    fun cancelImport() {
+        importJob?.cancel()
+        importJob = null
+        _uiState.value = ExtensionImportUiState.Idle
+        importService.resetState()
+    }
+
+    /** Returns to Idle while preserving the user's selected URIs for retry. */
+    fun resetUiToIdle() {
+        importJob?.cancel()
+        importJob = null
+        _uiState.value = ExtensionImportUiState.Idle
+        importService.resetState()
+    }
+
     fun resetState() {
+        importJob?.cancel()
+        importJob = null
         _uiState.value = ExtensionImportUiState.Idle
         _selectedUris.value = emptyList()
         importService.resetState()

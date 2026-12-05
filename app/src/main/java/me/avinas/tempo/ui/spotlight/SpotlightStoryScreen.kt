@@ -81,8 +81,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -113,6 +116,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.avinas.tempo.R
+import me.avinas.tempo.ui.components.ShareBackdropStyle
 import me.avinas.tempo.ui.components.asShareArt
 import me.avinas.tempo.ui.components.share.ShareCardBrandingInset
 import me.avinas.tempo.ui.components.share.ShareCardSheet
@@ -581,7 +585,7 @@ internal fun SpotlightStoryPlayerChrome(
         val chromeMaxWidth = if (maxWidth >= 600.dp) 680.dp else maxWidth
         val playerFrame = remember(statusTop, navBottom, isCompactViewport) {
             StoryCardFrame(
-                top = statusTop + if (isCompactViewport) 84.dp else 92.dp,
+                top = statusTop + if (isCompactViewport) 72.dp else 80.dp,
                 bottom = navBottom + if (isCompactViewport) 94.dp else 112.dp,
             )
         }
@@ -663,7 +667,7 @@ internal fun SpotlightStoryPlayerChrome(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = 42.dp),
+                .padding(top = 34.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -688,13 +692,13 @@ internal fun SpotlightStoryPlayerChrome(
             }
         }
 
-        // 4. Top Chrome (Progress Segments + Interactive Audio Pill + Slide Counter + Controls)
+        // 4. Top Chrome (Progress Segments + Inline Now Playing + Controls)
         Column(
             modifier = Modifier
                 .widthIn(max = chromeMaxWidth)
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(top = if (isCompactViewport) 0.dp else 4.dp, start = 14.dp, end = 14.dp)
+                .padding(top = if (isCompactViewport) 4.dp else 8.dp, start = 14.dp, end = 14.dp)
                 .align(Alignment.TopCenter),
         ) {
             StoryProgressRow(
@@ -712,31 +716,34 @@ internal fun SpotlightStoryPlayerChrome(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                // Interactive Now Playing Audio Pill (tap toggles mute + animates equalizer bars)
+                // Interactive Now Playing track credit (borderless inline text + animated equalizer bars; tap toggles mute)
                 val trackLabel = currentPage?.previewTrackLabel
                 if (!trackLabel.isNullOrBlank() && !currentPage.previewUrl.isNullOrBlank()) {
                     val pillDesc = stringResource(R.string.story_mute_toggle_cd, trackLabel)
+                    val trackShadow = Shadow(
+                        color = Color.Black.copy(alpha = 0.55f),
+                        offset = Offset(0f, 1.5f),
+                        blurRadius = 6f,
+                    )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .weight(1f, fill = false)
-                            .widthIn(max = 220.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(Color(0xFF12141A).copy(alpha = 0.72f))
-                            .border(0.9.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(50))
+                            .weight(1f)
                             .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
                                 role = Role.Button,
                                 onClickLabel = pillDesc,
                                 onClick = onToggleMute,
                             )
-                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                            .padding(vertical = 6.dp, horizontal = 2.dp)
                             .semantics { contentDescription = pillDesc },
                     ) {
                         if (isMuted) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.VolumeOff,
                                 contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.58f),
+                                tint = Color.White.copy(alpha = 0.68f),
                                 modifier = Modifier.size(14.dp),
                             )
                         } else {
@@ -748,35 +755,23 @@ internal fun SpotlightStoryPlayerChrome(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = trackLabel,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(shadow = trackShadow),
                             fontWeight = FontWeight.Medium,
-                            color = Color.White.copy(alpha = if (isMuted) 0.62f else 0.94f),
+                            color = Color.White.copy(alpha = if (isMuted) 0.72f else 0.96f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
                 } else {
-                    Spacer(modifier = Modifier.width(1.dp))
+                    Spacer(modifier = Modifier.weight(1f))
                 }
 
-                // Controls row: compact index readout on long decks + Pause/Play + Mute + Close
+                // Controls row: Pause/Play + Mute + Close
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    if (storyPages.size > 6) {
-                        Text(
-                            text = "${pagerState.currentPage + 1}/${storyPages.size}",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFeatureSettings = "tnum",
-                                fontSize = 11.sp,
-                            ),
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White.copy(alpha = 0.78f),
-                            modifier = Modifier.padding(end = 4.dp),
-                        )
-                    }
-
                     if (onTogglePause != null) {
                         StoryChromeIconButton(
                             onClick = onTogglePause,
@@ -824,9 +819,9 @@ internal fun SpotlightStoryPlayerChrome(
                 OutlinedButton(
                     onClick = onReplay,
                     shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                    border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.18f)),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = Color(0xFF14161D).copy(alpha = 0.78f),
+                        containerColor = Color.White.copy(alpha = 0.11f),
                         contentColor = Color.White,
                     ),
                     contentPadding = PaddingValues(horizontal = if (isCompactViewport) 14.dp else 18.dp, vertical = 0.dp),
@@ -935,7 +930,7 @@ private fun StoryChromeIconButton(
     )
     Box(
         modifier = Modifier
-            .size(48.dp)
+            .size(width = 42.dp, height = 40.dp)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -948,13 +943,14 @@ private fun StoryChromeIconButton(
     ) {
         Box(
             modifier = Modifier
-                .size(36.dp)
+                .size(34.dp)
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
                 }
-                .background(Color(0xFF12141A).copy(alpha = if (isPressed) 0.82f else 0.62f), CircleShape)
-                .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape),
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = if (isPressed) 0.22f else 0.11f), CircleShape)
+                .border(0.6.dp, Color.White.copy(alpha = 0.16f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -995,7 +991,7 @@ internal fun storyPageImageUrls(page: SpotlightStoryPage?): List<String> = when 
 }.filter { it.isNotBlank() }.distinct()
 
 @Composable
-private fun StorySharePage(
+internal fun StorySharePage(
     storyPage: SpotlightStoryPage,
     colors: SpotlightStoryColors,
     conclusionItemCount: Int,
@@ -1023,6 +1019,20 @@ private fun StorySharePage(
             val palettes = rememberShareCardPalettes(page.card)
             val ink = palettes.ink
             val cornerScale = if (ink.cardShape == RoundedCornerShape(0.dp)) 0.15f else 1f
+            val isBusyBackdrop = ink.overScene ||
+                page.card.background != null ||
+                ink.backdrop in setOf(
+                    ShareBackdropStyle.DITHER_FIELD,
+                    ShareBackdropStyle.ASCII_ARTWORK,
+                    ShareBackdropStyle.FLUTED_GLASS,
+                    ShareBackdropStyle.SUN_WASH,
+                )
+            val backdropRef = if (page.card.motion != null) {
+                palettes.scene.background
+            } else {
+                ink.gradient.getOrNull(ink.gradient.size / 2) ?: ink.gradient.lastOrNull()
+                    ?: if (ink.isDark) Color(0xFF141822) else Color(0xFFF2EDE4)
+            }
             val cardInk =
                 if (ink.isDark) {
                     StoryInk(
@@ -1030,6 +1040,8 @@ private fun StorySharePage(
                         surface = ink.surface,
                         border = ink.divider,
                         isDark = true,
+                        backdropReference = backdropRef,
+                        overScene = isBusyBackdrop,
                         headlineWeight = ink.headlineWeight,
                         cornerRadiusScale = cornerScale,
                         useMonoMeta = ink.monoMeta,
@@ -1037,10 +1049,12 @@ private fun StorySharePage(
                 } else {
                     StoryInk(
                         ink = ink.textStrong,
-                        surface = ink.surface,
+                        surface = Color.White.copy(alpha = if (isBusyBackdrop) 0.84f else 0.72f),
                         border = ink.divider,
                         isDark = false,
                         paperReference = ink.gradient.lastOrNull() ?: Color(0xFFF2EDE4),
+                        backdropReference = backdropRef,
+                        overScene = isBusyBackdrop,
                         headlineWeight = ink.headlineWeight,
                         cornerRadiusScale = cornerScale,
                         useMonoMeta = ink.monoMeta,
@@ -1090,7 +1104,7 @@ private fun StoryProgressRow(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(36.dp)
+                    .height(16.dp)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,

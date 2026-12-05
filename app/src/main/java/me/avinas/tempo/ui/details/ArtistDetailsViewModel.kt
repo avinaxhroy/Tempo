@@ -143,15 +143,17 @@ class ArtistDetailsViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        error = "Artist not found"
+                        error = context.getString(R.string.details_artist_not_found)
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to load artist details for ID $artistId", e)
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        error = e.message ?: "Failed to load artist details"
+                        error = context.getString(R.string.details_error_load_artist)
                     )
                 }
             }
@@ -193,12 +195,14 @@ class ArtistDetailsViewModel @Inject constructor(
                 if (details != null) {
                     _uiState.update { it.copy(artistPercentile = percentileFor(details, range)) }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to load artist details for '$artistName'", e)
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        error = e.message ?: "Failed to load artist details"
+                        error = context.getString(R.string.details_error_load_artist)
                     )
                 }
             }
@@ -212,13 +216,18 @@ class ArtistDetailsViewModel @Inject constructor(
         }
     }
 
+    fun clearSnackbar() {
+        _uiState.update { it.copy(snackbarMessage = null) }
+    }
+
     /**
      * Switch the time filter. The current page stays on screen (dimmed by
      * [ArtistDetailsUiState.isRangeLoading]) so scroll position and the filter
      * bar survive the reload.
      */
     fun onTimeRangeSelected(range: TimeRange) {
-        if (_uiState.value.selectedTimeRange == range) return
+        val previousRange = _uiState.value.selectedTimeRange
+        if (previousRange == range) return
         _uiState.update { it.copy(selectedTimeRange = range, isRangeLoading = true) }
         rangeJob?.cancel()
         rangeJob = viewModelScope.launch {
@@ -235,7 +244,13 @@ class ArtistDetailsViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to load artist details for range $range", e)
-                _uiState.update { it.copy(isRangeLoading = false) }
+                _uiState.update {
+                    it.copy(
+                        selectedTimeRange = previousRange,
+                        isRangeLoading = false,
+                        snackbarMessage = context.getString(R.string.details_error_range_load),
+                    )
+                }
             }
         }
     }
@@ -314,9 +329,16 @@ class ArtistDetailsViewModel @Inject constructor(
                         )
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to refresh artist image", e)
-                _uiState.update { it.copy(error = "Failed to refresh artist image", isRefreshingImage = false) }
+                _uiState.update {
+                    it.copy(
+                        snackbarMessage = context.getString(R.string.details_error_refresh_artist_image),
+                        isRefreshingImage = false,
+                    )
+                }
             }
         }
     }
@@ -783,6 +805,7 @@ data class ArtistDetailsUiState(
     val selectedTimeRange: TimeRange = TimeRange.ALL_TIME,
     val isRangeLoading: Boolean = false,
     val error: String? = null,
+    val snackbarMessage: String? = null,
     val isRefreshingImage: Boolean = false,
     // Rename state
     val showRenameDialog: Boolean = false,

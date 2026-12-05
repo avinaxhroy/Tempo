@@ -1,68 +1,40 @@
 package me.avinas.tempo.ui.applemusic
 
 import android.net.Uri
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.FileOpen
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.avinas.tempo.R
 import me.avinas.tempo.data.applemusic.AppleMusicImportService
-import me.avinas.tempo.ui.components.DeepOceanBackground
-import me.avinas.tempo.ui.components.GlassCard
-import me.avinas.tempo.ui.theme.TextPrimary
-import me.avinas.tempo.ui.theme.TextSecondary
-import me.avinas.tempo.ui.theme.TextTertiary
+import me.avinas.tempo.ui.components.importflow.ImportCompletedCard
+import me.avinas.tempo.ui.components.importflow.ImportErrorCard
+import me.avinas.tempo.ui.components.importflow.ImportFileHeroCard
+import me.avinas.tempo.ui.components.importflow.ImportHowToCard
+import me.avinas.tempo.ui.components.importflow.ImportNoticeCard
+import me.avinas.tempo.ui.components.importflow.ImportProgressCard
+import me.avinas.tempo.ui.components.importflow.ImportScreenScaffold
+import me.avinas.tempo.ui.components.importflow.NullableUriSaver
+import me.avinas.tempo.ui.components.importflow.formatImportCount
+import me.avinas.tempo.ui.components.importflow.rememberImportSelectionLabel
 
 private val ApplePink = Color(0xFFFA2D48)
 
-/** Amber used only for the "this importer is new" caveat, so it reads as a caution, not an error. */
+/** Amber used only for the beta importer caution, so it reads as a caution, not an error. */
 private val AppleNoticeAmber = Color(0xFFFFB020)
 
 internal val APPLE_MUSIC_IMPORT_MIME_TYPES =
@@ -73,138 +45,155 @@ internal val APPLE_MUSIC_IMPORT_MIME_TYPES =
         "*/*",
     )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppleMusicImportScreen(
     onNavigateBack: () -> Unit,
     viewModel: AppleMusicImportViewModel = hiltViewModel(),
 ) {
-    val uiState by viewModel.uiState.collectAsState()
-    val importState by viewModel.importState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val importState by viewModel.importState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var selectedUri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    var selectedUri by rememberSaveable(stateSaver = NullableUriSaver) { mutableStateOf<Uri?>(null) }
 
-    val picker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) {
-            selectedUri = uri
+    val picker =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument(),
+        ) { uri ->
+            if (uri != null) {
+                selectedUri = uri
+            }
         }
-    }
 
-    BackHandler(
-        enabled = uiState is AppleMusicImportUiState.Completed ||
-            uiState is AppleMusicImportUiState.Error,
-    ) {
-        viewModel.resetState()
-        onNavigateBack()
-    }
+    val isTerminalState =
+        uiState is AppleMusicImportUiState.Completed || uiState is AppleMusicImportUiState.Error
 
-    DeepOceanBackground {
-        Scaffold(
-            containerColor = Color.Transparent,
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Default.Description,
-                                contentDescription = null,
-                                tint = ApplePink,
-                                modifier = Modifier.size(24.dp),
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.settings_import_apple_music),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = TextPrimary,
-                            )
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(
-                            onClick = {
-                                if (
-                                    uiState is AppleMusicImportUiState.Completed ||
-                                    uiState is AppleMusicImportUiState.Error
-                                ) {
-                                    viewModel.resetState()
-                                }
-                                onNavigateBack()
-                            },
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.settings_back),
-                                tint = TextPrimary,
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-                )
-            },
-        ) { padding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .padding(horizontal = 16.dp)
-                    .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Spacer(modifier = Modifier.height(16.dp))
+    val appleIcon = ImageVector.vectorResource(id = R.drawable.ic_import_apple_music)
 
-                when (val state = uiState) {
-                    AppleMusicImportUiState.Idle -> {
-                        IdleContent(
-                            hasSelection = selectedUri != null,
-                            onSelect = {
-                                picker.launch(APPLE_MUSIC_IMPORT_MIME_TYPES)
-                            },
-                            onClear = { selectedUri = null },
-                            onImport = {
-                                selectedUri?.let { viewModel.importFile(context, it) }
-                            },
-                        )
-                    }
-
-                    AppleMusicImportUiState.Importing ->
-                        ImportingContent(
-                            state = importState,
-                            onCancel = viewModel::cancelImport,
-                        )
-
-                    is AppleMusicImportUiState.Completed -> {
-                        CompletedContent(
-                            result = state.result,
-                            onDone = {
-                                viewModel.resetState()
-                                onNavigateBack()
-                            },
-                            onImportAnother = {
-                                selectedUri = null
-                                viewModel.resetState()
-                            },
-                        )
-                    }
-
-                    is AppleMusicImportUiState.Error -> {
-                        ErrorContent(
-                            message = state.message,
-                            onRetry = {
-                                selectedUri = null
-                                viewModel.resetState()
-                            },
-                            onBack = {
-                                viewModel.resetState()
-                                onNavigateBack()
-                            },
-                        )
-                    }
+    ImportScreenScaffold(
+        title = stringResource(R.string.settings_import_apple_music),
+        serviceIcon = appleIcon,
+        serviceAccent = ApplePink,
+        onNavigateBack = onNavigateBack,
+        onBackOverride =
+            if (isTerminalState) {
+                {
+                    viewModel.resetState()
+                    onNavigateBack()
                 }
+            } else {
+                null
+            },
+    ) {
+        when (val state = uiState) {
+            AppleMusicImportUiState.Idle -> {
+                val selectionLabel =
+                    rememberImportSelectionLabel(
+                        context = context,
+                        uris = listOfNotNull(selectedUri),
+                    )
+                ImportFileHeroCard(
+                    serviceIcon = appleIcon,
+                    serviceAccent = ApplePink,
+                    title = stringResource(R.string.apple_music_import_intro_title),
+                    description = stringResource(R.string.apple_music_import_intro_desc),
+                    selectLabel = stringResource(R.string.apple_music_import_select_file),
+                    startImportLabel = stringResource(R.string.apple_music_import_start),
+                    selectedLabel = selectionLabel,
+                    onSelect = { picker.launch(APPLE_MUSIC_IMPORT_MIME_TYPES) },
+                    onClear = { selectedUri = null },
+                    onImport = { selectedUri?.let { viewModel.importFile(context, it) } },
+                )
 
-                Spacer(modifier = Modifier.height(32.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+
+                AppleBackupNotice()
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                ImportHowToCard(
+                    title = stringResource(R.string.apple_music_import_how_to_title),
+                    notes =
+                        listOf(
+                            stringResource(R.string.apple_music_import_multipart_note),
+                            stringResource(R.string.apple_music_import_short_plays_note),
+                        ),
+                    notesDefaultExpanded = false,
+                ) {
+                    AppleMusicTutorial()
+                }
+            }
+
+            AppleMusicImportUiState.Importing -> {
+                val (message, progress) =
+                    when (val current = importState) {
+                        is AppleMusicImportService.ImportState.Parsing ->
+                            stringResource(R.string.apple_music_import_reading, current.fileName) to 0.05f
+
+                        is AppleMusicImportService.ImportState.Importing -> {
+                            val text =
+                                if (current.total > 0) {
+                                    stringResource(
+                                        R.string.apple_music_import_progress,
+                                        current.current,
+                                        current.total,
+                                        current.tracksImported,
+                                        current.eventsCreated,
+                                    )
+                                } else {
+                                    stringResource(
+                                        R.string.apple_music_import_progress_streaming,
+                                        current.current,
+                                        current.tracksImported,
+                                        current.eventsCreated,
+                                    )
+                                }
+                            val fraction =
+                                current.progressFraction
+                                    ?: (current.current.toFloat() / current.total.coerceAtLeast(1))
+                            text to fraction
+                        }
+
+                        else -> stringResource(R.string.apple_music_import_preparing) to 0f
+                    }
+
+                ImportProgressCard(
+                    serviceIcon = appleIcon,
+                    serviceAccent = ApplePink,
+                    title = stringResource(R.string.apple_music_import_importing),
+                    message = message,
+                    progress = progress,
+                    hint = stringResource(R.string.apple_music_import_background_hint),
+                    cancelLabel = stringResource(R.string.apple_music_import_cancel),
+                    onCancel = viewModel::cancelImport,
+                )
+            }
+
+            is AppleMusicImportUiState.Completed -> {
+                CompletedContent(
+                    result = state.result,
+                    onDone = {
+                        viewModel.resetState()
+                        onNavigateBack()
+                    },
+                    onImportAnother = {
+                        selectedUri = null
+                        viewModel.resetState()
+                    },
+                )
+            }
+
+            is AppleMusicImportUiState.Error -> {
+                ImportErrorCard(
+                    title = stringResource(R.string.apple_music_import_failed),
+                    message = localizedAppleMusicErrorMessage(state.message),
+                    retryLabel = stringResource(R.string.apple_music_import_try_again),
+                    backLabel = stringResource(R.string.settings_back),
+                    onRetry = { viewModel.resetState() },
+                    onBack = {
+                        viewModel.resetState()
+                        onNavigateBack()
+                    },
+                )
             }
         }
     }
@@ -212,208 +201,11 @@ fun AppleMusicImportScreen(
 
 @Composable
 internal fun AppleBackupNotice(modifier: Modifier = Modifier) {
-    GlassCard(modifier = modifier, contentPadding = PaddingValues(14.dp)) {
-        Row(verticalAlignment = Alignment.Top) {
-            Icon(
-                Icons.Default.Info,
-                contentDescription = null,
-                tint = AppleNoticeAmber,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = stringResource(R.string.apple_music_import_backup_notice),
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
-            )
-        }
-    }
-}
-
-@Composable
-private fun IdleContent(
-    hasSelection: Boolean,
-    onSelect: () -> Unit,
-    onClear: () -> Unit,
-    onImport: () -> Unit,
-) {
-    GlassCard(contentPadding = PaddingValues(20.dp)) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Icon(
-                Icons.Default.FileOpen,
-                contentDescription = null,
-                tint = ApplePink,
-                modifier = Modifier.size(48.dp),
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = stringResource(R.string.apple_music_import_intro_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = stringResource(R.string.apple_music_import_intro_desc),
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(20.dp))
-            Button(
-                onClick = onSelect,
-                colors = ButtonDefaults.buttonColors(containerColor = ApplePink),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(Icons.Default.FileOpen, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.apple_music_import_select_file))
-            }
-
-            if (hasSelection) {
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = stringResource(R.string.apple_music_import_file_selected),
-                    color = ApplePink,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedButton(onClick = onClear, modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.apple_music_import_clear))
-                    }
-                    Button(
-                        onClick = onImport,
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = ApplePink),
-                    ) {
-                        Text(stringResource(R.string.apple_music_import_start))
-                    }
-                }
-            }
-        }
-    }
-
-    Spacer(modifier = Modifier.height(16.dp))
-
-    AppleBackupNotice()
-
-    Spacer(modifier = Modifier.height(16.dp))
-
-    GlassCard(contentPadding = PaddingValues(16.dp)) {
-        Column {
-            Text(
-                text = stringResource(R.string.apple_music_import_how_to_title),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-
-            AppleMusicTutorial()
-
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = stringResource(R.string.apple_music_import_multipart_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = TextTertiary,
-                modifier = Modifier.padding(vertical = 2.dp),
-            )
-            Text(
-                text = stringResource(R.string.apple_music_import_short_plays_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = TextTertiary,
-                modifier = Modifier.padding(vertical = 2.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun ImportingContent(
-    state: AppleMusicImportService.ImportState,
-    onCancel: () -> Unit,
-) {
-    GlassCard(contentPadding = PaddingValues(24.dp)) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            CircularProgressIndicator(color = ApplePink, modifier = Modifier.size(48.dp))
-            Spacer(modifier = Modifier.height(20.dp))
-            Text(
-                text = stringResource(R.string.apple_music_import_importing),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-
-            val (message, progress) = when (state) {
-                is AppleMusicImportService.ImportState.Parsing ->
-                    stringResource(R.string.apple_music_import_reading, state.fileName) to 0.05f
-                is AppleMusicImportService.ImportState.Importing -> {
-                    val text =
-                        if (state.total > 0) {
-                            stringResource(
-                                R.string.apple_music_import_progress,
-                                state.current,
-                                state.total,
-                                state.tracksImported,
-                                state.eventsCreated,
-                            )
-                        } else {
-                            stringResource(
-                                R.string.apple_music_import_progress_streaming,
-                                state.current,
-                                state.tracksImported,
-                                state.eventsCreated,
-                            )
-                        }
-                    val fraction =
-                        state.progressFraction
-                            ?: (state.current.toFloat() / state.total.coerceAtLeast(1))
-                    text to fraction
-                }
-                else -> stringResource(R.string.apple_music_import_preparing) to 0f
-            }
-
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            LinearProgressIndicator(
-                progress = { progress.coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth(),
-                color = ApplePink,
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = stringResource(R.string.apple_music_import_background_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = TextTertiary,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            OutlinedButton(
-                onClick = onCancel,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.apple_music_import_cancel))
-            }
-        }
-    }
+    ImportNoticeCard(
+        message = stringResource(R.string.apple_music_import_backup_notice),
+        accent = AppleNoticeAmber,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -422,59 +214,26 @@ private fun CompletedContent(
     onDone: () -> Unit,
     onImportAnother: () -> Unit,
 ) {
-    GlassCard(contentPadding = PaddingValues(24.dp)) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Icon(
-                Icons.Default.CheckCircle,
-                contentDescription = null,
-                tint = Color(0xFF27AE60),
-                modifier = Modifier.size(52.dp),
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = stringResource(R.string.apple_music_import_complete),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary,
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            val summaryLines = mutableListOf(
-                stringResource(R.string.apple_music_import_events_imported, result.eventsCreated),
-                stringResource(R.string.apple_music_import_new_tracks, result.tracksImported),
-                stringResource(R.string.apple_music_import_duplicates_skipped, result.duplicatesSkipped),
-                stringResource(R.string.apple_music_import_short_skipped, result.shortPlaysSkipped),
-            )
+    val stats =
+        buildList {
+            add(stringResource(R.string.apple_music_import_stat_events) to formatImportCount(result.eventsCreated))
+            add(stringResource(R.string.apple_music_import_stat_tracks) to formatImportCount(result.tracksImported))
+            add(stringResource(R.string.apple_music_import_stat_duplicates) to formatImportCount(result.duplicatesSkipped))
+            add(stringResource(R.string.apple_music_import_stat_short) to formatImportCount(result.shortPlaysSkipped))
             if (result.malformedRows > 0) {
-                summaryLines += stringResource(
-                    R.string.apple_music_import_malformed_skipped,
-                    result.malformedRows,
-                )
+                add(stringResource(R.string.apple_music_import_stat_malformed) to formatImportCount(result.malformedRows))
             }
             if (result.artistRecoveredRows > 0) {
-                summaryLines += stringResource(
-                    R.string.apple_music_import_artist_recovered,
-                    result.artistRecoveredRows,
-                )
+                add(stringResource(R.string.apple_music_import_stat_matched) to formatImportCount(result.artistRecoveredRows))
             }
-            Text(
-                text = summaryLines.joinToString("\n"),
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary,
-                textAlign = TextAlign.Center,
-            )
-            if (result.errors.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = stringResource(R.string.apple_music_import_warnings, result.errors.size),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextTertiary,
-                    textAlign = TextAlign.Center,
-                )
+        }
 
-                val warningLines = result.errors.take(5).map { warning ->
+    val warningLines =
+        if (result.errors.isEmpty()) {
+            emptyList()
+        } else {
+            val mapped =
+                result.errors.take(5).map { warning ->
                     when {
                         warning.contains("artist", ignoreCase = true) ->
                             stringResource(R.string.apple_music_import_warning_artist)
@@ -487,83 +246,29 @@ private fun CompletedContent(
                         else ->
                             stringResource(R.string.apple_music_import_warning_unknown)
                     }
-                }.toMutableList()
-                if (result.errors.size > 5) {
-                    warningLines += stringResource(R.string.apple_music_import_warning_more)
                 }
-
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = warningLines.joinToString("\n") { "• $it" },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
-                    textAlign = TextAlign.Start,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            Spacer(modifier = Modifier.height(20.dp))
-            Button(
-                onClick = onDone,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = ApplePink),
-            ) {
-                Text(stringResource(R.string.apple_music_import_done))
-            }
-            OutlinedButton(
-                onClick = onImportAnother,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.apple_music_import_another))
+            if (result.errors.size > 5) {
+                mapped + stringResource(R.string.apple_music_import_warning_more)
+            } else {
+                mapped
             }
         }
-    }
-}
 
-@Composable
-private fun ErrorContent(
-    message: String,
-    onRetry: () -> Unit,
-    onBack: () -> Unit,
-) {
-    GlassCard(contentPadding = PaddingValues(24.dp)) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Icon(
-                Icons.Default.Error,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(52.dp),
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = stringResource(R.string.apple_music_import_failed),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            val localizedMessage = localizedAppleMusicErrorMessage(message)
-            Text(
-                text = localizedMessage,
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(20.dp))
-            Button(
-                onClick = onRetry,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = ApplePink),
-            ) {
-                Text(stringResource(R.string.apple_music_import_try_again))
-            }
-            OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.settings_back))
-            }
-        }
-    }
+    ImportCompletedCard(
+        title = stringResource(R.string.apple_music_import_complete),
+        stats = stats,
+        warningsTitle =
+            if (result.errors.isNotEmpty()) {
+                stringResource(R.string.apple_music_import_warnings, result.errors.size)
+            } else {
+                null
+            },
+        warnings = warningLines,
+        doneLabel = stringResource(R.string.apple_music_import_done),
+        onDone = onDone,
+        importAnotherLabel = stringResource(R.string.apple_music_import_another),
+        onImportAnother = onImportAnother,
+    )
 }
 
 @Composable

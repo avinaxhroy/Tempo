@@ -485,7 +485,7 @@
     <string name="settings_manage_permissions_desc">Tempo usa acesso a notificações para detectar o que você está ouvindo</string>
     <string name="settings_manage_apps">Gerenciar aplicativos compatíveis</string>
     <string name="settings_manage_apps_desc">Escolha quais aplicativos o Tempo acompanha</string>
-    <string name="settings_configure_required">⚠️ Definir as configurações necessárias</string>
+    <string name="settings_configure_required">Definir as configurações necessárias</string>
     <string name="settings_xiaomi_settings">Configurações do dispositivo Xiaomi</string>
     <string name="settings_prevent_killed">Impedir que o Tempo seja morto em segundo plano</string>
     <string name="settings_filter_podcasts">Filtrar Podcasts</string>

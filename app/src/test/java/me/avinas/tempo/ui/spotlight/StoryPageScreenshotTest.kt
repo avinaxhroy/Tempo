@@ -29,6 +29,11 @@ import coil3.test.FakeImageLoaderEngine
 import com.github.takahirom.roborazzi.captureRoboImage
 import me.avinas.tempo.data.stats.TimeRange
 import me.avinas.tempo.ui.components.LocalInCaptureContext
+import me.avinas.tempo.ui.components.ShareTheme
+import me.avinas.tempo.ui.components.share.CardChoice
+import me.avinas.tempo.ui.components.share.ShareCardTheme
+import me.avinas.tempo.ui.components.share.SharePage
+import me.avinas.tempo.ui.components.share.ShareThemeId
 import me.avinas.tempo.ui.theme.TempoTheme
 import org.junit.Before
 import org.junit.Rule
@@ -205,6 +210,7 @@ class StoryPageScreenshotTest {
                             onShare = {},
                             onReplay = {},
                             onSelectPage = {},
+                            onTogglePause = {},
                         )
                     }
                 }
@@ -310,6 +316,63 @@ class StoryPageScreenshotTest {
             if (activeIndex.value != index) compose.runOnIdle { activeIndex.value = index }
             compose.waitForIdle()
             compose.onNodeWithTag(tag).captureRoboImage("build/outputs/roborazzi/story_$slug.png")
+        }
+    }
+
+    @Test
+    fun storyShareThemes() {
+        data class ThemeSlide(
+            val slug: String,
+            val theme: ShareTheme,
+            val slide: SpotlightStoryPage,
+        )
+        val cases = listOf(
+            ThemeSlide("midnight_discovery", ShareTheme.MIDNIGHT, discoveryCountPage()),
+            ThemeSlide("midnight_conclusion", ShareTheme.MIDNIGHT, conclusionPage()),
+            ThemeSlide("glass_discovery", ShareTheme.GLASS, discoveryCountPage()),
+            ThemeSlide("glass_conclusion", ShareTheme.GLASS, conclusionPage()),
+            ThemeSlide("ascii_discovery", ShareTheme.ASCII, discoveryCountPage()),
+            ThemeSlide("ascii_conclusion", ShareTheme.ASCII, conclusionPage()),
+            ThemeSlide("minimum_discovery", ShareTheme.MINIMUM, discoveryCountPage()),
+            ThemeSlide("minimum_conclusion", ShareTheme.MINIMUM, conclusionPage()),
+            ThemeSlide("daylight_discovery", ShareTheme.DAYLIGHT, discoveryCountPage()),
+            ThemeSlide("daylight_conclusion", ShareTheme.DAYLIGHT, conclusionPage()),
+            ThemeSlide("dither_discovery", ShareTheme.DITHER, discoveryCountPage()),
+            ThemeSlide("dither_conclusion", ShareTheme.DITHER, conclusionPage()),
+        )
+        val activeCase = mutableStateOf(cases.first())
+        val themeTag = "story_share_theme_case"
+
+        compose.setContent {
+            TempoTheme {
+                val spec = activeCase.value
+                val themeId = ShareThemeId.Still(spec.theme)
+                val sharePage = SharePage(
+                    choice = CardChoice(themeId),
+                    card = ShareCardTheme(id = themeId),
+                )
+                Box(
+                    Modifier
+                        .width(CARD_WIDTH_DP.dp)
+                        .height(CARD_HEIGHT_DP.dp)
+                        .testTag(themeTag)
+                ) {
+                    CompositionLocalProvider(LocalInCaptureContext provides true) {
+                        StorySharePage(
+                            storyPage = spec.slide,
+                            colors = spotlightStoryColors(spec.slide),
+                            conclusionItemCount = 5,
+                            page = sharePage,
+                        )
+                    }
+                }
+            }
+        }
+
+        cases.forEach { spec ->
+            if (activeCase.value != spec) compose.runOnIdle { activeCase.value = spec }
+            compose.waitForIdle()
+            compose.onNodeWithTag(themeTag).captureRoboImage("build/outputs/roborazzi/story_theme_${spec.slug}.png")
         }
     }
 

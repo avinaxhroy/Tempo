@@ -489,49 +489,14 @@ fun SpotlightStoryHeroCard(
             modifier = Modifier.fillMaxWidth()
         ) {
             // Visual Story Avatar (Ring, Cover Preview, or Lock)
-            Box(
-                modifier = Modifier
-                    .size(52.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (isLocked) TempoDarkSurfaceSunken.copy(alpha = 0f)
-                        else Color(0xFFA855F7).copy(alpha = 0.2f)
-                    )
-                    .border(
-                        1.dp,
-                        if (isLocked) SolidColor(Color.White.copy(alpha = 0.12f))
-                        else Brush.linearGradient(
-                            listOf(TempoPrimary, Color(0xFFA855F7), Color(0xFFEC4899))
-                        ),
-                        CircleShape
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                if (isLocked) {
-                    Icon(
-                        imageVector = Icons.Default.Lock,
-                        contentDescription = null,
-                        tint = TextTertiary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                } else if (!leadArtUrl.isNullOrBlank()) {
-                    CachedAsyncImage(
-                        imageUrl = leadArtUrl,
-                        contentDescription = stringResource(R.string.spotlight_story_preview_cd),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(CircleShape)
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        tint = TextPrimary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
+            SpotlightStoryRing(
+                albumArtUrl = leadArtUrl,
+                size = 58.dp,
+                viewed = false,
+                isLocked = isLocked,
+                contentDescription = if (isLocked) null else stringResource(R.string.spotlight_story_preview_cd),
+                onClick = null
+            )
 
             // Headline & Description. The headline names the period, which is the reason
             // to tap, so it must never be cut off: it shrinks to fit the space the card

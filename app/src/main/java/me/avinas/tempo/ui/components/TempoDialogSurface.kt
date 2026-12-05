@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -342,7 +343,7 @@ fun TempoDialogDangerButton(
         modifier = modifier,
         enabled = enabled,
         icon = icon,
-        containerColor = TempoError,
+        containerColor = TempoErrorDeep,
         contentColor = Color.White
     )
 }
@@ -360,7 +361,8 @@ fun TempoDialogTextField(
     singleLine: Boolean = true,
     isError: Boolean = false,
     supportingText: String? = null,
-    maxLines: Int = 1
+    maxLines: Int = 1,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default
 ) {
     OutlinedTextField(
         value = value,
@@ -371,6 +373,7 @@ fun TempoDialogTextField(
         singleLine = singleLine,
         maxLines = maxLines,
         isError = isError,
+        keyboardOptions = keyboardOptions,
         supportingText = supportingText?.let {
             {
                 Text(

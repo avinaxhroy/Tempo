@@ -16,6 +16,7 @@ import me.avinas.tempo.di.AnalyticsEntryPoint
 import me.avinas.tempo.service.MusicTrackingService
 import me.avinas.tempo.service.TrackingServiceHeartbeat
 import me.avinas.tempo.worker.ServiceHealthWorker
+import me.avinas.tempo.worker.SpotlightUnlockWorker
 
 /**
  * Re-enables MusicTrackingService, requests a listener rebind, and schedules the health worker
@@ -111,6 +112,12 @@ class BootReceiver : BroadcastReceiver() {
             ServiceHealthWorker.schedule(context)
         } catch (e: Exception) {
             Log.w(TAG, "Failed to schedule ServiceHealthWorker", e)
+        }
+
+        try {
+            SpotlightUnlockWorker.scheduleDaily(context)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to schedule SpotlightUnlockWorker", e)
         }
     }
 

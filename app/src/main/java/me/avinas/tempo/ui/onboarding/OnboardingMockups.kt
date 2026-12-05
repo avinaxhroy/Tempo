@@ -42,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -50,13 +49,21 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.annotation.DrawableRes
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -65,8 +72,9 @@ import me.avinas.tempo.R
 import me.avinas.tempo.ui.clay.ClayTokens
 import me.avinas.tempo.ui.clay.clay
 import me.avinas.tempo.ui.clay.mix
-import me.avinas.tempo.ui.theme.TempoCyan
+import me.avinas.tempo.ui.theme.HomeAccentMuted
 import me.avinas.tempo.ui.theme.TempoPrimary
+import me.avinas.tempo.ui.theme.TextPrimary
 import me.avinas.tempo.ui.theme.premiumClickable
 import me.avinas.tempo.ui.theme.rememberReducedMotion
 import kotlin.math.cos
@@ -94,8 +102,8 @@ private val LightCard = ClayTokens.Cream
 private val LightSearchBg = mix(LightCard, Color.Black, 0.05f)
 private val LightDivider = mix(LightCard, Color.Black, 0.10f)
 private val LightTitle = Color(0xFF191C1C)
-private val LightBody = Color(0xFF444747)
-private val LightFaint = Color(0xFF757A7A)
+private val LightBody = Color(0xFF3A3D3D)
+private val LightFaint = Color(0xFF595E5E)
 
 /** Frameless light card floating on the dark background — molded in clay. */
 @Composable
@@ -161,11 +169,6 @@ private fun MockTempoIcon() {
     }
 }
 
-// Dark product tokens (Tempo itself is a dark app)
-private val MockRowBg = Color(0xFF1B1F1F)
-private val MockTextDim = Color(0xFF9AA2A2)
-private val MockTextFaint = Color(0xFF6B7373)
-
 /**
  * Smooth demo loop for the guided switch: slides OFF → ON → OFF…
  * with easing so it reads as a touch demo. 1f = fully ON.
@@ -204,10 +207,6 @@ private fun rememberGuidePulseState(): State<Float> {
 private fun TempoSwitch(
     checked: Boolean,
 ) {
-    // Clay toggle: the TRACK is the one molded lump; the knob sits on
-    // its face so it stays flat paint (a halo there would print a seam
-    // ring across the track). Knob = white disc + bottom-end shade
-    // crescent, opposite the top-left light.
     val track = if (checked) TempoPrimary else Color(0xFFDDE3E3)
     androidx.compose.foundation.layout.Box(
         modifier =
@@ -230,8 +229,6 @@ private fun TempoSwitch(
                     .background(Color.White),
             contentAlignment = Alignment.BottomEnd,
         ) {
-            // Shaded crescent bottom-end — light pools top-left, so the
-            // roundness reads from the shade opposite. Sells the puff.
             androidx.compose.foundation.layout.Box(
                 modifier =
                     Modifier
@@ -259,7 +256,7 @@ private fun GrooveDivider() {
 
 /**
  * Stages a mockup like a product shot: the ambient glow anchors the light card
- * to the dark stage, and `onClick` makes the preview openable.
+ * to the dark stage, and `onClick` makes the preview openable when desired.
  */
 @Composable
 fun MockupStage(
@@ -272,13 +269,21 @@ fun MockupStage(
                 Modifier.size(280.dp).background(
                     brush =
                         Brush.radialGradient(
-                            colors = listOf(TempoPrimary.copy(alpha = 0.13f), Color.Transparent),
+                            colors = listOf(Color.White.copy(alpha = 0.04f), Color.Transparent),
                         ),
                     shape = CircleShape,
                 ),
             )
             androidx.compose.foundation.layout.Box(
-                Modifier.then(if (onClick != null) Modifier.premiumClickable(onClick) else Modifier),
+                Modifier.then(
+                    if (onClick != null) {
+                        Modifier
+                            .semantics { role = Role.Button }
+                            .premiumClickable(onClick)
+                    } else {
+                        Modifier
+                    },
+                ),
             ) {
                 content()
             }
@@ -292,7 +297,13 @@ fun MockupStage(
 @Composable
 fun NotificationAccessMockup(modifier: Modifier = Modifier) {
     val tempoOn = rememberDemoSwitch()
-    Column(modifier = modifier.fillMaxWidth()) {
+    val a11yDesc = stringResource(R.string.mockup_notif_a11y)
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clearAndSetSemantics { contentDescription = a11yDesc },
+    ) {
         LightMockCard {
             // Inset search pill — recessed into the card face: darker
             // fill + carved top hairline, content painted flat on top.
@@ -313,11 +324,11 @@ fun NotificationAccessMockup(modifier: Modifier = Modifier) {
                 ) {
                     Icon(Icons.Default.Search, contentDescription = null, tint = LightFaint, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Search settings", color = LightFaint, fontSize = 11.5.sp)
+                    Text(stringResource(R.string.mockup_search_settings), color = LightFaint, fontSize = 11.5.sp)
                 }
             }
             Text(
-                "Notification access",
+                stringResource(R.string.mockup_notif_access),
                 color = LightTitle,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -332,9 +343,9 @@ fun NotificationAccessMockup(modifier: Modifier = Modifier) {
                 MockTempoIcon()
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Tempo", color = LightTitle, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.onboarding_brand_name), color = LightTitle, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     Text(
-                        if (tempoOn) "Allowed" else "Tap to allow",
+                        if (tempoOn) stringResource(R.string.mockup_allowed) else stringResource(R.string.mockup_tap_to_allow),
                         color = if (tempoOn) Color(0xFF0E7C6B) else LightFaint,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
@@ -355,7 +366,7 @@ fun NotificationAccessMockup(modifier: Modifier = Modifier) {
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(name, color = LightBody, fontSize = 12.5.sp)
-                        Text("Not allowed", color = LightFaint, fontSize = 10.5.sp)
+                        Text(stringResource(R.string.mockup_not_allowed), color = LightFaint, fontSize = 10.5.sp)
                     }
                     TempoSwitch(checked = false)
                 }
@@ -374,8 +385,8 @@ fun NotificationAccessMockup(modifier: Modifier = Modifier) {
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                "Find Tempo → turn it on → tap Allow",
-                color = Color.White.copy(alpha = 0.85f),
+                stringResource(R.string.mockup_notif_caption),
+                color = Color.White.copy(alpha = 0.88f),
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.Medium,
             )
@@ -390,7 +401,13 @@ fun NotificationAccessMockup(modifier: Modifier = Modifier) {
 fun BatteryUsageMockup(modifier: Modifier = Modifier) {
     // Held unread — AllowPill + GuidePulseDot subscribe alone.
     val pulseState = rememberGuidePulseState()
-    Column(modifier = modifier.fillMaxWidth()) {
+    val a11yDesc = stringResource(R.string.mockup_battery_a11y)
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clearAndSetSemantics { contentDescription = a11yDesc },
+    ) {
         // The dialog itself, floating directly on the stage glow —
         // molded in clay, same content.
         Column(
@@ -409,11 +426,11 @@ fun BatteryUsageMockup(modifier: Modifier = Modifier) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 MockTempoIcon()
                 Spacer(Modifier.width(10.dp))
-                Text("Tempo", color = LightTitle, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.onboarding_brand_name), color = LightTitle, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.height(10.dp))
             Text(
-                "Allow Tempo to always run in background?",
+                stringResource(R.string.mockup_battery_prompt_title),
                 color = LightTitle,
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -421,7 +438,7 @@ fun BatteryUsageMockup(modifier: Modifier = Modifier) {
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "Tempo tracks music while your screen is off. Uses less than 1% battery daily.",
+                stringResource(R.string.mockup_battery_prompt_body),
                 color = LightBody,
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
@@ -430,7 +447,7 @@ fun BatteryUsageMockup(modifier: Modifier = Modifier) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.weight(1f))
                 Text(
-                    "Don't allow",
+                    stringResource(R.string.mockup_dont_allow),
                     color = LightFaint,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Medium,
@@ -449,8 +466,8 @@ fun BatteryUsageMockup(modifier: Modifier = Modifier) {
             GuidePulseDot(pulseState)
             Spacer(Modifier.width(8.dp))
             Text(
-                "Tap Allow in the dialog",
-                color = Color.White.copy(alpha = 0.85f),
+                stringResource(R.string.mockup_battery_caption),
+                color = Color.White.copy(alpha = 0.88f),
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.Medium,
             )
@@ -464,7 +481,7 @@ fun BatteryUsageMockup(modifier: Modifier = Modifier) {
 private fun AllowPill(pulse: State<Float>) {
     val p = pulse.value
     Text(
-        "Allow",
+        stringResource(R.string.mockup_allow),
         color = Color.White,
         fontSize = 12.5.sp,
         fontWeight = FontWeight.Bold,
@@ -494,124 +511,13 @@ private fun GuidePulseDot(pulse: State<Float>) {
     )
 }
 
-// ── 3 · Welcome: the real product ──────────────────────────────
-// Mini Tempo dashboard (dark — that IS the app theme). Static;
-// the parent owns entry animation + glow.
-
-@Composable
-fun TempoProductMockup(modifier: Modifier = Modifier) {
-    Column(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .shadow(
-                    14.dp,
-                    RoundedCornerShape(22.dp),
-                    ambientColor = Color.Black.copy(alpha = 0.45f),
-                    spotColor = Color.Black.copy(alpha = 0.45f),
-                ).clip(RoundedCornerShape(22.dp))
-                .background(Color(0xFF121414))
-                .padding(14.dp),
-    ) {
-        Text("Your week in music", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
-        Text("12h 40m · 214 plays", color = MockTextDim, fontSize = 10.5.sp)
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Top artist" to "Tame Impala", "Top song" to "Borderline", "Streak" to "6 days").forEach { (k, v) ->
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MockRowBg)
-                        .padding(9.dp),
-                ) {
-                    Text(k.uppercase(), color = MockTextFaint, fontSize = 8.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(2.dp))
-                    Text(v, color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(MockRowBg)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.SpaceEvenly,
-        ) {
-            listOf(0.38f, 0.62f, 0.5f, 0.82f, 0.58f, 1f, 0.72f).forEachIndexed { i, f ->
-                val barBackground =
-                    if (i == 5) {
-                        Modifier.background(Brush.verticalGradient(listOf(TempoPrimary, TempoCyan)))
-                    } else {
-                        Modifier.background(Color.White.copy(alpha = 0.16f))
-                    }
-                androidx.compose.foundation.layout.Box(
-                    Modifier
-                        .width(15.dp)
-                        .height((52 * f).dp)
-                        .clip(RoundedCornerShape(5.dp))
-                        .then(barBackground),
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(MockRowBg)
-                .padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            androidx.compose.foundation.layout.Box(
-                Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(Brush.linearGradient(listOf(TempoPrimary.copy(alpha = 0.85f), TempoCyan.copy(alpha = 0.7f)))),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Default.MusicNote, contentDescription = null, tint = Color(0xFF0A0E0E), modifier = Modifier.size(17.dp))
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Midnight Drive", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-                Text("Glass Animals", color = MockTextDim, fontSize = 10.sp)
-                Spacer(Modifier.height(5.dp))
-                androidx.compose.foundation.layout.Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.14f)),
-                ) {
-                    androidx.compose.foundation.layout.Box(
-                        Modifier
-                            .fillMaxWidth(0.62f)
-                            .height(3.dp)
-                            .clip(CircleShape)
-                            .background(TempoPrimary),
-                    )
-                }
-            }
-        }
-    }
-}
-
 // ── 4 · Welcome backdrop ─────────────────────────────────────────
-// One composable owns both layers so they share geometry. welcome.png is
-// fitted without zoom (Fit + BottomCenter: the full image is always visible,
-// never cropped, flush with the bottom so copy sits on the artwork) and the
-// revolving notes draw BEHIND the art, so the transparent top lets them show
-// around the head while the character occludes the loop's lower half.
-// Top copy (headline + CTA) lives in WelcomeScreen, overlaid on the art.
-// Subtle: small mid-alpha notes, no glow or shadow. One slow linear
-// revolve; frozen under reduced motion.
-// ponytail: one infinite angle drives every note; positions are pure trig.
+// One composable owns both layers so they share geometry. welcome_hero is
+// fitted without zoom (Fit + BottomCenter) and two concentric rings of
+// calligraphic music notation revolve behind the head — inner clockwise
+// (54 glyphs), outer counter-clockwise (68 glyphs). Frozen under reduced motion.
 
-// welcome.png is 941×1672.
+// welcome_hero is 941×1672.
 private const val WelcomeArtAspect = 941f / 1672f
 
 private enum class NoteKind {
@@ -619,6 +525,7 @@ private enum class NoteKind {
     Eighth, // ♪
     Beamed, // ♫
     Beamed16, // ♬
+    Half, // 𝅗𝅥
     Sharp, // ♯
     Flat, // ♭
     Natural, // ♮
@@ -628,120 +535,203 @@ private data class OrbitNote(
     val phaseDeg: Float,
     val size: Dp,
     val alpha: Float,
+    val tint: Color,
     val kind: NoteKind,
-    // Per-note radial factor: breaks the perfect-circle read so the loop
-    // hugs the non-circular head, while staying round overall (not oval).
     val radiusScale: Float,
 )
 
-// Sizes measured against welcomemusicalnote.png reference (note heights
-// ≈ 16–29dp on a 360dp-wide screen); head width ≈ total height / 3.3.
-// Curated set: durations (♩ ♪ ♫ ♬) + accidentals (♯ ♭ ♮) — symbols that
-// naturally float around music. Clefs/staves/barlines skipped: they only
-// read sitting on a staff, and a treble clef at 7dp is a blob. Exotic
-// noteheads (X/diamond/triangle) skipped: percussion marks, wrong mood.
-// All 7 slots distinct, neighbours always differ.
-private val WelcomeOrbitNotes =
-    listOf(
-        OrbitNote(0f, 8.dp, 0.60f, NoteKind.Eighth, 1.0f),
-        OrbitNote(52f, 7.dp, 0.55f, NoteKind.Sharp, 0.96f),
-        OrbitNote(104f, 8.5.dp, 0.65f, NoteKind.Beamed, 1.03f),
-        OrbitNote(160f, 7.dp, 0.52f, NoteKind.Quarter, 0.98f),
-        OrbitNote(214f, 7.dp, 0.55f, NoteKind.Flat, 1.04f),
-        OrbitNote(268f, 7.5.dp, 0.58f, NoteKind.Beamed16, 0.95f),
-        OrbitNote(322f, 7.dp, 0.55f, NoteKind.Natural, 1.01f),
-    )
+private val RingTints = listOf(TextPrimary, HomeAccentMuted)
 
-// Unit-space note (1 unit = head width): caller wraps in scale(sPx).
-// The eighth-note flag path is remembered once per kind at the call
-// site, so steady-state frames allocate nothing.
-private fun DrawScope.drawOrbitNoteUnit(
-    center: Offset,
-    color: Color,
-    kind: NoteKind,
-    flag: Path,
-) {
-    // Accidentals have no head/stem — line-built in the same unit space.
-    // All primitives, no allocation per frame.
-    when (kind) {
-        NoteKind.Sharp -> {
-            drawLine(color, center + Offset(-0.25f, 0.1f), center + Offset(-0.25f, -2.3f), strokeWidth = 0.18f, cap = StrokeCap.Round)
-            drawLine(color, center + Offset(0.35f, -0.1f), center + Offset(0.35f, -2.5f), strokeWidth = 0.18f, cap = StrokeCap.Round)
-            drawLine(color, center + Offset(-0.65f, -0.7f), center + Offset(0.75f, -1.0f), strokeWidth = 0.34f, cap = StrokeCap.Butt)
-            drawLine(color, center + Offset(-0.65f, -1.5f), center + Offset(0.75f, -1.8f), strokeWidth = 0.34f, cap = StrokeCap.Butt)
-            return
-        }
-        NoteKind.Flat -> {
-            drawLine(color, center + Offset(-0.3f, 0.3f), center + Offset(-0.3f, -2.2f), strokeWidth = 0.18f, cap = StrokeCap.Round)
-            drawArc(
-                color,
-                startAngle = -90f,
-                sweepAngle = 180f,
-                useCenter = false,
-                topLeft = center + Offset(-0.3f, -0.7f),
-                size = Size(0.9f, 1.0f),
-                style = Stroke(width = 0.2f, cap = StrokeCap.Round),
-            )
-            return
-        }
-        NoteKind.Natural -> {
-            drawLine(color, center + Offset(-0.3f, 0.3f), center + Offset(-0.3f, -1.7f), strokeWidth = 0.18f, cap = StrokeCap.Round)
-            drawLine(color, center + Offset(0.3f, -0.5f), center + Offset(0.3f, -2.3f), strokeWidth = 0.18f, cap = StrokeCap.Round)
-            drawLine(color, center + Offset(-0.3f, -0.85f), center + Offset(0.3f, -0.85f), strokeWidth = 0.3f, cap = StrokeCap.Butt)
-            drawLine(color, center + Offset(-0.3f, -1.45f), center + Offset(0.3f, -1.45f), strokeWidth = 0.3f, cap = StrokeCap.Butt)
-            return
-        }
-        else -> Unit
-    }
-    drawOval(color, topLeft = center + Offset(-0.5f, -0.36f), size = Size(1f, 0.72f))
-    val stemBase = center + Offset(0.38f, -0.1f)
-    val stemTop = center + Offset(0.42f, -2.6f)
-    drawLine(color, stemBase, stemTop, strokeWidth = 0.18f, cap = StrokeCap.Round)
-    when (kind) {
-        NoteKind.Quarter -> Unit
-        NoteKind.Eighth -> drawPath(flag, color)
-        NoteKind.Beamed, NoteKind.Beamed16 -> {
-            val second = center + Offset(1.5f, 0f)
-            drawOval(color, topLeft = second + Offset(-0.5f, -0.36f), size = Size(1f, 0.72f))
-            val stemTop2 = second + Offset(0.42f, -2.6f)
-            drawLine(
-                color,
-                second + Offset(0.38f, -0.1f),
-                stemTop2,
-                strokeWidth = 0.18f,
-                cap = StrokeCap.Round,
-            )
-            drawLine(color, stemTop, stemTop2, strokeWidth = 0.45f, cap = StrokeCap.Butt)
-            // ponytail: ♬ reuses the ♫ block, one extra beam line.
-            if (kind == NoteKind.Beamed16) {
-                drawLine(
-                    color,
-                    stemTop + Offset(0f, 0.55f),
-                    stemTop2 + Offset(0f, 0.55f),
-                    strokeWidth = 0.35f,
-                    cap = StrokeCap.Butt,
-                )
+private fun buildHaloRing(
+    count: Int,
+    phaseOffsetDeg: Float,
+    minSizeDp: Float,
+    maxSizeDp: Float,
+    minAlpha: Float,
+    maxAlpha: Float,
+    kindStride: Int,
+    kindOffset: Int,
+): List<OrbitNote> {
+    val kinds = NoteKind.entries
+    val stepDeg = 360f / count
+    return List(count) { i ->
+        val tSize = ((i * 5 + kindOffset) % 7) / 6f
+        val tAlpha = ((i * 3 + kindOffset) % 5) / 4f
+        val jitter = 0.985f + (((i * 7 + kindOffset) % 11) / 10f) * 0.03f
+        val tint =
+            if (i % 5 == 2) {
+                RingTints[1] // Quiet muted dusty rose accent
+            } else {
+                RingTints[0] // Archival ivory anchor
             }
-        }
-        else -> Unit
+        OrbitNote(
+            phaseDeg = phaseOffsetDeg + i * stepDeg,
+            size = (minSizeDp + (maxSizeDp - minSizeDp) * tSize).dp,
+            alpha = minAlpha + (maxAlpha - minAlpha) * tAlpha,
+            tint = tint,
+            kind = kinds[(i * kindStride + kindOffset) % kinds.size],
+            radiusScale = jitter,
+        )
     }
 }
 
-// Only this small canvas owns the frame-clock — the parent BoxWithConstraints
-// + art Image compose once and never recompose per frame (the Image already
-// skipped via unchanged inputs; now the parent doesn't even re-enter
-// composition). The canvas covers just the orbit square to cut overdraw.
+// 54 symbols on the inner ring, 74 symbols on the outer ring (128 total).
+private val InnerOrbitNotes =
+    buildHaloRing(
+        count = 54,
+        phaseOffsetDeg = 0f,
+        minSizeDp = 3.2f,
+        maxSizeDp = 4.1f,
+        minAlpha = 0.44f,
+        maxAlpha = 0.72f,
+        kindStride = 3,
+        kindOffset = 0,
+    )
+
+private val OuterOrbitNotes =
+    buildHaloRing(
+        count = 74,
+        phaseOffsetDeg = 2.43f,
+        minSizeDp = 2.7f,
+        maxSizeDp = 3.5f,
+        minAlpha = 0.26f,
+        maxAlpha = 0.50f,
+        kindStride = 5,
+        kindOffset = 2,
+    )
+
+private class HaloGlyphPaths {
+    val eighthFlag: Path =
+        Path().apply {
+            moveTo(0.30f, -1.55f)
+            cubicTo(1.18f, -1.20f, 1.18f, -0.55f, 0.85f, -0.15f)
+            cubicTo(0.95f, -0.58f, 0.72f, -0.92f, 0.30f, -1.04f)
+            close()
+        }
+
+    val flatLobe: Path =
+        Path().apply {
+            moveTo(-0.30f, 0.05f)
+            cubicTo(0.55f, -0.25f, 0.62f, 0.55f, -0.30f, 0.95f)
+        }
+}
+
+private fun DrawScope.drawTiltedHead(
+    cx: Float,
+    cy: Float,
+    color: Color,
+    hollow: Boolean = false,
+) {
+    val headW = 1.05f
+    val headH = 0.72f
+    rotate(-24f, Offset(cx, cy)) {
+        if (hollow) {
+            drawOval(
+                color = color,
+                topLeft = Offset(cx - headW / 2f, cy - headH / 2f),
+                size = Size(headW, headH),
+                style = Stroke(width = 0.18f),
+            )
+        } else {
+            drawOval(
+                color = color,
+                topLeft = Offset(cx - headW / 2f, cy - headH / 2f),
+                size = Size(headW, headH),
+            )
+        }
+    }
+}
+
+// Unit-space calligraphic music glyph centered near (0, 0). Zero allocations per frame.
+private fun DrawScope.drawCalligraphicGlyph(
+    color: Color,
+    kind: NoteKind,
+    paths: HaloGlyphPaths,
+) {
+    when (kind) {
+        NoteKind.Quarter -> {
+            drawTiltedHead(-0.15f, 0.75f, color)
+            drawLine(color, Offset(0.30f, 0.65f), Offset(0.30f, -1.55f), strokeWidth = 0.16f, cap = StrokeCap.Round)
+        }
+        NoteKind.Half -> {
+            drawTiltedHead(-0.15f, 0.75f, color, hollow = true)
+            drawLine(color, Offset(0.30f, 0.60f), Offset(0.30f, -1.55f), strokeWidth = 0.15f, cap = StrokeCap.Round)
+        }
+        NoteKind.Eighth -> {
+            drawTiltedHead(-0.15f, 0.75f, color)
+            drawLine(color, Offset(0.30f, 0.65f), Offset(0.30f, -1.55f), strokeWidth = 0.16f, cap = StrokeCap.Round)
+            drawPath(paths.eighthFlag, color)
+        }
+        NoteKind.Beamed, NoteKind.Beamed16 -> {
+            drawTiltedHead(-0.62f, 0.85f, color)
+            drawTiltedHead(0.58f, 0.60f, color)
+            drawLine(color, Offset(-0.18f, 0.75f), Offset(-0.18f, -1.35f), strokeWidth = 0.15f, cap = StrokeCap.Round)
+            drawLine(color, Offset(1.02f, 0.50f), Offset(1.02f, -1.60f), strokeWidth = 0.15f, cap = StrokeCap.Round)
+            drawLine(color, Offset(-0.18f, -1.35f), Offset(1.02f, -1.60f), strokeWidth = 0.36f, cap = StrokeCap.Butt)
+            if (kind == NoteKind.Beamed16) {
+                drawLine(color, Offset(-0.18f, -0.85f), Offset(1.02f, -1.10f), strokeWidth = 0.28f, cap = StrokeCap.Butt)
+            }
+        }
+        NoteKind.Sharp -> {
+            drawLine(color, Offset(-0.26f, -1.10f), Offset(-0.26f, 1.10f), strokeWidth = 0.14f, cap = StrokeCap.Round)
+            drawLine(color, Offset(0.26f, -1.25f), Offset(0.26f, 0.95f), strokeWidth = 0.14f, cap = StrokeCap.Round)
+            drawLine(color, Offset(-0.60f, -0.25f), Offset(0.60f, -0.55f), strokeWidth = 0.26f, cap = StrokeCap.Butt)
+            drawLine(color, Offset(-0.60f, 0.45f), Offset(0.60f, 0.15f), strokeWidth = 0.26f, cap = StrokeCap.Butt)
+        }
+        NoteKind.Flat -> {
+            drawLine(color, Offset(-0.30f, -1.35f), Offset(-0.30f, 0.95f), strokeWidth = 0.15f, cap = StrokeCap.Round)
+            drawPath(
+                paths.flatLobe,
+                color,
+                style = Stroke(width = 0.18f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+        }
+        NoteKind.Natural -> {
+            drawLine(color, Offset(-0.26f, -1.25f), Offset(-0.26f, 0.65f), strokeWidth = 0.14f, cap = StrokeCap.Round)
+            drawLine(color, Offset(0.26f, -0.65f), Offset(0.26f, 1.25f), strokeWidth = 0.14f, cap = StrokeCap.Round)
+            drawLine(color, Offset(-0.26f, -0.28f), Offset(0.26f, -0.48f), strokeWidth = 0.24f, cap = StrokeCap.Butt)
+            drawLine(color, Offset(-0.26f, 0.44f), Offset(0.26f, 0.24f), strokeWidth = 0.24f, cap = StrokeCap.Butt)
+        }
+    }
+}
+
+private fun DrawScope.drawHaloRing(
+    notes: List<OrbitNote>,
+    origin: Offset,
+    radiusPx: Float,
+    revolveDeg: Float,
+    paths: HaloGlyphPaths,
+) {
+    notes.forEach { note ->
+        val deg = revolveDeg + note.phaseDeg
+        val rad = Math.toRadians(deg.toDouble())
+        val rr = radiusPx * note.radiusScale
+        val center =
+            origin +
+                Offset(
+                    rr * cos(rad).toFloat(),
+                    rr * sin(rad).toFloat(),
+                )
+        val sPx = note.size.toPx()
+        translate(left = center.x, top = center.y) {
+            rotate(deg + 90f, Offset.Zero) {
+                scale(sPx, sPx, Offset.Zero) {
+                    drawCalligraphicGlyph(note.tint.copy(alpha = note.alpha), note.kind, paths)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun OrbitNotesCanvas(
     cx: Dp,
     cy: Dp,
-    radius: Dp,
+    innerRadius: Dp,
+    outerRadius: Dp,
     modifier: Modifier = Modifier,
 ) {
     val reducedMotion = rememberReducedMotion()
-    // Frame-clock drive — the angle derives from monotonic display time,
-    // so motion has no iteration restart and runs identically on
-    // 60/90/120Hz screens. Static frame when reduced motion is on.
     var elapsedNs by remember { mutableLongStateOf(0L) }
     if (!reducedMotion) {
         LaunchedEffect(Unit) {
@@ -751,52 +741,31 @@ private fun OrbitNotesCanvas(
             }
         }
     }
-    val revolve =
+    val elapsedSec = elapsedNs / 1_000_000_000.0
+    val innerRevolve =
         if (reducedMotion) {
-            20f
+            12f
         } else {
-            ((elapsedNs / 1_000_000_000.0 * (360.0 / 20.0)) % 360.0).toFloat()
+            ((elapsedSec * (360.0 / 36.0)) % 360.0).toFloat()
         }
-    val flag =
-        remember {
-            // Solid filled flag so the eighth reads vs the hollow quarter at 6–8dp.
-            Path().apply {
-                moveTo(0.42f, -2.6f)
-                quadraticTo(1.45f, -2.4f, 1.2f, -1.25f)
-                quadraticTo(1.0f, -1.9f, 0.42f, -1.75f)
-                close()
-            }
+    val outerRevolve =
+        if (reducedMotion) {
+            -18f
+        } else {
+            ((-elapsedSec * (360.0 / 50.0)) % 360.0).toFloat()
         }
-    val box = (radius + 32.dp) * 2
+    val paths = remember { HaloGlyphPaths() }
+    val box = (outerRadius + 24.dp) * 2
     Canvas(modifier.offset(x = cx - box / 2, y = cy - box / 2).size(box)) {
-        val rPx = radius.toPx()
         val origin = Offset(size.width, size.height) / 2f
-        WelcomeOrbitNotes.forEach { note ->
-            val deg = revolve + note.phaseDeg
-            val rad = Math.toRadians(deg.toDouble())
-            val rr = rPx * note.radiusScale
-            val center =
-                origin +
-                    Offset(
-                        rr * cos(rad).toFloat(),
-                        rr * sin(rad).toFloat(),
-                    )
-            rotate(deg.toFloat() + 90f, center) {
-                scale(note.size.toPx(), note.size.toPx(), center) {
-                    drawOrbitNoteUnit(center, Color.White.copy(alpha = note.alpha), note.kind, flag)
-                }
-            }
-        }
+        drawHaloRing(OuterOrbitNotes, origin, outerRadius.toPx(), outerRevolve, paths)
+        drawHaloRing(InnerOrbitNotes, origin, innerRadius.toPx(), innerRevolve, paths)
     }
 }
 
 @Composable
 fun WelcomeBackdrop(modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier = modifier) {
-        // Fit + BottomCenter rect in this box — full art visible, never
-        // zoomed, flush with the bottom edge (no hollow space below).
-        // The transparent top melts into the dark background above.
-        // Cached: pure function of the constraints, not the frame angle.
         val dims =
             remember(maxWidth, maxHeight) {
                 if (maxWidth / maxHeight < WelcomeArtAspect) {
@@ -810,17 +779,12 @@ fun WelcomeBackdrop(modifier: Modifier = Modifier) {
         val (imgW, imgH) = dims
         val offX = (maxWidth - imgW) / 2
         val offY = maxHeight - imgH
-        // Loop balanced around the measured head (face centroid ≈
-        // 0.51W/0.29H, hair x 0.29–0.73W / y 0.10–0.37H): center sits on
-        // the face, radius clears the hair with ~30–60px gaps on every
-        // side — round, not oval, hugging the non-circular head. Matches
-        // the welcomemusicalnote.png reference orbit (≈0.52W/0.23H,
-        // r≈0.16H).
         val cx = offX + imgW * 0.52f
         val cy = offY + imgH * 0.232f
-        val radius = imgH * 0.158f
-        // BACK first so the art occludes the loop's lower half.
-        OrbitNotesCanvas(cx = cx, cy = cy, radius = radius)
+        val innerRadius = imgH * 0.148f
+        val outerRadius = imgH * 0.204f
+        // BACK first so the art occludes the lower half of both concentric rings.
+        OrbitNotesCanvas(cx = cx, cy = cy, innerRadius = innerRadius, outerRadius = outerRadius)
         Image(
             painter = painterResource(id = R.drawable.welcome_hero),
             contentDescription = null,

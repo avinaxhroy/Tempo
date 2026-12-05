@@ -103,6 +103,7 @@ import me.avinas.tempo.ui.theme.TextOnAccent
 import me.avinas.tempo.ui.theme.TextPrimary
 import me.avinas.tempo.ui.theme.TextSecondary
 import me.avinas.tempo.ui.theme.TextTertiary
+import me.avinas.tempo.ui.theme.rememberReducedMotion
 
 // ---------------------------------------------------------------------------
 // Ink
@@ -137,25 +138,34 @@ fun RateAppPopup(
 ) {
     var visible by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val reducedMotion = rememberReducedMotion()
 
     LaunchedEffect(Unit) { visible = true }
 
     // One clock for the entrance: the card settles, the brush stroke draws, the
     // figure lifts into place. Nothing loops and nothing bounces.
-    val entrance = remember { Animatable(0f) }
-    LaunchedEffect(visible) {
+    val entrance = remember(reducedMotion) { Animatable(if (reducedMotion) 1f else 0f) }
+    LaunchedEffect(visible, reducedMotion) {
         if (visible) {
-            delay(60)
-            entrance.animateTo(1f, tween(durationMillis = 760, easing = FastOutSlowInEasing))
+            if (reducedMotion) {
+                entrance.snapTo(1f)
+            } else {
+                delay(60)
+                entrance.animateTo(1f, tween(durationMillis = 760, easing = FastOutSlowInEasing))
+            }
         }
     }
 
     fun leave(action: () -> Unit) {
         if (!visible) return
         visible = false
-        scope.launch {
-            delay(170)
+        if (reducedMotion) {
             action()
+        } else {
+            scope.launch {
+                delay(170)
+                action()
+            }
         }
     }
 
@@ -297,7 +307,7 @@ internal fun ReviewCard(
                 onClick = onDismiss,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(if (compact) 40.dp else 44.dp),
+                    .height(48.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Color.Transparent,
                     contentColor = TextTertiary
@@ -609,32 +619,39 @@ private fun CloseButton(onClose: () -> Unit) {
     val label = stringResource(R.string.rate_close)
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .size(48.dp)
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.06f))
-            .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape)
             .clickable(role = Role.Button, onClick = onClose)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center
     ) {
-        Canvas(Modifier.size(11.dp)) {
-            val stroke = 1.6.dp.toPx()
-            val inset = stroke / 2f
-            val ink = Color.White.copy(alpha = 0.78f)
-            drawLine(
-                ink,
-                Offset(inset, inset),
-                Offset(size.width - inset, size.height - inset),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round
-            )
-            drawLine(
-                ink,
-                Offset(size.width - inset, inset),
-                Offset(inset, size.height - inset),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round
-            )
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.06f))
+                .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(Modifier.size(11.dp)) {
+                val stroke = 1.6.dp.toPx()
+                val inset = stroke / 2f
+                val ink = Color.White.copy(alpha = 0.78f)
+                drawLine(
+                    ink,
+                    Offset(inset, inset),
+                    Offset(size.width - inset, size.height - inset),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    ink,
+                    Offset(size.width - inset, inset),
+                    Offset(inset, size.height - inset),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round
+                )
+            }
         }
     }
 }

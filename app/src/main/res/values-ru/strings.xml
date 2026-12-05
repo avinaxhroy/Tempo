@@ -632,7 +632,7 @@
     <string name="settings_manage_permissions_desc">Tempo считывает уведомления, чтобы знать, что вы слушаете</string>
     <string name="settings_manage_apps">Управление плеерами</string>
     <string name="settings_manage_apps_desc">Выберите плееры, которые отслеживает Tempo</string>
-    <string name="settings_configure_required">⚠️ Требуется настройка параметров</string>
+    <string name="settings_configure_required">Требуется настройка параметров</string>
     <string name="settings_xiaomi_settings">Настройки для Xiaomi</string>
     <string name="settings_prevent_killed">Запретить закрытие Tempo в фоновом режиме</string>
     <string name="settings_filter_podcasts">Исключить подкасты</string>

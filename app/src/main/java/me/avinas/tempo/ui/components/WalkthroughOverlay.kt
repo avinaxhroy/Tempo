@@ -1,5 +1,6 @@
 package me.avinas.tempo.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -11,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -19,6 +21,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
@@ -33,9 +36,11 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import me.avinas.tempo.R
 import me.avinas.tempo.data.local.dao.UserPreferencesDao
 import me.avinas.tempo.data.local.entities.UserPreferences
-import me.avinas.tempo.ui.theme.TempoRed
+import me.avinas.tempo.ui.theme.TempoPrimary
+import me.avinas.tempo.ui.theme.rememberReducedMotion
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -179,23 +184,32 @@ fun SpotlightLayer(
     step: WalkthroughStep,
     onBackgroundClick: () -> Unit
 ) {
+    BackHandler(enabled = true) { onBackgroundClick() }
+
     val density = LocalDensity.current
-    
-    // Animation for the "Hole" entry
+    val reducedMotion = rememberReducedMotion()
+
     val transition = updateTransition(targetState = true, label = "SpotlightEntry")
-    val alpha by transition.animateFloat(label = "alpha") { if (it) 1f else 0f }
-    
-    // Pulse animation
-    val infiniteTransition = rememberInfiniteTransition(label = "Pulse")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.05f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1500, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "PulseScale"
-    )
+    val alpha by transition.animateFloat(
+        transitionSpec = { if (reducedMotion) snap() else tween(220) },
+        label = "alpha"
+    ) { if (it) 1f else 0f }
+
+    val pulseAlpha: Float = if (reducedMotion) {
+        0.7f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "Pulse")
+        val animated by infiniteTransition.animateFloat(
+            initialValue = 0.45f,
+            targetValue = 0.90f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1500, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "PulseAlpha"
+        )
+        animated
+    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -203,9 +217,6 @@ fun SpotlightLayer(
             .zIndex(999f) // Top of everything
     ) {
         // 1. The Dark Background (With Hole)
-        // We use 4 boxes to create a "Hollow" rect.
-        // All these boxes have onBackgroundClick to allow dismissal.
-        
         val bgColor = Color.Black.copy(alpha = 0.8f * alpha)
         val interactionSource = remember { MutableInteractionSource() }
 
@@ -221,7 +232,7 @@ fun SpotlightLayer(
                     onClick = onBackgroundClick
                 )
         )
-        
+
         // Bottom
         Box(
             modifier = Modifier
@@ -235,7 +246,7 @@ fun SpotlightLayer(
                     onClick = onBackgroundClick
                 )
         )
-        
+
         // Left
         Box(
             modifier = Modifier
@@ -249,11 +260,11 @@ fun SpotlightLayer(
                     onClick = onBackgroundClick
                 )
         )
-        
+
         // Right
         Box(
             modifier = Modifier
-                .fillMaxWidth() // Fill remaining width
+                .fillMaxWidth()
                 .padding(start = with(density) { rect.right.toDp().coerceAtLeast(0.dp) })
                 .height(with(density) { rect.height.toDp().coerceAtLeast(0.dp) })
                 .offset { IntOffset(0, rect.top.toInt()) }
@@ -264,34 +275,36 @@ fun SpotlightLayer(
                     onClick = onBackgroundClick
                 )
         )
-        
-        // 2. The Visual Pulse Ring (Drawn over the hole, passes touches through)
+
+        // 2. Rounded highlight frame hugging the target card (passes touches through)
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val center = rect.center
-            val radius = maxOf(rect.width, rect.height) / 2f + 16.dp.toPx()
-            
-            drawCircle(
-                color = TempoRed,
-                radius = radius * pulseScale,
-                center = center,
-                style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round),
-                alpha = 0.6f * alpha
+            val padPx = 6.dp.toPx()
+            val cornerPx = 24.dp.toPx()
+            drawRoundRect(
+                color = TempoPrimary,
+                topLeft = Offset(rect.left - padPx, rect.top - padPx),
+                size = Size(rect.width + padPx * 2, rect.height + padPx * 2),
+                cornerRadius = CornerRadius(cornerPx, cornerPx),
+                style = Stroke(width = 2.5.dp.toPx()),
+                alpha = pulseAlpha * alpha
             )
         }
-        
-        // 3. Instruction Text
-        // Position text below target when in top half of screen, above when in bottom half
+
+        // 3. Instruction Text clamped safely within viewport bounds
         val isTopHalf = rect.center.y < (this.constraints.maxHeight / 2)
-        val textOffestY = if (isTopHalf) {
-            rect.bottom + 32.dp.value * density.density
+        val minTopPx = with(density) { 48.dp.toPx() }
+        val maxBottomPx = (this.constraints.maxHeight - with(density) { 140.dp.toPx() }).coerceAtLeast(minTopPx)
+        val rawOffsetY = if (isTopHalf) {
+            rect.bottom + with(density) { 24.dp.toPx() }
         } else {
-            rect.top - 100.dp.value * density.density
+            rect.top - with(density) { 110.dp.toPx() }
         }
-        
+        val clampedOffsetY = rawOffsetY.coerceIn(minTopPx, maxBottomPx)
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .offset { IntOffset(0, textOffestY.toInt()) }
+                .offset { IntOffset(0, clampedOffsetY.toInt()) }
                 .padding(horizontal = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -306,29 +319,27 @@ fun SpotlightLayer(
             Text(
                 text = getSubInstructionText(step),
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.7f),
+                color = Color.White.copy(alpha = 0.78f),
                 textAlign = TextAlign.Center
             )
         }
     }
 }
 
-fun getInstructionText(step: WalkthroughStep): String {
-    return when(step) {
-        WalkthroughStep.HOME_SPOTLIGHT -> "Your Daily Story"
-        WalkthroughStep.STATS_SORT -> "Analyze Your Data"
-        WalkthroughStep.STATS_ITEM_CLICK -> "Go Deeper"
-        WalkthroughStep.HISTORY_FILTER -> "Filter Your History"
-        WalkthroughStep.NONE -> ""
-    }
+@Composable
+fun getInstructionText(step: WalkthroughStep): String = when (step) {
+    WalkthroughStep.HOME_SPOTLIGHT -> stringResource(R.string.walkthrough_spotlight_title)
+    WalkthroughStep.STATS_SORT -> stringResource(R.string.walkthrough_stats_sort_title)
+    WalkthroughStep.STATS_ITEM_CLICK -> stringResource(R.string.walkthrough_stats_item_title)
+    WalkthroughStep.HISTORY_FILTER -> stringResource(R.string.walkthrough_history_filter_title)
+    WalkthroughStep.NONE -> ""
 }
 
-fun getSubInstructionText(step: WalkthroughStep): String {
-    return when(step) {
-        WalkthroughStep.HOME_SPOTLIGHT -> "Tap here to watch your music journey unfold."
-        WalkthroughStep.STATS_SORT -> "Change how your stats are sorted to see new patterns."
-        WalkthroughStep.STATS_ITEM_CLICK -> "Tap any item to reveal detailed analytics and moods."
-        WalkthroughStep.HISTORY_FILTER -> "Long press any song to tag it as a Podcast or Audiobook."
-        WalkthroughStep.NONE -> ""
-    }
+@Composable
+fun getSubInstructionText(step: WalkthroughStep): String = when (step) {
+    WalkthroughStep.HOME_SPOTLIGHT -> stringResource(R.string.walkthrough_spotlight_subtitle)
+    WalkthroughStep.STATS_SORT -> stringResource(R.string.walkthrough_stats_sort_subtitle)
+    WalkthroughStep.STATS_ITEM_CLICK -> stringResource(R.string.walkthrough_stats_item_subtitle)
+    WalkthroughStep.HISTORY_FILTER -> stringResource(R.string.walkthrough_history_filter_subtitle)
+    WalkthroughStep.NONE -> ""
 }

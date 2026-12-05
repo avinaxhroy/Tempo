@@ -20,13 +20,16 @@ import me.avinas.tempo.data.stats.InsightType
 import me.avinas.tempo.data.stats.InsightPayload
 import me.avinas.tempo.ui.onboarding.dataStore
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -85,6 +88,7 @@ class HomeViewModel @Inject constructor(
 
     // Rate-app prompt is evaluated at most once per app session.
     private var rateAppChecked = false
+    private var lastLoadedDate: java.time.LocalDate = java.time.LocalDate.now()
 
     init {
         loadData()
@@ -103,16 +107,22 @@ class HomeViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            var lastObservedRange: TimeRange? = null
             _uiState
                 .map { it.selectedTimeRange }
                 .distinctUntilChanged()
                 .flatMapLatest { timeRange ->
                     statsRepository.observeListeningOverview(timeRange, withLeeway = false)
+                        .map { overview -> timeRange to overview }
                 }
                 .distinctUntilChanged()
-                .collect { overview ->
+                .collect { (timeRange, overview) ->
                     _uiState.update { it.copy(listeningOverview = overview, hasData = overview.totalPlayCount > 0) }
-                    reactiveReload.tryEmit(Unit)
+                    if (lastObservedRange == timeRange) {
+                        reactiveReload.tryEmit(Unit)
+                    } else {
+                        lastObservedRange = timeRange
+                    }
                 }
         }
 
@@ -155,16 +165,28 @@ class HomeViewModel @Inject constructor(
         loadData()
     }
 
+    fun onResume() {
+        val today = java.time.LocalDate.now()
+        if (today != lastLoadedDate) {
+            lastLoadedDate = today
+            statsRepository.invalidateCache(TimeRange.TODAY)
+            loadData()
+        }
+    }
+
     suspend fun refresh() {
         val startTime = System.currentTimeMillis()
         _flagsState.update { it.copy(isRefreshing = true, isLoading = true) }
         try {
+            statsRepository.invalidateCache(TimeRange.TODAY)
             fetchData()
         } finally {
-            // Keep spinner visible for at least 600ms to prevent flicker
-            val elapsed = System.currentTimeMillis() - startTime
-            if (elapsed < 600) delay(600 - elapsed)
-            _flagsState.update { it.copy(isRefreshing = false) }
+            withContext(NonCancellable) {
+                // Keep spinner visible for at least 600ms to prevent flicker
+                val elapsed = System.currentTimeMillis() - startTime
+                if (elapsed < 600) delay(600 - elapsed)
+                _flagsState.update { it.copy(isRefreshing = false) }
+            }
         }
     }
 
@@ -176,7 +198,13 @@ class HomeViewModel @Inject constructor(
     }
 
     private suspend fun fetchData() {
+        _uiState.update { it.copy(error = null) }
         try {
+            val today = java.time.LocalDate.now()
+            if (today != lastLoadedDate) {
+                statsRepository.invalidateCache(TimeRange.TODAY)
+            }
+            lastLoadedDate = today
             val timeRange = _uiState.value.selectedTimeRange
             
             // Parallel fetch for dashboard metrics
@@ -254,28 +282,9 @@ class HomeViewModel @Inject constructor(
                 val todayPeriodComparison = todayPeriodComparisonDeferred.await()
                 
                 val isGamificationEnabled = isGamificationEnabledDeferred.await()
-                val userLevel = if (isGamificationEnabled) gamificationRepository.getUserLevel() else null
-                val nextBadge = if (isGamificationEnabled) gamificationRepository.getNextEarnableBadge() else null
-                
+
                 val (dailyListening, chartLabels) = processChartData(timeRange, rawDailyListening)
-                
-                val combinedInsights = mutableListOf<InsightCardData>()
-                if (isGamificationEnabled && userLevel != null) {
-                    combinedInsights.add(
-                        InsightCardData(
-                            title = "Level Progress", // Not displayed by GamificationCard
-                            description = "Your current level and next badge",
-                            type = InsightType.LOYALTY,
-                            payload = InsightPayload.GamificationProgress(
-                                level = userLevel,
-                                nextBadge = nextBadge
-                            )
-                        )
-                    )
-                }
-                
-                // Combine insights (Gamification Card first, then others)
-                combinedInsights.addAll(insightsDeferred.await())
+                val combinedInsights = insightsDeferred.await()
 
                 val activeDaysCount = activeDaysDeferred.await()
                 val peakDayMs = peakDayMsDeferred.await()
@@ -352,6 +361,8 @@ class HomeViewModel @Inject constructor(
                 // Share nudge — evaluate once per session, once home data is ready.
                 maybeShowShareNudge()
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             _uiState.update { it.copy(error = e.message) }
             _flagsState.update { it.copy(isLoading = false) }
@@ -601,41 +612,6 @@ class HomeViewModel @Inject constructor(
             }
         }
     }
-    
-    /**
-     * Aggregates daily listening data by month, dated the first of that month.
-     */
-    private fun aggregateByMonth(
-        dailyData: List<me.avinas.tempo.data.stats.DailyListening>
-    ): List<me.avinas.tempo.data.stats.DailyListening> {
-        return dailyData
-            .groupBy { daily ->
-                try {
-                    val date = java.time.LocalDate.parse(daily.date)
-                    "${date.year}-${date.monthValue.toString().padStart(2, '0')}"
-                } catch (e: Exception) {
-                    daily.date
-                }
-            }
-            .map { (yearMonth, monthData) ->
-                val firstDate = try {
-                    val parts = yearMonth.split("-")
-                    "${parts[0]}-${parts[1]}-01"
-                } catch (e: Exception) {
-                    monthData.first().date
-                }
-                
-                me.avinas.tempo.data.stats.DailyListening(
-                    date = firstDate,
-                    playCount = monthData.sumOf { it.playCount },
-                    totalTimeMs = monthData.sumOf { it.totalTimeMs },
-                    // Use sum for unique counts to approximate monthly totals
-                    uniqueTracks = monthData.sumOf { it.uniqueTracks },
-                    uniqueArtists = monthData.sumOf { it.uniqueArtists }
-                )
-            }
-            .sortedBy { it.date }
-    }
 
     fun onRateAppFlowHandled() {
         // Dismiss immediately so the user sees instant feedback.
@@ -818,7 +794,8 @@ class HomeViewModel @Inject constructor(
             
             android.util.Log.d("HomeViewModel", "Checking Spotlight reminder for date: $todayString")
             
-            val preferences = preferencesRepository.preferences().first() ?: return@launch
+            val preferences = preferencesRepository.preferences().first()
+                ?: me.avinas.tempo.data.local.entities.UserPreferences()
 
             // Check for monthly reminder (last day of month)
             val isLastDayOfMonth = today.dayOfMonth == today.lengthOfMonth()
@@ -887,7 +864,8 @@ class HomeViewModel @Inject constructor(
     fun dismissSpotlightReminder() {
         viewModelScope.launch {
             val today = java.time.LocalDate.now().toString()
-            val preferences = preferencesRepository.preferences().first() ?: return@launch
+            val preferences = preferencesRepository.preferences().first()
+                ?: me.avinas.tempo.data.local.entities.UserPreferences()
             
             val updatedPrefs = when (_flagsState.value.reminderType) {
                 me.avinas.tempo.ui.components.SpotlightReminderType.WEEKLY -> 

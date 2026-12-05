@@ -118,14 +118,14 @@ class SongDetailsViewModel @Inject constructor(
     /**
      * Load track details from database cache.
      */
-    private fun loadTrackDetails(quiet: Boolean = false) {
+    private fun loadTrackDetails(quiet: Boolean = false, rollbackRange: TimeRange? = null) {
         val currentGeneration = ++trackDetailsLoadGeneration
         val range = _uiState.value.selectedTimeRange
         val (rangeStart, rangeEnd) =
             if (range == TimeRange.ALL_TIME) 0L to Long.MAX_VALUE
             else range.getStartTimestamp() to range.getEndTimestamp()
         viewModelScope.launch {
-            if (!quiet) _uiState.update { it.copy(isLoading = true) }
+            if (!quiet) _uiState.update { it.copy(isLoading = true, error = null) }
             try {
                 // Fetch stats and metadata queries concurrently.
                 lateinit var details: TrackDetails
@@ -240,14 +240,24 @@ class SongDetailsViewModel @Inject constructor(
                     enrichedMetadataRepository.markForReEnrichment(trackId)
                     EnrichmentWorker.enqueueImmediate(context, trackId)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 if (currentGeneration != trackDetailsLoadGeneration) return@launch
-                _uiState.update { 
-                    it.copy(
-                        isLoading = false,
-                        isRangeLoading = false,
-                        error = e.message ?: "Failed to load track details"
-                    ) 
+                _uiState.update { state ->
+                    if (quiet && rollbackRange != null && state.trackDetails != null) {
+                        state.copy(
+                            selectedTimeRange = rollbackRange,
+                            isRangeLoading = false,
+                            snackbarMessage = context.getString(R.string.details_error_range_load),
+                        )
+                    } else {
+                        state.copy(
+                            isLoading = false,
+                            isRangeLoading = false,
+                            error = context.getString(R.string.details_error_load_song),
+                        )
+                    }
                 }
             }
         }
@@ -257,14 +267,19 @@ class SongDetailsViewModel @Inject constructor(
         loadTrackDetails()
     }
 
+    fun clearSnackbar() {
+        _uiState.update { it.copy(snackbarMessage = null) }
+    }
+
     /**
      * Switch the time filter. Reloads quietly so the page, its scroll position and
      * the filter bar stay put; the newest request wins via the load generation.
      */
     fun onTimeRangeSelected(range: TimeRange) {
-        if (_uiState.value.selectedTimeRange == range) return
+        val previousRange = _uiState.value.selectedTimeRange
+        if (previousRange == range) return
         _uiState.update { it.copy(selectedTimeRange = range, isRangeLoading = true) }
-        loadTrackDetails(quiet = true)
+        loadTrackDetails(quiet = true, rollbackRange = previousRange)
     }
 
     fun setSelectedCoverProvider(provider: CoverArtProvider?) {
@@ -871,11 +886,13 @@ class SongDetailsViewModel @Inject constructor(
                 // quiet: the row is already showing the new title, so a skeleton
                 // flash would be a step backwards.
                 loadTrackDetails(quiet = true)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
                         isSavingTitle = false,
-                        editTitleError = e.message ?: "Failed to update title"
+                        editTitleError = context.getString(R.string.error_generic)
                     )
                 }
             }
@@ -912,11 +929,13 @@ class SongDetailsViewModel @Inject constructor(
                         trackDetails = null
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
                         isSavingTitle = false,
-                        editTitleError = e.message ?: "Merge failed"
+                        editTitleError = context.getString(R.string.error_generic)
                     )
                 }
             }
@@ -949,6 +968,7 @@ data class SongDetailsUiState(
     val habitualHour: String? = null,
     val habitualHourOfDay: Int? = null,
     val error: String? = null,
+    val snackbarMessage: String? = null,
     val showDeleteDialog: Boolean = false,
     val isDeleting: Boolean = false,
     val showEditTitleDialog: Boolean = false,

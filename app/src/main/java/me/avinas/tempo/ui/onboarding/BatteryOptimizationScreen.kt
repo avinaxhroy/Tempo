@@ -5,22 +5,38 @@ import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -29,13 +45,18 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import me.avinas.tempo.R
+import me.avinas.tempo.ui.components.DeepOceanBackground
+import me.avinas.tempo.ui.components.GlassCard
+import me.avinas.tempo.ui.components.GlassCardVariant
 import me.avinas.tempo.ui.theme.TempoPrimary
-import me.avinas.tempo.ui.theme.TextOnAccent
+import me.avinas.tempo.ui.theme.TempoWarning
+import me.avinas.tempo.ui.theme.TextPrimary
+import me.avinas.tempo.ui.theme.TextSecondary
+import me.avinas.tempo.ui.theme.rememberReducedMotion
 import me.avinas.tempo.ui.utils.adaptiveSizeByCategory
 import me.avinas.tempo.ui.utils.adaptiveTextUnitByCategory
-import me.avinas.tempo.ui.utils.isSmallScreen
 import me.avinas.tempo.ui.utils.rememberScreenHeightPercentage
-import me.avinas.tempo.ui.utils.scaledSize
+import me.avinas.tempo.utils.OemBackgroundHelper
 
 @Composable
 fun BatteryOptimizationScreen(
@@ -45,24 +66,30 @@ fun BatteryOptimizationScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val haptic = LocalHapticFeedback.current
     var isOptimized by remember { mutableStateOf(false) }
+    var hasLaunchedSettings by rememberSaveable { mutableStateOf(false) }
+    var returnedWithoutExemption by rememberSaveable { mutableStateOf(false) }
+    var launchFailed by rememberSaveable { mutableStateOf(false) }
 
-    // Check optimization status
     LaunchedEffect(Unit) {
         isOptimized = isBatteryOptimizationDisabled(context)
         if (isOptimized) {
-            onOptimize() // Auto-proceed if already done
+            onOptimize()
         }
     }
 
-    // Re-check when returning from settings
     DisposableEffect(lifecycleOwner) {
         val observer =
             LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_RESUME) {
                     if (isBatteryOptimizationDisabled(context)) {
                         isOptimized = true
+                        returnedWithoutExemption = false
+                        launchFailed = false
                         onOptimize()
+                    } else if (hasLaunchedSettings) {
+                        returnedWithoutExemption = true
                     }
                 }
             }
@@ -72,7 +99,11 @@ fun BatteryOptimizationScreen(
         }
     }
 
-    me.avinas.tempo.ui.components.DeepOceanBackground(
+    val reducedMotion = rememberReducedMotion()
+    val entered = remember { mutableStateOf(reducedMotion) }
+    LaunchedEffect(Unit) { entered.value = true }
+
+    DeepOceanBackground(
         modifier =
             Modifier
                 .fillMaxSize()
@@ -80,46 +111,14 @@ fun BatteryOptimizationScreen(
                 .navigationBarsPadding(),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top bar — back left, skip right; footer stays button-only.
-            val haptic = LocalHapticFeedback.current
-            // ponytail: rhymes with Permission — same 100/250/400 stagger so
-            // the second ask feels expected, not heavier.
-            val entered = remember { mutableStateOf(false) }
-            LaunchedEffect(Unit) { entered.value = true }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (onBack != null) {
-                    IconButton(onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onBack()
-                    }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = Color.White,
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.weight(1f))
-                TextButton(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSkip()
-                    },
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.battery_skip),
-                        color = Color.White.copy(alpha = 0.6f),
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
-            }
-            // Scrollable explainer content — never clips on small screens.
+            OnboardingTopBar(
+                stepIndex = 5,
+                totalSteps = 6,
+                onBack = onBack,
+                skipLabel = stringResource(R.string.battery_skip),
+                onSkip = onSkip,
+            )
+
             Column(
                 modifier =
                     Modifier
@@ -128,46 +127,59 @@ fun BatteryOptimizationScreen(
                         .padding(horizontal = adaptiveSizeByCategory(24.dp, 20.dp, 16.dp)),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
-                AnimatedOpacity(delay = 100, visible = entered.value) {
+                AnimatedOpacity(delay = 80, visible = entered.value) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             text = stringResource(R.string.battery_title),
-                            style = if (isSmallScreen()) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
+                            style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center,
-                            color = Color.White,
-                            fontSize = adaptiveTextUnitByCategory(24.sp, 22.sp, 20.sp),
-                            lineHeight = adaptiveTextUnitByCategory(32.sp, 28.sp, 26.sp),
-                            modifier = Modifier.fillMaxWidth(),
+                            color = TextPrimary,
+                            fontSize = adaptiveTextUnitByCategory(26.sp, 24.sp, 22.sp),
+                            lineHeight = adaptiveTextUnitByCategory(32.sp, 30.sp, 28.sp),
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .semantics { heading() },
                         )
 
-                        Spacer(modifier = Modifier.height(rememberScreenHeightPercentage(0.02f)))
+                        Spacer(modifier = Modifier.height(rememberScreenHeightPercentage(0.018f)))
 
                         Text(
                             text = stringResource(R.string.battery_description),
                             style = MaterialTheme.typography.bodyLarge,
                             textAlign = TextAlign.Center,
-                            color = Color.White.copy(alpha = 0.7f),
-                            lineHeight = adaptiveTextUnitByCategory(24.sp, 22.sp, 20.sp),
+                            color = TextSecondary,
+                            lineHeight = adaptiveTextUnitByCategory(23.sp, 21.sp, 20.sp),
                             fontSize = adaptiveTextUnitByCategory(16.sp, 15.sp, 14.sp),
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }
 
+                if (returnedWithoutExemption || launchFailed) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    BatteryRecoveryBanner(
+                        launchFailed = launchFailed,
+                        onOpenSettings = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            hasLaunchedSettings = true
+                            val opened =
+                                OemBackgroundHelper.openOemBatterySettings(context) ||
+                                    OemBackgroundHelper.openAppBatterySettings(context)
+                            if (!opened) {
+                                launchFailed = true
+                            }
+                        },
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(20.dp))
 
-                // Staged preview of the exact dialog awaiting the user —
-                // tapping it fires it, same as the button below.
-                AnimatedOpacity(delay = 250, visible = entered.value) {
-                    MockupStage(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            requestBatteryOptimizationExemption(context)
-                        },
-                    ) {
+                AnimatedOpacity(delay = 180, visible = entered.value) {
+                    MockupStage(onClick = null) {
                         BatteryUsageMockup()
                     }
                 }
@@ -175,13 +187,61 @@ fun BatteryOptimizationScreen(
                 Spacer(modifier = Modifier.height(16.dp))
             }
 
-            // Pinned CTA — same rect as every other step.
             OnboardingFooter(
                 text = stringResource(R.string.battery_optimize),
                 onClick = {
-                    requestBatteryOptimizationExemption(context)
-                }
+                    hasLaunchedSettings = true
+                    val opened = requestBatteryOptimizationExemption(context)
+                    launchFailed = !opened
+                },
             )
+        }
+    }
+}
+
+@Composable
+private fun BatteryRecoveryBanner(
+    launchFailed: Boolean,
+    onOpenSettings: () -> Unit,
+) {
+    GlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        variant = GlassCardVariant.TintedSolid,
+        accentColor = TempoWarning,
+        shape = RoundedCornerShape(18.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = stringResource(R.string.battery_not_granted_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text =
+                    if (launchFailed) {
+                        stringResource(R.string.battery_open_settings_failed)
+                    } else {
+                        stringResource(R.string.battery_not_granted_body)
+                    },
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary,
+                lineHeight = 18.sp,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            TextButton(
+                onClick = onOpenSettings,
+                modifier = Modifier.heightIn(min = 48.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.battery_open_settings),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = TempoPrimary,
+                )
+            }
         }
     }
 }
@@ -191,24 +251,28 @@ internal fun isBatteryOptimizationDisabled(context: Context): Boolean {
     return powerManager.isIgnoringBatteryOptimizations(context.packageName)
 }
 
-private fun requestBatteryOptimizationExemption(context: Context) {
-    try {
-        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
-        intent.data = Uri.parse("package:${context.packageName}")
-        intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
-        context.startActivity(intent)
-    } catch (e: Exception) {
-        // Fallback
-        try {
-            val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-            intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
-            context.startActivity(intent)
-        } catch (e2: Exception) {
-            // Last resort
-            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+private fun requestBatteryOptimizationExemption(context: Context): Boolean {
+    val direct =
+        runCatching {
+            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
             intent.data = Uri.parse("package:${context.packageName}")
             intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
             context.startActivity(intent)
-        }
-    }
+        }.isSuccess
+    if (direct) return true
+
+    val batteryList =
+        runCatching {
+            val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+            intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            context.startActivity(intent)
+        }.isSuccess
+    if (batteryList) return true
+
+    return runCatching {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+        intent.data = Uri.parse("package:${context.packageName}")
+        intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        context.startActivity(intent)
+    }.isSuccess
 }

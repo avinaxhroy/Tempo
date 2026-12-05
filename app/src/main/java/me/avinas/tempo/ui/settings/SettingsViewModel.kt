@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -37,7 +38,9 @@ import me.avinas.tempo.ui.onboarding.dataStore
 import me.avinas.tempo.worker.ChallengeWorker
 import me.avinas.tempo.worker.EnrichmentWorker
 import me.avinas.tempo.worker.GamificationWorker
+import me.avinas.tempo.data.remote.lastfm.LastFmApiKeyStorage
 import me.avinas.tempo.data.remote.listenbrainz.ListenBrainzTokenStorage
+import me.avinas.tempo.worker.LastFmImportWorker
 import me.avinas.tempo.worker.ListenBrainzImportWorker
 import me.avinas.tempo.worker.NotificationWorker
 import me.avinas.tempo.worker.SpotifyPollingWorker
@@ -58,6 +61,7 @@ class SettingsViewModel
         private val analyticsFeatureLedger: me.avinas.tempo.data.analytics.AnalyticsFeatureLedger,
         private val coverArtSourcePreference: CoverArtSourcePreference,
         private val contentOverrideManager: ContentOverrideManager,
+        private val lastFmApiKeyStorage: LastFmApiKeyStorage,
         private val listenBrainzTokenStorage: ListenBrainzTokenStorage,
     ) : ViewModel() {
         private val _uiState = MutableStateFlow(
@@ -87,8 +91,16 @@ class SettingsViewModel
         private val _showConflictDialog = MutableStateFlow<Uri?>(null)
         val showConflictDialog: StateFlow<Uri?> = _showConflictDialog.asStateFlow()
 
-        private val _profileImageMessage = MutableStateFlow<String?>(null)
-        val profileImageMessage: StateFlow<String?> = _profileImageMessage.asStateFlow()
+        private val _profileImageEvent = MutableStateFlow<ProfileImageEvent?>(null)
+        val profileImageEvent: StateFlow<ProfileImageEvent?> = _profileImageEvent.asStateFlow()
+
+        private val _coverSourceUpdateEvent = MutableStateFlow<CoverSourceUpdateEvent?>(null)
+        val coverSourceUpdateEvent: StateFlow<CoverSourceUpdateEvent?> = _coverSourceUpdateEvent.asStateFlow()
+
+        private val _isClearingData = MutableStateFlow(false)
+        val isClearingData: StateFlow<Boolean> = _isClearingData.asStateFlow()
+
+        private var activeImportExportJob: Job? = null
 
         // Keys
         private val NOTIF_DAILY_KEY = booleanPreferencesKey("notif_daily_summary")
@@ -104,8 +116,11 @@ class SettingsViewModel
                     context.dataStore.data,
                     coverArtSourcePreference.preferredSource,
                     analyticsConsent.isEnabled,
-                    userPreferencesDao.preferences(),
-                ) { identity, dataStorePrefs, preferredCover, analyticsEnabled, roomPrefs ->
+                    userPreferencesDao.preferences().combine(lastFmApiKeyStorage.hasApiKeyFlow) { roomPrefs, hasKey ->
+                        roomPrefs to hasKey
+                    },
+                ) { identity, dataStorePrefs, preferredCover, analyticsEnabled, roomAndKey ->
+                    val (roomPrefs, hasLastFmApiKey) = roomAndKey
                     val prefs =
                         roomPrefs ?: me.avinas.tempo.data.local.entities
                             .UserPreferences()
@@ -125,6 +140,7 @@ class SettingsViewModel
                         isLastFmConnected = prefs.lastfmConnected,
                         lastFmUsername = prefs.lastfmUsername,
                         lastFmSyncFrequency = prefs.lastfmSyncFrequency,
+                        hasLastFmApiKey = hasLastFmApiKey,
                         isListenBrainzConnected = prefs.listenbrainzConnected,
                         listenBrainzUsername = prefs.listenbrainzUsername,
                         listenBrainzSyncFrequency = prefs.listenbrainzSyncFrequency,
@@ -153,9 +169,9 @@ class SettingsViewModel
                 runCatching {
                     profileIdentityManager.updateProfileImage(uri)
                 }.onSuccess {
-                    _profileImageMessage.value = "Profile photo updated"
-                }.onFailure { error ->
-                    _profileImageMessage.value = error.message ?: "Failed to update profile photo"
+                    _profileImageEvent.value = ProfileImageEvent.UPDATED
+                }.onFailure {
+                    _profileImageEvent.value = ProfileImageEvent.UPDATE_FAILED
                 }
             }
         }
@@ -165,9 +181,9 @@ class SettingsViewModel
                 runCatching {
                     profileIdentityManager.clearProfileImage()
                 }.onSuccess {
-                    _profileImageMessage.value = "Profile photo removed"
-                }.onFailure { error ->
-                    _profileImageMessage.value = error.message ?: "Failed to remove profile photo"
+                    _profileImageEvent.value = ProfileImageEvent.REMOVED
+                }.onFailure {
+                    _profileImageEvent.value = ProfileImageEvent.REMOVE_FAILED
                 }
             }
         }
@@ -237,7 +253,12 @@ class SettingsViewModel
                 if (pending > 0) {
                     EnrichmentWorker.enqueueEnrichAll(context, pending)
                 }
+                _coverSourceUpdateEvent.value = CoverSourceUpdateEvent(queuedCount = pending)
             }
+        }
+
+        fun clearCoverSourceUpdateEvent() {
+            _coverSourceUpdateEvent.value = null
         }
 
         fun toggleExtendedAudioAnalysis(enabled: Boolean) {
@@ -393,17 +414,26 @@ class SettingsViewModel
             }
         }
 
-        fun clearAllData() {
+        fun clearAllData(onComplete: () -> Unit = {}) {
+            if (_isClearingData.value) return
+            _isClearingData.value = true
             viewModelScope.launch {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    database.clearAllTables()
+                try {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        database.clearAllTables()
+                    }
+                    profileIdentityManager.clearProfileImage()
+                    context.dataStore.edit { it.clear() }
+                    NotificationWorker.cancelDaily(context)
+                    NotificationWorker.cancelWeekly(context)
+                    lastFmApiKeyStorage.clearApiKey()
+                    LastFmImportWorker.cancelAll(context)
+                    listenBrainzTokenStorage.clearToken()
+                    ListenBrainzImportWorker.cancelAll(context)
+                    onComplete()
+                } finally {
+                    _isClearingData.value = false
                 }
-                profileIdentityManager.clearProfileImage()
-                context.dataStore.edit { it.clear() }
-                NotificationWorker.cancelDaily(context)
-                NotificationWorker.cancelWeekly(context)
-                listenBrainzTokenStorage.clearToken()
-                ListenBrainzImportWorker.cancelAll(context)
             }
         }
 
@@ -411,7 +441,8 @@ class SettingsViewModel
          * Export all data to a ZIP file.
          */
         fun exportData(uri: Uri) {
-            viewModelScope.launch {
+            activeImportExportJob?.cancel()
+            activeImportExportJob = viewModelScope.launch {
                 val result = importExportManager.exportData(uri)
                 _importExportResult.value = result
             }
@@ -443,10 +474,16 @@ class SettingsViewModel
             strategy: ImportConflictStrategy,
         ) {
             _showConflictDialog.value = null
-            viewModelScope.launch {
+            activeImportExportJob?.cancel()
+            activeImportExportJob = viewModelScope.launch {
                 val result = importExportManager.importData(uri, strategy)
                 _importExportResult.value = result
             }
+        }
+
+        fun cancelActiveImportExport() {
+            activeImportExportJob?.cancel()
+            activeImportExportJob = null
         }
 
         /**
@@ -463,8 +500,8 @@ class SettingsViewModel
             _importExportResult.value = null
         }
 
-        fun clearProfileImageMessage() {
-            _profileImageMessage.value = null
+        fun clearProfileImageEvent() {
+            _profileImageEvent.value = null
         }
 
         fun addContentOverride(
@@ -482,7 +519,31 @@ class SettingsViewModel
                 contentOverrideManager.removeOverride(mark)
             }
         }
+
+        fun restoreContentOverride(mark: ManualContentMark) {
+            viewModelScope.launch {
+                val type =
+                    if (mark.contentType == ContentOverrideManager.CONTENT_TYPE_ALWAYS_MUSIC) {
+                        ContentOverrideType.MUSIC
+                    } else {
+                        ContentOverrideType.VIDEO
+                    }
+                contentOverrideManager.addOverride(mark.originalTitle, mark.originalArtist, type)
+            }
+        }
     }
+
+enum class ProfileImageEvent {
+    UPDATED,
+    REMOVED,
+    UPDATE_FAILED,
+    REMOVE_FAILED,
+}
+
+@Immutable
+data class CoverSourceUpdateEvent(
+    val queuedCount: Int,
+)
 
 @Immutable
 data class SettingsUiState(
@@ -504,6 +565,7 @@ data class SettingsUiState(
     val isLastFmConnected: Boolean = false,
     val lastFmUsername: String? = null,
     val lastFmSyncFrequency: String = "NONE",
+    val hasLastFmApiKey: Boolean = false,
     // ListenBrainz connection state
     val isListenBrainzConnected: Boolean = false,
     val listenBrainzUsername: String? = null,

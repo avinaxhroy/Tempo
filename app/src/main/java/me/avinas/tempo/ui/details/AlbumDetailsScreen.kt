@@ -7,14 +7,8 @@ package me.avinas.tempo.ui.details
  * the album's track sheet and inline edit mode.
  */
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -24,17 +18,14 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.*
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,14 +39,18 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,8 +60,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import me.avinas.tempo.R
 import me.avinas.tempo.data.enrichment.MusicBrainzEnrichmentService
+import me.avinas.tempo.data.local.entities.Album
 import me.avinas.tempo.data.local.entities.Track
 import me.avinas.tempo.data.stats.AlbumDetails
+import me.avinas.tempo.data.stats.TimeRange
 import me.avinas.tempo.data.stats.TrackWithStats
 import me.avinas.tempo.ui.components.AlbumArtImage
 import me.avinas.tempo.ui.components.AlbumShareCard
@@ -74,23 +71,25 @@ import me.avinas.tempo.ui.components.ArtAtmosphereLayer
 import me.avinas.tempo.ui.components.DeepOceanBackground
 import me.avinas.tempo.ui.components.DetailTimeFilterBar
 import me.avinas.tempo.ui.components.DetailTimeFilterContentPadding
-import me.avinas.tempo.data.stats.TimeRange
 import me.avinas.tempo.ui.components.GlassCard
 import me.avinas.tempo.ui.components.GlassCardVariant
 import me.avinas.tempo.ui.components.NeoSearchBar
 import me.avinas.tempo.ui.components.NeoSearchEmptyState
+import me.avinas.tempo.ui.components.SectionCatalogKicker
+import me.avinas.tempo.ui.components.TempoDialogButtonRow
 import me.avinas.tempo.ui.components.TempoDialogShape
-import me.avinas.tempo.ui.theme.*
-import me.avinas.tempo.ui.components.TempoDropdownMenu
-import me.avinas.tempo.ui.components.TempoDropdownMenuItem
 import me.avinas.tempo.ui.components.TempoDialogSurface
 import me.avinas.tempo.ui.components.TempoDialogIcon
 import me.avinas.tempo.ui.components.TempoDialogTitle
 import me.avinas.tempo.ui.components.TempoDialogBody
 import me.avinas.tempo.ui.components.TempoDialogDangerButton
 import me.avinas.tempo.ui.components.TempoDialogSecondaryButton
+import me.avinas.tempo.ui.components.TempoDialogTextField
+import me.avinas.tempo.ui.components.TempoDropdownMenu
+import me.avinas.tempo.ui.components.TempoDropdownMenuItem
 import me.avinas.tempo.ui.components.TempoIcons
 import me.avinas.tempo.ui.components.share.SingleCardShareSheet
+import me.avinas.tempo.ui.theme.*
 import java.util.Locale
 
 @Composable
@@ -113,44 +112,32 @@ fun AlbumDetailsScreen(
             isEditMode = uiState.isEditMode,
             selectedTimeRange = uiState.selectedTimeRange,
             isRangeLoading = uiState.isRangeLoading,
+            snackbarMessage = uiState.snackbarMessage,
+            onClearSnackbar = viewModel::clearSnackbar,
             onTimeRangeSelected = viewModel::onTimeRangeSelected,
             onNavigateBack = onNavigateBack,
             onNavigateToSong = onNavigateToSong,
             onNavigateToArtist = onNavigateToArtist,
             onNavigateToAlbum = onNavigateToAlbum,
+            onEditTitle = viewModel::showEditTitleDialog,
             onToggleEdit = viewModel::toggleEditMode,
             onAddClick = viewModel::openAddDialog,
             onRemoveTrack = viewModel::requestRemove,
         )
 
-        else -> DeepOceanBackground {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Album,
-                    contentDescription = null,
-                    tint = TempoError.copy(alpha = 0.7f),
-                    modifier = Modifier.size(36.dp),
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                    text = uiState.error ?: stringResource(R.string.album_not_found),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                Spacer(modifier = Modifier.height(20.dp))
-                OutlinedButton(
-                    onClick = viewModel::refresh,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(0.8.dp, GlassBorderMedium),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
-                ) {
-                    Text(stringResource(R.string.common_retry).uppercase(Locale.getDefault()))
-                }
-            }
+        else -> DetailErrorState(
+            icon = Icons.Rounded.Album,
+            message = uiState.error ?: stringResource(R.string.album_not_found),
+            onNavigateBack = onNavigateBack,
+            onRetry = viewModel::refresh,
+        )
+    }
+
+    LaunchedEffect(uiState.mergedNavigateToAlbumId) {
+        val targetId = uiState.mergedNavigateToAlbumId
+        if (targetId != null) {
+            viewModel.consumeMergedNavigation()
+            onNavigateToAlbum(targetId)
         }
     }
 
@@ -171,6 +158,29 @@ fun AlbumDetailsScreen(
             trackTitle = track.track.title,
             onConfirm = viewModel::confirmRemove,
             onDismiss = viewModel::cancelRemove,
+        )
+    }
+
+    val mergeTarget = uiState.mergeTargetAlbum
+    if (albumDetails != null && uiState.showEditTitleDialog && mergeTarget == null) {
+        EditAlbumTitleDialog(
+            currentTitle = albumDetails.album.title,
+            isSaving = uiState.isSavingTitle,
+            error = uiState.editTitleError,
+            onClearWarnings = viewModel::clearEditTitleWarnings,
+            onSave = viewModel::updateAlbumTitle,
+            onDismiss = viewModel::dismissEditTitleDialog,
+        )
+    }
+
+    if (albumDetails != null && mergeTarget != null) {
+        MergeAlbumDuplicateConfirmDialog(
+            target = mergeTarget,
+            artistName = albumDetails.artistName,
+            isMerging = uiState.isSavingTitle,
+            error = uiState.editTitleError,
+            onConfirm = viewModel::confirmEditTitleMerge,
+            onDismiss = viewModel::cancelEditTitleMerge,
         )
     }
 }
@@ -208,11 +218,14 @@ private fun AlbumDetailsContent(
     isEditMode: Boolean,
     selectedTimeRange: TimeRange,
     isRangeLoading: Boolean,
+    snackbarMessage: String?,
+    onClearSnackbar: () -> Unit,
     onTimeRangeSelected: (TimeRange) -> Unit,
     onNavigateBack: () -> Unit,
     onNavigateToSong: (Long) -> Unit,
     onNavigateToArtist: (Long) -> Unit,
     onNavigateToAlbum: (Long) -> Unit,
+    onEditTitle: () -> Unit,
     onToggleEdit: () -> Unit,
     onAddClick: () -> Unit,
     onRemoveTrack: (TrackWithStats) -> Unit,
@@ -221,6 +234,19 @@ private fun AlbumDetailsContent(
     var showMenu by remember { mutableStateOf(false) }
     var showMergeDialog by remember { mutableStateOf(false) }
     var showShareDialog by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(snackbarMessage) {
+        if (!snackbarMessage.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(snackbarMessage)
+            onClearSnackbar()
+        }
+    }
+
+    val topTrack = remember(albumDetails.tracks) {
+        albumDetails.tracks.maxByOrNull { it.playCount }?.takeIf { it.playCount > 0 }
+    }
+    val showMostPlayed = albumDetails.tracks.size > 1 && topTrack != null
 
     // Collapsed header title appears when the hero title itself scrolls under
     // the top bar — anchored to its live position, not a scroll-pixel guess.
@@ -229,9 +255,9 @@ private fun AlbumDetailsContent(
         (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 56.dp).toPx()
     }
     var showCollapsedTitle by remember { mutableStateOf(false) }
-    val headerScrimAlpha by animateFloatAsState(
+    val headerScrimAlpha by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (showCollapsedTitle) 1f else 0f,
-        animationSpec = tween(220),
+        animationSpec = androidx.compose.animation.core.tween(220),
         label = "albumHeaderScrim",
     )
 
@@ -248,9 +274,9 @@ private fun AlbumDetailsContent(
                 tint = dominantColor,
             )
 
-            val contentAlpha by animateFloatAsState(
+            val contentAlpha by androidx.compose.animation.core.animateFloatAsState(
                 targetValue = if (isRangeLoading) 0.5f else 1f,
-                animationSpec = tween(180),
+                animationSpec = androidx.compose.animation.core.tween(180),
                 label = "rangeContentAlpha",
             )
 
@@ -271,6 +297,7 @@ private fun AlbumDetailsContent(
                         dominantColor = dominantColor,
                         onPaletteExtracted = { color -> dominantColor = conditionedAccent(color) },
                         onNavigateToArtist = onNavigateToArtist,
+                        onEditTitle = onEditTitle,
                         onTitlePositioned = { top ->
                             val collapsed = top <= headerBottomPx
                             if (collapsed != showCollapsedTitle) {
@@ -290,23 +317,39 @@ private fun AlbumDetailsContent(
                     }
                 }
 
+                if (selectedTimeRange != TimeRange.ALL_TIME && albumDetails.totalPlayCount == 0) {
+                    item(key = "empty_range_banner") {
+                        Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)) {
+                            DetailEmptyRangeBanner(
+                                accent = dominantColor,
+                                onResetToAllTime = { onTimeRangeSelected(TimeRange.ALL_TIME) },
+                            )
+                        }
+                    }
+                }
+
+                if (topTrack != null && albumDetails.tracks.size > 1) {
+                    item(key = "most_played_track") {
+                        Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)) {
+                            AlbumMostPlayedCard(
+                                track = topTrack,
+                                totalAlbumPlays = albumDetails.totalPlayCount,
+                                sectionNumber = "01",
+                                accent = dominantColor,
+                                onClick = { onNavigateToSong(topTrack.track.id) },
+                            )
+                        }
+                    }
+                }
+
                 // 3. Track Sheet — header, then one lazy item PER track row.
-                //
-                // The rows used to sit inside a single item(key = "track_sheet")
-                // as an eager Column, which bypassed LazyColumn virtualization:
-                // every row of a 50–200 track album/compilation composed and
-                // measured on first layout and stayed composed while scrolled far
-                // off-screen. Now only the visible window is materialised. Items
-                // are keyed off the track id (never the index): index-baked keys
-                // resolve to a different id when the list is mutated mid-scroll,
-                // reuse a slot twice and throw the subcompose
-                // IllegalArgumentException — see the same discipline in
-                // HistoryScreen/StatsScreen.
                 item(key = "track_sheet_header") {
                     Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)) {
                         AlbumTrackSheetHeader(
+                            sectionNumber = if (showMostPlayed) "02" else "01",
                             trackCount = albumDetails.tracks.size,
                             isEditMode = isEditMode,
+                            onToggleEdit = onToggleEdit,
                             onAddClick = onAddClick,
                         )
                     }
@@ -331,6 +374,7 @@ private fun AlbumDetailsContent(
                             tint = dominantColor,
                             isEditMode = isEditMode,
                             onNavigateToSong = onNavigateToSong,
+                            onRemoveTrack = onRemoveTrack,
                         )
                     }
                 }
@@ -338,7 +382,7 @@ private fun AlbumDetailsContent(
                 // 4. Footer
                 item(key = "footer") {
                     Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 32.dp)) {
-                        AlbumDetailsFooter()
+                        DetailFooter()
                     }
                 }
             }
@@ -348,33 +392,18 @@ private fun AlbumDetailsContent(
                 onRangeSelected = onTimeRangeSelected,
             )
 
-            // Gradient scrim so scrolled content never collides with the
-            // collapsed title; fades in with the title itself.
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(136.dp)
-                    .graphicsLayer { alpha = headerScrimAlpha }
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                TempoDarkBackground.copy(alpha = 0.94f),
-                                TempoDarkBackground.copy(alpha = 0.60f),
-                                Color.Transparent,
-                            )
-                        )
-                    )
-            )
+            DetailSnackbarHost(hostState = snackbarHostState)
 
-            AlbumTopBar(
+            DetailHeaderScrim(headerScrimAlpha = headerScrimAlpha)
+
+            DetailTopBar(
                 showCollapsedTitle = showCollapsedTitle,
                 title = albumDetails.album.title,
-                artist = albumDetails.artistName,
-                isEditMode = isEditMode,
+                subtitle = albumDetails.artistName,
+                shareContentDescription = stringResource(R.string.details_action_share_album_card),
+                menuContentDescription = stringResource(R.string.details_action_album_options),
                 onNavigateBack = onNavigateBack,
-                onToggleEdit = onToggleEdit,
-                onAddClick = onAddClick,
+                onShare = { showShareDialog = true },
                 onMenuClick = { showMenu = true },
             )
 
@@ -382,18 +411,18 @@ private fun AlbumDetailsContent(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .statusBarsPadding()
-                    .padding(end = 16.dp, top = 48.dp)
+                    .padding(end = 16.dp, top = 52.dp)
             ) {
                 TempoDropdownMenu(
                     expanded = showMenu,
                     onDismissRequest = { showMenu = false }
                 ) {
                     TempoDropdownMenuItem(
-                        title = stringResource(R.string.details_action_share_album_card),
-                        leadingIcon = Icons.Rounded.Share,
+                        title = stringResource(R.string.details_edit_album_title),
+                        leadingIcon = TempoIcons.Edit,
                         onClick = {
                             showMenu = false
-                            showShareDialog = true
+                            onEditTitle()
                         }
                     )
                     TempoDropdownMenuItem(
@@ -432,123 +461,6 @@ private fun AlbumDetailsContent(
 }
 
 // ──────────────────────────────────────────────────────────────
-// Top Bar with Collapsible Title & Edit Toggle
-// ──────────────────────────────────────────────────────────────
-
-@Composable
-private fun AlbumTopBar(
-    showCollapsedTitle: Boolean,
-    title: String,
-    artist: String,
-    isEditMode: Boolean,
-    onNavigateBack: () -> Unit,
-    onToggleEdit: () -> Unit,
-    onAddClick: () -> Unit,
-    onMenuClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AlbumTopBarAction(
-            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-            contentDescription = stringResource(R.string.details_action_back),
-            onClick = onNavigateBack,
-        )
-
-        AnimatedVisibility(
-            visible = showCollapsedTitle,
-            enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { -10 },
-            exit = fadeOut(tween(140)) + slideOutVertically(tween(140)) { -10 },
-            modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    text = artist,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        }
-
-        if (!showCollapsedTitle) {
-            Spacer(modifier = Modifier.weight(1f))
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            // ponytail: direct one-tap entry to Add Song; edit mode still gates
-            // the inline pill, this just skips the two-step dance.
-            AlbumTopBarAction(
-                icon = Icons.Rounded.Add,
-                contentDescription = stringResource(R.string.album_add_song),
-                onClick = onAddClick,
-            )
-            AlbumTopBarAction(
-                icon = if (isEditMode) Icons.Rounded.Check else Icons.Rounded.Edit,
-                contentDescription = stringResource(
-                    if (isEditMode) R.string.album_action_done_cd else R.string.album_action_edit_cd
-                ),
-                onClick = onToggleEdit,
-                iconTint = if (isEditMode) TempoPrimary else TextPrimary,
-                containerColor = if (isEditMode) TempoPrimary.copy(alpha = 0.16f) else GlassFrostMedium,
-                borderColor = if (isEditMode) TempoPrimary.copy(alpha = 0.40f) else GlassBorderSoft,
-            )
-            AlbumTopBarAction(
-                icon = Icons.Default.MoreVert,
-                contentDescription = stringResource(R.string.details_action_song_options),
-                onClick = onMenuClick,
-            )
-        }
-    }
-}
-
-@Composable
-private fun AlbumTopBarAction(
-    icon: ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit,
-    iconTint: Color = TextPrimary,
-    containerColor: Color = GlassFrostMedium,
-    borderColor: Color = GlassBorderSoft,
-) {
-    Box(
-        modifier = Modifier
-            .size(40.dp)
-            .clip(CircleShape)
-            .background(containerColor)
-            .border(0.8.dp, borderColor, CircleShape)
-            .premiumClickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = iconTint,
-            modifier = Modifier.size(18.dp),
-        )
-    }
-}
-
-// ──────────────────────────────────────────────────────────────
 // 1. Hero Stage
 // ──────────────────────────────────────────────────────────────
 
@@ -558,6 +470,7 @@ private fun AlbumHeroEditorialStage(
     dominantColor: Color,
     onPaletteExtracted: (Color) -> Unit,
     onNavigateToArtist: (Long) -> Unit,
+    onEditTitle: () -> Unit,
     onTitlePositioned: (Float) -> Unit,
 ) {
     Column(
@@ -630,10 +543,55 @@ private fun AlbumHeroEditorialStage(
                 textAlign = TextAlign.Center,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .premiumClickable(onClick = onEditTitle),
             )
+
+            Spacer(modifier = Modifier.width(4.dp))
+            val editAlbumCd = stringResource(R.string.details_edit_album_title)
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = editAlbumCd
+                    }
+                    .premiumClickable(onClick = onEditTitle),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(GlassFrostSoft)
+                        .border(0.6.dp, GlassBorderSoft, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = null,
+                        tint = TextTertiary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+            }
         }
 
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        ClickableEntityRow(
+            text = albumDetails.artistName,
+            style = MaterialTheme.typography.titleMedium,
+            tint = TextSecondary,
+            onClick = {
+                if (albumDetails.album.artistId > 0) {
+                    onNavigateToArtist(albumDetails.album.artistId)
+                }
+            },
+        )
 
         // Release-style metadata: hairline divider over a kicker meta line,
         // matching the artist hero treatment.
@@ -690,18 +648,23 @@ private fun AlbumStatMasthead(
     dominantColor: Color,
 ) {
     val hasPlays = albumDetails.totalPlayCount > 0
+    val playedTrackCount = remember(albumDetails.tracks) {
+        albumDetails.tracks.count { it.playCount > 0 }
+    }
     val completion = albumDetails.completionRate
-    val completionText = if (hasPlays) {
+    val completionText = if (hasPlays && albumDetails.tracks.isNotEmpty()) {
         String.format(Locale.getDefault(), "%.0f%%", completion)
     } else {
         "—"
     }
-    val completionSubtext = when {
-        !hasPlays -> stringResource(R.string.details_awaiting_playback)
-        completion >= 90 -> stringResource(R.string.details_completion_to_end)
-        completion >= 70 -> stringResource(R.string.details_completion_high)
-        completion >= 50 -> stringResource(R.string.details_completion_moderate)
-        else -> stringResource(R.string.details_completion_skipped)
+    val completionSubtext = if (albumDetails.tracks.isNotEmpty()) {
+        stringResource(
+            R.string.details_album_coverage_sub,
+            playedTrackCount,
+            albumDetails.tracks.size,
+        )
+    } else {
+        stringResource(R.string.details_awaiting_playback)
     }
     val runtimeMs = remember(albumDetails) {
         albumDetails.tracks.sumOf { it.track.duration ?: 0L }
@@ -716,8 +679,6 @@ private fun AlbumStatMasthead(
         contentPadding = PaddingValues(0.dp),
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 20.dp)) {
-            // Hero metric — same anatomy as the song and artist mastheads:
-            // display-size play count with the listening time as its suffix.
             MastheadHeroMetric(
                 label = stringResource(R.string.details_total_plays),
                 value = String.format(Locale.getDefault(), "%,d", albumDetails.totalPlayCount),
@@ -737,8 +698,6 @@ private fun AlbumStatMasthead(
             )
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Secondary row: track count with runtime, and the completion
-            // rate — the one tint with meaning.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -764,15 +723,104 @@ private fun AlbumStatMasthead(
                 )
 
                 MastheadSecondaryStat(
-                    label = stringResource(R.string.details_completion_rate),
+                    label = stringResource(R.string.details_album_coverage),
                     value = completionText,
                     subtext = completionSubtext,
-                    valueColor = when {
-                        !hasPlays -> TextPrimary
-                        completion >= 70 -> TempoSuccess
-                        else -> TempoWarning
-                    },
+                    valueColor = if (!hasPlays) TextPrimary else dominantColor,
                     modifier = Modifier.weight(1f).padding(start = 16.dp),
+                )
+            }
+
+            if (albumDetails.tracks.isNotEmpty()) {
+                val fraction = (completion.toFloat() / 100f).coerceIn(0f, 1f)
+                Spacer(modifier = Modifier.height(14.dp))
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp),
+                ) {
+                    drawLine(
+                        color = GlassBorderSoft,
+                        start = Offset(0f, size.height / 2f),
+                        end = Offset(size.width, size.height / 2f),
+                        strokeWidth = size.height,
+                        cap = StrokeCap.Round,
+                    )
+                    if (fraction > 0f) {
+                        drawLine(
+                            color = dominantColor,
+                            start = Offset(0f, size.height / 2f),
+                            end = Offset(size.width * fraction, size.height / 2f),
+                            strokeWidth = size.height,
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlbumMostPlayedCard(
+    track: TrackWithStats,
+    totalAlbumPlays: Int,
+    sectionNumber: String,
+    accent: Color,
+    onClick: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        SectionCatalogKicker(
+            number = sectionNumber,
+            label = stringResource(R.string.details_album_most_played),
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        GlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .premiumClickable(role = Role.Button, onClick = onClick),
+            shape = RoundedCornerShape(18.dp),
+            variant = GlassCardVariant.QuietGlass,
+            accentColor = accent,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = track.track.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    val sharePct = if (totalAlbumPlays > 0) {
+                        ((track.playCount.toFloat() / totalAlbumPlays) * 100f).toInt()
+                    } else 0
+                    val timeStr = formatListeningTime(track.totalTimeMs)
+                    Text(
+                        text = if (sharePct > 0) {
+                            "${stringResource(R.string.details_plays_count, track.playCount)} · $timeStr · $sharePct%"
+                        } else {
+                            "${stringResource(R.string.details_plays_count, track.playCount)} · $timeStr"
+                        },
+                        style = CaptionSmall,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                    contentDescription = null,
+                    tint = TextTertiary,
+                    modifier = Modifier.size(12.dp),
                 )
             }
         }
@@ -784,32 +832,32 @@ private fun AlbumStatMasthead(
 // ──────────────────────────────────────────────────────────────
 
 /**
- * Kicker + track count + edit-mode add affordance.
+ * Kicker + track count + track-sheet edit & add affordances.
  *
  * Its own LazyColumn item directly above the track rows (see [AlbumTrackRow]),
  * so the header never forces those rows to compose.
  */
 @Composable
 private fun AlbumTrackSheetHeader(
+    sectionNumber: String,
     trackCount: Int,
     isEditMode: Boolean,
+    onToggleEdit: () -> Unit,
     onAddClick: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 12.dp),
+            .padding(bottom = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SectionCatalogKicker(
-            number = "01",
-            label = stringResource(R.string.details_tracks),
-        )
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        Column(modifier = Modifier.weight(1f)) {
+            SectionCatalogKicker(
+                number = sectionNumber,
+                label = stringResource(R.string.details_tracks),
+            )
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = stringResource(
                     if (trackCount == 1) R.string.album_one_song else R.string.album_songs_count,
@@ -819,9 +867,70 @@ private fun AlbumTrackSheetHeader(
                 color = TextTertiary,
                 fontWeight = FontWeight.Medium,
             )
-            if (isEditMode) {
-                AddSongPill(onClick = onAddClick)
-            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TrackHeaderActionPill(
+                icon = Icons.Rounded.Add,
+                label = stringResource(R.string.album_add_song),
+                isActive = false,
+                onClick = onAddClick,
+            )
+            TrackHeaderActionPill(
+                icon = if (isEditMode) Icons.Rounded.Check else Icons.Rounded.Edit,
+                label = stringResource(
+                    if (isEditMode) R.string.details_album_done_editing else R.string.details_album_edit_tracks
+                ),
+                isActive = isEditMode,
+                onClick = onToggleEdit,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrackHeaderActionPill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    isActive: Boolean,
+    onClick: () -> Unit,
+) {
+    val pillShape = RoundedCornerShape(14.dp)
+    Box(
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clip(pillShape)
+            .premiumClickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(pillShape)
+                .background(if (isActive) TempoPrimary.copy(alpha = 0.16f) else GlassFrostMedium)
+                .border(
+                    0.8.dp,
+                    if (isActive) TempoPrimary.copy(alpha = 0.45f) else GlassBorderSoft,
+                    pillShape,
+                )
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (isActive) TempoPrimary else TextPrimary,
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (isActive) TempoPrimary else TextPrimary,
+            )
         }
     }
 }
@@ -878,6 +987,7 @@ private fun AlbumTrackRow(
     tint: Color,
     isEditMode: Boolean,
     onNavigateToSong: (Long) -> Unit,
+    onRemoveTrack: (TrackWithStats) -> Unit,
 ) {
     val count = totalCount.coerceAtLeast(1)
     val isFirst = index == 0
@@ -1002,9 +1112,17 @@ private fun AlbumTrackRow(
                 .fillMaxWidth()
                 .then(
                     if (isEditMode) Modifier
-                    else Modifier.premiumClickable(onClick = { onNavigateToSong(track.track.id) })
+                    else Modifier.premiumClickable(
+                        role = Role.Button,
+                        onClick = { onNavigateToSong(track.track.id) },
+                    )
                 )
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(
+                    start = 16.dp,
+                    end = if (isEditMode) 4.dp else 16.dp,
+                    top = if (isEditMode) 4.dp else 12.dp,
+                    bottom = if (isEditMode) 4.dp else 12.dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -1013,7 +1131,7 @@ private fun AlbumTrackRow(
                     fontFamily = DisplayFontFamily,
                 ),
                 fontWeight = FontWeight.Bold,
-                color = if (track.playCount > 0) tint else TextQuaternary,
+                color = if (track.playCount > 0) tint else TextTertiary,
                 textAlign = TextAlign.End,
                 modifier = Modifier.width(28.dp),
             )
@@ -1064,14 +1182,46 @@ private fun AlbumTrackRow(
                     color = TextTertiary,
                 )
             }
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
-                contentDescription = null,
-                tint = TextTertiary,
-                modifier = Modifier
-                    .padding(start = 10.dp)
-                    .size(11.dp)
-            )
+
+            if (isEditMode) {
+                val removeCd = stringResource(R.string.album_remove_track_cd)
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = removeCd
+                        }
+                        .premiumClickable(onClick = { onRemoveTrack(track) }),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(TempoError.copy(alpha = 0.14f))
+                            .border(0.6.dp, TempoError.copy(alpha = 0.35f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = TempoIcons.Trash,
+                            contentDescription = null,
+                            tint = TempoError,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            } else {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                    contentDescription = null,
+                    tint = TextTertiary,
+                    modifier = Modifier
+                        .padding(start = 10.dp)
+                        .size(11.dp)
+                )
+            }
         }
 
         if (!isLast) {
@@ -1082,58 +1232,6 @@ private fun AlbumTrackRow(
                     .background(GlassBorderSoft)
             )
         }
-    }
-}
-
-@Composable
-private fun AddSongPill(onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(PillSurface)
-            .premiumClickable(onClick = onClick, pressedScale = 0.96f)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Icon(
-            Icons.Rounded.Add,
-            contentDescription = null,
-            tint = PillTextPrimary,
-            modifier = Modifier.size(15.dp),
-        )
-        Text(
-            text = stringResource(R.string.album_add_song),
-            color = PillTextPrimary,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-        )
-    }
-}
-
-// ──────────────────────────────────────────────────────────────
-// 4. Footer
-// ──────────────────────────────────────────────────────────────
-
-@Composable
-private fun AlbumDetailsFooter() {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            modifier = Modifier
-                .width(36.dp)
-                .height(1.dp)
-                .background(GlassBorderSoft),
-        )
-        Spacer(modifier = Modifier.height(14.dp))
-        Text(
-            text = stringResource(R.string.album_footer).uppercase(Locale.getDefault()),
-            style = KickerSmall,
-            color = TextTertiary,
-            letterSpacing = 2.sp,
-        )
     }
 }
 
@@ -1174,17 +1272,22 @@ private fun AddTrackToAlbumDialog(
                     )
                     IconButton(
                         onClick = onDismiss,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(GlassFrostSoft)
+                        modifier = Modifier.size(48.dp),
                     ) {
-                        Icon(
-                            Icons.Rounded.Close,
-                            contentDescription = stringResource(R.string.album_close_cd),
-                            tint = TextSecondary,
-                            modifier = Modifier.size(18.dp),
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(GlassFrostSoft),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.album_close_cd),
+                                tint = TextSecondary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
@@ -1273,6 +1376,136 @@ private fun RemoveFromAlbumDialog(
                 text = stringResource(R.string.common_cancel),
                 onClick = onDismiss
             )
+        }
+    }
+}
+
+@Composable
+private fun EditAlbumTitleDialog(
+    currentTitle: String,
+    isSaving: Boolean,
+    error: String?,
+    onClearWarnings: () -> Unit,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var titleText by remember { mutableStateOf(currentTitle) }
+    val trimmed = titleText.trim()
+    val isUnchanged = trimmed == currentTitle
+    val canSave = trimmed.isNotEmpty() && !isUnchanged && !isSaving
+
+    Dialog(onDismissRequest = { if (!isSaving) onDismiss() }) {
+        TempoDialogSurface {
+            TempoDialogIcon(
+                icon = TempoIcons.Edit,
+                tint = TempoPrimary,
+                size = 48,
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            TempoDialogTitle(text = stringResource(R.string.details_edit_album_dialog_title))
+            Spacer(modifier = Modifier.height(6.dp))
+            TempoDialogBody(text = stringResource(R.string.details_edit_album_body))
+            Spacer(modifier = Modifier.height(20.dp))
+
+            TempoDialogTextField(
+                value = titleText,
+                onValueChange = {
+                    if (it.length <= 200) {
+                        titleText = it
+                        if (error != null) onClearWarnings()
+                    }
+                },
+                label = stringResource(R.string.details_edit_album_label),
+                isError = error != null || trimmed.isEmpty(),
+                supportingText = when {
+                    error != null -> error
+                    trimmed.isEmpty() -> stringResource(R.string.details_edit_album_empty)
+                    isUnchanged -> stringResource(R.string.details_edit_album_unchanged)
+                    else -> "${titleText.length} / 200"
+                },
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            if (isSaving) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp), color = TempoPrimary)
+                }
+            } else {
+                TempoDialogButtonRow(
+                    primaryText = stringResource(R.string.common_save),
+                    onPrimary = { onSave(trimmed) },
+                    secondaryText = stringResource(R.string.common_cancel),
+                    onSecondary = onDismiss,
+                    primaryEnabled = canSave,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MergeAlbumDuplicateConfirmDialog(
+    target: Album,
+    artistName: String,
+    isMerging: Boolean,
+    error: String?,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = { if (!isMerging) onDismiss() }) {
+        TempoDialogSurface {
+            TempoDialogIcon(
+                icon = TempoIcons.MergeStreams,
+                tint = TempoPrimary,
+                size = 48,
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            TempoDialogTitle(text = stringResource(R.string.details_edit_album_merge_title))
+            Spacer(modifier = Modifier.height(8.dp))
+            TempoDialogBody(
+                text = stringResource(
+                    R.string.details_edit_album_merge_message,
+                    target.title,
+                    artistName,
+                )
+            )
+
+            if (error != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = error,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TempoError,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            if (isMerging) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp), color = TempoPrimary)
+                }
+            } else {
+                TempoDialogButtonRow(
+                    primaryText = stringResource(R.string.details_edit_title_merge_button),
+                    onPrimary = onConfirm,
+                    secondaryText = stringResource(R.string.common_cancel),
+                    onSecondary = onDismiss,
+                )
+            }
         }
     }
 }

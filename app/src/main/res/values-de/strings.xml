@@ -478,7 +478,7 @@
     <string name="settings_manage_permissions_desc">Tempo verwendet den Benachrichtigungszugriff, um zu erkennen, was du hörst</string>
     <string name="settings_manage_apps">Unterstützte Apps verwalten</string>
     <string name="settings_manage_apps_desc">Wähle aus, welche Apps Tempo erfasst</string>
-    <string name="settings_configure_required">⚠️ Konfiguration erforderlich</string>
+    <string name="settings_configure_required">Konfiguration erforderlich</string>
     <string name="settings_xiaomi_settings">Xiaomi-Geräteeinstellungen</string>
     <string name="settings_prevent_killed">Verhindern, dass Tempo im Hintergrund beendet wird</string>
     <string name="settings_filter_podcasts">Podcasts filtern</string>

@@ -3,11 +3,11 @@ package me.avinas.tempo.data.enrichment
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import me.avinas.tempo.BuildConfig
 import me.avinas.tempo.data.local.dao.EnrichedMetadataDao
 import me.avinas.tempo.data.local.entities.EnrichedMetadata
 import me.avinas.tempo.data.local.entities.Track
 import me.avinas.tempo.data.remote.lastfm.LastFmApi
+import me.avinas.tempo.data.remote.lastfm.LastFmApiKeyStorage
 import me.avinas.tempo.utils.ArtistParser
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -20,6 +20,7 @@ class LastFmEnrichmentService
     @Inject
     constructor(
         private val lastFmApi: LastFmApi,
+        private val apiKeyStorage: LastFmApiKeyStorage,
         private val enrichedMetadataDao: EnrichedMetadataDao,
     ) {
         companion object {
@@ -58,15 +59,50 @@ class LastFmEnrichmentService
             ) : LastFmResult()
         }
 
-        /** True when a Last.fm API key is configured. */
-        fun isAvailable(): Boolean = getApiKey().isNotBlank()
+        /** API key that was rejected with Pro Required / Suspended so we don't repeat doomed calls. */
+        @Volatile
+        private var blockedApiKey: String? = null
 
-        private fun getApiKey(): String =
-            try {
-                BuildConfig.LASTFM_API_KEY
-            } catch (e: Exception) {
-                ""
+        /** True when a Last.fm API key is configured and not currently blocked. */
+        fun isAvailable(): Boolean {
+            val key = getApiKey()
+            return key.isNotBlank() && key != blockedApiKey
+        }
+
+        private fun getApiKey(): String = apiKeyStorage.getApiKey().orEmpty()
+
+        private fun checkBlockedResponse(
+            apiKey: String,
+            httpCode: Int,
+            errorBody: String? = null,
+            bodyErrorCode: Int? = null,
+        ): Boolean {
+            val blocked =
+                bodyErrorCode == 33 ||
+                    bodyErrorCode == 26 ||
+                    bodyErrorCode == 10 ||
+                    httpCode == 401 ||
+                    (
+                        httpCode == 403 &&
+                            (
+                                errorBody == null ||
+                                    errorBody.contains("\"error\":33") ||
+                                    errorBody.contains("\"error\": 33") ||
+                                    errorBody.contains("\"error\":26") ||
+                                    errorBody.contains("\"error\": 26") ||
+                                    errorBody.contains("\"error\":10") ||
+                                    errorBody.contains("\"error\": 10")
+                            )
+                    )
+            if (blocked && blockedApiKey != apiKey) {
+                blockedApiKey = apiKey
+                Log.w(
+                    TAG,
+                    "Last.fm API key rejected (HTTP $httpCode, error=$bodyErrorCode); pausing Last.fm enrichment",
+                )
             }
+            return blocked
+        }
 
         /**
          * Supplement existing metadata with Last.fm artist tags and genres.
@@ -140,6 +176,7 @@ class LastFmEnrichmentService
             val primaryArtist = ArtistParser.getPrimaryArtist(artist)
             val titleVariants = coverSearchTitleVariants(title)
             for (titleVariant in titleVariants) {
+                if (!isAvailable()) break
                 if (titleVariant == title && primaryArtist == artist) continue
                 val fallback = fetchTrackInfo(titleVariant, primaryArtist, apiKey)
                 if (fallback is LastFmResult.Success) return fallback
@@ -163,6 +200,13 @@ class LastFmEnrichmentService
                     )
 
                 if (!response.isSuccessful) {
+                    val rawError =
+                        if (response.code() == 403 || response.code() == 401) {
+                            runCatching { response.errorBody()?.string() }.getOrNull()
+                        } else {
+                            null
+                        }
+                    checkBlockedResponse(apiKey, response.code(), rawError)
                     Log.e(TAG, "Last.fm track info failed: ${response.code()}")
                     return LastFmResult.Error("API error: ${response.code()}")
                 }
@@ -171,6 +215,7 @@ class LastFmEnrichmentService
 
                 // Check for error in response body
                 if (trackResponse?.error != null) {
+                    checkBlockedResponse(apiKey, response.code(), null, trackResponse.error)
                     Log.d(TAG, "Last.fm error: ${trackResponse.message}")
                     return LastFmResult.TrackNotFound
                 }
@@ -217,6 +262,7 @@ class LastFmEnrichmentService
             Log.d(TAG, "Fetching artist tags for artists: $allArtists")
 
             for (artist in allArtists) {
+                if (apiKey == blockedApiKey) break
                 val cleanArtist = ArtistParser.normalizeArtistName(artist)
                 if (cleanArtist.isBlank()) continue
 
@@ -233,7 +279,14 @@ class LastFmEnrichmentService
                         )
 
                     if (!response.isSuccessful) {
+                        val rawError =
+                            if (response.code() == 403 || response.code() == 401) {
+                                runCatching { response.errorBody()?.string() }.getOrNull()
+                            } else {
+                                null
+                            }
                         Log.w(TAG, "Last.fm artist tags failed for '$cleanArtist': ${response.code()}")
+                        if (checkBlockedResponse(apiKey, response.code(), rawError)) break
                         continue
                     }
 
@@ -241,6 +294,7 @@ class LastFmEnrichmentService
 
                     if (tagsResponse?.error != null) {
                         Log.d(TAG, "Last.fm artist error for '$cleanArtist': ${tagsResponse.message}")
+                        if (checkBlockedResponse(apiKey, response.code(), null, tagsResponse.error)) break
                         continue
                     }
 
@@ -451,6 +505,7 @@ class LastFmEnrichmentService
             Log.d(TAG, "Fetching artist image for artists: $allArtists")
 
             for (individualArtist in allArtists) {
+                if (apiKey == blockedApiKey) break
                 val cleanArtist = ArtistParser.normalizeArtistName(individualArtist)
                 if (cleanArtist.isBlank()) continue
 
@@ -466,7 +521,14 @@ class LastFmEnrichmentService
                         )
 
                     if (!response.isSuccessful) {
+                        val rawError =
+                            if (response.code() == 403 || response.code() == 401) {
+                                runCatching { response.errorBody()?.string() }.getOrNull()
+                            } else {
+                                null
+                            }
                         Log.w(TAG, "Last.fm artist info failed for '$cleanArtist': ${response.code()}")
+                        if (checkBlockedResponse(apiKey, response.code(), rawError)) break
                         continue
                     }
 
@@ -474,6 +536,7 @@ class LastFmEnrichmentService
 
                     if (artistResponse?.error != null) {
                         Log.d(TAG, "Last.fm artist error for '$cleanArtist': ${artistResponse.message}")
+                        if (checkBlockedResponse(apiKey, response.code(), null, artistResponse.error)) break
                         continue
                     }
 
@@ -548,6 +611,13 @@ class LastFmEnrichmentService
                     )
 
                 if (!response.isSuccessful) {
+                    val rawError =
+                        if (response.code() == 403 || response.code() == 401) {
+                            runCatching { response.errorBody()?.string() }.getOrNull()
+                        } else {
+                            null
+                        }
+                    checkBlockedResponse(apiKey, response.code(), rawError)
                     Log.d(TAG, "MBID lookup failed for '$title' by '$cleanArtist': ${response.code()}")
                     return MbidLookupResult()
                 }
@@ -555,6 +625,7 @@ class LastFmEnrichmentService
                 val trackResponse = response.body()
 
                 if (trackResponse?.error != null) {
+                    checkBlockedResponse(apiKey, response.code(), null, trackResponse.error)
                     Log.d(TAG, "MBID lookup error: ${trackResponse.message}")
                     return MbidLookupResult()
                 }

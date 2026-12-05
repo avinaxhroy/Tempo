@@ -392,7 +392,8 @@ class TempoApplication :
         ensureWidgetWorkScheduled(this)
         observeWidgetDataChanges()
 
-        SpotlightUnlockWorker.scheduleWeekly(this)
+        SpotlightUnlockWorker.scheduleDaily(this)
+        SpotlightUnlockWorker.checkNow(this)
         ChallengeWorker.scheduleDaily(this)
     }
 

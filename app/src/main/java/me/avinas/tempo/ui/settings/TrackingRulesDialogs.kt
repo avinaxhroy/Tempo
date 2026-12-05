@@ -57,6 +57,7 @@ import me.avinas.tempo.ui.theme.GlassBorderSoft
 import me.avinas.tempo.ui.theme.GlassFrostSoft
 import me.avinas.tempo.ui.theme.TempoDarkSurfaceElevated
 import me.avinas.tempo.ui.theme.TempoDarkSurfaceSunken
+import me.avinas.tempo.ui.theme.TempoError
 import me.avinas.tempo.ui.theme.TempoPrimary
 import me.avinas.tempo.ui.theme.TextPrimary
 import me.avinas.tempo.ui.theme.TextSecondary
@@ -101,6 +102,7 @@ internal fun MinimumPlayDurationDialog(
                     label = stringResource(R.string.tracking_seconds),
                     supportingText = stringResource(R.string.tracking_minimum_range),
                     isError = secondsText.isNotEmpty() && !isValid,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
 
                 Spacer(modifier = Modifier.height(22.dp))
@@ -122,6 +124,21 @@ internal fun DefaultMaxDurationDialog(
     onDismiss: () -> Unit,
     onSave: (Long?) -> Unit,
 ) {
+    Dialog(onDismissRequest = onDismiss) {
+        DefaultMaxDurationDialogContent(
+            initialMs = initialMs,
+            onDismiss = onDismiss,
+            onSave = onSave,
+        )
+    }
+}
+
+@Composable
+internal fun DefaultMaxDurationDialogContent(
+    initialMs: Long?,
+    onDismiss: () -> Unit,
+    onSave: (Long?) -> Unit,
+) {
     var noLimit by remember(initialMs) { mutableStateOf(initialMs == null) }
     var minutesText by remember(initialMs) {
         mutableStateOf(((initialMs ?: TrackingRulesPreferences.DEFAULT_MAX_MUSIC_DURATION_MS) / 60_000L).toString())
@@ -133,74 +150,75 @@ internal fun DefaultMaxDurationDialog(
     val customMs = durationFieldsToMs(minutesText, secondsText)
     val isValid = noLimit || (customMs != null && customMs in 1_000L..86_400_000L)
 
-    Dialog(onDismissRequest = onDismiss) {
-        TempoDialogSurface {
-            Column(
+    TempoDialogSurface {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            TempoDialogIcon(
+                icon = Icons.Rounded.Timer,
+                tint = TempoPrimary,
+                size = 48,
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            TempoDialogTitle(text = stringResource(R.string.tracking_default_max_duration))
+            Spacer(modifier = Modifier.height(6.dp))
+            TempoDialogBody(text = stringResource(R.string.tracking_default_max_description))
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .clip(DialogOptionShape)
+                    .background(if (noLimit) TempoDarkSurfaceElevated else TempoDarkSurfaceSunken.copy(alpha = 0.5f))
+                    .toggleable(
+                        value = noLimit,
+                        role = Role.Switch,
+                        onValueChange = { noLimit = it },
+                    )
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
             ) {
-                TempoDialogIcon(
-                    icon = Icons.Rounded.Timer,
-                    tint = TempoPrimary,
-                    size = 48,
+                Text(
+                    text = stringResource(R.string.tracking_no_maximum_duration),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = TextPrimary,
+                    modifier = Modifier.weight(1f),
                 )
+                Spacer(modifier = Modifier.width(12.dp))
+                TempoTactileSwitch(checked = noLimit)
+            }
+
+            if (!noLimit) {
                 Spacer(modifier = Modifier.height(14.dp))
-                TempoDialogTitle(text = stringResource(R.string.tracking_default_max_duration))
+                DurationFields(
+                    minutesText = minutesText,
+                    secondsText = secondsText,
+                    isError = !isValid,
+                    onMinutesChange = { minutesText = it },
+                    onSecondsChange = { secondsText = it },
+                )
                 Spacer(modifier = Modifier.height(6.dp))
-                TempoDialogBody(text = stringResource(R.string.tracking_default_max_description))
-                Spacer(modifier = Modifier.height(18.dp))
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(DialogOptionShape)
-                        .background(if (noLimit) TempoDarkSurfaceElevated else TempoDarkSurfaceSunken.copy(alpha = 0.5f))
-                        .toggleable(
-                            value = noLimit,
-                            role = Role.Switch,
-                            onValueChange = { noLimit = it },
-                        )
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.tracking_no_maximum_duration),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = TextPrimary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    TempoTactileSwitch(checked = noLimit)
-                }
-
-                if (!noLimit) {
-                    Spacer(modifier = Modifier.height(14.dp))
-                    DurationFields(
-                        minutesText = minutesText,
-                        secondsText = secondsText,
-                        onMinutesChange = { minutesText = it },
-                        onSecondsChange = { secondsText = it },
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = stringResource(R.string.tracking_default_twenty_minutes),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextTertiary,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(22.dp))
-                TempoDialogButtonRow(
-                    primaryText = stringResource(R.string.tracking_save),
-                    onPrimary = { onSave(if (noLimit) null else customMs) },
-                    secondaryText = stringResource(R.string.tracking_cancel),
-                    onSecondary = onDismiss,
-                    primaryEnabled = isValid,
+                Text(
+                    text = stringResource(
+                        if (isValid) R.string.tracking_default_twenty_minutes else R.string.tracking_duration_invalid_error,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (isValid) TextTertiary else TempoError,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
+
+            Spacer(modifier = Modifier.height(22.dp))
+            TempoDialogButtonRow(
+                primaryText = stringResource(R.string.tracking_save),
+                onPrimary = { onSave(if (noLimit) null else customMs) },
+                secondaryText = stringResource(R.string.tracking_cancel),
+                onSecondary = onDismiss,
+                primaryEnabled = isValid,
+            )
         }
     }
 }
@@ -314,6 +332,7 @@ private fun DurationModeRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clip(DialogOptionShape)
             .background(if (selected) TempoDarkSurfaceElevated else Color.Transparent)
             .selectable(
@@ -350,6 +369,7 @@ private fun DurationModeRow(
 private fun DurationFields(
     minutesText: String,
     secondsText: String,
+    isError: Boolean = false,
     onMinutesChange: (String) -> Unit,
     onSecondsChange: (String) -> Unit,
 ) {
@@ -363,6 +383,7 @@ private fun DurationFields(
             modifier = Modifier.weight(1f),
             label = { Text(stringResource(R.string.tracking_minutes), style = MaterialTheme.typography.bodyMedium) },
             singleLine = true,
+            isError = isError,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             shape = DialogOptionShape,
             colors = OutlinedTextFieldDefaults.colors(
@@ -375,6 +396,8 @@ private fun DurationFields(
                 cursorColor = TempoPrimary,
                 focusedContainerColor = TempoDarkSurfaceSunken,
                 unfocusedContainerColor = TempoDarkSurfaceSunken,
+                errorBorderColor = TempoError,
+                errorContainerColor = TempoDarkSurfaceSunken,
             ),
         )
         OutlinedTextField(
@@ -387,6 +410,7 @@ private fun DurationFields(
             modifier = Modifier.weight(1f),
             label = { Text(stringResource(R.string.tracking_seconds), style = MaterialTheme.typography.bodyMedium) },
             singleLine = true,
+            isError = isError,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             shape = DialogOptionShape,
             colors = OutlinedTextFieldDefaults.colors(
@@ -399,6 +423,8 @@ private fun DurationFields(
                 cursorColor = TempoPrimary,
                 focusedContainerColor = TempoDarkSurfaceSunken,
                 unfocusedContainerColor = TempoDarkSurfaceSunken,
+                errorBorderColor = TempoError,
+                errorContainerColor = TempoDarkSurfaceSunken,
             ),
         )
     }
@@ -411,92 +437,116 @@ internal fun ContentOverridesDialog(
     onDelete: (ManualContentMark) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    Dialog(onDismissRequest = onDismiss) {
+        ContentOverridesDialogContent(
+            rules = rules,
+            onAdd = onAdd,
+            onDelete = onDelete,
+            onDismiss = onDismiss,
+        )
+    }
+}
+
+@Composable
+internal fun ContentOverridesDialogContent(
+    rules: List<ManualContentMark>,
+    onAdd: (String, String, ContentOverrideType) -> Unit,
+    onDelete: (ManualContentMark) -> Unit,
+    onDismiss: () -> Unit,
+) {
     var title by remember { mutableStateOf("") }
     var artist by remember { mutableStateOf("") }
     var type by remember { mutableStateOf(ContentOverrideType.MUSIC) }
     val canAdd = title.isNotBlank() || artist.isNotBlank()
 
-    Dialog(onDismissRequest = onDismiss) {
-        TempoDialogSurface {
+    TempoDialogSurface {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            TempoDialogIcon(
+                icon = Icons.Rounded.FilterAlt,
+                tint = TempoPrimary,
+                size = 48,
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            TempoDialogTitle(text = stringResource(R.string.tracking_content_exceptions))
+            Spacer(modifier = Modifier.height(6.dp))
+            TempoDialogBody(text = stringResource(R.string.tracking_content_exceptions_description))
+            Spacer(modifier = Modifier.height(16.dp))
+
+            TempoDialogTextField(
+                value = title,
+                onValueChange = { title = it },
+                label = stringResource(R.string.tracking_title_optional),
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            TempoDialogTextField(
+                value = artist,
+                onValueChange = { artist = it },
+                label = stringResource(R.string.tracking_artist_optional),
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                TempoDialogIcon(
-                    icon = Icons.Rounded.FilterAlt,
-                    tint = TempoPrimary,
-                    size = 48,
+                DurationModeRow(
+                    selected = type == ContentOverrideType.MUSIC,
+                    title = stringResource(R.string.tracking_always_music),
+                    subtitle = stringResource(R.string.tracking_always_music_description),
+                    onClick = { type = ContentOverrideType.MUSIC },
                 )
+                DurationModeRow(
+                    selected = type == ContentOverrideType.VIDEO,
+                    title = stringResource(R.string.tracking_video_non_music),
+                    subtitle = stringResource(R.string.tracking_video_non_music_description),
+                    onClick = { type = ContentOverrideType.VIDEO },
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (!canAdd) {
+                    Text(
+                        text = stringResource(R.string.tracking_content_override_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextTertiary,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+                TactileActionButton(
+                    text = stringResource(R.string.tracking_add_rule),
+                    enabled = canAdd,
+                    onClick = {
+                        if (canAdd) {
+                            onAdd(title, artist, type)
+                            title = ""
+                            artist = ""
+                        }
+                    },
+                )
+            }
+
+            if (rules.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(14.dp))
-                TempoDialogTitle(text = stringResource(R.string.tracking_content_exceptions))
-                Spacer(modifier = Modifier.height(6.dp))
-                TempoDialogBody(text = stringResource(R.string.tracking_content_exceptions_description))
-                Spacer(modifier = Modifier.height(16.dp))
-
-                TempoDialogTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = stringResource(R.string.tracking_title_optional),
-                )
+                HorizontalDivider(color = GlassBorderSoft)
                 Spacer(modifier = Modifier.height(10.dp))
-                TempoDialogTextField(
-                    value = artist,
-                    onValueChange = { artist = it },
-                    label = stringResource(R.string.tracking_artist_optional),
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    DurationModeRow(
-                        selected = type == ContentOverrideType.MUSIC,
-                        title = stringResource(R.string.tracking_always_music),
-                        subtitle = stringResource(R.string.tracking_always_music_description),
-                        onClick = { type = ContentOverrideType.MUSIC },
-                    )
-                    DurationModeRow(
-                        selected = type == ContentOverrideType.VIDEO,
-                        title = stringResource(R.string.tracking_video_non_music),
-                        subtitle = stringResource(R.string.tracking_video_non_music_description),
-                        onClick = { type = ContentOverrideType.VIDEO },
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    TactileActionButton(
-                        text = stringResource(R.string.tracking_add_rule),
-                        onClick = {
-                            if (canAdd) {
-                                onAdd(title, artist, type)
-                                title = ""
-                                artist = ""
-                            }
-                        },
-                    )
-                }
-
-                if (rules.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(14.dp))
-                    HorizontalDivider(color = GlassBorderSoft)
-                    Spacer(modifier = Modifier.height(10.dp))
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 200.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        items(
-                            items = rules,
-                            key = { it.id },
-                        ) { rule ->
+                    rules.forEach { rule ->
+                        key(rule.id) {
                             ContentOverrideItem(
                                 rule = rule,
                                 onDelete = { onDelete(rule) },
@@ -504,13 +554,13 @@ internal fun ContentOverridesDialog(
                         }
                     }
                 }
-
-                Spacer(modifier = Modifier.height(18.dp))
-                TempoDialogSecondaryButton(
-                    text = stringResource(R.string.tracking_done),
-                    onClick = onDismiss,
-                )
             }
+
+            Spacer(modifier = Modifier.height(18.dp))
+            TempoDialogSecondaryButton(
+                text = stringResource(R.string.tracking_done),
+                onClick = onDismiss,
+            )
         }
     }
 }

@@ -13,17 +13,36 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PlayCircle
-import androidx.compose.material3.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -35,13 +54,16 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import me.avinas.tempo.ui.components.FrostedIconButton
+import me.avinas.tempo.R
 import me.avinas.tempo.ui.components.GlassCard
 import me.avinas.tempo.ui.components.GlassCardVariant
 import me.avinas.tempo.ui.theme.GlassBorderMedium
@@ -61,62 +83,13 @@ import me.avinas.tempo.ui.utils.adaptiveSizeByCategory
 import me.avinas.tempo.ui.utils.adaptiveTextUnitByCategory
 import java.util.Locale
 
-/**
- * Fixed top bar for the restore step — back left, skip right.
- * Lives outside the scroll container so it never scrolls away.
- */
-@Composable
-fun RestoreTopBar(
-    onBack: () -> Unit,
-    onSkip: () -> Unit,
-    skipEnabled: Boolean = true,
-    backEnabled: Boolean = true,
-    modifier: Modifier = Modifier,
-) {
-    val haptic = LocalHapticFeedback.current
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        FrostedIconButton(
-            icon = Icons.AutoMirrored.Filled.ArrowBack,
-            contentDescription = "Back",
-            onClick = {
-                if (backEnabled) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onBack()
-                }
-            },
-            iconTint = if (backEnabled) TextPrimary else TextPrimary.copy(alpha = 0.35f),
-        )
-        Spacer(modifier = Modifier.weight(1f))
-        TextButton(
-            onClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onSkip()
-            },
-            enabled = skipEnabled,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        ) {
-            Text(
-                text = "Skip",
-                color = Color.White.copy(alpha = if (skipEnabled) 0.65f else 0.3f),
-                style = MaterialTheme.typography.labelLarge,
-            )
-        }
-    }
-}
-
-/** Centered step header with an optional status kicker pill above the title. */
+/** Centered step header (no eyebrow pill above the heading). */
 @Composable
 fun RestoreHeader(
     title: String,
     subtitle: String,
     modifier: Modifier = Modifier,
-    badge: String? = "OPTIONAL",
+    badge: String? = null,
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -145,13 +118,14 @@ fun RestoreHeader(
             textAlign = TextAlign.Center,
             color = TextPrimary,
             fontSize = adaptiveTextUnitByCategory(26.sp, 24.sp, 22.sp),
+            modifier = Modifier.semantics { heading() },
         )
         Text(
             text = subtitle,
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
             color = TextSecondary,
-            fontSize = adaptiveTextUnitByCategory(15.sp, 14.sp, 13.sp),
+            fontSize = adaptiveTextUnitByCategory(15.sp, 14.sp, 13.5.sp),
             lineHeight = adaptiveTextUnitByCategory(21.sp, 20.sp, 19.sp),
             modifier = Modifier.padding(top = 6.dp),
         )
@@ -242,10 +216,11 @@ fun ExpandableRestoreCard(
     )
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = tween(
-            durationMillis = if (reducedMotion) 0 else 240,
-            easing = FastOutSlowInEasing,
-        ),
+        animationSpec =
+            tween(
+                durationMillis = if (reducedMotion) 0 else 240,
+                easing = FastOutSlowInEasing,
+            ),
         label = "restore_chevron_rotation",
     )
 
@@ -303,7 +278,7 @@ fun ExpandableRestoreCard(
                         style = MaterialTheme.typography.bodySmall,
                         fontSize = 12.5.sp,
                         color = TextSecondary,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -331,7 +306,12 @@ fun ExpandableRestoreCard(
                     Spacer(modifier = Modifier.width(6.dp))
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = if (expanded) "Collapse" else "Expand",
+                        contentDescription =
+                            if (expanded) {
+                                stringResource(R.string.restore_collapse)
+                            } else {
+                                stringResource(R.string.restore_expand)
+                            },
                         tint = TextTertiary,
                         modifier =
                             Modifier
@@ -409,7 +389,8 @@ fun RestoreActionButton(
         modifier =
             modifier
                 .fillMaxWidth()
-                .height(46.dp),
+                .heightIn(min = 48.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         colors =
             ButtonDefaults.buttonColors(
                 containerColor = containerColor,
@@ -441,7 +422,7 @@ fun RestoreGuideRow(
     accent: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    text: String = "See how to do it",
+    text: String = stringResource(R.string.restore_see_how),
 ) {
     val haptic = LocalHapticFeedback.current
     val shape = RoundedCornerShape(10.dp)
@@ -449,6 +430,7 @@ fun RestoreGuideRow(
         modifier =
             modifier
                 .fillMaxWidth()
+                .heightIn(min = 48.dp)
                 .clip(shape)
                 .background(accent.copy(alpha = 0.10f))
                 .border(1.dp, accent.copy(alpha = 0.20f), shape)
@@ -456,7 +438,7 @@ fun RestoreGuideRow(
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onClick()
                 }
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -490,7 +472,7 @@ fun RestoreProgressPanel(
     accent: Color,
     modifier: Modifier = Modifier,
     onCancel: (() -> Unit)? = null,
-    cancelLabel: String = "Cancel",
+    cancelLabel: String = stringResource(R.string.restore_cancel),
 ) {
     val clamped = progress.coerceIn(0f, 1f)
     val animatedProgress by animateFloatAsState(
@@ -508,7 +490,7 @@ fun RestoreProgressPanel(
                 text = message,
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
@@ -541,7 +523,7 @@ fun RestoreProgressPanel(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .height(42.dp),
+                        .heightIn(min = 48.dp),
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, GlassBorderMedium),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = TextSecondary),
@@ -594,7 +576,7 @@ fun RestoreCompletedPanel(
         Spacer(modifier = Modifier.height(10.dp))
 
         Text(
-            text = "Import Complete!",
+            text = stringResource(R.string.restore_import_complete),
             style = MaterialTheme.typography.titleSmall,
             color = TextPrimary,
             fontWeight = FontWeight.Bold,
@@ -649,20 +631,12 @@ fun RestoreCompletedPanel(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        if (autoContinuing && warnings.isEmpty()) {
-            Text(
-                text = "Continuing automatically...",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextTertiary,
-            )
-        } else {
-            RestoreActionButton(
-                text = "Continue",
-                onClick = onContinue,
-                containerColor = accent,
-                contentColor = buttonContentColor,
-            )
-        }
+        RestoreActionButton(
+            text = stringResource(R.string.restore_continue),
+            onClick = onContinue,
+            containerColor = accent,
+            contentColor = buttonContentColor,
+        )
     }
 }
 
@@ -675,7 +649,7 @@ fun RestoreErrorPanel(
     onSelectFiles: () -> Unit,
     modifier: Modifier = Modifier,
     buttonContentColor: Color = Color.White,
-    primaryLabel: String = "Select Files",
+    primaryLabel: String = stringResource(R.string.restore_select_files),
 ) {
     Column(
         modifier =
@@ -721,13 +695,13 @@ fun RestoreErrorPanel(
                 modifier =
                     Modifier
                         .weight(1f)
-                        .height(44.dp),
+                        .heightIn(min = 48.dp),
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, GlassBorderMedium),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = TextSecondary),
             ) {
                 Text(
-                    text = "Retry",
+                    text = stringResource(R.string.restore_retry),
                     style = MaterialTheme.typography.labelLarge,
                 )
             }
@@ -736,7 +710,7 @@ fun RestoreErrorPanel(
                 onClick = onSelectFiles,
                 containerColor = accent,
                 contentColor = buttonContentColor,
-                modifier = Modifier.weight(1f).height(44.dp),
+                modifier = Modifier.weight(1f),
             )
         }
     }

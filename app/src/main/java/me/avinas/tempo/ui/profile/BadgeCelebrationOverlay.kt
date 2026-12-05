@@ -1,5 +1,6 @@
 package me.avinas.tempo.ui.profile
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.*
 import androidx.compose.animation.fadeIn
@@ -116,6 +117,8 @@ fun BadgeCelebrationOverlay(
             onComplete()
         }
     }
+
+    BackHandler(enabled = true) { dismissSmoothly(onDismiss) }
 
     // Launch emergence on entry or badge step
     LaunchedEffect(badge.badgeId, currentIndex) {

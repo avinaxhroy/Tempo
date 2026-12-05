@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -55,7 +56,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -75,8 +76,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import me.avinas.tempo.R
+import me.avinas.tempo.ui.theme.TempoAccent
 import me.avinas.tempo.ui.theme.TempoAccentBright
 import me.avinas.tempo.ui.theme.TempoPrimary
+import me.avinas.tempo.ui.theme.TempoPrimaryDim
+import me.avinas.tempo.ui.theme.TextOnAccent
 import me.avinas.tempo.ui.theme.TextPrimary
 import me.avinas.tempo.ui.theme.TextSecondary
 import me.avinas.tempo.ui.theme.rememberReducedMotion
@@ -84,50 +88,41 @@ import me.avinas.tempo.ui.theme.rememberReducedMotion
 // ──────────────────────────────────────────────────────────────
 // Neo-skeuomorphic Search & Tactile Surfaces.
 //
-// Shares the physical lighting model of NeoSpotlight: one top-left
-// light source, one matte dark chassis, and controlled accent light.
-// Raised surfaces carry a lit top bevel, shadowed bottom lip, and
-// contact shadow; inset channels (the search bed and empty-state dish)
-// invert that order — top inner occlusion and a lower rim catch-light.
+// Unified Console Bar & cool-neutral obsidian/graphite hardware
+// surfaces: brushed dark aluminum chassis, crisp overhead catch-
+// light, recessed vertical seams, and Dusty Rose docked accents.
 // ──────────────────────────────────────────────────────────────
 
-private val ChassisInk = Color(0xFF040707)
+private val ChassisInk = Color(0xFF030506)
+
+private val ConsoleIdleTop = Color(0xFF1A1F22)
+private val ConsoleIdleBottom = Color(0xFF13171A)
+private val ConsoleFocusedTop = Color(0xFF21272B)
+private val ConsoleFocusedBottom = Color(0xFF181D21)
+
+private val DockedKeyActiveBrush = Brush.verticalGradient(
+    listOf(TempoAccent, TempoPrimaryDim),
+)
 
 private val SlabNeutralBrush = Brush.verticalGradient(
-    0.0f to Color(0xFF1B2121),
-    0.45f to Color(0xFF131717),
-    1.0f to Color(0xFF0C1010),
+    0.0f to Color(0xFF1A1E21),
+    0.48f to Color(0xFF131719),
+    1.0f to Color(0xFF0D1012),
 )
 
 private val SearchWellBrush = Brush.verticalGradient(
-    0.0f to Color(0xFF060808),
-    0.45f to Color(0xFF0B0F0F),
-    1.0f to Color(0xFF111616),
-)
-
-private val SearchCapsuleFaceBrush = Brush.verticalGradient(
-    0.0f to Color(0xFF222C2A),
-    0.52f to Color(0xFF17211E),
-    1.0f to Color(0xFF0F1715),
-)
-
-private val SearchBedBrush = Brush.verticalGradient(
-    0.0f to Color(0xFF0C1312),
-    0.48f to Color(0xFF111A17),
-    1.0f to Color(0xFF17211E),
+    0.0f to Color(0xFF07090B),
+    0.55f to Color(0xFF0E1214),
+    1.0f to Color(0xFF15191C),
 )
 
 private val DiscNeutralBrush = Brush.verticalGradient(
-    0.0f to Color(0xFF202828),
-    0.55f to Color(0xFF151C1C),
-    1.0f to Color(0xFF0D1212),
+    0.0f to Color(0xFF252B2F),
+    0.52f to Color(0xFF191D20),
+    1.0f to Color(0xFF111417),
 )
 
-private val DiscActiveBrush = Brush.verticalGradient(
-    0.0f to Color(0xFF1D6B5D),
-    0.55f to Color(0xFF155044),
-    1.0f to Color(0xFF0B2D28),
-)
+private val DiscActiveBrush = DockedKeyActiveBrush
 
 /**
  * Neutral dark neo-skeuomorphic slab with a lit top bevel, shadowed bottom
@@ -187,19 +182,19 @@ fun NeoTactileSurface(
             val h = size.height
             val radius = cornerRadius.toPx()
 
-            // 1. Matte dark body.
+            // 1. Matte dark obsidian body.
             drawRoundRect(
                 brush = SlabNeutralBrush,
                 size = Size(w, h),
                 cornerRadius = CornerRadius(radius, radius),
             )
 
-            // 2. Lit top bevel + subtle specular ridge.
-            val bevelDepth = 14.dp.toPx().coerceAtMost(h * 0.35f)
+            // 2. Crisp top bevel + subtle specular ridge.
+            val bevelDepth = 8.dp.toPx().coerceAtMost(h * 0.25f)
             drawRect(
                 brush = Brush.verticalGradient(
-                    0.0f to Color.White.copy(alpha = 0.11f),
-                    0.55f to Color.White.copy(alpha = 0.03f),
+                    0.0f to Color.White.copy(alpha = 0.10f),
+                    0.55f to Color.White.copy(alpha = 0.025f),
                     1.0f to Color.Transparent,
                     startY = 0f,
                     endY = bevelDepth,
@@ -210,8 +205,8 @@ fun NeoTactileSurface(
                 brush = Brush.horizontalGradient(
                     colorStops = arrayOf(
                         0f to Color.Transparent,
-                        0.14f to Color.White.copy(alpha = 0.24f),
-                        0.72f to Color.White.copy(alpha = 0.09f),
+                        0.14f to Color.White.copy(alpha = 0.22f),
+                        0.72f to Color.White.copy(alpha = 0.08f),
                         1f to Color.Transparent,
                     ),
                 ),
@@ -248,10 +243,10 @@ fun NeoTactileSurface(
                 strokeWidth = 1.dp.toPx(),
             )
 
-            // 4. Reflective flank edge from top-left light source.
+            // 4. Reflective flank edge from overhead-left light source.
             drawRoundRect(
                 brush = Brush.linearGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.12f), Color.Transparent),
+                    colors = listOf(Color.White.copy(alpha = 0.11f), Color.Transparent),
                     start = Offset.Zero,
                     end = Offset(w * 0.50f, h * 0.85f),
                 ),
@@ -266,7 +261,7 @@ fun NeoTactileSurface(
 
             // 5. Crisp dark silhouette.
             drawRoundRect(
-                color = ChassisInk.copy(alpha = 0.58f),
+                color = ChassisInk.copy(alpha = 0.62f),
                 topLeft = Offset(0.5.dp.toPx(), 0.5.dp.toPx()),
                 size = Size(w - 1.dp.toPx(), h - 1.dp.toPx()),
                 cornerRadius = CornerRadius(radius, radius),
@@ -285,9 +280,9 @@ fun NeoTactileSurface(
 }
 
 /**
- * Shared Neo-Skeuomorphic search bar: a low-profile machined graphite capsule
- * holding a shallow, legible inset bed. One top-left light source shapes the
- * rim; focus wakes a narrow mint edge rather than flooding the control.
+ * Shared Unified Console Bar: a brushed matte dark-aluminum squircle housing
+ * with an overhead catch-light, neutral focus sheen, optional leading Back bay,
+ * and optional docked trailing action keycap separated by a recessed vertical seam.
  */
 @Composable
 fun NeoSearchBar(
@@ -295,32 +290,44 @@ fun NeoSearchBar(
     onQueryChange: (String) -> Unit,
     placeholder: String,
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 24.dp,
+    cornerRadius: Dp = 14.dp,
     focusRequester: FocusRequester? = null,
     onBack: (() -> Unit)? = null,
     backContentDescription: String? = null,
     clearContentDescription: String? = null,
     clearFocusOnClear: Boolean = false,
     onSearch: (() -> Unit)? = null,
+    trailingActionIcon: ImageVector? = null,
+    trailingActionContentDescription: String? = null,
+    trailingActionActive: Boolean = false,
+    onTrailingActionClick: (() -> Unit)? = null,
 ) {
     val focusManager = LocalFocusManager.current
+    val effectiveFocusRequester = focusRequester ?: remember { FocusRequester() }
+    val barInteractionSource = remember { MutableInteractionSource() }
     var isFocused by remember { mutableStateOf(false) }
     val active = isFocused || query.isNotEmpty()
+    val hasTrailingAction = trailingActionIcon != null && onTrailingActionClick != null
     val reducedMotion = rememberReducedMotion()
 
-    val glowProgress by animateFloatAsState(
+    val focusProgress by animateFloatAsState(
         targetValue = when {
             isFocused -> 1f
-            query.isNotEmpty() -> 0.42f
+            query.isNotEmpty() -> 0.35f
             else -> 0f
         },
         animationSpec = tween(if (reducedMotion) 0 else 200, easing = FastOutSlowInEasing),
-        label = "neo_search_glow",
+        label = "neo_console_focus",
+    )
+    val elevation by animateDpAsState(
+        targetValue = if (isFocused) 6.dp else 4.dp,
+        animationSpec = tween(if (reducedMotion) 0 else 200, easing = FastOutSlowInEasing),
+        label = "neo_console_elevation",
     )
     val iconTint by animateColorAsState(
-        targetValue = if (active) TempoPrimary else TextSecondary.copy(alpha = 0.78f),
+        targetValue = if (active) TextPrimary else Color(0xFF929CA0),
         animationSpec = tween(if (reducedMotion) 0 else 180),
-        label = "neo_search_icon_tint",
+        label = "neo_console_icon_tint",
     )
 
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
@@ -328,233 +335,131 @@ fun NeoSearchBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
+            .heightIn(min = 48.dp)
             .shadow(
-                elevation = 4.dp,
+                elevation = elevation,
                 shape = shape,
-                ambientColor = Color.Black.copy(alpha = 0.32f),
-                spotColor = Color.Black.copy(alpha = 0.48f),
+                ambientColor = Color.Black.copy(alpha = 0.48f),
+                spotColor = Color.Black.copy(alpha = 0.56f),
             )
-            .clip(shape),
+            .clip(shape)
+            .clickable(
+                interactionSource = barInteractionSource,
+                indication = null,
+            ) {
+                effectiveFocusRequester.requestFocus()
+            },
     ) {
         Canvas(modifier = Modifier.matchParentSize()) {
             val w = size.width
             val h = size.height
             val cr = cornerRadius.toPx().coerceAtMost(h / 2f)
-            val inset = 5.dp.toPx()
-            val innerCr = (cr - inset).coerceAtLeast(0f)
-            val innerW = (w - inset * 2f).coerceAtLeast(0f)
-            val innerH = (h - inset * 2f).coerceAtLeast(0f)
-            val bedPath = Path().apply {
-                addRoundRect(
-                    RoundRect(
-                        Rect(Offset(inset, inset), Size(innerW, innerH)),
-                        innerCr,
-                        innerCr,
-                    ),
-                )
-            }
 
-            // 1. Machined graphite capsule face.
+            // 1. Brushed matte dark aluminum body.
+            val bodyBrush = Brush.verticalGradient(
+                0.0f to lerp(ConsoleIdleTop, ConsoleFocusedTop, focusProgress),
+                1.0f to lerp(ConsoleIdleBottom, ConsoleFocusedBottom, focusProgress),
+            )
             drawRoundRect(
-                brush = SearchCapsuleFaceBrush,
+                brush = bodyBrush,
                 size = Size(w, h),
                 cornerRadius = CornerRadius(cr, cr),
             )
 
-            // 2. Top-left light raking across the capsule crown.
-            val crownDepth = 12.dp.toPx().coerceAtMost(h * 0.30f)
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0.0f to Color.White.copy(alpha = 0.12f),
-                    0.58f to Color.White.copy(alpha = 0.035f),
-                    1.0f to Color.Transparent,
-                    startY = 0f,
-                    endY = crownDepth,
-                ),
-                size = Size(w, crownDepth),
-            )
-            drawLine(
-                brush = Brush.horizontalGradient(
-                    colorStops = arrayOf(
-                        0f to Color.Transparent,
-                        0.10f to Color.White.copy(alpha = 0.26f),
-                        0.66f to Color.White.copy(alpha = 0.10f),
-                        1f to Color.Transparent,
-                    ),
-                ),
-                start = Offset(cr * 0.38f, 1.dp.toPx()),
-                end = Offset(w - cr * 0.38f, 1.dp.toPx()),
-                strokeWidth = 1.dp.toPx(),
-            )
-
-            // 3. Shallow inset bed: one surface step down, never a black well.
-            drawRoundRect(
-                brush = SearchBedBrush,
-                topLeft = Offset(inset, inset),
-                size = Size(innerW, innerH),
-                cornerRadius = CornerRadius(innerCr, innerCr),
-            )
-
-            clipPath(bedPath) {
-                // 4. Controlled mint illumination when the control is awake.
-                if (glowProgress > 0.01f) {
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                TempoPrimary.copy(alpha = 0.065f * glowProgress),
-                                Color.Transparent,
-                            ),
-                            center = Offset(if (onBack != null) 58.dp.toPx() else 30.dp.toPx(), h * 0.50f),
-                            radius = w * 0.30f,
-                        ),
-                        topLeft = Offset(inset, inset),
-                        size = Size(innerW, innerH),
-                    )
-                }
-
-                // 5. Shallow upper/left occlusion cast into the bed.
-                val topShadowDepth = 6.dp.toPx()
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0.0f to Color.Black.copy(alpha = 0.38f),
-                        0.55f to Color.Black.copy(alpha = 0.12f),
-                        1.0f to Color.Transparent,
-                        startY = inset,
-                        endY = inset + topShadowDepth,
-                    ),
-                    topLeft = Offset(inset, inset),
-                    size = Size(innerW, topShadowDepth),
-                )
-                val leftShadowDepth = 5.dp.toPx()
-                drawRect(
-                    brush = Brush.horizontalGradient(
-                        0.0f to Color.Black.copy(alpha = 0.18f),
-                        1.0f to Color.Transparent,
-                        startX = inset,
-                        endX = inset + leftShadowDepth,
-                    ),
-                    topLeft = Offset(inset, inset),
-                    size = Size(leftShadowDepth, innerH),
-                )
-
-                // 6. Lower rim catch-light, weighted toward the lit center.
-                val bottomRimAlpha = 0.09f + (0.06f * glowProgress)
-                drawLine(
-                    brush = Brush.horizontalGradient(
-                        colorStops = arrayOf(
-                            0f to Color.Transparent,
-                            0.16f to Color.White.copy(alpha = bottomRimAlpha),
-                            0.82f to Color.White.copy(alpha = bottomRimAlpha * 0.72f),
-                            1f to Color.Transparent,
-                        ),
-                    ),
-                    start = Offset(inset + innerCr * 0.42f, h - inset - 1.dp.toPx()),
-                    end = Offset(w - inset - innerCr * 0.42f, h - inset - 1.dp.toPx()),
-                    strokeWidth = 1.dp.toPx(),
-                )
-            }
-
-            // 7. Crisp inset seam and narrow mint power-edge on focus.
+            // 2. Single continuous machined bevel rim wrapping smoothly around corners.
+            val rimInset = 0.5.dp.toPx()
+            val rimRadius = (cr - rimInset).coerceAtLeast(0f)
             drawRoundRect(
                 brush = Brush.verticalGradient(
-                    0.0f to Color.Black.copy(alpha = 0.42f),
-                    0.52f to Color.Black.copy(alpha = 0.16f),
-                    1.0f to Color.White.copy(alpha = 0.08f + (0.04f * glowProgress)),
+                    0.0f to Color.White.copy(alpha = 0.09f + 0.03f * focusProgress),
+                    0.45f to Color.White.copy(alpha = 0.02f + 0.06f * focusProgress),
+                    1.0f to Color.White.copy(alpha = 0.06f * focusProgress),
                 ),
-                topLeft = Offset(inset + 0.5.dp.toPx(), inset + 0.5.dp.toPx()),
-                size = Size(innerW - 1.dp.toPx(), innerH - 1.dp.toPx()),
-                cornerRadius = CornerRadius(
-                    (innerCr - 0.5.dp.toPx()).coerceAtLeast(0f),
-                    (innerCr - 0.5.dp.toPx()).coerceAtLeast(0f),
-                ),
+                topLeft = Offset(rimInset, rimInset),
+                size = Size((w - rimInset * 2f).coerceAtLeast(0f), (h - rimInset * 2f).coerceAtLeast(0f)),
+                cornerRadius = CornerRadius(rimRadius, rimRadius),
                 style = Stroke(width = 1.dp.toPx()),
             )
-            if (glowProgress > 0.01f) {
-                drawRoundRect(
-                    brush = Brush.horizontalGradient(
-                        colorStops = arrayOf(
-                            0f to TempoAccentBright.copy(alpha = 0.34f * glowProgress),
-                            0.38f to TempoPrimary.copy(alpha = 0.20f * glowProgress),
-                            1f to TempoPrimary.copy(alpha = 0.06f * glowProgress),
-                        ),
-                    ),
-                    topLeft = Offset(inset + 0.75.dp.toPx(), inset + 0.75.dp.toPx()),
-                    size = Size(innerW - 1.5.dp.toPx(), innerH - 1.5.dp.toPx()),
-                    cornerRadius = CornerRadius(
-                        (innerCr - 0.75.dp.toPx()).coerceAtLeast(0f),
-                        (innerCr - 0.75.dp.toPx()).coerceAtLeast(0f),
-                    ),
-                    style = Stroke(width = 1.dp.toPx()),
-                )
-            }
 
-            // 8. Dark outer silhouette, with a restrained lit flank.
+            // 3. Clean dark outer perimeter contour.
+            val outerInset = 0.375.dp.toPx()
             drawRoundRect(
-                brush = Brush.linearGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.11f), Color.Transparent),
-                    start = Offset.Zero,
-                    end = Offset(w * 0.46f, h * 0.86f),
-                ),
-                topLeft = Offset(1.dp.toPx(), 1.dp.toPx()),
-                size = Size(w - 2.dp.toPx(), h - 2.dp.toPx()),
-                cornerRadius = CornerRadius(
-                    (cr - 1.dp.toPx()).coerceAtLeast(0f),
-                    (cr - 1.dp.toPx()).coerceAtLeast(0f),
-                ),
-                style = Stroke(width = 1.dp.toPx()),
-            )
-            drawRoundRect(
-                color = ChassisInk.copy(alpha = 0.46f),
-                topLeft = Offset(0.5.dp.toPx(), 0.5.dp.toPx()),
-                size = Size(w - 1.dp.toPx(), h - 1.dp.toPx()),
-                cornerRadius = CornerRadius(cr, cr),
-                style = Stroke(width = 1.dp.toPx()),
+                color = ChassisInk.copy(alpha = 0.70f),
+                topLeft = Offset(outerInset, outerInset),
+                size = Size((w - outerInset * 2f).coerceAtLeast(0f), (h - outerInset * 2f).coerceAtLeast(0f)),
+                cornerRadius = CornerRadius((cr - outerInset).coerceAtLeast(0f), (cr - outerInset).coerceAtLeast(0f)),
+                style = Stroke(width = 0.75.dp.toPx()),
             )
         }
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 52.dp)
-                .padding(
-                    start = if (onBack != null) 7.dp else 10.dp,
-                    end = 8.dp,
-                    top = 7.dp,
-                    bottom = 7.dp,
-                ),
+                .heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onBack != null) {
-                NeoSearchDiscButton(
-                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = backContentDescription
-                        ?: stringResource(R.string.stats_search_close),
-                    onClick = onBack,
-                    size = 30.dp,
-                    hitSize = 48.dp,
-                    iconSize = 17.dp,
+                val backInteractionSource = remember { MutableInteractionSource() }
+                val backPressed by backInteractionSource.collectIsPressedAsState()
+                val backScale by animateFloatAsState(
+                    targetValue = if (backPressed) 0.92f else 1f,
+                    animationSpec = tween(if (reducedMotion) 0 else 110, easing = FastOutSlowInEasing),
+                    label = "neo_console_back_scale",
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .size(width = 44.dp, height = 48.dp)
+                        .clickable(
+                            interactionSource = backInteractionSource,
+                            indication = null,
+                            role = Role.Button,
+                            onClick = onBack,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = backContentDescription
+                            ?: stringResource(R.string.stats_search_close),
+                        tint = TextPrimary.copy(alpha = 0.88f),
+                        modifier = Modifier
+                            .size(19.dp)
+                            .graphicsLayer {
+                                scaleX = backScale
+                                scaleY = backScale
+                            },
+                    )
+                }
+                ConsoleVerticalSeam(height = 20.dp)
+                Spacer(modifier = Modifier.width(12.dp))
+            } else {
+                Spacer(modifier = Modifier.width(14.dp))
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(19.dp),
+                )
+                Spacer(modifier = Modifier.width(10.dp))
             }
 
-            // Machined lens gives the field its physical focal point.
-            NeoSearchLens(
-                iconTint = iconTint,
-                focusProgress = glowProgress,
-            )
-
-            Spacer(modifier = Modifier.width(10.dp))
-
             Box(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(
+                        end = when {
+                            query.isEmpty() && !hasTrailingAction -> 14.dp
+                            query.isEmpty() -> 8.dp
+                            else -> 0.dp
+                        },
+                    ),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 if (query.isEmpty()) {
                     Text(
                         text = placeholder,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary.copy(alpha = 0.82f),
+                        color = TextSecondary.copy(alpha = 0.74f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -575,7 +480,7 @@ fun NeoSearchBar(
                     modifier = Modifier
                         .fillMaxWidth()
                         .onFocusChanged { isFocused = it.isFocused }
-                        .then(focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier),
+                        .focusRequester(effectiveFocusRequester),
                 )
             }
 
@@ -587,103 +492,188 @@ fun NeoSearchBar(
                     scaleOut(targetScale = 0.82f, animationSpec = tween(if (reducedMotion) 0 else 120)),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Spacer(modifier = Modifier.width(4.dp))
-                    NeoSearchDiscButton(
-                        icon = Icons.Rounded.Close,
-                        contentDescription = clearContentDescription
-                            ?: stringResource(R.string.stats_search_clear),
-                        onClick = {
-                            onQueryChange("")
-                            if (clearFocusOnClear) {
-                                focusManager.clearFocus()
-                            }
-                        },
-                        size = 28.dp,
-                        hitSize = 48.dp,
-                        iconSize = 15.dp,
+                    val clearInteractionSource = remember { MutableInteractionSource() }
+                    val clearPressed by clearInteractionSource.collectIsPressedAsState()
+                    val clearScale by animateFloatAsState(
+                        targetValue = if (clearPressed) 0.90f else 1f,
+                        animationSpec = tween(if (reducedMotion) 0 else 110, easing = FastOutSlowInEasing),
+                        label = "neo_console_clear_scale",
                     )
+                    Box(
+                        modifier = Modifier
+                            .size(width = 38.dp, height = 48.dp)
+                            .clickable(
+                                interactionSource = clearInteractionSource,
+                                indication = null,
+                                role = Role.Button,
+                                onClick = {
+                                    onQueryChange("")
+                                    if (clearFocusOnClear) {
+                                        focusManager.clearFocus()
+                                    }
+                                },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .graphicsLayer {
+                                    scaleX = clearScale
+                                    scaleY = clearScale
+                                }
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.08f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = clearContentDescription
+                                    ?: stringResource(R.string.stats_search_clear),
+                                tint = TextSecondary,
+                                modifier = Modifier.size(13.dp),
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(if (hasTrailingAction) 4.dp else 6.dp))
                 }
+            }
+
+            if (hasTrailingAction) {
+                ConsoleVerticalSeam(height = 22.dp)
+                ConsoleDockedActionBay(
+                    icon = trailingActionIcon,
+                    contentDescription = trailingActionContentDescription,
+                    active = trailingActionActive,
+                    onClick = onTrailingActionClick,
+                )
             }
         }
     }
 }
 
-/**
- * Decorative machined lens holding the search glyph. It is not independently
- * clickable: the whole field owns the search interaction.
- */
 @Composable
-private fun NeoSearchLens(
-    iconTint: Color,
-    focusProgress: Float,
-    modifier: Modifier = Modifier,
+private fun ConsoleVerticalSeam(height: Dp) {
+    Row(
+        modifier = Modifier.height(height),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .fillMaxHeight()
+                .background(Color.Black.copy(alpha = 0.50f)),
+        )
+        Box(
+            modifier = Modifier
+                .width(0.75.dp)
+                .fillMaxHeight()
+                .background(Color.White.copy(alpha = 0.08f)),
+        )
+    }
+}
+
+@Composable
+private fun ConsoleDockedActionBay(
+    icon: ImageVector,
+    contentDescription: String?,
+    active: Boolean,
+    onClick: () -> Unit,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val reducedMotion = rememberReducedMotion()
+
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.93f else 1f,
+        animationSpec = tween(if (reducedMotion) 0 else 110, easing = FastOutSlowInEasing),
+        label = "neo_console_bay_scale",
+    )
+    val activeProgress by animateFloatAsState(
+        targetValue = if (active) 1f else 0f,
+        animationSpec = tween(if (reducedMotion) 0 else 180, easing = FastOutSlowInEasing),
+        label = "neo_console_bay_active",
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (active) TextOnAccent else Color(0xFF929CA0),
+        animationSpec = tween(if (reducedMotion) 0 else 160),
+        label = "neo_console_bay_tint",
+    )
+
+    val keyShape = remember { RoundedCornerShape(10.dp) }
+
     Box(
-        modifier = modifier
-            .size(30.dp)
-            .shadow(
-                elevation = 2.dp,
-                shape = CircleShape,
-                ambientColor = Color.Black.copy(alpha = 0.30f),
-                spotColor = Color.Black.copy(alpha = 0.42f),
-            )
-            .clip(CircleShape),
+        modifier = Modifier
+            .size(48.dp)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.matchParentSize()) {
-            val r = size.minDimension / 2f
-
-            drawCircle(
-                brush = DiscNeutralBrush,
-                radius = r,
-                center = center,
-            )
-
-            val crownHeight = size.height * 0.44f
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0.0f to Color.White.copy(alpha = 0.09f),
-                    1.0f to Color.Transparent,
-                    startY = 0f,
-                    endY = crownHeight,
-                ),
-                size = Size(size.width, crownHeight),
-            )
-
-            drawCircle(
-                brush = Brush.verticalGradient(
-                    0.0f to Color.White.copy(alpha = 0.15f + (0.10f * focusProgress)),
-                    0.52f to Color.White.copy(alpha = 0.035f),
-                    1.0f to ChassisInk.copy(alpha = 0.44f),
-                ),
-                radius = r - 0.5.dp.toPx(),
-                center = center,
-                style = Stroke(width = 1.dp.toPx()),
-            )
-
-            if (focusProgress > 0.01f) {
-                drawCircle(
-                    color = TempoPrimary.copy(alpha = 0.24f * focusProgress),
-                    radius = r - 1.dp.toPx(),
-                    center = center,
-                    style = Stroke(width = 1.dp.toPx()),
-                )
+        if (activeProgress > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .graphicsLayer {
+                        alpha = activeProgress
+                        val s = (0.92f + 0.08f * activeProgress) * pressScale
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .shadow(
+                        elevation = 2.dp * activeProgress,
+                        shape = keyShape,
+                        ambientColor = Color.Black.copy(alpha = 0.45f),
+                        spotColor = Color.Black.copy(alpha = 0.55f),
+                    )
+                    .clip(keyShape),
+            ) {
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    val w = size.width
+                    val h = size.height
+                    val cr = 10.dp.toPx()
+                    drawRoundRect(
+                        brush = DockedKeyActiveBrush,
+                        size = Size(w, h),
+                        cornerRadius = CornerRadius(cr, cr),
+                    )
+                    drawLine(
+                        brush = Brush.horizontalGradient(
+                            colorStops = arrayOf(
+                                0f to Color.Transparent,
+                                0.16f to Color.White.copy(alpha = 0.28f),
+                                0.84f to Color.White.copy(alpha = 0.28f),
+                                1f to Color.Transparent,
+                            ),
+                        ),
+                        start = Offset(cr * 0.4f, 0.75.dp.toPx()),
+                        end = Offset(w - cr * 0.4f, 0.75.dp.toPx()),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                }
             }
         }
 
         Icon(
-            imageVector = Icons.Rounded.Search,
-            contentDescription = null,
+            imageVector = icon,
+            contentDescription = contentDescription,
             tint = iconTint,
-            modifier = Modifier.size(17.dp),
+            modifier = Modifier
+                .size(19.dp)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                },
         )
     }
 }
 
 /**
- * Low-profile circular hardware key with a planar lit crown, shadowed lower
- * lip, restrained contact shadow, and physical press-sink. Used for search
- * clear/back caps and History's adjacent filter button.
+ * Low-profile circular hardware key with a crisp top specular arc, directional
+ * beveled rim, contact shadow, and physical press-sink.
  */
 @Composable
 fun NeoSearchDiscButton(
@@ -702,7 +692,7 @@ fun NeoSearchDiscButton(
     val reducedMotion = rememberReducedMotion()
 
     val lift by animateDpAsState(
-        targetValue = if (isPressed) 0.5.dp else 2.dp,
+        targetValue = if (isPressed) 1.dp else 4.dp,
         animationSpec = tween(if (reducedMotion) 0 else 110, easing = FastOutSlowInEasing),
         label = "neo_disc_lift",
     )
@@ -715,7 +705,6 @@ fun NeoSearchDiscButton(
     Box(
         modifier = modifier
             .size(hitSize)
-            .clip(CircleShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -731,8 +720,8 @@ fun NeoSearchDiscButton(
                 .shadow(
                     elevation = lift,
                     shape = CircleShape,
-                    ambientColor = Color.Black.copy(alpha = 0.42f),
-                    spotColor = Color.Black.copy(alpha = 0.56f),
+                    ambientColor = Color.Black.copy(alpha = 0.45f),
+                    spotColor = Color.Black.copy(alpha = 0.62f),
                 )
                 .clip(CircleShape),
             contentAlignment = Alignment.Center,
@@ -740,68 +729,67 @@ fun NeoSearchDiscButton(
             Canvas(modifier = Modifier.matchParentSize()) {
                 val r = this.size.minDimension / 2f
 
-                // Low-profile cap body.
+                // Convex machined graphite or active Dusty Rose disc body.
                 drawCircle(
                     brush = if (active) DiscActiveBrush else DiscNeutralBrush,
                     radius = r,
                     center = center,
                 )
 
-                // Planar crown light rather than a spherical specular blob.
-                val crownHeight = this.size.height * 0.42f
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0.0f to Color.White.copy(alpha = if (active) 0.12f else 0.075f),
-                        1.0f to Color.Transparent,
-                        startY = 0f,
-                        endY = crownHeight,
+                // Soft radial overhead specular crown without a hard horizontal edge.
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (active) 0.22f else 0.11f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(center.x, r * 0.18f),
+                        radius = r * 0.92f,
                     ),
-                    size = Size(this.size.width, crownHeight),
+                    radius = r,
+                    center = center,
                 )
 
-                // Turned lower lip.
-                val lipHeight = this.size.height * 0.34f
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0.0f to Color.Transparent,
-                        1.0f to ChassisInk.copy(alpha = if (active) 0.28f else 0.34f),
-                        startY = this.size.height - lipHeight,
-                        endY = this.size.height,
-                    ),
-                    topLeft = Offset(0f, this.size.height - lipHeight),
-                    size = Size(this.size.width, lipHeight),
-                )
-
-                // Beveled rim: restrained top crown, dark shadowed base.
+                // Crisp 1dp directional beveled rim.
                 val topRim = if (active) {
-                    TempoAccentBright.copy(alpha = 0.40f)
+                    Color.White.copy(alpha = 0.34f)
                 } else {
-                    Color.White.copy(alpha = 0.15f)
+                    Color.White.copy(alpha = 0.22f)
                 }
                 drawCircle(
                     brush = Brush.verticalGradient(
                         0.0f to topRim,
-                        0.5f to Color.White.copy(alpha = 0.035f),
-                        1.0f to ChassisInk.copy(alpha = 0.42f),
+                        0.5f to Color.White.copy(alpha = 0.04f),
+                        1.0f to Color.Black.copy(alpha = 0.58f),
                     ),
                     radius = r - 0.5.dp.toPx(),
                     center = center,
                     style = Stroke(width = 1.dp.toPx()),
                 )
 
-                // Outer hairline silhouette.
+                // Clean dark outer contour.
                 drawCircle(
-                    color = ChassisInk.copy(alpha = 0.38f),
+                    color = ChassisInk.copy(alpha = 0.52f),
                     radius = r - 0.25.dp.toPx(),
                     center = center,
                     style = Stroke(width = 0.5.dp.toPx()),
                 )
             }
 
+            if (!active) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = Color.Black.copy(alpha = 0.55f),
+                    modifier = Modifier
+                        .size(iconSize)
+                        .graphicsLayer { translationY = 0.75.dp.toPx() },
+                )
+            }
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = if (active) TempoAccentBright else TextSecondary,
+                tint = if (active) TextOnAccent else TextPrimary.copy(alpha = 0.84f),
                 modifier = Modifier.size(iconSize),
             )
         }
@@ -866,10 +854,10 @@ fun NeoSearchEmptyState(
                     )
 
                     clipPath(circlePath) {
-                        val shadowDepth = 10.dp.toPx()
+                        val shadowDepth = 6.dp.toPx()
                         drawRect(
                             brush = Brush.verticalGradient(
-                                0.0f to Color.Black.copy(alpha = 0.72f),
+                                0.0f to Color.Black.copy(alpha = 0.62f),
                                 1.0f to Color.Transparent,
                                 startY = 0f,
                                 endY = shadowDepth,
@@ -880,9 +868,9 @@ fun NeoSearchEmptyState(
 
                     drawCircle(
                         brush = Brush.verticalGradient(
-                            0.0f to Color.Black.copy(alpha = 0.80f),
-                            0.5f to Color.Black.copy(alpha = 0.25f),
-                            1.0f to Color.White.copy(alpha = 0.14f),
+                            0.0f to Color.Black.copy(alpha = 0.78f),
+                            0.5f to Color.White.copy(alpha = 0.05f),
+                            1.0f to Color.White.copy(alpha = 0.18f),
                         ),
                         radius = r - 0.5.dp.toPx(),
                         center = center,

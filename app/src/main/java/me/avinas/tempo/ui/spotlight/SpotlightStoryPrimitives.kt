@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -286,62 +287,6 @@ internal fun StorySolidPlaque(
     }
 }
 
-/** Clean opaque matte gallery / ticket card without semi-transparent glass fog. */
-@Composable
-internal fun StoryMatteCard(
-    modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(18.dp),
-    backgroundColor: Color = LocalStoryInk.current.matteSurface,
-    borderColor: Color = LocalStoryInk.current.matteBorder,
-    borderWidth: Dp = 1.dp,
-    contentPadding: PaddingValues = PaddingValues(16.dp),
-    contentAlignment: Alignment = Alignment.Center,
-    content: @Composable () -> Unit,
-) {
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(backgroundColor, shape)
-            .then(
-                if (borderWidth > 0.dp && borderColor != Color.Transparent) {
-                    Modifier.border(borderWidth, borderColor, shape)
-                } else {
-                    Modifier
-                }
-            )
-            .padding(contentPadding),
-        contentAlignment = contentAlignment,
-    ) {
-        content()
-    }
-}
-
-/** Crisp architectural wireframe frame with transparent interior and thin hairline border. */
-@Composable
-internal fun StoryOutlinedFrame(
-    modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(18.dp),
-    borderColor: Color = LocalStoryInk.current.hairline,
-    borderWidth: Dp = 1.2.dp,
-    backgroundColor: Color = Color.Transparent,
-    contentPadding: PaddingValues = PaddingValues(16.dp),
-    contentAlignment: Alignment = Alignment.Center,
-    content: @Composable () -> Unit,
-) {
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .then(
-                if (backgroundColor != Color.Transparent) Modifier.background(backgroundColor, shape) else Modifier
-            )
-            .border(borderWidth, borderColor, shape)
-            .padding(contentPadding),
-        contentAlignment = contentAlignment,
-    ) {
-        content()
-    }
-}
-
 /** Solid jewel-toned accent pill with WCAG high-contrast ink. */
 @Composable
 internal fun StorySolidPill(
@@ -361,21 +306,6 @@ internal fun StorySolidPill(
     ) {
         content(fg)
     }
-}
-
-/** Editorial horizontal hairline rule. */
-@Composable
-internal fun StoryHairlineRule(
-    modifier: Modifier = Modifier,
-    color: Color = LocalStoryInk.current.hairline,
-    thickness: Dp = 1.dp,
-) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(thickness)
-            .background(color),
-    )
 }
 
 /** Classic left-bar editorial pull-quote block (replaces generic boxy quote frames). */
@@ -467,27 +397,76 @@ fun EnterAnimation(
     }
 }
 
+/**
+ * Clean, even, luminous frosted glass surface with zero dark tinting or vertical glossiness.
+ */
+@Composable
+internal fun Modifier.storyGlassSurface(
+    shape: Shape,
+    backgroundColor: Color = storySurface(),
+    borderColor: Color = storyBorder(),
+    borderWidth: Dp = 0.75.dp,
+): Modifier {
+    val ink = LocalStoryInk.current
+    val neutralSurface = storySurface()
+    val neutralBorder = storyBorder()
+    val isNeutralFill = backgroundColor == neutralSurface
+    val isNeutralBorder = borderColor == neutralBorder
+
+    val fillColor = if (ink.isDark) {
+        if (isNeutralFill) {
+            Color.White.copy(alpha = if (ink.overScene) 0.14f else 0.10f)
+        } else {
+            backgroundColor.copy(alpha = backgroundColor.alpha.coerceIn(0.12f, 0.20f))
+        }
+    } else {
+        if (isNeutralFill) {
+            if (borderWidth == 0.dp && ink.paperReference.luminance() > 0.90f) {
+                ink.ink.copy(alpha = 0.045f)
+            } else {
+                Color.White.copy(alpha = if (ink.overScene) 0.78f else 0.68f)
+            }
+        } else {
+            backgroundColor.copy(alpha = 0.78f)
+        }
+    }
+
+    val resolvedBorder = if (ink.isDark) {
+        if (isNeutralBorder) Color.White.copy(alpha = 0.14f) else borderColor.copy(alpha = 0.28f)
+    } else {
+        if (isNeutralBorder) ink.ink.copy(alpha = 0.10f) else borderColor.copy(alpha = 0.26f)
+    }
+
+    return this
+        .clip(shape)
+        .background(fillColor, shape)
+        .then(
+            if (borderWidth > 0.dp && borderColor != Color.Transparent) {
+                Modifier.border(borderWidth, resolvedBorder, shape)
+            } else {
+                Modifier
+            }
+        )
+}
+
 @Composable
 internal fun StorySurfaceCard(
     modifier: Modifier = Modifier,
-    shape: RoundedCornerShape = RoundedCornerShape(20.dp),
+    shape: Shape = RoundedCornerShape(20.dp),
     backgroundColor: Color = storySurface(),
     borderColor: Color = storyBorder(),
-    borderWidth: Dp = 1.dp,
+    borderWidth: Dp = 0.75.dp,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     contentAlignment: Alignment = Alignment.Center,
     content: @Composable () -> Unit,
 ) {
     Box(
         modifier = modifier
-            .clip(shape)
-            .background(backgroundColor, shape)
-            .then(
-                if (borderWidth > 0.dp && borderColor != Color.Transparent) {
-                    Modifier.border(borderWidth, borderColor, shape)
-                } else {
-                    Modifier
-                }
+            .storyGlassSurface(
+                shape = shape,
+                backgroundColor = backgroundColor,
+                borderColor = borderColor,
+                borderWidth = borderWidth,
             )
             .padding(contentPadding),
         contentAlignment = contentAlignment,
@@ -500,10 +479,10 @@ internal fun StorySurfaceCard(
 internal fun storyTintedCardColors(accent: Color): Pair<Color, Color> {
     val dark = isStoryDark()
     return if (dark) {
-        accent.copy(alpha = 0.13f) to accent.copy(alpha = 0.30f)
+        accent.copy(alpha = 0.14f) to accent.copy(alpha = 0.30f)
     } else {
         val adapted = storyAdaptiveAccent(accent)
-        lerp(Color.White, adapted, 0.08f) to adapted.copy(alpha = 0.28f)
+        lerp(Color.White, adapted, 0.09f) to adapted.copy(alpha = 0.26f)
     }
 }
 
@@ -515,12 +494,11 @@ internal fun StoryAccentPill(
     verticalPadding: Dp = 7.dp,
     content: @Composable (contentColor: Color) -> Unit,
 ) {
-    val (bg, border, fg) = LocalStoryInk.current.pillColors(darkAccent)
+    val (bg, _, fg) = LocalStoryInk.current.pillColors(darkAccent)
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(50))
             .background(bg)
-            .border(1.dp, border, RoundedCornerShape(50))
             .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         contentAlignment = Alignment.Center,
     ) {
@@ -537,9 +515,12 @@ internal fun StorySectionHeader(
     val headerWeight = LocalStoryInk.current.headlineWeight ?: FontWeight.Bold
     Text(
         text = text,
-        style = MaterialTheme.typography.titleLarge.copy(fontSize = dimens.textTitle),
+        style = MaterialTheme.typography.titleLarge.copy(
+            fontSize = dimens.textTitle,
+            shadow = storyAdaptiveShadow(),
+        ),
         fontWeight = headerWeight,
-        color = storyInk(0.86f),
+        color = storyInk(0.92f),
         textAlign = TextAlign.Center,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
@@ -574,8 +555,9 @@ internal fun StoryNarrativeQuote(
             fontStyle = FontStyle.Italic,
             fontSize = (dimens.textBody.value * 1.18f).coerceAtLeast(16f).sp,
             lineHeight = (dimens.textBody.value * 1.45f).coerceAtLeast(20f).sp,
+            shadow = storyAdaptiveShadow(),
         ),
-        color = storyInk(0.84f),
+        color = storyInk(0.88f),
         textAlign = textAlign,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
@@ -658,7 +640,13 @@ internal fun HeroCoverWithFallback(
     val borderMod = Modifier
         .size(size)
         .clip(shape)
-        .border(borderWidth, borderColor, shape)
+        .then(
+            if (borderWidth > 0.dp && borderColor != Color.Transparent) {
+                Modifier.border(borderWidth, borderColor, shape)
+            } else {
+                Modifier
+            }
+        )
 
     if (imageUrl.isNullOrBlank()) {
         Box(

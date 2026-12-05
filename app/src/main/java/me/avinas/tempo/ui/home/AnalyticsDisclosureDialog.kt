@@ -2,6 +2,8 @@ package me.avinas.tempo.ui.home
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.runtime.Composable
@@ -44,6 +47,7 @@ import me.avinas.tempo.ui.components.TempoDialogSecondaryButton
 import me.avinas.tempo.ui.components.TempoDialogSurface
 import me.avinas.tempo.ui.components.TempoDialogTitle
 import me.avinas.tempo.ui.theme.TempoPrimary
+import me.avinas.tempo.ui.theme.rememberReducedMotion
 
 /**
  * Overlapping dialog that Tempo reports anonymous app-health stats.
@@ -63,6 +67,7 @@ fun AnalyticsDisclosureDialog(
 
     var visible by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val reducedMotion = rememberReducedMotion()
 
     LaunchedEffect(Unit) {
         viewModel.onDisclosureShown()
@@ -71,9 +76,13 @@ fun AnalyticsDisclosureDialog(
 
     fun dismissAnimated(action: () -> Unit) {
         visible = false
-        scope.launch {
-            delay(180)
+        if (reducedMotion) {
             action()
+        } else {
+            scope.launch {
+                delay(180)
+                action()
+            }
         }
     }
 
@@ -91,18 +100,27 @@ fun AnalyticsDisclosureDialog(
     ) {
         AnimatedVisibility(
             visible = visible,
-            enter = scaleIn(
-                initialScale = 0.92f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMedium,
-                ),
-            ) + fadeIn(tween(250)),
-            exit = scaleOut(targetScale = 0.92f, animationSpec = tween(180)) + fadeOut(tween(180)),
+            enter = if (reducedMotion) {
+                EnterTransition.None
+            } else {
+                scaleIn(
+                    initialScale = 0.92f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+                ) + fadeIn(tween(250))
+            },
+            exit = if (reducedMotion) {
+                ExitTransition.None
+            } else {
+                scaleOut(targetScale = 0.92f, animationSpec = tween(180)) + fadeOut(tween(180))
+            },
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(0.85f)
+                    .fillMaxWidth()
+                    .widthIn(max = 400.dp)
                     .padding(horizontal = 24.dp),
             ) {
                 TempoDialogSurface {

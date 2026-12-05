@@ -79,6 +79,24 @@ interface ListeningEventDao {
         endTime: Long,
     ): List<me.avinas.tempo.data.stats.SessionPoint>
 
+    @Query(
+        """
+        SELECT le.timestamp, le.playDuration
+        FROM listening_events le
+        INNER JOIN tracks t ON le.track_id = t.id
+        WHERE le.timestamp >= :startTime AND le.timestamp <= :endTime
+            AND (:filterPodcasts = 0 OR t.content_type IS NULL OR t.content_type != 'PODCAST')
+            AND (:filterAudiobooks = 0 OR t.content_type IS NULL OR t.content_type != 'AUDIOBOOK')
+        ORDER BY le.timestamp ASC
+    """,
+    )
+    suspend fun getSessionPointsInRangeFiltered(
+        startTime: Long,
+        endTime: Long,
+        filterPodcasts: Boolean,
+        filterAudiobooks: Boolean,
+    ): List<me.avinas.tempo.data.stats.SessionPoint>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(event: ListeningEvent): Long
 

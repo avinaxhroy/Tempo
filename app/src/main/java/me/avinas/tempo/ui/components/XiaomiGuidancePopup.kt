@@ -20,6 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.avinas.tempo.R
 import me.avinas.tempo.ui.theme.TempoWarning
+import me.avinas.tempo.ui.theme.rememberReducedMotion
 
 @Composable
 fun XiaomiGuidancePopup(
@@ -28,14 +29,19 @@ fun XiaomiGuidancePopup(
 ) {
     var visible by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
+    val reducedMotion = rememberReducedMotion()
 
     LaunchedEffect(Unit) { visible = true }
 
     fun dismissAnimated(action: () -> Unit) {
         visible = false
-        coroutineScope.launch {
-            delay(200)
+        if (reducedMotion) {
             action()
+        } else {
+            coroutineScope.launch {
+                delay(200)
+                action()
+            }
         }
     }
 
@@ -49,8 +55,8 @@ fun XiaomiGuidancePopup(
     ) {
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(animationSpec = tween(250)),
-            exit = fadeOut(animationSpec = tween(180))
+            enter = if (reducedMotion) EnterTransition.None else fadeIn(animationSpec = tween(250)),
+            exit = if (reducedMotion) ExitTransition.None else fadeOut(animationSpec = tween(180))
         ) {
             Box(
                 modifier = Modifier
@@ -60,19 +66,28 @@ fun XiaomiGuidancePopup(
             ) {
                 AnimatedVisibility(
                     visible = visible,
-                    enter = scaleIn(
-                        initialScale = 0.92f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMedium
-                        )
-                    ) + fadeIn(animationSpec = tween(250)),
-                    exit = scaleOut(targetScale = 0.92f, animationSpec = tween(180)) +
+                    enter = if (reducedMotion) {
+                        EnterTransition.None
+                    } else {
+                        scaleIn(
+                            initialScale = 0.92f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            )
+                        ) + fadeIn(animationSpec = tween(250))
+                    },
+                    exit = if (reducedMotion) {
+                        ExitTransition.None
+                    } else {
+                        scaleOut(targetScale = 0.92f, animationSpec = tween(180)) +
                             fadeOut(animationSpec = tween(180))
+                    }
                 ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(0.85f)
+                            .fillMaxWidth()
+                            .widthIn(max = 400.dp)
                             .padding(horizontal = 24.dp)
                     ) {
                         TempoDialogSurface {

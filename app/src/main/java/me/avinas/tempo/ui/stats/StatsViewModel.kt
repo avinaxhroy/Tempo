@@ -4,11 +4,14 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -96,26 +99,45 @@ class StatsViewModel
         }
 
         fun onTabSelected(tab: StatsTab) {
-            if (_uiState.value.selectedTab == tab && _uiState.value.items.isNotEmpty()) return
+            if (_uiState.value.selectedTab == tab && _uiState.value.items.isNotEmpty() && _uiState.value.error == null) return
             searchJob?.cancel()
             loadJob?.cancel()
-            _uiState.update { it.copy(selectedTab = tab, isLoading = true, items = emptyList(), page = 0, hasMore = true) }
+            _uiState.update { it.copy(selectedTab = tab, isLoading = true, error = null, page = 0, hasMore = true) }
             loadJob = loadData()
         }
 
         fun onTimeRangeSelected(timeRange: TimeRange) {
-            if (_uiState.value.selectedTimeRange == timeRange && _uiState.value.items.isNotEmpty()) return
+            if (_uiState.value.selectedTimeRange == timeRange && _uiState.value.items.isNotEmpty() && _uiState.value.error == null) return
             searchJob?.cancel()
             loadJob?.cancel()
-            _uiState.update { it.copy(selectedTimeRange = timeRange, isLoading = true, items = emptyList(), page = 0, hasMore = true) }
+            _uiState.update { it.copy(selectedTimeRange = timeRange, isLoading = true, error = null, page = 0, hasMore = true) }
+            loadJob = loadData()
+        }
+
+        fun applyPendingFilter(timeRange: TimeRange) {
+            searchJob?.cancel()
+            loadJob?.cancel()
+            statsRepository.invalidateCache(timeRange)
+            lastAnalyticsTimeRange = null
+            _uiState.update {
+                it.copy(
+                    selectedTimeRange = timeRange,
+                    searchQuery = "",
+                    items = emptyList(),
+                    isLoading = true,
+                    error = null,
+                    page = 0,
+                    hasMore = true,
+                )
+            }
             loadJob = loadData()
         }
 
         fun onSortBySelected(sortBy: SortBy) {
-            if (_uiState.value.selectedSortBy == sortBy && _uiState.value.items.isNotEmpty()) return
+            if (_uiState.value.selectedSortBy == sortBy && _uiState.value.items.isNotEmpty() && _uiState.value.error == null) return
             searchJob?.cancel()
             loadJob?.cancel()
-            _uiState.update { it.copy(selectedSortBy = sortBy, isLoading = true, items = emptyList(), page = 0, hasMore = true) }
+            _uiState.update { it.copy(selectedSortBy = sortBy, isLoading = true, error = null, page = 0, hasMore = true) }
             loadJob = loadData()
         }
 
@@ -131,7 +153,7 @@ class StatsViewModel
                 viewModelScope.launch {
                     delay(300) // Debounce keystrokes
                     loadJob?.cancel()
-                    _uiState.update { it.copy(isLoading = true, items = emptyList(), page = 0, hasMore = false) }
+                    _uiState.update { it.copy(isLoading = true, error = null, page = 0, hasMore = false) }
                     loadJob = loadData()
                 }
         }
@@ -161,34 +183,34 @@ class StatsViewModel
                     val sortBy = currentState.selectedSortBy
                     val searchQuery = currentState.searchQuery.takeIf { it.isNotBlank() }
 
-                    val result: List<StatItem> =
+                    val (result, hasMore) =
                         if (searchQuery != null) {
                             // Search mode: matches with global ranks, capped, no pagination
-                            when (currentState.selectedTab) {
-                                StatsTab.TOP_SONGS -> statsRepository.searchTopTracks(timeRange, sortBy, searchQuery, withLeeway = false)
-                                StatsTab.TOP_ARTISTS -> statsRepository.searchTopArtists(timeRange, sortBy, searchQuery, withLeeway = false)
-                                StatsTab.TOP_ALBUMS -> statsRepository.searchTopAlbums(timeRange, sortBy, searchQuery, withLeeway = false)
-                            }
+                            val matches =
+                                when (currentState.selectedTab) {
+                                    StatsTab.TOP_SONGS -> statsRepository.searchTopTracks(timeRange, sortBy, searchQuery, withLeeway = false)
+                                    StatsTab.TOP_ARTISTS -> statsRepository.searchTopArtists(timeRange, sortBy, searchQuery, withLeeway = false)
+                                    StatsTab.TOP_ALBUMS -> statsRepository.searchTopAlbums(timeRange, sortBy, searchQuery, withLeeway = false)
+                                }
+                            matches to false
                         } else {
                             when (currentState.selectedTab) {
                                 StatsTab.TOP_SONGS -> {
                                     val res = statsRepository.getTopTracks(timeRange, sortBy, page, withLeeway = false)
-                                    res.items
+                                    res.items to res.hasMore
                                 }
 
                                 StatsTab.TOP_ARTISTS -> {
                                     val res = statsRepository.getTopArtists(timeRange, sortBy, page, withLeeway = false)
-                                    res.items
+                                    res.items to res.hasMore
                                 }
 
                                 StatsTab.TOP_ALBUMS -> {
                                     val res = statsRepository.getTopAlbums(timeRange, sortBy, page, withLeeway = false)
-                                    res.items
+                                    res.items to res.hasMore
                                 }
                             }
                         }
-
-                    val hasMore = searchQuery == null && result.isNotEmpty() // Simplified check, ideally use totalCount from PaginatedResult
 
                     _uiState.update { state ->
                         val newItems =
@@ -218,8 +240,16 @@ class StatsViewModel
                         lastAnalyticsTimeRange = timeRange
                         loadAnalyticsData(timeRange)
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
-                    _uiState.update { it.copy(isLoading = false, isLoadingMore = false, error = e.message) }
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            isLoadingMore = false,
+                            error = e.message?.takeIf { msg -> msg.isNotBlank() } ?: "load_failed",
+                        )
+                    }
                 }
             }
 
@@ -243,19 +273,20 @@ class StatsViewModel
 
         /** Pull-to-refresh handler. */
         suspend fun refresh() {
-            _uiState.update { it.copy(isRefreshing = true) }
+            _uiState.update { it.copy(isRefreshing = true, error = null) }
             val startTime = System.currentTimeMillis()
             try {
                 statsRepository.invalidateCache()
                 lastAnalyticsTimeRange = null // Force analytics reload on manual refresh
-                _uiState.update { it.copy(isLoading = true, items = emptyList(), page = 0, hasMore = true) }
-                // Fetch data directly (inline, awaitable) rather than via fire-and-forget loadData()
+                // Fetch data directly (inline, awaitable) without wiping current items or showing dual spinners
                 fetchDataForRefresh()
             } finally {
-                // Keep spinner visible for at least 600ms to prevent flicker
-                val elapsed = System.currentTimeMillis() - startTime
-                if (elapsed < 600) delay(600 - elapsed)
-                _uiState.update { it.copy(isRefreshing = false) }
+                withContext(NonCancellable) {
+                    // Keep spinner visible for at least 600ms to prevent flicker
+                    val elapsed = System.currentTimeMillis() - startTime
+                    if (elapsed < 600) delay(600 - elapsed)
+                    _uiState.update { it.copy(isRefreshing = false) }
+                }
             }
         }
 
@@ -267,33 +298,34 @@ class StatsViewModel
                 val sortBy = currentState.selectedSortBy
                 val searchQuery = currentState.searchQuery.takeIf { it.isNotBlank() }
 
-                val result: List<StatItem> =
+                val (result, hasMore) =
                     if (searchQuery != null) {
-                        when (currentState.selectedTab) {
-                            StatsTab.TOP_SONGS -> statsRepository.searchTopTracks(timeRange, sortBy, searchQuery, withLeeway = false)
-                            StatsTab.TOP_ARTISTS -> statsRepository.searchTopArtists(timeRange, sortBy, searchQuery, withLeeway = false)
-                            StatsTab.TOP_ALBUMS -> statsRepository.searchTopAlbums(timeRange, sortBy, searchQuery, withLeeway = false)
-                        }
+                        val matches =
+                            when (currentState.selectedTab) {
+                                StatsTab.TOP_SONGS -> statsRepository.searchTopTracks(timeRange, sortBy, searchQuery, withLeeway = false)
+                                StatsTab.TOP_ARTISTS -> statsRepository.searchTopArtists(timeRange, sortBy, searchQuery, withLeeway = false)
+                                StatsTab.TOP_ALBUMS -> statsRepository.searchTopAlbums(timeRange, sortBy, searchQuery, withLeeway = false)
+                            }
+                        matches to false
                     } else {
                         when (currentState.selectedTab) {
                             StatsTab.TOP_SONGS -> {
                                 val res = statsRepository.getTopTracks(timeRange, sortBy, 0, withLeeway = false)
-                                res.items
+                                res.items to res.hasMore
                             }
 
                             StatsTab.TOP_ARTISTS -> {
                                 val res = statsRepository.getTopArtists(timeRange, sortBy, 0, withLeeway = false)
-                                res.items
+                                res.items to res.hasMore
                             }
 
                             StatsTab.TOP_ALBUMS -> {
                                 val res = statsRepository.getTopAlbums(timeRange, sortBy, 0, withLeeway = false)
-                                res.items
+                                res.items to res.hasMore
                             }
                         }
                     }
 
-                val hasMore = searchQuery == null && result.isNotEmpty()
                 _uiState.update { state ->
                     state.copy(
                         items = result,
@@ -301,13 +333,20 @@ class StatsViewModel
                         isLoadingMore = false,
                         page = 0,
                         hasMore = hasMore,
+                        error = null,
                     )
                 }
 
                 lastAnalyticsTimeRange = null
                 loadAnalyticsData(timeRange)
             } catch (e: Exception) {
-                _uiState.update { it.copy(isLoading = false, isLoadingMore = false, error = e.message) }
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isLoadingMore = false,
+                        error = e.message?.takeIf { msg -> msg.isNotBlank() } ?: "refresh_failed",
+                    )
+                }
             }
         }
     }

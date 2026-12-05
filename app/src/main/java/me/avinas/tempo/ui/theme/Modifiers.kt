@@ -10,7 +10,9 @@ import androidx.compose.ui.graphics.nativePaint
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.Indication
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
@@ -91,14 +93,21 @@ fun Modifier.innerShadow(
 
 fun Modifier.premiumClickable(
     onClick: () -> Unit,
-    pressedScale: Float = 0.98f
+    pressedScale: Float = 0.98f,
+    role: Role? = null,
+    indication: Indication? = null,
 ): Modifier = composed {
     val interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val reducedMotion = rememberReducedMotion()
+    val resolvedIndication = indication ?: androidx.compose.foundation.LocalIndication.current
 
     val scale by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (isPressed) pressedScale else 1f,
-        animationSpec = androidx.compose.animation.core.tween(120, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        targetValue = if (isPressed && !reducedMotion) pressedScale else 1f,
+        animationSpec = androidx.compose.animation.core.tween(
+            durationMillis = if (reducedMotion) 0 else 120,
+            easing = androidx.compose.animation.core.FastOutSlowInEasing
+        ),
         label = "premium_click_scale"
     )
 
@@ -109,7 +118,8 @@ fun Modifier.premiumClickable(
         }
         .clickable(
             interactionSource = interactionSource,
-            indication = null,
+            indication = resolvedIndication,
+            role = role,
             onClick = onClick
         )
 }

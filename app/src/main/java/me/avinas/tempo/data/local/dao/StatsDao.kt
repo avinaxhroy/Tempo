@@ -561,6 +561,28 @@ interface StatsDao {
         SELECT 
             CAST(strftime('%H', ${LocalTimeSql.LOCAL_DATETIME}) AS INTEGER) as hour,
             COUNT(*) as play_count,
+            SUM(le.playDuration) as total_time_ms
+        FROM listening_events le
+        INNER JOIN tracks t ON le.track_id = t.id
+        WHERE le.timestamp >= :startTime AND le.timestamp <= :endTime
+            AND (:filterPodcasts = 0 OR t.content_type IS NULL OR t.content_type != 'PODCAST')
+            AND (:filterAudiobooks = 0 OR t.content_type IS NULL OR t.content_type != 'AUDIOBOOK')
+        GROUP BY hour
+        ORDER BY hour ASC
+    """,
+    )
+    suspend fun getHourlyDistributionFiltered(
+        startTime: Long,
+        endTime: Long,
+        filterPodcasts: Boolean,
+        filterAudiobooks: Boolean,
+    ): List<HourlyDistribution>
+
+    @Query(
+        """
+        SELECT 
+            CAST(strftime('%H', ${LocalTimeSql.LOCAL_DATETIME}) AS INTEGER) as hour,
+            COUNT(*) as play_count,
             SUM(playDuration) as total_time_ms
         FROM listening_events
         WHERE timestamp >= :startTime AND timestamp <= :endTime

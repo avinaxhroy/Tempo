@@ -26,6 +26,7 @@ import me.avinas.tempo.data.local.dao.LastFmImportMetadataDao
 import me.avinas.tempo.data.local.dao.ListeningEventDao
 import me.avinas.tempo.data.local.dao.UserPreferencesDao
 import me.avinas.tempo.data.local.entities.LastFmImportMetadata
+import me.avinas.tempo.data.remote.lastfm.LastFmApiKeyStorage
 import me.avinas.tempo.utils.ForegroundNotificationGuard
 import java.text.NumberFormat
 import java.util.Locale
@@ -678,6 +679,7 @@ class LastFmSyncWorker
         @Assisted appContext: Context,
         @Assisted workerParams: WorkerParameters,
         private val lastFmImportService: LastFmImportService,
+        private val apiKeyStorage: LastFmApiKeyStorage,
         private val importMetadataDao: LastFmImportMetadataDao,
         private val userPreferencesDao: UserPreferencesDao,
         private val listeningEventDao: ListeningEventDao,
@@ -712,6 +714,11 @@ class LastFmSyncWorker
             val username = prefs.lastfmUsername
             if (username.isNullOrBlank() || !prefs.lastfmConnected) {
                 Log.d(TAG, "Last.fm not connected, skipping sync")
+                return Result.success()
+            }
+
+            if (!apiKeyStorage.hasApiKey()) {
+                Log.d(TAG, "No Last.fm API key configured, skipping background sync")
                 return Result.success()
             }
 

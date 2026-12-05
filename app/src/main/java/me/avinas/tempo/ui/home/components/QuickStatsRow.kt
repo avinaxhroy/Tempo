@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
@@ -18,6 +19,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,13 +54,22 @@ fun QuickStatsRow(
         verticalAlignment = Alignment.Top
     ) {
         // Top Artist Editorial Card
+        val artistClickable = onArtistClick != null && topArtistName != null
+        val artistDesc = if (topArtistName != null) "Top Artist: $topArtistName" else "Top Artist"
         GlassCard(
             modifier = Modifier
                 .weight(1f)
                 .then(
-                    if (onArtistClick != null && topArtistName != null)
-                        Modifier.premiumClickable(onClick = onArtistClick, pressedScale = 0.97f)
-                    else Modifier
+                    if (artistClickable) {
+                        Modifier
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = artistDesc
+                            }
+                            .premiumClickable(onClick = onArtistClick!!, pressedScale = 0.97f)
+                    } else {
+                        Modifier
+                    }
                 ),
             variant = GlassCardVariant.QuietGlass,
             shape = RoundedCornerShape(20.dp),
@@ -68,14 +82,28 @@ fun QuickStatsRow(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 // Kicker row
-                Text(
-                    text = stringResource(R.string.home_top_artist).uppercase(Locale.getDefault()),
-                    style = KickerSmall,
-                    color = TextTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.home_top_artist).uppercase(Locale.getDefault()),
+                        style = KickerSmall,
+                        color = TextTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (artistClickable) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                            contentDescription = null,
+                            tint = TextTertiary,
+                            modifier = Modifier.size(10.dp)
+                        )
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(12.dp))
 
@@ -140,13 +168,22 @@ fun QuickStatsRow(
         }
 
         // On Repeat Track Editorial Card
+        val trackClickable = onTrackClick != null && topTrackName != null
+        val trackDesc = if (topTrackName != null) "On Repeat: $topTrackName" else "On Repeat"
         GlassCard(
             modifier = Modifier
                 .weight(1f)
                 .then(
-                    if (onTrackClick != null && topTrackName != null)
-                        Modifier.premiumClickable(onClick = onTrackClick, pressedScale = 0.97f)
-                    else Modifier
+                    if (trackClickable) {
+                        Modifier
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = trackDesc
+                            }
+                            .premiumClickable(onClick = onTrackClick!!, pressedScale = 0.97f)
+                    } else {
+                        Modifier
+                    }
                 ),
             variant = GlassCardVariant.QuietGlass,
             shape = RoundedCornerShape(20.dp),
@@ -159,14 +196,28 @@ fun QuickStatsRow(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 // Kicker row
-                Text(
-                    text = stringResource(R.string.home_on_repeat).uppercase(Locale.getDefault()),
-                    style = KickerSmall,
-                    color = TextTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.home_on_repeat).uppercase(Locale.getDefault()),
+                        style = KickerSmall,
+                        color = TextTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (trackClickable) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                            contentDescription = null,
+                            tint = TextTertiary,
+                            modifier = Modifier.size(10.dp)
+                        )
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(12.dp))
 
@@ -213,12 +264,13 @@ fun QuickStatsRow(
 
                 Spacer(modifier = Modifier.height(2.dp))
 
-                val trackSubtitle = if (!topTrackArtist.isNullOrBlank()) {
-                    topTrackArtist
-                } else if (topTrackPlayCount != null && topTrackPlayCount > 0) {
-                    "$topTrackPlayCount plays"
-                } else {
-                    stringResource(R.string.home_on_repeat)
+                val trackSubtitle = when {
+                    !topTrackArtist.isNullOrBlank() && topTrackPlayCount != null && topTrackPlayCount > 0 ->
+                        "$topTrackArtist · $topTrackPlayCount ${if (topTrackPlayCount == 1) "play" else "plays"}"
+                    !topTrackArtist.isNullOrBlank() -> topTrackArtist
+                    topTrackPlayCount != null && topTrackPlayCount > 0 ->
+                        "$topTrackPlayCount ${if (topTrackPlayCount == 1) "play" else "plays"}"
+                    else -> stringResource(R.string.home_on_repeat)
                 }
 
                 Text(

@@ -1,5 +1,6 @@
 package me.avinas.tempo.ui.profile
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -97,6 +98,7 @@ class ProfileViewModel @Inject constructor(
                         streakAtRisk = streakAtRisk,
                         streakDurationMinutes = streakDurationMinutes,
                         streakTimeRemaining = streakTimeRemaining,
+                        streakZoneId = streakZone.id,
                         challengeXpTotal = challengeXpTotal
                     )
                 }
@@ -106,14 +108,13 @@ class ProfileViewModel @Inject constructor(
         viewModelScope.launch {
             gamificationRepository.observeAllBadges().collect { badges ->
                 _uiState.update { state ->
-                    val filteredBadges = if (state.selectedCategory == null) badges
-                        else badges.filter { it.category == state.selectedCategory }
+                    val filteredBadges = ProfileUiState.filterBadges(badges, state.selectedCategory, state.badgeStatusFilter)
                     state.copy(
                         allBadges = badges,
                         filteredBadges = filteredBadges,
                         earnedCount = badges.count { it.isEarned },
                         totalCount = badges.size,
-                        categories = badges.map { it.category }.distinct().sorted(),
+                        categories = ProfileUiState.sortCategories(badges.map { it.category }.distinct()),
                         almostUnlockedBadges = ProfileUiState.computeAlmostUnlockedBadges(badges),
                         totalStars = ProfileUiState.computeTotalStars(badges),
                         maxPossibleStars = ProfileUiState.computeMaxPossibleStars(badges)
@@ -196,13 +197,13 @@ class ProfileViewModel @Inject constructor(
     /** Pull-to-refresh handler. */
     suspend fun refresh() {
         val startTime = System.currentTimeMillis()
-        _uiState.update { it.copy(isRefreshing = true) }
+        _uiState.update { it.copy(isRefreshing = true, error = null) }
         try {
             syncActiveDate()
             challengeRepository.refreshChallengeProgress()
             gamificationRepository.fullRefresh()
         } catch (e: Exception) {
-            _uiState.update { it.copy(error = e.message) }
+            _uiState.update { it.copy(error = e.message ?: "Couldn't refresh profile data.") }
         } finally {
             // Keep spinner visible for at least 600ms to prevent flicker
             val elapsed = System.currentTimeMillis() - startTime
@@ -213,22 +214,68 @@ class ProfileViewModel @Inject constructor(
     
     private fun refreshGamification() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
+            _uiState.update { it.copy(isLoading = true, error = null) }
             try {
                 syncActiveDate()
                 challengeRepository.refreshChallengeProgress()
                 gamificationRepository.fullRefresh()
             } catch (e: Exception) {
-                _uiState.update { it.copy(error = e.message) }
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        error = e.message ?: "Couldn't load profile data.",
+                    )
+                }
             }
         }
+    }
+
+    fun retry() {
+        viewModelScope.launch { refresh() }
+    }
+
+    fun clearError() {
+        _uiState.update { it.copy(error = null) }
     }
     
     fun onCategorySelected(category: String?) {
         _uiState.update { state ->
-            val filteredBadges = if (category == null) state.allBadges
-                else state.allBadges.filter { it.category == category }
+            val filteredBadges = ProfileUiState.filterBadges(state.allBadges, category, state.badgeStatusFilter)
             state.copy(selectedCategory = category, filteredBadges = filteredBadges)
+        }
+    }
+
+    fun onBadgeStatusFilterSelected(filter: BadgeStatusFilter) {
+        _uiState.update { state ->
+            val filteredBadges = ProfileUiState.filterBadges(state.allBadges, state.selectedCategory, filter)
+            state.copy(badgeStatusFilter = filter, filteredBadges = filteredBadges)
+        }
+    }
+
+    fun updateUserName(name: String) {
+        viewModelScope.launch {
+            runCatching { profileIdentityManager.updateUserName(name) }
+                .onFailure { e ->
+                    _uiState.update { it.copy(error = e.message ?: "Couldn't update display name.") }
+                }
+        }
+    }
+
+    fun updateProfileImage(uri: Uri) {
+        viewModelScope.launch {
+            runCatching { profileIdentityManager.updateProfileImage(uri) }
+                .onFailure { e ->
+                    _uiState.update { it.copy(error = e.message ?: "Couldn't update profile photo.") }
+                }
+        }
+    }
+
+    fun removeProfileImage() {
+        viewModelScope.launch {
+            runCatching { profileIdentityManager.clearProfileImage() }
+                .onFailure { e ->
+                    _uiState.update { it.copy(error = e.message ?: "Couldn't remove profile photo.") }
+                }
         }
     }
     
@@ -243,6 +290,12 @@ class ProfileViewModel @Inject constructor(
             gamificationRepository.markBadgesAsAcknowledged(badgeIds)
         }
     }
+}
+
+enum class BadgeStatusFilter(val label: String) {
+    ALL("All"),
+    EARNED("Earned"),
+    IN_PROGRESS("In Progress"),
 }
 
 @Immutable
@@ -269,9 +322,44 @@ data class ProfileUiState(
     val streakAtRisk: Boolean = computeStreakAtRisk(userLevel),
     val almostUnlockedBadges: List<Badge> = computeAlmostUnlockedBadges(allBadges),
     val totalStars: Int = computeTotalStars(allBadges),
-    val maxPossibleStars: Int = computeMaxPossibleStars(allBadges)
+    val maxPossibleStars: Int = computeMaxPossibleStars(allBadges),
+    val badgeStatusFilter: BadgeStatusFilter = BadgeStatusFilter.ALL,
+    val streakZoneId: String = java.time.ZoneId.systemDefault().id,
 ) {
     companion object {
+        val CATEGORY_DISPLAY_ORDER = listOf(
+            "MILESTONE",
+            "STREAK",
+            "TIME",
+            "DISCOVERY",
+            "ENGAGEMENT",
+            "LEVEL",
+        )
+
+        fun sortCategories(categories: List<String>): List<String> {
+            val rank = CATEGORY_DISPLAY_ORDER.withIndex().associate { (index, category) -> category to index }
+            return categories.sortedWith(compareBy<String>({ rank[it] ?: Int.MAX_VALUE }, { it }))
+        }
+
+        fun filterBadges(
+            allBadges: List<Badge>,
+            selectedCategory: String?,
+            statusFilter: BadgeStatusFilter = BadgeStatusFilter.ALL,
+        ): List<Badge> {
+            val categoryMatches = if (selectedCategory == null) {
+                allBadges
+            } else {
+                allBadges.filter { it.category == selectedCategory }
+            }
+            return when (statusFilter) {
+                BadgeStatusFilter.ALL -> categoryMatches
+                BadgeStatusFilter.EARNED -> categoryMatches.filter { it.isEarned }
+                BadgeStatusFilter.IN_PROGRESS ->
+                    categoryMatches
+                        .filter { !it.isMaxed }
+                        .sortedByDescending { it.progressFraction }
+            }
+        }
         /**
          * [today] is the current date in the zone the streak is counted in -- see
          * [me.avinas.tempo.data.repository.GamificationRepository.getStreakAnchorZone].

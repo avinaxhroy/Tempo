@@ -9,18 +9,8 @@ package me.avinas.tempo.ui.details
  * - Zero emojis, 100% vector icons
  */
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,25 +21,17 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
-import androidx.compose.material.icons.automirrored.filled.CallSplit
-import androidx.compose.material.icons.automirrored.rounded.CallMerge
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.LocalFireDepartment
-import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.NightsStay
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.*
-import me.avinas.tempo.ui.components.TempoDropdownMenu
-import me.avinas.tempo.ui.components.TempoDropdownMenuItem
-import me.avinas.tempo.ui.components.TempoIcons
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,8 +40,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
@@ -67,10 +47,13 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -81,11 +64,13 @@ import coil3.BitmapImage
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import me.avinas.tempo.R
+import me.avinas.tempo.data.enrichment.MusicBrainzEnrichmentService
 import me.avinas.tempo.data.stats.ArtistDetails
 import me.avinas.tempo.data.stats.TimeRange
 import me.avinas.tempo.data.stats.TopAlbum
 import me.avinas.tempo.data.stats.TopTrack
 import me.avinas.tempo.ui.components.ArtAtmosphereLayer
+import me.avinas.tempo.ui.components.ArtistShareCard
 import me.avinas.tempo.ui.components.CachedAsyncImage
 import me.avinas.tempo.ui.components.DeepOceanBackground
 import me.avinas.tempo.ui.components.DetailTimeFilterBar
@@ -93,11 +78,12 @@ import me.avinas.tempo.ui.components.DetailTimeFilterContentPadding
 import me.avinas.tempo.ui.components.GlassCard
 import me.avinas.tempo.ui.components.GlassCardVariant
 import me.avinas.tempo.ui.components.LocalHideStreaks
-import me.avinas.tempo.ui.components.ArtistShareCard
+import me.avinas.tempo.ui.components.SectionCatalogKicker
+import me.avinas.tempo.ui.components.TempoDropdownMenu
+import me.avinas.tempo.ui.components.TempoDropdownMenuItem
+import me.avinas.tempo.ui.components.TempoIcons
 import me.avinas.tempo.ui.components.share.SingleCardShareSheet
 import me.avinas.tempo.ui.theme.*
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 @Composable
@@ -106,6 +92,7 @@ fun ArtistDetailsScreen(
     artistName: String? = null,
     onNavigateBack: () -> Unit,
     onNavigateToSong: (Long) -> Unit,
+    onNavigateToAlbum: (String, String) -> Unit = { _, _ -> },
     viewModel: ArtistDetailsViewModel = hiltViewModel()
 ) {
     // Load artist by ID or name
@@ -129,11 +116,13 @@ fun ArtistDetailsScreen(
                 uiState = uiState,
                 onNavigateBack = onNavigateBack,
                 onNavigateToSong = onNavigateToSong,
+                onNavigateToAlbum = onNavigateToAlbum,
                 onRefreshImage = { viewModel.refreshArtistImage() },
                 onShowRenameDialog = { viewModel.showRenameDialog() },
                 onShowSplitDialog = { viewModel.showSplitDialog() },
                 onEditCover = { viewModel.showCoverPicker() },
                 onTimeRangeSelected = viewModel::onTimeRangeSelected,
+                onClearSnackbar = viewModel::clearSnackbar,
                 coverPickerSheet = {
                     if (uiState.showCoverPicker) {
                         CoverArtPickerSheet(
@@ -153,37 +142,12 @@ fun ArtistDetailsScreen(
                 },
             )
         } else {
-            // Error state with retry
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = Icons.Rounded.MusicNote,
-                        contentDescription = null,
-                        tint = TempoError.copy(alpha = 0.7f),
-                        modifier = Modifier.size(36.dp),
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Text(
-                        text = uiState.error ?: stringResource(R.string.details_artist_not_found),
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodyLarge,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 32.dp)
-                    )
-                    Spacer(modifier = Modifier.height(20.dp))
-                    OutlinedButton(
-                        onClick = { viewModel.retry() },
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(0.8.dp, GlassBorderMedium),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
-                    ) {
-                        Text(stringResource(R.string.common_retry).uppercase(Locale.getDefault()))
-                    }
-                }
-            }
+            DetailErrorState(
+                icon = Icons.Rounded.MusicNote,
+                message = uiState.error ?: stringResource(R.string.details_artist_not_found),
+                onNavigateBack = onNavigateBack,
+                onRetry = { viewModel.retry() },
+            )
         }
     }
 
@@ -258,19 +222,54 @@ fun ArtistDetailsContent(
     uiState: ArtistDetailsUiState,
     onNavigateBack: () -> Unit,
     onNavigateToSong: (Long) -> Unit,
+    onNavigateToAlbum: (String, String) -> Unit = { _, _ -> },
     onRefreshImage: () -> Unit,
     onShowRenameDialog: () -> Unit = {},
     onShowSplitDialog: () -> Unit = {},
     onEditCover: () -> Unit = {},
     onTimeRangeSelected: (TimeRange) -> Unit = {},
+    onClearSnackbar: () -> Unit = {},
     coverPickerSheet: @Composable () -> Unit = {},
 ) {
     var showMenu by remember { mutableStateOf(false) }
     var showShareDialog by remember { mutableStateOf(false) }
     var showMergeDialog by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
 
-    val accent = rememberArtistAccentColor(artistDetails.artist.imageUrl)
+    LaunchedEffect(uiState.snackbarMessage) {
+        val msg = uiState.snackbarMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            onClearSnackbar()
+        }
+    }
+
+    val normalizedImageUrl = remember(artistDetails.artist.imageUrl) {
+        artistDetails.artist.imageUrl
+            ?.takeIf { it.isNotBlank() }
+            ?.let { MusicBrainzEnrichmentService.fixHttpUrl(it) }
+    }
+    val accent = rememberArtistAccentColor(normalizedImageUrl)
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val hideStreaks = LocalHideStreaks.current
+
+    val hasJourney = artistDetails.firstListenedDate != null ||
+        artistDetails.firstDiscovery?.firstListenTimestamp != null ||
+        artistDetails.lastListenedDate != null ||
+        artistDetails.peakListeningHour != null ||
+        (artistDetails.listeningStreakDays > 1 && !hideStreaks)
+    val hasTopSongs = artistDetails.topSongs.isNotEmpty()
+    val hasTopAlbums = artistDetails.topAlbums.isNotEmpty()
+    val sectionNumbers = remember(hasJourney, hasTopSongs, hasTopAlbums) {
+        var next = 0
+        mapOf(
+            "journey" to hasJourney,
+            "top_songs" to hasTopSongs,
+            "top_albums" to hasTopAlbums,
+        ).mapNotNull { (id, visible) ->
+            if (visible) id to "%02d".format(++next) else null
+        }.toMap()
+    }
 
     // Collapsed header title appears when the hero name scrolls under the
     // top bar — anchored to its live position, not a scroll-pixel guess.
@@ -288,7 +287,7 @@ fun ArtistDetailsContent(
     Box(modifier = Modifier.fillMaxSize()) {
         // The room recolors per artist: blurred image wash behind all content.
         ArtAtmosphereLayer(
-            artUrl = artistDetails.artist.imageUrl?.takeIf { it.isNotBlank() },
+            artUrl = normalizedImageUrl,
             tint = accent,
         )
 
@@ -335,6 +334,17 @@ fun ArtistDetailsContent(
                 }
             }
 
+            if (uiState.selectedTimeRange != TimeRange.ALL_TIME && artistDetails.personalPlayCount == 0) {
+                item(key = "empty_range_banner") {
+                    Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)) {
+                        DetailEmptyRangeBanner(
+                            accent = accent,
+                            onResetToAllTime = { onTimeRangeSelected(TimeRange.ALL_TIME) },
+                        )
+                    }
+                }
+            }
+
             // 3. Fan Standing
             item(key = "fan_status") {
                 Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp)) {
@@ -347,27 +357,33 @@ fun ArtistDetailsContent(
             }
 
             // 4. Listening Journey & Milestones
-            item(key = "listening_journey") {
-                Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 26.dp)) {
-                    ListeningJourneySection(artistDetails = artistDetails, tint = accent)
+            if (hasJourney) {
+                item(key = "listening_journey") {
+                    Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 26.dp)) {
+                        ListeningJourneySection(
+                            artistDetails = artistDetails,
+                            sectionNumber = sectionNumbers["journey"] ?: "01",
+                        )
+                    }
                 }
             }
 
             // 5. Top Songs
-            if (artistDetails.topSongs.isNotEmpty()) {
+            if (hasTopSongs) {
                 item(key = "top_songs_section") {
                     Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp)) {
                         TopSongsPanel(
                             songs = artistDetails.topSongs.take(5),
                             onNavigateToSong = onNavigateToSong,
                             accent = accent,
+                            sectionNumber = sectionNumbers["top_songs"] ?: "02",
                         )
                     }
                 }
             }
 
             // 6. Top Albums
-            if (artistDetails.topAlbums.isNotEmpty()) {
+            if (hasTopAlbums) {
                 item(key = "top_albums_header") {
                     Box(
                         modifier = Modifier
@@ -375,7 +391,7 @@ fun ArtistDetailsContent(
                             .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 14.dp)
                     ) {
                         SectionCatalogKicker(
-                            number = "03",
+                            number = sectionNumbers["top_albums"] ?: "03",
                             label = stringResource(R.string.details_top_albums),
                         )
                     }
@@ -395,7 +411,11 @@ fun ArtistDetailsContent(
                             key = { _, album -> "album_${album.album}_${album.artist}" },
                             contentType = { _, _ -> "album" }
                         ) { _, album ->
-                            TopAlbumCard(album = album, accent = accent)
+                            TopAlbumCard(
+                                album = album,
+                                accent = accent,
+                                onClick = { onNavigateToAlbum(album.album, album.artist) },
+                            )
                         }
                     }
                 }
@@ -404,7 +424,7 @@ fun ArtistDetailsContent(
             // 7. Footer
             item(key = "footer") {
                 Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 32.dp)) {
-                    ArtistDetailsFooter()
+                    DetailFooter()
                 }
             }
         }
@@ -414,31 +434,17 @@ fun ArtistDetailsContent(
             onRangeSelected = onTimeRangeSelected,
         )
 
-        // Gradient scrim so scrolled content never collides with the
-        // collapsed title; fades in with the title itself.
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .height(136.dp)
-                .graphicsLayer { alpha = headerScrimAlpha }
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            TempoDarkBackground.copy(alpha = 0.94f),
-                            TempoDarkBackground.copy(alpha = 0.60f),
-                            Color.Transparent,
-                        )
-                    )
-                )
-        )
+        DetailSnackbarHost(hostState = snackbarHostState)
 
-        // Fixed Top Bar with Collapsible Title
-        ArtistTopBarNavigation(
+        DetailHeaderScrim(headerScrimAlpha = headerScrimAlpha)
+
+        DetailTopBar(
             showCollapsedTitle = showCollapsedTitle,
             title = artistDetails.artist.name,
             subtitle = artistDetails.topGenres.firstOrNull()
                 ?: artistDetails.artist.genres.firstOrNull(),
+            shareContentDescription = stringResource(R.string.share_content_description),
+            menuContentDescription = stringResource(R.string.details_action_artist_options),
             onNavigateBack = onNavigateBack,
             onShare = { showShareDialog = true },
             onMenuClick = { showMenu = true },
@@ -508,115 +514,14 @@ fun ArtistDetailsContent(
 }
 
 // ──────────────────────────────────────────────────────────────
-// Top Bar Navigation with Collapsible Title
-// ──────────────────────────────────────────────────────────────
-
-@Composable
-private fun ArtistTopBarNavigation(
-    showCollapsedTitle: Boolean,
-    title: String,
-    subtitle: String?,
-    onNavigateBack: () -> Unit,
-    onShare: () -> Unit,
-    onMenuClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        FrostedHeaderButton(
-            icon = Icons.AutoMirrored.Filled.ArrowBack,
-            contentDescription = stringResource(R.string.details_action_back),
-            onClick = onNavigateBack,
-        )
-
-        AnimatedVisibility(
-            visible = showCollapsedTitle,
-            enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { -10 },
-            exit = fadeOut(tween(140)) + slideOutVertically(tween(140)) { -10 },
-            modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center
-                )
-                if (subtitle != null) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextTertiary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
-        }
-
-        if (!showCollapsedTitle) {
-            Spacer(modifier = Modifier.weight(1f))
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FrostedHeaderButton(
-                icon = Icons.Rounded.Share,
-                contentDescription = stringResource(R.string.share_content_description),
-                onClick = onShare,
-            )
-            FrostedHeaderButton(
-                icon = Icons.Default.MoreVert,
-                contentDescription = stringResource(R.string.details_action_song_options),
-                onClick = onMenuClick,
-            )
-        }
-    }
-}
-
-@Composable
-private fun FrostedHeaderButton(
-    icon: ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit,
-) {    Box(
-        modifier = Modifier
-            .size(40.dp)
-            .clip(CircleShape)
-            .background(GlassFrostMedium)
-            .border(0.8.dp, GlassBorderSoft, CircleShape)
-            .premiumClickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = TextPrimary,
-            modifier = Modifier.size(18.dp),
-        )
-    }
-}
-
-// ──────────────────────────────────────────────────────────────
 // 1. Hero Stage
 // ──────────────────────────────────────────────────────────────
 
 /**
  * Round control that floats over the portrait.
  *
- * Mirrors the frosted treatment of the hero so the two artwork actions read as
- * one cluster rather than as separate buttons.
+ * Uses a 48dp outer touch wrapper around a 36dp frosted visual badge so touch
+ * targets meet Android accessibility guidelines without bloating the chrome.
  */
 @Composable
 private fun HeroOverlayButton(
@@ -628,32 +533,43 @@ private fun HeroOverlayButton(
 ) {
     Box(
         modifier = Modifier
-            .size(36.dp)
-            .shadow(
-                elevation = 6.dp,
-                shape = CircleShape,
-                ambientColor = Color.Black.copy(alpha = 0.45f),
-                spotColor = Color.Black.copy(alpha = 0.55f),
-            )
+            .size(48.dp)
             .clip(CircleShape)
-            .background(TempoDarkSurfaceElevated.copy(alpha = 0.90f))
-            .border(1.dp, GlassBorderStrong, CircleShape)
+            .semantics {
+                role = Role.Button
+                this.contentDescription = contentDescription
+            }
             .premiumClickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (isLoading) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(16.dp),
-                color = accent,
-                strokeWidth = 2.dp
-            )
-        } else {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = TextPrimary,
-                modifier = Modifier.size(16.dp),
-            )
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .shadow(
+                    elevation = 6.dp,
+                    shape = CircleShape,
+                    ambientColor = Color.Black.copy(alpha = 0.45f),
+                    spotColor = Color.Black.copy(alpha = 0.55f),
+                )
+                .clip(CircleShape)
+                .background(TempoDarkSurfaceElevated.copy(alpha = 0.90f))
+                .border(1.dp, GlassBorderStrong, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    color = accent,
+                    strokeWidth = 2.dp
+                )
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = TextPrimary,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
         }
     }
 }
@@ -699,6 +615,8 @@ fun ArtistHeroSection(
                 contentAlignment = Alignment.Center,
             ) {
                 val imageUrl = artistDetails.artist.imageUrl
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { MusicBrainzEnrichmentService.fixHttpUrl(it) }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -749,13 +667,13 @@ fun ArtistHeroSection(
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (!isManualCover) {
                         HeroOverlayButton(
-                            icon = Icons.Default.Refresh,
+                            icon = Icons.Rounded.Refresh,
                             contentDescription = stringResource(R.string.details_refresh_artist_image),
                             accent = accent,
                             isLoading = isRefreshingImage,
@@ -763,7 +681,7 @@ fun ArtistHeroSection(
                         )
                     }
                     HeroOverlayButton(
-                        icon = Icons.Default.Edit,
+                        icon = Icons.Rounded.Edit,
                         contentDescription = stringResource(R.string.details_change_artist_photo),
                         accent = accent,
                         onClick = onEditCover,
@@ -799,22 +717,34 @@ fun ArtistHeroSection(
                 modifier = Modifier.weight(1f, fill = false),
             )
 
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            val renameCd = stringResource(R.string.details_rename_artist)
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
-                    .background(GlassFrostSoft)
-                    .border(0.6.dp, GlassBorderSoft, CircleShape)
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = renameCd
+                    }
                     .premiumClickable(onClick = onShowRenameDialog),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = Icons.Default.Edit,
-                    contentDescription = stringResource(R.string.details_rename_artist),
-                    tint = TextTertiary,
-                    modifier = Modifier.size(15.dp),
-                )
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(GlassFrostSoft)
+                        .border(0.6.dp, GlassBorderSoft, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = null,
+                        tint = TextTertiary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
             }
         }
 
@@ -891,6 +821,13 @@ fun ArtistStatMasthead(artistDetails: ArtistDetails, accent: Color = TempoPrimar
             )
 
             Spacer(modifier = Modifier.height(16.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(0.8.dp)
+                    .background(GlassBorderSoft)
+            )
+            Spacer(modifier = Modifier.height(12.dp))
 
             // Secondary metrics: unique songs and albums explored
             Row(
@@ -1077,18 +1014,18 @@ fun FanStandingCard(
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(16.dp),
         color = tier.pastelBackground,
         border = BorderStroke(1.dp, tier.pastelBorder),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(36.dp)
                     .clip(CircleShape)
                     .background(tier.iconBackground)
                     .border(0.8.dp, tier.iconBorder, CircleShape),
@@ -1098,7 +1035,7 @@ fun FanStandingCard(
                     imageVector = tier.icon,
                     contentDescription = null,
                     tint = tier.iconTint,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
 
@@ -1108,6 +1045,8 @@ fun FanStandingCard(
                     style = KickerSmall,
                     color = tier.titleColor,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
@@ -1115,7 +1054,9 @@ fun FanStandingCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = tier.descColor,
                     fontWeight = FontWeight.Medium,
-                    lineHeight = 18.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -1140,7 +1081,10 @@ private data class FanStandingTierStyle(
 // ──────────────────────────────────────────────────────────────
 
 @Composable
-fun ListeningJourneySection(artistDetails: ArtistDetails, tint: Color = TempoPrimary) {
+fun ListeningJourneySection(
+    artistDetails: ArtistDetails,
+    sectionNumber: String = "01",
+) {
     val firstListen = artistDetails.firstListenedDate ?: artistDetails.firstDiscovery?.firstListenTimestamp
     val lastListen = artistDetails.lastListenedDate
     // "N days in a row with this artist" is still a streak, so it goes with the rest of them.
@@ -1151,7 +1095,7 @@ fun ListeningJourneySection(artistDetails: ArtistDetails, tint: Color = TempoPri
             OdysseyMilestone(
                 icon = Icons.Rounded.AutoAwesome,
                 title = stringResource(R.string.details_first_listen),
-                value = formatRibbonDate(firstListen),
+                value = formatDetailMediumDate(firstListen),
             )
         },
         artistDetails.listeningStreakDays.takeIf { it > 1 && !hideStreaks }?.let {
@@ -1173,46 +1117,21 @@ fun ListeningJourneySection(artistDetails: ArtistDetails, tint: Color = TempoPri
             OdysseyMilestone(
                 icon = Icons.Rounded.Headphones,
                 title = stringResource(R.string.details_last_listen),
-                value = formatRibbonDate(lastListen),
+                value = formatDetailMediumDate(lastListen),
             )
         },
     )
     if (milestones.isEmpty()) return
 
-    // Same ink treatment as the song timeline: contrast flips when the
-    // accent-derived backdrop gets bright.
-    val ink = remember(tint) {
-        val backdrop = lerp(tint, TempoDarkBackground, 0.65f)
-        if (backdrop.luminance() > 0.25f) BrightRoomInk else DarkRoomInk
-    }
-
     Column(modifier = Modifier.fillMaxWidth()) {
         SectionCatalogKicker(
-            number = "01",
+            number = sectionNumber,
             label = stringResource(R.string.details_timeline_title),
         )
 
         Spacer(modifier = Modifier.height(18.dp))
 
-        // Horizontal connecting milestone line
-        TimeFlowRibbon(
-            stationCount = milestones.size,
-            ink = ink,
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Row(modifier = Modifier.fillMaxWidth()) {
-            milestones.forEach { milestone ->
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp),
-                ) {
-                    FlatMilestoneRow(milestone = milestone, ink = ink)
-                }
-            }
-        }
+        DetailMilestoneGrid(milestones = milestones)
     }
 }
 
@@ -1225,12 +1144,13 @@ fun TopSongsPanel(
     songs: List<TopTrack>,
     onNavigateToSong: (Long) -> Unit,
     accent: Color = TempoPrimary,
+    sectionNumber: String = "02",
 ) {
     if (songs.isEmpty()) return
 
     Column(modifier = Modifier.fillMaxWidth()) {
         SectionCatalogKicker(
-            number = "02",
+            number = sectionNumber,
             label = stringResource(R.string.details_top_songs),
         )
 
@@ -1248,7 +1168,10 @@ fun TopSongsPanel(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .premiumClickable(onClick = { onNavigateToSong(song.trackId) })
+                            .premiumClickable(
+                                role = Role.Button,
+                                onClick = { onNavigateToSong(song.trackId) },
+                            )
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1264,7 +1187,7 @@ fun TopSongsPanel(
                         )
 
                         CachedAsyncImage(
-                            imageUrl = song.albumArtUrl,
+                            imageUrl = song.albumArtUrl?.let { MusicBrainzEnrichmentService.fixHttpUrl(it) },
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -1339,10 +1262,22 @@ fun TopSongsPanel(
 // ──────────────────────────────────────────────────────────────
 
 @Composable
-fun TopAlbumCard(album: TopAlbum, accent: Color = TempoPrimary) {
+fun TopAlbumCard(
+    album: TopAlbum,
+    accent: Color = TempoPrimary,
+    onClick: () -> Unit = {},
+) {
+    val normalizedArtUrl = remember(album.albumArtUrl) {
+        album.albumArtUrl
+            ?.takeIf { it.isNotBlank() }
+            ?.let { MusicBrainzEnrichmentService.fixHttpUrl(it) }
+    }
+
     Column(
         modifier = Modifier
             .width(140.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .premiumClickable(role = Role.Button, onClick = onClick)
             .padding(bottom = 8.dp)
     ) {
         Box(
@@ -1360,7 +1295,7 @@ fun TopAlbumCard(album: TopAlbum, accent: Color = TempoPrimary) {
                 .border(0.8.dp, GlassBorderSoft, RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center
         ) {
-            if (album.albumArtUrl.isNullOrBlank()) {
+            if (normalizedArtUrl == null) {
                 Icon(
                     imageVector = Icons.Rounded.Album,
                     contentDescription = null,
@@ -1369,7 +1304,7 @@ fun TopAlbumCard(album: TopAlbum, accent: Color = TempoPrimary) {
                 )
             } else {
                 CachedAsyncImage(
-                    imageUrl = album.albumArtUrl,
+                    imageUrl = normalizedArtUrl,
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
@@ -1450,38 +1385,6 @@ fun formatListeningTime(millis: Long): String {
         minutes > 0 -> "${minutes}m"
         else -> "<1m"
     }
-}
-
-// ──────────────────────────────────────────────────────────────
-// Footer
-// ──────────────────────────────────────────────────────────────
-
-@Composable
-private fun ArtistDetailsFooter() {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            modifier = Modifier
-                .width(36.dp)
-                .height(1.dp)
-                .background(GlassBorderSoft),
-        )
-        Spacer(modifier = Modifier.height(14.dp))
-        Text(
-            text = stringResource(R.string.details_footer).uppercase(Locale.getDefault()),
-            style = KickerSmall,
-            color = TextTertiary,
-            letterSpacing = 2.sp,
-        )
-    }
-}
-
-/** Formats timestamp as "MMM d, yyyy" — ribbon-safe short date. */
-private fun formatRibbonDate(timestamp: Long): String {
-    val sdf = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
-    return sdf.format(Date(timestamp))
 }
 
 // ──────────────────────────────────────────────────────────────

@@ -1,14 +1,12 @@
 package me.avinas.tempo.ui.details
 
+import android.content.Context
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import me.avinas.tempo.data.repository.StatsRepository
-import me.avinas.tempo.data.stats.AlbumDetails
-import me.avinas.tempo.data.stats.TimeRange
-import me.avinas.tempo.data.stats.TrackWithStats
-import me.avinas.tempo.data.local.entities.Track
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,11 +14,22 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import me.avinas.tempo.R
+import me.avinas.tempo.data.local.entities.Album
+import me.avinas.tempo.data.local.entities.Track
+import me.avinas.tempo.data.repository.AlbumMergeRepository
+import me.avinas.tempo.data.repository.AlbumRenameResult
+import me.avinas.tempo.data.repository.StatsRepository
+import me.avinas.tempo.data.stats.AlbumDetails
+import me.avinas.tempo.data.stats.TimeRange
+import me.avinas.tempo.data.stats.TrackWithStats
 import javax.inject.Inject
 
 @HiltViewModel
 class AlbumDetailsViewModel @Inject constructor(
+    @param:ApplicationContext private val context: Context,
     private val statsRepository: StatsRepository,
+    private val albumMergeRepository: AlbumMergeRepository,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
@@ -39,10 +48,10 @@ class AlbumDetailsViewModel @Inject constructor(
         loadAlbumDetails()
     }
 
-    private fun loadAlbumDetails(quiet: Boolean = false) {
+    private fun loadAlbumDetails(quiet: Boolean = false, rollbackRange: TimeRange? = null) {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
-            if (!quiet) _uiState.update { it.copy(isLoading = true) }
+            if (!quiet) _uiState.update { it.copy(isLoading = true, error = null) }
             try {
                 val details = statsRepository.getAlbumDetails(albumId, _uiState.value.selectedTimeRange)
                 // Deduplicate tracks once in ViewModel instead of on every recomposition
@@ -54,18 +63,27 @@ class AlbumDetailsViewModel @Inject constructor(
                     it.copy(
                         isLoading = false,
                         isRangeLoading = false,
-                        albumDetails = deduplicatedDetails
+                        albumDetails = deduplicatedDetails,
+                        error = null,
                     )
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        isRangeLoading = false,
-                        error = e.message ?: "Failed to load album details"
-                    )
+                _uiState.update { state ->
+                    if (quiet && rollbackRange != null && state.albumDetails != null) {
+                        state.copy(
+                            selectedTimeRange = rollbackRange,
+                            isRangeLoading = false,
+                            snackbarMessage = context.getString(R.string.details_error_range_load),
+                        )
+                    } else {
+                        state.copy(
+                            isLoading = false,
+                            isRangeLoading = false,
+                            error = context.getString(R.string.details_error_load_album),
+                        )
+                    }
                 }
             }
         }
@@ -75,11 +93,16 @@ class AlbumDetailsViewModel @Inject constructor(
         loadAlbumDetails()
     }
 
+    fun clearSnackbar() {
+        _uiState.update { it.copy(snackbarMessage = null) }
+    }
+
     /** Switch the time filter; the page stays on screen while the new range loads. */
     fun onTimeRangeSelected(range: TimeRange) {
-        if (_uiState.value.selectedTimeRange == range) return
+        val previousRange = _uiState.value.selectedTimeRange
+        if (previousRange == range) return
         _uiState.update { it.copy(selectedTimeRange = range, isRangeLoading = true) }
-        loadAlbumDetails(quiet = true)
+        loadAlbumDetails(quiet = true, rollbackRange = previousRange)
     }
 
     fun toggleEditMode() {
@@ -130,8 +153,12 @@ class AlbumDetailsViewModel @Inject constructor(
                 statsRepository.addTrackToAlbum(albumId, track.id)
                 _uiState.update { it.copy(addDialogVisible = false) }
                 loadAlbumDetails()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                // ponytail: local DB update rarely fails; leave dialog open so user can retry.
+                _uiState.update {
+                    it.copy(snackbarMessage = context.getString(R.string.details_error_album_add_track))
+                }
             }
         }
     }
@@ -144,6 +171,140 @@ class AlbumDetailsViewModel @Inject constructor(
         _uiState.update { it.copy(pendingRemove = null) }
     }
 
+    fun showEditTitleDialog() {
+        _uiState.update {
+            it.copy(
+                showEditTitleDialog = true,
+                editTitleError = null,
+                mergeTargetAlbum = null,
+            )
+        }
+    }
+
+    fun dismissEditTitleDialog() {
+        _uiState.update {
+            it.copy(
+                showEditTitleDialog = false,
+                isSavingTitle = false,
+                editTitleError = null,
+                mergeTargetAlbum = null,
+            )
+        }
+    }
+
+    fun clearEditTitleWarnings() {
+        _uiState.update {
+            if (it.editTitleError == null) it
+            else it.copy(editTitleError = null)
+        }
+    }
+
+    fun updateAlbumTitle(newTitle: String) {
+        val trimmed = newTitle.trim()
+        val currentTitle = _uiState.value.albumDetails?.album?.title
+
+        if (trimmed.isEmpty()) {
+            _uiState.update { it.copy(editTitleError = context.getString(R.string.details_edit_album_empty)) }
+            return
+        }
+        if (currentTitle != null && trimmed == currentTitle) {
+            _uiState.update { it.copy(editTitleError = context.getString(R.string.details_edit_album_unchanged)) }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSavingTitle = true, editTitleError = null, mergeTargetAlbum = null) }
+            try {
+                when (val result = albumMergeRepository.renameAlbum(albumId, trimmed)) {
+                    is AlbumRenameResult.Success -> {
+                        _uiState.update { state ->
+                            state.copy(
+                                isSavingTitle = false,
+                                showEditTitleDialog = false,
+                                editTitleError = null,
+                                mergeTargetAlbum = null,
+                                albumDetails = state.albumDetails?.let { details ->
+                                    details.copy(album = details.album.copy(title = trimmed))
+                                },
+                            )
+                        }
+                        loadAlbumDetails(quiet = true)
+                    }
+                    is AlbumRenameResult.DuplicateFound -> {
+                        _uiState.update {
+                            it.copy(
+                                isSavingTitle = false,
+                                mergeTargetAlbum = result.targetAlbum,
+                            )
+                        }
+                    }
+                    is AlbumRenameResult.NotFound, is AlbumRenameResult.Failure -> {
+                        _uiState.update {
+                            it.copy(
+                                isSavingTitle = false,
+                                editTitleError = context.getString(R.string.details_edit_album_error_save),
+                            )
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isSavingTitle = false,
+                        editTitleError = context.getString(R.string.details_edit_album_error_save),
+                    )
+                }
+            }
+        }
+    }
+
+    fun confirmEditTitleMerge() {
+        val target = _uiState.value.mergeTargetAlbum ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSavingTitle = true, editTitleError = null) }
+            try {
+                val merged = albumMergeRepository.mergeAlbums(albumId, target.id)
+                if (!merged) {
+                    _uiState.update {
+                        it.copy(
+                            isSavingTitle = false,
+                            editTitleError = context.getString(R.string.details_edit_album_error_merge),
+                        )
+                    }
+                    return@launch
+                }
+                _uiState.update {
+                    it.copy(
+                        isSavingTitle = false,
+                        showEditTitleDialog = false,
+                        mergeTargetAlbum = null,
+                        editTitleError = null,
+                        mergedNavigateToAlbumId = target.id,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isSavingTitle = false,
+                        editTitleError = context.getString(R.string.details_edit_album_error_merge),
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelEditTitleMerge() {
+        _uiState.update { it.copy(mergeTargetAlbum = null, editTitleError = null) }
+    }
+
+    fun consumeMergedNavigation() {
+        _uiState.update { it.copy(mergedNavigateToAlbumId = null) }
+    }
+
     fun confirmRemove() {
         val track = _uiState.value.pendingRemove ?: return
         viewModelScope.launch {
@@ -151,8 +312,15 @@ class AlbumDetailsViewModel @Inject constructor(
                 statsRepository.removeTrackFromAlbum(albumId, track.track.id)
                 _uiState.update { it.copy(pendingRemove = null) }
                 loadAlbumDetails()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _uiState.update { it.copy(pendingRemove = null) }
+                _uiState.update {
+                    it.copy(
+                        pendingRemove = null,
+                        snackbarMessage = context.getString(R.string.details_error_album_remove_track),
+                    )
+                }
             }
         }
     }
@@ -165,10 +333,16 @@ data class AlbumDetailsUiState(
     val selectedTimeRange: TimeRange = TimeRange.ALL_TIME,
     val isRangeLoading: Boolean = false,
     val error: String? = null,
+    val snackbarMessage: String? = null,
     val isEditMode: Boolean = false,
     val addDialogVisible: Boolean = false,
     val addQuery: String = "",
     val addResults: List<Track> = emptyList(),
     val isSearching: Boolean = false,
-    val pendingRemove: TrackWithStats? = null
+    val pendingRemove: TrackWithStats? = null,
+    val showEditTitleDialog: Boolean = false,
+    val isSavingTitle: Boolean = false,
+    val editTitleError: String? = null,
+    val mergeTargetAlbum: Album? = null,
+    val mergedNavigateToAlbumId: Long? = null,
 )

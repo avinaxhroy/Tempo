@@ -2,6 +2,7 @@ package me.avinas.tempo.ui.settings
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.Android
@@ -10,22 +11,24 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.EmojiEvents
-import androidx.compose.material.icons.rounded.FilterAlt
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.HourglassBottom
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Merge
 import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.NotificationsNone
+import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.VolunteerActivism
@@ -57,7 +60,6 @@ internal fun TrackingSettingsPage(
     autostartState: OemBackgroundHelper.AutostartState,
     needsBackgroundProtection: Boolean = false,
     batteryLevel: Int,
-    selectedCoverSourceName: String,
     minimumPlayDurationMs: Long,
     defaultMaxMusicDurationMs: Long?,
     overrideCount: Int,
@@ -70,7 +72,6 @@ internal fun TrackingSettingsPage(
     onOverridesClick: () -> Unit,
     onTrackUnrecognizedChange: (Boolean) -> Unit,
     onTogglePauseLowBattery: (Boolean) -> Unit,
-    onOpenCoverSourceDialog: () -> Unit,
     onToggleFilterPodcasts: (Boolean) -> Unit,
     onToggleFilterAudiobooks: (Boolean) -> Unit,
 ) {
@@ -112,6 +113,18 @@ internal fun TrackingSettingsPage(
                 },
                 badgeColor = if (needsBackgroundProtection) TempoWarning else TempoSuccess,
                 onClick = onOpenBackgroundProtection,
+            )
+            SettingsInsetDivider(hasLeadingIcon = true)
+            SettingsSwitch(
+                title = stringResource(R.string.settings_pause_tracking_low_battery),
+                subtitle = if (uiState.pauseTrackingOnLowBattery) {
+                    stringResource(R.string.settings_pause_tracking_on_desc, batteryLevel)
+                } else {
+                    stringResource(R.string.settings_pause_tracking_off_desc)
+                },
+                checked = uiState.pauseTrackingOnLowBattery,
+                onCheckedChange = onTogglePauseLowBattery,
+                icon = Icons.Rounded.BatterySaver,
             )
         }
 
@@ -163,7 +176,7 @@ internal fun TrackingSettingsPage(
                 subtitle = stringResource(R.string.settings_filter_podcasts_desc),
                 checked = uiState.filterPodcasts,
                 onCheckedChange = onToggleFilterPodcasts,
-                icon = Icons.Rounded.FilterAlt,
+                icon = Icons.Rounded.Podcasts,
             )
             SettingsInsetDivider(hasLeadingIcon = true)
             SettingsSwitch(
@@ -171,31 +184,7 @@ internal fun TrackingSettingsPage(
                 subtitle = stringResource(R.string.settings_filter_audiobooks_desc),
                 checked = uiState.filterAudiobooks,
                 onCheckedChange = onToggleFilterAudiobooks,
-                icon = Icons.Rounded.FilterAlt,
-            )
-        }
-
-        Spacer(modifier = Modifier.height(22.dp))
-
-        SettingsSectionHeader(stringResource(R.string.settings_section_artwork_power))
-        SettingsGroupCard {
-            SettingsOption(
-                title = stringResource(R.string.settings_cover_source_title),
-                subtitle = selectedCoverSourceName,
-                icon = Icons.Rounded.Album,
-                onClick = onOpenCoverSourceDialog,
-            )
-            SettingsInsetDivider(hasLeadingIcon = true)
-            SettingsSwitch(
-                title = stringResource(R.string.settings_pause_tracking_low_battery),
-                subtitle = if (uiState.pauseTrackingOnLowBattery) {
-                    stringResource(R.string.settings_pause_tracking_on_desc, batteryLevel)
-                } else {
-                    stringResource(R.string.settings_pause_tracking_off_desc)
-                },
-                checked = uiState.pauseTrackingOnLowBattery,
-                onCheckedChange = onTogglePauseLowBattery,
-                icon = Icons.Rounded.BatterySaver,
+                icon = Icons.AutoMirrored.Rounded.MenuBook,
             )
         }
 
@@ -220,7 +209,7 @@ internal fun NotificationsSettingsPage(
                 subtitle = stringResource(R.string.settings_daily_summary_desc),
                 checked = uiState.dailySummaryEnabled,
                 onCheckedChange = onToggleDailySummary,
-                icon = Icons.Rounded.NotificationsNone,
+                icon = Icons.Rounded.Today,
             )
             SettingsInsetDivider(hasLeadingIcon = true)
             SettingsSwitch(
@@ -228,7 +217,7 @@ internal fun NotificationsSettingsPage(
                 subtitle = stringResource(R.string.settings_weekly_recap_desc),
                 checked = uiState.weeklyRecapEnabled,
                 onCheckedChange = onToggleWeeklyRecap,
-                icon = Icons.Rounded.NotificationsNone,
+                icon = Icons.Rounded.DateRange,
             )
         }
 
@@ -242,7 +231,7 @@ internal fun NotificationsSettingsPage(
                     subtitle = stringResource(R.string.settings_daily_challenges_desc),
                     checked = uiState.dailyChallengesEnabled,
                     onCheckedChange = onToggleDailyChallenges,
-                    icon = Icons.Rounded.EmojiEvents,
+                    icon = Icons.Rounded.Flag,
                 )
                 SettingsInsetDivider(hasLeadingIcon = true)
                 SettingsSwitch(
@@ -346,30 +335,49 @@ internal fun ImportHistorySettingsPage(
         SettingsSectionHeader(stringResource(R.string.settings_section_live_sync))
         SettingsGroupCard {
             if (uiState.isLastFmConnected) {
+                val lastFmSubtitle =
+                    if (!uiState.hasLastFmApiKey) {
+                        stringResource(R.string.settings_lastfm_key_required_desc)
+                    } else {
+                        when (uiState.lastFmSyncFrequency) {
+                            "DAILY" -> stringResource(R.string.settings_lastfm_sync_daily)
+                            "WEEKLY" -> stringResource(R.string.settings_lastfm_sync_weekly)
+                            else -> stringResource(R.string.settings_lastfm_import_complete)
+                        }
+                    }
                 SettingsOption(
-                    title = stringResource(R.string.settings_lastfm_connected, uiState.lastFmUsername ?: "Connected"),
-                    subtitle = when (uiState.lastFmSyncFrequency) {
-                        "DAILY" -> stringResource(R.string.settings_lastfm_sync_daily)
-                        "WEEKLY" -> stringResource(R.string.settings_lastfm_sync_weekly)
-                        else -> stringResource(R.string.settings_lastfm_import_complete)
-                    },
+                    title = stringResource(
+                        R.string.settings_lastfm_connected,
+                        uiState.lastFmUsername ?: stringResource(R.string.settings_status_connected),
+                    ),
+                    subtitle = lastFmSubtitle,
                     icon = lastFmIcon,
-                    badgeText = stringResource(R.string.settings_status_connected),
-                    badgeColor = TempoSuccess,
+                    badgeText =
+                        if (uiState.hasLastFmApiKey) {
+                            stringResource(R.string.settings_status_connected)
+                        } else {
+                            stringResource(R.string.settings_status_key_needed)
+                        },
+                    badgeColor = if (uiState.hasLastFmApiKey) TempoSuccess else TempoWarning,
+                    useIconBadge = true,
                     onClick = onOpenLastFmImport,
                 )
             } else {
                 SettingsOption(
-                    title = stringResource(R.string.settings_import_lastfm),
-                    subtitle = stringResource(R.string.settings_import_lastfm_desc),
+                    title = stringResource(R.string.settings_import_row_lastfm),
+                    subtitle = stringResource(R.string.settings_import_row_lastfm_desc),
                     icon = lastFmIcon,
+                    useIconBadge = true,
                     onClick = onOpenLastFmImport,
                 )
             }
-            SettingsInsetDivider(hasLeadingIcon = true)
+            SettingsInsetDivider(startIndent = 64.dp)
             if (uiState.isListenBrainzConnected) {
                 SettingsOption(
-                    title = stringResource(R.string.settings_listenbrainz_connected, uiState.listenBrainzUsername ?: "Connected"),
+                    title = stringResource(
+                        R.string.settings_listenbrainz_connected,
+                        uiState.listenBrainzUsername ?: stringResource(R.string.settings_status_connected),
+                    ),
                     subtitle = when (uiState.listenBrainzSyncFrequency) {
                         "DAILY" -> stringResource(R.string.settings_listenbrainz_sync_daily)
                         "WEEKLY" -> stringResource(R.string.settings_listenbrainz_sync_weekly)
@@ -378,13 +386,15 @@ internal fun ImportHistorySettingsPage(
                     icon = listenBrainzIcon,
                     badgeText = stringResource(R.string.settings_status_connected),
                     badgeColor = TempoSuccess,
+                    useIconBadge = true,
                     onClick = onOpenListenBrainzImport,
                 )
             } else {
                 SettingsOption(
-                    title = stringResource(R.string.settings_import_listenbrainz),
-                    subtitle = stringResource(R.string.settings_import_listenbrainz_desc),
+                    title = stringResource(R.string.settings_import_row_listenbrainz),
+                    subtitle = stringResource(R.string.settings_import_row_listenbrainz_desc),
                     icon = listenBrainzIcon,
+                    useIconBadge = true,
                     onClick = onOpenListenBrainzImport,
                 )
             }
@@ -395,37 +405,42 @@ internal fun ImportHistorySettingsPage(
         SettingsSectionHeader(stringResource(R.string.settings_section_platform_exports))
         SettingsGroupCard {
             SettingsOption(
-                title = stringResource(R.string.settings_import_spotify_json),
-                subtitle = stringResource(R.string.settings_import_spotify_json_desc),
+                title = stringResource(R.string.settings_import_row_spotify),
+                subtitle = stringResource(R.string.settings_import_row_spotify_desc),
                 icon = spotifyIcon,
+                useIconBadge = true,
                 onClick = onOpenSpotifyJsonImport,
             )
-            SettingsInsetDivider(hasLeadingIcon = true)
+            SettingsInsetDivider(startIndent = 64.dp)
             SettingsOption(
-                title = stringResource(R.string.settings_import_apple_music),
-                subtitle = stringResource(R.string.settings_import_apple_music_desc),
+                title = stringResource(R.string.settings_import_row_apple_music),
+                subtitle = stringResource(R.string.settings_import_row_apple_music_desc),
                 icon = appleMusicIcon,
+                useIconBadge = true,
                 onClick = onOpenAppleMusicImport,
             )
-            SettingsInsetDivider(hasLeadingIcon = true)
+            SettingsInsetDivider(startIndent = 64.dp)
             SettingsOption(
-                title = stringResource(R.string.settings_import_youtube_music),
-                subtitle = stringResource(R.string.settings_import_youtube_music_desc),
+                title = stringResource(R.string.settings_import_row_youtube_music),
+                subtitle = stringResource(R.string.settings_import_row_youtube_music_desc),
                 icon = youTubeMusicIcon,
+                useIconBadge = true,
                 onClick = onOpenYouTubeMusicImport,
             )
-            SettingsInsetDivider(hasLeadingIcon = true)
+            SettingsInsetDivider(startIndent = 64.dp)
             SettingsOption(
-                title = stringResource(R.string.settings_import_deezer),
-                subtitle = stringResource(R.string.settings_import_deezer_desc),
+                title = stringResource(R.string.settings_import_row_deezer),
+                subtitle = stringResource(R.string.settings_import_row_deezer_desc),
                 icon = deezerIcon,
+                useIconBadge = true,
                 onClick = onOpenDeezerImport,
             )
-            SettingsInsetDivider(hasLeadingIcon = true)
+            SettingsInsetDivider(startIndent = 64.dp)
             SettingsOption(
-                title = stringResource(R.string.settings_import_musicolet),
-                subtitle = stringResource(R.string.settings_import_musicolet_desc),
+                title = stringResource(R.string.settings_import_row_musicolet),
+                subtitle = stringResource(R.string.settings_import_row_musicolet_desc),
                 icon = musicoletIcon,
+                useIconBadge = true,
                 onClick = onOpenMusicoletImport,
             )
         }
@@ -435,9 +450,10 @@ internal fun ImportHistorySettingsPage(
         SettingsSectionHeader(stringResource(R.string.settings_section_browser))
         SettingsGroupCard {
             SettingsOption(
-                title = stringResource(R.string.settings_import_extension),
-                subtitle = stringResource(R.string.settings_import_extension_desc),
+                title = stringResource(R.string.settings_import_row_extension),
+                subtitle = stringResource(R.string.settings_import_row_extension_desc),
                 icon = browserExtensionIcon,
+                useIconBadge = true,
                 onClick = onOpenExtensionImport,
             )
         }
@@ -449,12 +465,14 @@ internal fun ImportHistorySettingsPage(
 @Composable
 internal fun DataPrivacySettingsPage(
     uiState: SettingsUiState,
+    selectedCoverSourceName: String,
     onOpenBackup: () -> Unit,
     onToggleSmartMerge: (Boolean) -> Unit,
+    onOpenCoverSourceDialog: () -> Unit,
     onOpenEnrichmentReport: () -> Unit,
     onOpenYourData: () -> Unit,
     onToggleAnalytics: (Boolean) -> Unit,
-    onResetAnalyticsId: () -> Unit,
+    onRequestResetAnalyticsId: () -> Unit,
     onOpenClearDataDialog: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -476,17 +494,29 @@ internal fun DataPrivacySettingsPage(
             )
             SettingsInsetDivider(hasLeadingIcon = true)
             SettingsOption(
-                title = stringResource(R.string.enrichment_report_settings_option),
-                subtitle = stringResource(R.string.enrichment_report_settings_option_desc),
-                icon = Icons.Rounded.AutoAwesome,
-                onClick = onOpenEnrichmentReport,
-            )
-            SettingsInsetDivider(hasLeadingIcon = true)
-            SettingsOption(
                 title = stringResource(R.string.settings_data_diagnostics),
                 subtitle = stringResource(R.string.settings_data_diagnostics_desc),
                 icon = Icons.Rounded.Analytics,
                 onClick = onOpenYourData,
+            )
+        }
+
+        Spacer(modifier = Modifier.height(22.dp))
+
+        SettingsSectionHeader(stringResource(R.string.settings_section_artwork_metadata))
+        SettingsGroupCard {
+            SettingsOption(
+                title = stringResource(R.string.settings_cover_source_title),
+                subtitle = selectedCoverSourceName,
+                icon = Icons.Rounded.Album,
+                onClick = onOpenCoverSourceDialog,
+            )
+            SettingsInsetDivider(hasLeadingIcon = true)
+            SettingsOption(
+                title = stringResource(R.string.enrichment_report_settings_option),
+                subtitle = stringResource(R.string.enrichment_report_settings_option_desc),
+                icon = Icons.Rounded.AutoAwesome,
+                onClick = onOpenEnrichmentReport,
             )
         }
 
@@ -506,7 +536,8 @@ internal fun DataPrivacySettingsPage(
                     title = stringResource(R.string.settings_analytics_reset_id),
                     subtitle = stringResource(R.string.settings_analytics_reset_id_desc),
                     icon = Icons.Rounded.Refresh,
-                    onClick = onResetAnalyticsId,
+                    showArrow = false,
+                    onClick = onRequestResetAnalyticsId,
                 )
             }
         }
@@ -521,6 +552,7 @@ internal fun DataPrivacySettingsPage(
                 textColor = TempoError,
                 icon = Icons.Rounded.DeleteForever,
                 iconTint = TempoError,
+                showArrow = false,
                 onClick = onOpenClearDataDialog,
             )
         }

@@ -1,17 +1,31 @@
 package me.avinas.tempo.ui.profile
 
 /**
- * Profile screen displaying listener level, listening statistics,
- * daily challenges, and earned badges.
+ * Profile screen displaying listener identity, level progress, listening rhythm,
+ * daily quests, and earned trophy badges.
  */
 
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.*
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
@@ -19,7 +33,30 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -31,17 +68,44 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -54,13 +118,21 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,24 +153,125 @@ import me.avinas.tempo.ui.components.BadgeShareCard
 import me.avinas.tempo.ui.components.CachedAsyncImage
 import me.avinas.tempo.ui.components.CelebrationParticlesCanvas
 import me.avinas.tempo.ui.components.DeepOceanBackground
-import me.avinas.tempo.ui.components.FrostedIconButton
-import me.avinas.tempo.ui.components.GlassCard
-import me.avinas.tempo.ui.components.GlassCardVariant
+import me.avinas.tempo.ui.components.LocalHideStreaks
 import me.avinas.tempo.ui.components.MilestoneShareCard
 import me.avinas.tempo.ui.components.share.ShareCardSheet
-import me.avinas.tempo.ui.theme.*
+import me.avinas.tempo.ui.settings.ProfileEditDialog
+import me.avinas.tempo.ui.theme.CaptionSmall
+import me.avinas.tempo.ui.theme.DisplayFontFamily
+import me.avinas.tempo.ui.theme.HomeAccentMuted
+import me.avinas.tempo.ui.theme.HomeSuccessMuted
+import me.avinas.tempo.ui.theme.HomeWarningMuted
+import me.avinas.tempo.ui.theme.InsightBinge
+import me.avinas.tempo.ui.theme.InsightDanceability
+import me.avinas.tempo.ui.theme.KickerSmall
+import me.avinas.tempo.ui.theme.TempoDarkBackground
+import me.avinas.tempo.ui.theme.TempoDarkSurface
+import me.avinas.tempo.ui.theme.TempoDarkSurfaceElevated
+import me.avinas.tempo.ui.theme.TempoError
+import me.avinas.tempo.ui.theme.TempoInfo
+import me.avinas.tempo.ui.theme.TempoPrimary
+import me.avinas.tempo.ui.theme.TempoPrimaryDim
+import me.avinas.tempo.ui.theme.TempoSuccessDeep
+import me.avinas.tempo.ui.theme.TempoWarning
+import me.avinas.tempo.ui.theme.TextOnAccent
+import me.avinas.tempo.ui.theme.TextPrimary
+import me.avinas.tempo.ui.theme.TextSecondary
+import me.avinas.tempo.ui.theme.TextTertiary
+import me.avinas.tempo.ui.theme.getLevelTierAccent
+import me.avinas.tempo.ui.theme.premiumClickable
+import me.avinas.tempo.ui.theme.rememberReducedMotion
 import java.text.SimpleDateFormat
+import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.util.Date
 import java.util.Locale
-import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 // Widest the scrolling content ever gets — expanded widths (tablets, landscape,
 // foldables) keep a readable measure instead of stretching cards edge to edge.
 private val ProfileMaxContentWidth = 660.dp
+
+// Calm solid studio-editorial surface & semantic palette (no glass, no neon)
+private val StudioAccent = HomeAccentMuted
+private val StudioSuccess = HomeSuccessMuted
+private val StudioGold = HomeWarningMuted
+private val StudioAlert = Color(0xFFD48A94)
+private val NeutralPillSurface = Color(0xFF232929)
+private val SolidCardSurface = TempoDarkSurfaceElevated
+private val SolidCardBorder = Color(0xFF1F2525)
+private val SolidInnerSurface = TempoDarkSurface
+private val SolidTrackColor = Color(0xFF232929)
+private val SolidIconBg = Color(0xFF1B2121)
+private val SolidAlertSurface = Color(0xFF24191B)
+private val SolidAlertBorder = Color(0xFF472C30)
+
+@Composable
+private fun SolidCard(
+    modifier: Modifier = Modifier,
+    shape: RoundedCornerShape = RoundedCornerShape(20.dp),
+    backgroundColor: Color = SolidCardSurface,
+    borderColor: Color? = SolidCardBorder,
+    borderWidth: Dp = 1.dp,
+    contentPadding: PaddingValues = PaddingValues(16.dp),
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier =
+            modifier
+                .clip(shape)
+                .background(backgroundColor, shape)
+                .then(
+                    if (borderColor != null) {
+                        Modifier.border(borderWidth, borderColor, shape)
+                    } else {
+                        Modifier
+                    },
+                ).padding(contentPadding),
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun SolidIconButton(
+    icon: ImageVector,
+    contentDescription: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier =
+            modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .semantics {
+                    role = Role.Button
+                    if (contentDescription != null) {
+                        this.contentDescription = contentDescription
+                    }
+                }.premiumClickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(SolidIconBg),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = TextPrimary,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
 
 // ── Category & difficulty identity — data colormaps, not chrome tokens ──
 internal fun getCategoryColor(category: String): Color =
@@ -123,6 +296,21 @@ internal fun getCategoryLabel(category: String): String =
         else -> category
     }
 
+/**
+ * Desaturate saturated badge hues toward warm studio neutral and lift dark shades so
+ * foreground labels maintain >=4.5:1 contrast on Obsidian surfaces without neon glow.
+ */
+internal fun legibleBadgeAccent(color: Color): Color {
+    val desaturated = lerp(color, Color(0xFFC8CECE), 0.42f)
+    val lum = desaturated.luminance()
+    if (lum >= 0.28f) return desaturated
+    val factor = (((0.29f - lum) / 0.29f) * 0.55f + 0.24f).coerceIn(0.24f, 0.75f)
+    return lerp(desaturated, Color(0xFFE0E5E5), factor)
+}
+
+private fun studioTierAccent(level: Int): Color =
+    lerp(legibleBadgeAccent(getLevelTierAccent(level)), StudioAccent, 0.70f)
+
 // Challenge titles generated before the custom icon set landed carry a leading emoji.
 // Persisted rows survive until the next daily refresh, so drop it at render time rather
 // than showing the emoji next to its replacement icon for the rest of the day.
@@ -132,76 +320,25 @@ private fun String.withoutLeadingEmoji(): String = replace(LeadingEmoji, "")
 
 /**
  * Custom icon for a challenge, keyed on [DailyChallenge.challengeId] rather than category.
- *
- * The five categories collapse eight distinct challenge types — VOLUME covers both
- * song-count and minute-count, DISCOVERY covers artists and genres — and each type has its
- * own icon. Ids are stable and persisted, so they survive daily title regeneration.
  */
 private fun getChallengeIcon(challenge: DailyChallenge): Int {
     val id = challenge.challengeId
     return when {
-        id.startsWith("volume_unique_tracks") -> {
-            R.drawable.ic_challenge_tracks
-        }
-
-        id.startsWith("volume_songs") -> {
-            R.drawable.ic_challenge_songs
-        }
-
-        id.startsWith("volume_mins") -> {
-            R.drawable.ic_challenge_minutes
-        }
-
-        id.startsWith("focus_") -> {
-            R.drawable.ic_challenge_focus
-        }
-
-        id.startsWith("variety_artists") -> {
-            R.drawable.ic_challenge_variety
-        }
-
-        id.startsWith("variety_genres") -> {
-            R.drawable.ic_challenge_discovery_genres
-        }
-
-        id.startsWith("variety_albums") || id.startsWith("explore_album") -> {
-            R.drawable.ic_challenge_album
-        }
-
-        id.startsWith("variety_decades") || id.startsWith("discovery_vault") || id.startsWith("explore_throwback") -> {
-            R.drawable.ic_challenge_vault
-        }
-
-        id.startsWith("discovery_tracks") -> {
-            R.drawable.ic_challenge_tracks
-        }
-
-        id.startsWith("discovery_artists") -> {
-            R.drawable.ic_challenge_discovery_artists
-        }
-
-        id.startsWith("discovery_genres") -> {
-            R.drawable.ic_challenge_discovery_genres
-        }
-
-        id.startsWith("explore_artist") -> {
-            R.drawable.ic_challenge_explore_artist
-        }
-
-        id.startsWith("explore_genre") -> {
-            R.drawable.ic_challenge_explore_genre
-        }
-
-        id.startsWith("time_dayparts") || id.startsWith("time_night_owl") || id.startsWith("time_prime_time") -> {
-            R.drawable.ic_challenge_dayparts
-        }
-
-        id.startsWith("time_early_bird") -> {
-            R.drawable.ic_challenge_early_bird
-        }
-
-        // Unrecognised id (e.g. a type added by a newer version) — fall back on category,
-        // matching the previous category-keyed behaviour.
+        id.startsWith("volume_unique_tracks") -> R.drawable.ic_challenge_tracks
+        id.startsWith("volume_songs") -> R.drawable.ic_challenge_songs
+        id.startsWith("volume_mins") -> R.drawable.ic_challenge_minutes
+        id.startsWith("focus_") -> R.drawable.ic_challenge_focus
+        id.startsWith("variety_artists") -> R.drawable.ic_challenge_variety
+        id.startsWith("variety_genres") -> R.drawable.ic_challenge_discovery_genres
+        id.startsWith("variety_albums") || id.startsWith("explore_album") -> R.drawable.ic_challenge_album
+        id.startsWith("variety_decades") || id.startsWith("discovery_vault") || id.startsWith("explore_throwback") -> R.drawable.ic_challenge_vault
+        id.startsWith("discovery_tracks") -> R.drawable.ic_challenge_tracks
+        id.startsWith("discovery_artists") -> R.drawable.ic_challenge_discovery_artists
+        id.startsWith("discovery_genres") -> R.drawable.ic_challenge_discovery_genres
+        id.startsWith("explore_artist") -> R.drawable.ic_challenge_explore_artist
+        id.startsWith("explore_genre") -> R.drawable.ic_challenge_explore_genre
+        id.startsWith("time_dayparts") || id.startsWith("time_night_owl") || id.startsWith("time_prime_time") -> R.drawable.ic_challenge_dayparts
+        id.startsWith("time_early_bird") -> R.drawable.ic_challenge_early_bird
         else -> {
             when (challenge.category) {
                 "TIME" -> R.drawable.ic_challenge_early_bird
@@ -217,127 +354,70 @@ private fun getChallengeIcon(challenge: DailyChallenge): Int {
 
 private fun getDifficultyColor(difficulty: String): Color =
     when (difficulty) {
-        "EASY" -> TempoSuccessDeep
-        "MEDIUM" -> TempoWarning
-        "HARD" -> TempoError
-        else -> Color.Gray
+        "EASY" -> StudioSuccess
+        "MEDIUM" -> StudioGold
+        "HARD" -> StudioAlert
+        else -> TextSecondary
     }
 
 // ──────────────────────────────────────────────────────────────
-// Editorial Section Catalog Kicker & Section Header
+// Section Header & Shared Metric Blocks
 // ──────────────────────────────────────────────────────────────
 
 @Composable
-internal fun SectionCatalogKicker(
-    number: String,
-    label: String,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            text = number,
-            style = KickerSmall,
-            fontWeight = FontWeight.Bold,
-            color = TextPrimary,
-        )
-        Box(
-            modifier =
-                Modifier
-                    .width(10.dp)
-                    .height(0.8.dp)
-                    .background(GlassBorderMedium),
-        )
-        Text(
-            text = label.uppercase(Locale.getDefault()),
-            style = KickerSmall,
-            color = TextTertiary,
-            letterSpacing = 1.2.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun EditorialSectionHeader(
-    sectionNumber: String,
+private fun ProfileSectionHeader(
     title: String,
     subtitle: String,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SectionCatalogKicker(number = sectionNumber, label = title)
+            Text(
+                text = title,
+                style =
+                    MaterialTheme.typography.titleLarge.copy(
+                        fontFamily = DisplayFontFamily,
+                        letterSpacing = (-0.3).sp,
+                    ),
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
             if (trailing != null) {
+                Spacer(modifier = Modifier.width(8.dp))
                 trailing()
             }
         }
         Text(
             text = subtitle,
             style = CaptionSmall,
-            color = TextTertiary,
+            color = TextSecondary,
         )
     }
 }
-
-// ──────────────────────────────────────────────────────────────
-// Masthead Hero Metric & Secondary Stat Blocks (Editorial System)
-// ──────────────────────────────────────────────────────────────
 
 @Composable
 internal fun MastheadHeroMetric(
     label: String,
     value: String,
     suffix: String,
-    accentTint: Color,
 ) {
-    val reducedMotion = rememberReducedMotion()
-    val pulseScale by if (reducedMotion) {
-        remember { mutableFloatStateOf(1f) }
-    } else {
-        val transition = rememberInfiniteTransition(label = "heroMetricPulse")
-        transition.animateFloat(
-            initialValue = 0.85f,
-            targetValue = 1.35f,
-            animationSpec =
-                infiniteRepeatable(
-                    animation = tween(1400, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse,
-                ),
-            label = "heroMetricPulseScale",
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = label.uppercase(Locale.getDefault()),
+            style = KickerSmall,
+            color = TextTertiary,
+            letterSpacing = 1.2.sp,
         )
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Box(
-                modifier =
-                    Modifier
-                        .size(6.dp)
-                        .graphicsLayer {
-                            scaleX = pulseScale
-                            scaleY = pulseScale
-                        }.clip(CircleShape)
-                        .background(accentTint),
-            )
-            Text(
-                text = label.uppercase(Locale.getDefault()),
-                style = KickerSmall,
-                color = TextTertiary,
-                letterSpacing = 1.4.sp,
-            )
-        }
         Row(
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -345,20 +425,21 @@ internal fun MastheadHeroMetric(
             Text(
                 text = value,
                 style =
-                    MaterialTheme.typography.displayMedium.copy(
+                    MaterialTheme.typography.displaySmall.copy(
                         fontFamily = DisplayFontFamily,
-                        letterSpacing = (-1.5).sp,
+                        letterSpacing = (-1.2).sp,
+                        fontFeatureSettings = "tnum",
                     ),
                 fontWeight = FontWeight.Bold,
                 color = TextPrimary,
-                lineHeight = 44.sp,
+                lineHeight = 38.sp,
             )
             if (suffix.isNotBlank()) {
                 Text(
                     text = suffix,
                     style = MaterialTheme.typography.titleSmall,
                     color = TextSecondary,
-                    modifier = Modifier.padding(bottom = 6.dp),
+                    modifier = Modifier.padding(bottom = 5.dp),
                 )
             }
         }
@@ -372,6 +453,7 @@ internal fun MastheadSecondaryStat(
     subtext: String,
     modifier: Modifier = Modifier,
     valueColor: Color = TextPrimary,
+    subtextColor: Color = TextSecondary,
 ) {
     Column(
         modifier = modifier,
@@ -381,20 +463,21 @@ internal fun MastheadSecondaryStat(
             text = label.uppercase(Locale.getDefault()),
             style = KickerSmall,
             color = TextTertiary,
-            letterSpacing = 1.2.sp,
-            fontSize = 10.sp,
+            letterSpacing = 1.sp,
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.Bold,
             color = valueColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         if (subtext.isNotBlank()) {
             Text(
                 text = subtext,
                 style = CaptionSmall,
-                color = TextTertiary,
+                color = subtextColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -412,22 +495,22 @@ private fun ProgressTrack(
     modifier: Modifier = Modifier,
     color: Color = TempoPrimary,
     brush: Brush? = null,
-    trackColor: Color = Color.White.copy(alpha = 0.08f),
+    trackColor: Color = SolidTrackColor,
     height: Dp = 6.dp,
 ) {
+    val clamped = progress.coerceIn(0f, 1f)
     Box(
         modifier =
             modifier
                 .height(height)
-                .clip(CircleShape)
+                .semantics {
+                    progressBarRangeInfo = ProgressBarRangeInfo(clamped, 0f..1f)
+                }.clip(CircleShape)
                 .background(trackColor)
                 .drawBehind {
-                    val p = progress.coerceIn(0f, 1f)
-                    if (p > 0f) {
-                        val fillWidth = size.width * p
-                        val corner =
-                            androidx.compose.ui.geometry
-                                .CornerRadius(size.height / 2f, size.height / 2f)
+                    if (clamped > 0f) {
+                        val fillWidth = size.width * clamped
+                        val corner = CornerRadius(size.height / 2f, size.height / 2f)
                         if (brush != null) {
                             drawRoundRect(
                                 brush = brush,
@@ -447,28 +530,38 @@ private fun ProgressTrack(
 }
 
 @Composable
-private fun XpChip(xp: Int) {
+private fun XpChip(
+    earnedXp: Int,
+    totalXp: Int,
+) {
+    val allDone = totalXp > 0 && earnedXp >= totalXp
+    val label =
+        when {
+            allDone -> "All +$totalXp XP"
+            earnedXp > 0 -> "$earnedXp / $totalXp XP"
+            else -> "+$totalXp XP"
+        }
+    val pillColor = if (allDone) StudioSuccess else StudioGold
     Row(
         modifier =
             Modifier
                 .clip(RoundedCornerShape(10.dp))
-                .background(TempoWarning.copy(alpha = 0.12f))
-                .border(0.8.dp, TempoWarning.copy(alpha = 0.32f), RoundedCornerShape(10.dp))
+                .background(pillColor)
                 .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Icon(
-            imageVector = Icons.Rounded.AutoAwesome,
+            imageVector = if (allDone) Icons.Rounded.CheckCircle else Icons.Rounded.AutoAwesome,
             contentDescription = null,
-            tint = TempoWarning,
+            tint = TextOnAccent,
             modifier = Modifier.size(13.dp),
         )
         Text(
-            text = "+$xp XP",
-            style = MaterialTheme.typography.labelSmall,
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.Bold,
-            color = TempoWarning,
+            color = TextOnAccent,
             letterSpacing = 0.4.sp,
         )
     }
@@ -483,8 +576,7 @@ private fun StarsChip(
         modifier =
             Modifier
                 .clip(RoundedCornerShape(10.dp))
-                .background(TempoWarning.copy(alpha = 0.12f))
-                .border(0.8.dp, TempoWarning.copy(alpha = 0.32f), RoundedCornerShape(10.dp))
+                .background(StudioGold)
                 .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -492,14 +584,14 @@ private fun StarsChip(
         Icon(
             imageVector = Icons.Rounded.Star,
             contentDescription = null,
-            tint = TempoWarning,
+            tint = TextOnAccent,
             modifier = Modifier.size(13.dp),
         )
         Text(
             text = "$total / $max",
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.Bold,
-            color = TempoWarning,
+            color = TextOnAccent,
             letterSpacing = 0.4.sp,
         )
     }
@@ -533,7 +625,7 @@ private fun CollapsingProfileTitle(
             Text(
                 text = "Level $level · $title",
                 style = MaterialTheme.typography.labelSmall,
-                color = getLevelTierAccent(level),
+                color = StudioAccent,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -556,56 +648,65 @@ internal fun SkeletonBlock(
         modifier
             .graphicsLayer { this.alpha = alpha }
             .clip(RoundedCornerShape(cornerRadius))
-            .background(GlassFrostMedium)
-            .border(0.8.dp, GlassBorderSoft, RoundedCornerShape(cornerRadius)),
+            .background(SolidCardSurface)
+            .border(1.dp, SolidCardBorder, RoundedCornerShape(cornerRadius)),
     )
 }
 
 @Composable
 private fun ProfileLoadingSkeleton(
     compact: Boolean,
+    hideStreaks: Boolean,
     contentModifier: Modifier,
     heroTopClearance: Dp,
 ) {
     val reducedMotion = rememberReducedMotion()
-    val pulse =
-        rememberInfiniteTransition(label = "profileSkeleton").animateFloat(
-            initialValue = 0.40f,
-            targetValue = 0.85f,
-            animationSpec =
-                infiniteRepeatable(
-                    tween(900, easing = FastOutSlowInEasing),
-                    RepeatMode.Reverse,
-                ),
-            label = "profileSkeletonAlpha",
-        )
-    val currentAlpha = if (reducedMotion) 0.65f else pulse.value
+    val currentAlpha =
+        if (reducedMotion) {
+            0.65f
+        } else {
+            val pulse =
+                rememberInfiniteTransition(label = "profileSkeleton").animateFloat(
+                    initialValue = 0.40f,
+                    targetValue = 0.85f,
+                    animationSpec =
+                        infiniteRepeatable(
+                            tween(900, easing = FastOutSlowInEasing),
+                            RepeatMode.Reverse,
+                        ),
+                    label = "profileSkeletonAlpha",
+                )
+            pulse.value
+        }
 
     Column(
         modifier = contentModifier,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Spacer(modifier = Modifier.height(heroTopClearance))
-        val avatarSize = if (compact) 104.dp else 116.dp
+        val avatarSize = if (compact) 84.dp else 94.dp
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 14.dp else 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 14.dp else 16.dp),
         ) {
             SkeletonBlock(modifier = Modifier.size(avatarSize), cornerRadius = avatarSize / 2, alpha = currentAlpha)
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                SkeletonBlock(modifier = Modifier.size(160.dp, 24.dp), cornerRadius = 8.dp, alpha = currentAlpha)
-                SkeletonBlock(modifier = Modifier.size(120.dp, 14.dp), cornerRadius = 7.dp, alpha = currentAlpha)
+                SkeletonBlock(modifier = Modifier.fillMaxWidth(0.55f).height(22.dp), cornerRadius = 8.dp, alpha = currentAlpha)
+                SkeletonBlock(modifier = Modifier.fillMaxWidth(0.45f).height(14.dp), cornerRadius = 7.dp, alpha = currentAlpha)
+                SkeletonBlock(modifier = Modifier.fillMaxWidth().height(6.dp), cornerRadius = 3.dp, alpha = currentAlpha)
             }
         }
-        Spacer(modifier = Modifier.height(6.dp))
-        SkeletonBlock(modifier = Modifier.fillMaxWidth().height(86.dp), cornerRadius = 20.dp, alpha = currentAlpha)
-        SkeletonBlock(modifier = Modifier.fillMaxWidth().height(150.dp), cornerRadius = 22.dp, alpha = currentAlpha)
-        SkeletonBlock(modifier = Modifier.fillMaxWidth().height(48.dp), cornerRadius = 16.dp, alpha = currentAlpha)
+        SkeletonBlock(
+            modifier = Modifier.fillMaxWidth().height(if (hideStreaks) 84.dp else 148.dp),
+            cornerRadius = 22.dp,
+            alpha = currentAlpha,
+        )
+        SkeletonBlock(modifier = Modifier.fillMaxWidth().height(48.dp), cornerRadius = 18.dp, alpha = currentAlpha)
         SkeletonBlock(modifier = Modifier.fillMaxWidth().height(120.dp), cornerRadius = 20.dp, alpha = currentAlpha)
         SkeletonBlock(modifier = Modifier.fillMaxWidth().height(120.dp), cornerRadius = 20.dp, alpha = currentAlpha)
     }
@@ -615,7 +716,6 @@ private fun ProfileLoadingSkeleton(
 // Main Profile Screen
 // ──────────────────────────────────────────────────────────────
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
     viewModel: ProfileViewModel = hiltViewModel(),
@@ -624,33 +724,87 @@ fun ProfileScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    var selectedTab by remember { mutableIntStateOf(0) }
-    var selectedBadge by remember { mutableStateOf<Badge?>(null) }
-    var showBadgeDetails by remember { mutableStateOf(false) }
+    val profileImageLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            if (uri != null) {
+                viewModel.updateProfileImage(uri)
+            }
+        }
+
+    ProfileScreenContent(
+        uiState = uiState,
+        onBack = onBack,
+        onNavigateToSettings = onNavigateToSettings,
+        onRefresh = { scope.launch { viewModel.refresh() } },
+        onRetry = viewModel::retry,
+        onDismissError = viewModel::clearError,
+        onCategorySelected = viewModel::onCategorySelected,
+        onBadgeStatusFilterSelected = viewModel::onBadgeStatusFilterSelected,
+        onUpdateUserName = viewModel::updateUserName,
+        onChangePhoto = { profileImageLauncher.launch("image/*") },
+        onRemovePhoto = viewModel::removeProfileImage,
+        onDismissLevelUp = viewModel::dismissLevelUpCelebration,
+        onAcknowledgeBadges = viewModel::acknowledgeBadges,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ProfileScreenContent(
+    uiState: ProfileUiState,
+    onBack: () -> Unit,
+    onNavigateToSettings: () -> Unit,
+    onRefresh: () -> Unit,
+    onRetry: () -> Unit,
+    onDismissError: () -> Unit,
+    onCategorySelected: (String?) -> Unit,
+    onBadgeStatusFilterSelected: (BadgeStatusFilter) -> Unit,
+    onUpdateUserName: (String) -> Unit,
+    onChangePhoto: () -> Unit,
+    onRemovePhoto: () -> Unit,
+    onDismissLevelUp: () -> Unit,
+    onAcknowledgeBadges: (List<String>) -> Unit,
+    initialTab: Int = 0,
+    initialSelectedBadge: Badge? = null,
+    initialFirstVisibleItemIndex: Int = 0,
+    initialFirstVisibleItemScrollOffset: Int = 0,
+) {
+    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab) }
+    var selectedBadge by remember(initialSelectedBadge) { mutableStateOf(initialSelectedBadge) }
+    var showBadgeDetails by remember(initialSelectedBadge) { mutableStateOf(initialSelectedBadge != null) }
     var shareBadgeTarget by remember { mutableStateOf<Badge?>(null) }
     var showMilestoneShare by remember { mutableStateOf(false) }
-    val listState = rememberLazyListState()
+    var showProfileEditDialog by remember { mutableStateOf(false) }
+    val listState =
+        rememberLazyListState(
+            initialFirstVisibleItemIndex = initialFirstVisibleItemIndex,
+            initialFirstVisibleItemScrollOffset = initialFirstVisibleItemScrollOffset,
+        )
     val heroScrolledPast by remember {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 }
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 72 }
     }
-    val hideStreaks = me.avinas.tempo.ui.components.LocalHideStreaks.current
+    val hideStreaks = LocalHideStreaks.current
+    val reducedMotion = rememberReducedMotion()
 
     val tierAccent =
         remember(uiState.userLevel.currentLevel) {
-            getLevelTierAccent(uiState.userLevel.currentLevel)
+            studioTierAccent(uiState.userLevel.currentLevel)
         }
+    val topBarScrimAlpha by animateFloatAsState(
+        targetValue = if (heroScrolledPast) 1f else 0f,
+        animationSpec = if (reducedMotion) snap() else tween(180, easing = FastOutSlowInEasing),
+        label = "profileTopBarScrim",
+    )
 
     DeepOceanBackground {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val compact = maxWidth < 380.dp
             val expanded = maxWidth >= 600.dp
             val sidePadding =
-                if (compact) {
-                    16.dp
-                } else if (expanded) {
-                    24.dp
-                } else {
-                    20.dp
+                when {
+                    compact -> 16.dp
+                    expanded -> 24.dp
+                    else -> 20.dp
                 }
             val contentModifier =
                 Modifier
@@ -663,26 +817,27 @@ fun ProfileScreen(
                     expanded -> 3
                     else -> 2
                 }
-            val tabs = if (compact) listOf("Quests", "Badges") else listOf("Challenges", "Badges")
-            val heroTopClearance = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp
+            val tabs = listOf("Quests", "Badges")
+            val heroTopClearance = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 58.dp
 
             Box(modifier = Modifier.fillMaxSize()) {
-                // Ambient atmosphere layer linked to avatar image if present
+                // Ambient atmosphere layer linked to avatar/cover image if present
                 if (!uiState.profileImagePath.isNullOrBlank()) {
                     ArtAtmosphereLayer(
                         artUrl = uiState.profileImagePath,
-                        tint = tierAccent,
+                        tint = StudioAccent,
                     )
                 }
 
                 PullToRefreshBox(
                     isRefreshing = uiState.isRefreshing,
-                    onRefresh = { scope.launch { viewModel.refresh() } },
+                    onRefresh = onRefresh,
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     if (uiState.isLoading) {
                         ProfileLoadingSkeleton(
                             compact = compact,
+                            hideStreaks = hideStreaks,
                             contentModifier = contentModifier,
                             heroTopClearance = heroTopClearance,
                         )
@@ -694,7 +849,10 @@ fun ProfileScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             item(key = "hero") {
-                                Column(modifier = contentModifier, horizontalAlignment = Alignment.CenterHorizontally) {
+                                Column(
+                                    modifier = contentModifier,
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
                                     Spacer(modifier = Modifier.height(heroTopClearance))
                                     HeroProfileSection(
                                         userLevel = uiState.userLevel,
@@ -703,20 +861,22 @@ fun ProfileScreen(
                                         profileImagePath = uiState.profileImagePath,
                                         tierAccent = tierAccent,
                                         compact = compact,
+                                        onEditProfile = { showProfileEditDialog = true },
                                     )
-                                    Spacer(modifier = Modifier.height(20.dp))
+                                    Spacer(modifier = Modifier.height(14.dp))
                                 }
                             }
 
                             item(key = "stats_tabs") {
                                 Column(
                                     modifier = contentModifier,
-                                    verticalArrangement = Arrangement.spacedBy(22.dp),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp),
                                 ) {
-                                    if (uiState.streakAtRisk && !hideStreaks) {
-                                        StreakRiskBanner(
-                                            streakDurationMinutes = uiState.streakDurationMinutes,
-                                            timeRemaining = uiState.streakTimeRemaining,
+                                    if (!uiState.error.isNullOrBlank()) {
+                                        ProfileErrorBanner(
+                                            message = uiState.error,
+                                            onRetry = onRetry,
+                                            onDismiss = onDismissError,
                                         )
                                     }
 
@@ -726,6 +886,7 @@ fun ProfileScreen(
                                         totalCount = uiState.totalCount,
                                         totalStars = uiState.totalStars,
                                         streakAtRisk = uiState.streakAtRisk && !hideStreaks,
+                                        streakDurationMinutes = uiState.streakDurationMinutes,
                                         timeRemaining = uiState.streakTimeRemaining,
                                         tierAccent = tierAccent,
                                         compact = compact,
@@ -745,13 +906,14 @@ fun ProfileScreen(
                                     challengesSection(
                                         challenges = uiState.challenges,
                                         totalXpAvailable = uiState.challengeXpTotal,
+                                        streakZoneId = uiState.streakZoneId,
                                         contentModifier = contentModifier,
                                     )
                                 } else {
                                     item(key = "empty_challenges") {
                                         Column(modifier = contentModifier) {
-                                            Spacer(modifier = Modifier.height(24.dp))
-                                            EmptyChallengesState()
+                                            Spacer(modifier = Modifier.height(18.dp))
+                                            EmptyChallengesState(onRefresh = onRetry)
                                         }
                                     }
                                 }
@@ -765,7 +927,9 @@ fun ProfileScreen(
                                     maxPossibleStars = uiState.maxPossibleStars,
                                     categories = uiState.categories,
                                     selectedCategory = uiState.selectedCategory,
-                                    onCategorySelected = viewModel::onCategorySelected,
+                                    badgeStatusFilter = uiState.badgeStatusFilter,
+                                    onCategorySelected = onCategorySelected,
+                                    onBadgeStatusFilterSelected = onBadgeStatusFilterSelected,
                                     onBadgeClick = { badge ->
                                         selectedBadge = badge
                                         showBadgeDetails = true
@@ -778,37 +942,76 @@ fun ProfileScreen(
                     }
                 }
 
-                // Top Bar Navigation (matching SongDetails frosted action spec)
-                Row(
+                // Top Bar Navigation with solid backdrop on scroll so titles never collide with cards
+                Box(
                     modifier =
                         Modifier
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
-                            .then(if (expanded) Modifier.widthIn(max = ProfileMaxContentWidth) else Modifier)
-                            .statusBarsPadding()
-                            .padding(horizontal = sidePadding, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                            .drawBehind {
+                                if (topBarScrimAlpha > 0f) {
+                                    drawRect(TempoDarkBackground.copy(alpha = topBarScrimAlpha))
+                                }
+                            },
+                    contentAlignment = Alignment.TopCenter,
                 ) {
-                    FrostedIconButton(
-                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back",
-                        onClick = onBack,
-                    )
-                    Box(modifier = Modifier.weight(1f).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                        CollapsingProfileTitle(
-                            visible = heroScrolledPast,
-                            userName = uiState.userName,
-                            level = uiState.userLevel.currentLevel,
-                            title = uiState.userTitle,
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .then(if (expanded) Modifier.widthIn(max = ProfileMaxContentWidth) else Modifier)
+                                .statusBarsPadding()
+                                .padding(start = sidePadding, end = sidePadding, top = 6.dp, bottom = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SolidIconButton(
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            onClick = onBack,
                         )
+                        Box(
+                            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CollapsingProfileTitle(
+                                visible = heroScrolledPast,
+                                userName = uiState.userName,
+                                level = uiState.userLevel.currentLevel,
+                                title = uiState.userTitle,
+                            )
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SolidIconButton(
+                                icon = Icons.Rounded.Share,
+                                contentDescription = "Share listener rank",
+                                onClick = { showMilestoneShare = true },
+                            )
+                            SolidIconButton(
+                                icon = Icons.Rounded.Settings,
+                                contentDescription = "Settings",
+                                onClick = onNavigateToSettings,
+                            )
+                        }
                     }
-                    FrostedIconButton(
-                        icon = Icons.Rounded.Settings,
-                        contentDescription = "Settings",
-                        onClick = onNavigateToSettings,
-                    )
                 }
+            }
+
+            if (showProfileEditDialog) {
+                ProfileEditDialog(
+                    initialName = uiState.userName,
+                    profileImagePath = uiState.profileImagePath,
+                    onDismiss = { showProfileEditDialog = false },
+                    onSaveName = { newName ->
+                        onUpdateUserName(newName)
+                        showProfileEditDialog = false
+                    },
+                    onChangePhoto = onChangePhoto,
+                    onRemovePhoto = onRemovePhoto,
+                )
             }
 
             if (uiState.showLevelUpCelebration) {
@@ -819,7 +1022,7 @@ fun ProfileScreen(
                     profileImagePath = uiState.profileImagePath,
                     totalXp = uiState.userLevel.totalXp,
                     currentStreak = uiState.userLevel.currentStreak,
-                    onDismiss = viewModel::dismissLevelUpCelebration,
+                    onDismiss = onDismissLevelUp,
                     onShareMilestone = { showMilestoneShare = true },
                 )
             }
@@ -829,7 +1032,7 @@ fun ProfileScreen(
                     badges = uiState.unacknowledgedBadges,
                     userName = uiState.userName,
                     profileImagePath = uiState.profileImagePath,
-                    onDismiss = { viewModel.acknowledgeBadges(uiState.unacknowledgedBadges.map { it.badgeId }) },
+                    onDismiss = { onAcknowledgeBadges(uiState.unacknowledgedBadges.map { it.badgeId }) },
                     onShareBadge = { badgeToShare -> shareBadgeTarget = badgeToShare },
                 )
             }
@@ -872,7 +1075,70 @@ fun ProfileScreen(
 }
 
 // ──────────────────────────────────────────────────────────────
-// Hero Profile Section
+// Inline Error Banner
+// ──────────────────────────────────────────────────────────────
+
+@Composable
+private fun ProfileErrorBanner(
+    message: String,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    SolidCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        backgroundColor = SolidAlertSurface,
+        borderColor = SolidAlertBorder,
+        borderWidth = 1.dp,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ErrorOutline,
+                contentDescription = null,
+                tint = StudioAlert,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = TextPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = onRetry,
+                colors = ButtonDefaults.textButtonColors(contentColor = TempoPrimary),
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(
+                    text = "Retry",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Dismiss error",
+                    tint = TextSecondary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+// ──────────────────────────────────────────────────────────────
+// Hero Profile Section (Unified Identity + Level Progress)
 // ──────────────────────────────────────────────────────────────
 
 @Composable
@@ -883,141 +1149,144 @@ private fun HeroProfileSection(
     profileImagePath: String?,
     tierAccent: Color,
     compact: Boolean = false,
+    onEditProfile: () -> Unit,
 ) {
+    val reducedMotion = rememberReducedMotion()
     val animatedProgress by animateFloatAsState(
         targetValue = userLevel.levelProgress,
-        animationSpec = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 1000, easing = FastOutSlowInEasing),
         label = "levelProgress",
     )
     val progressBrush =
         remember {
             Brush.horizontalGradient(
-                listOf(LevelRingSweepStart, LevelRingSweepMid, LevelRingSweepEnd),
+                listOf(StudioAccent, TempoPrimary),
             )
         }
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 14.dp else 18.dp),
-        ) {
-            HeroAvatar(
-                progress = animatedProgress,
-                level = userLevel.currentLevel,
-                userName = userName,
-                profileImagePath = profileImagePath,
-                tierAccent = tierAccent,
-                compact = compact,
-            )
+    val percent = (animatedProgress * 100).roundToInt()
 
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 14.dp else 16.dp),
+    ) {
+        HeroAvatar(
+            progress = animatedProgress,
+            level = userLevel.currentLevel,
+            userName = userName,
+            profileImagePath = profileImagePath,
+            tierAccent = tierAccent,
+            compact = compact,
+            onClick = onEditProfile,
+        )
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            // Tappable name + subtle edit cue
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .semantics {
+                            role = Role.Button
+                            onClick(label = "Edit profile") {
+                                onEditProfile()
+                                true
+                            }
+                        }.clickable(onClick = onEditProfile)
+                        .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // User Name in Display Font
                 Text(
                     text = userName,
                     style =
-                        (if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium).copy(
+                        (if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall).copy(
                             fontFamily = DisplayFontFamily,
-                            letterSpacing = (-0.5).sp,
+                            letterSpacing = (-0.4).sp,
                         ),
                     fontWeight = FontWeight.Bold,
                     color = TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
+                Box(
+                    modifier =
+                        Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(SolidIconBg),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = "Edit profile",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
+            }
 
-                // Editorial Subtitle Kicker
-                val levelKicker =
-                    if (userTitle.isNotBlank()) {
-                        "LEVEL ${userLevel.currentLevel}  ·  ${userTitle.uppercase(Locale.getDefault())}"
-                    } else {
-                        "LEVEL ${userLevel.currentLevel}"
-                    }
+            // Rank title + progress percentage
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    text = levelKicker,
+                    text = userTitle.uppercase(Locale.getDefault()),
                     style = KickerSmall,
-                    color = tierAccent,
-                    letterSpacing = 1.2.sp,
+                    color = StudioAccent,
+                    letterSpacing = 1.1.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "$percent%",
+                    style = KickerSmall.copy(fontFeatureSettings = "tnum"),
+                    color = TextSecondary,
+                    fontWeight = FontWeight.Bold,
                 )
             }
-        }
 
-        Spacer(modifier = Modifier.height(18.dp))
-
-        // Level Progress Card
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            variant = GlassCardVariant.Obsidian,
-            borderColor = GlassBorderSoft,
-            borderWidth = 0.8.dp,
-            contentPadding = PaddingValues(16.dp),
-        ) {
-            Column(
+            // Unified inline level progress bar
+            ProgressTrack(
+                progress = animatedProgress,
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "LEVEL ${userLevel.currentLevel} PROGRESS",
-                        style = KickerSmall,
-                        color = TextTertiary,
-                        letterSpacing = 1.1.sp,
-                    )
-                    ProgressPercentLabel(progress = animatedProgress, tierAccent = tierAccent)
-                }
+                brush = progressBrush,
+                height = 5.dp,
+            )
 
-                ProgressTrack(
-                    progress = animatedProgress,
-                    modifier = Modifier.fillMaxWidth(),
-                    brush = progressBrush,
-                    height = 6.dp,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = String.format(Locale.getDefault(), "%,d XP", userLevel.totalXp),
+                    style = CaptionSmall.copy(fontFeatureSettings = "tnum"),
+                    color = TextSecondary,
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = String.format(Locale.getDefault(), "%,d XP total", userLevel.totalXp),
-                        style = CaptionSmall,
-                        color = TextSecondary,
-                    )
-                    Text(
-                        text = String.format(Locale.getDefault(), "%,d XP to next level", userLevel.xpRemaining),
-                        style = CaptionSmall,
-                        color = TextTertiary,
-                    )
-                }
+                Text(
+                    text =
+                        String.format(
+                            Locale.getDefault(),
+                            "%,d to LVL %d",
+                            userLevel.xpRemaining,
+                            userLevel.currentLevel + 1,
+                        ),
+                    style = CaptionSmall.copy(fontFeatureSettings = "tnum"),
+                    color = TextTertiary,
+                )
             }
         }
     }
-}
-
-@Composable
-private fun ProgressPercentLabel(
-    progress: Float,
-    tierAccent: Color,
-) {
-    val percent = (progress * 100).roundToInt()
-    Text(
-        text = "$percent%",
-        style = KickerSmall,
-        color = tierAccent,
-        fontWeight = FontWeight.Bold,
-    )
 }
 
 @Composable
@@ -1031,14 +1300,9 @@ private fun InnerAvatarCircle(
         modifier =
             Modifier
                 .size(innerSize)
-                .shadow(
-                    elevation = 16.dp,
-                    shape = CircleShape,
-                    ambientColor = GlassShadowTeal,
-                    spotColor = tierAccent.copy(alpha = 0.25f),
-                ).clip(CircleShape)
-                .background(TempoDarkSurfaceSunken)
-                .border(1.dp, GlassBorderStrong, CircleShape),
+                .clip(CircleShape)
+                .background(SolidCardSurface)
+                .border(1.dp, SolidCardBorder, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         if (profileImagePath.isNullOrBlank()) {
@@ -1054,7 +1318,7 @@ private fun InnerAvatarCircle(
         } else {
             CachedAsyncImage(
                 imageUrl = profileImagePath,
-                contentDescription = "Avatar",
+                contentDescription = "Profile photo",
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
             )
@@ -1070,40 +1334,34 @@ private fun HeroAvatar(
     profileImagePath: String?,
     tierAccent: Color,
     compact: Boolean = false,
+    onClick: () -> Unit = {},
 ) {
-    val ringSize = if (compact) 84.dp else 96.dp
-    val innerSize = if (compact) 66.dp else 76.dp
-    val haloSize = ringSize + 20.dp
+    val ringSize = if (compact) 78.dp else 88.dp
+    val innerSize = if (compact) 62.dp else 70.dp
+    val containerSize = ringSize + 8.dp
 
-    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(haloSize)) {
-        // Soft atmospheric radial glow halo — inspired by SongDetails' artwork halo
-        Box(
-            modifier =
-                Modifier
-                    .size(haloSize)
-                    .background(
-                        brush =
-                            Brush.radialGradient(
-                                colors =
-                                    listOf(
-                                        tierAccent.copy(alpha = 0.22f),
-                                        tierAccent.copy(alpha = 0.0f),
-                                    ),
-                            ),
-                        shape = CircleShape,
-                    ),
-        )
-
-        // Progress arc ring
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier =
+            Modifier
+                .size(containerSize)
+                .clip(CircleShape)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = "Edit profile photo",
+                    onClick = onClick,
+                ),
+    ) {
+        // Muted studio-rose progress arc ring
         Canvas(modifier = Modifier.size(ringSize)) {
-            val strokeWidth = 5.dp.toPx()
+            val strokeWidth = 4.dp.toPx()
             val radius = (size.minDimension - strokeWidth) / 2
             val center = Offset(size.width / 2f, size.height / 2f)
             val topLeft = Offset(center.x - radius, center.y - radius)
             val arcSize = Size(radius * 2, radius * 2)
 
             drawArc(
-                color = Color.White.copy(alpha = 0.08f),
+                color = SolidTrackColor,
                 startAngle = -90f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -1114,11 +1372,7 @@ private fun HeroAvatar(
             val sweep = 360f * progress.coerceIn(0f, 1f)
             if (sweep > 0.5f) {
                 drawArc(
-                    brush =
-                        Brush.sweepGradient(
-                            listOf(LevelRingSweepStart, LevelRingSweepMid, LevelRingSweepEnd),
-                            center,
-                        ),
+                    brush = Brush.sweepGradient(listOf(StudioAccent, TempoPrimary, StudioAccent), center),
                     startAngle = -90f,
                     sweepAngle = sweep,
                     useCenter = false,
@@ -1127,14 +1381,6 @@ private fun HeroAvatar(
                     style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
                 )
             }
-            val angle = Math.toRadians((-90f + sweep).toDouble())
-            val dotCenter =
-                Offset(
-                    center.x + radius * cos(angle).toFloat(),
-                    center.y + radius * sin(angle).toFloat(),
-                )
-            drawCircle(color = LevelRingSweepEnd, radius = 5.5.dp.toPx(), center = dotCenter)
-            drawCircle(color = Color.White, radius = 2.dp.toPx(), center = dotCenter)
         }
 
         InnerAvatarCircle(
@@ -1143,31 +1389,30 @@ private fun HeroAvatar(
             userName = userName,
             profileImagePath = profileImagePath,
         )
-        // Anchored level pill badge
+
+        // Anchored level pill badge (solid matte Dusty Rose, high-contrast dark ink)
         Box(
             modifier =
                 Modifier
                     .align(Alignment.BottomCenter)
-                    .offset(y = (-2).dp)
+                    .offset(y = (-1).dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(TempoDarkSurface)
-                    .border(0.8.dp, tierAccent.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
-                    .padding(horizontal = 9.dp, vertical = 3.dp),
+                    .background(StudioAccent)
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
         ) {
             Text(
                 text = "LVL $level",
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.Bold,
-                color = tierAccent,
-                letterSpacing = 0.8.sp,
-                fontSize = 10.sp,
+                color = TextOnAccent,
+                letterSpacing = 0.6.sp,
             )
         }
     }
 }
 
 // ──────────────────────────────────────────────────────────────
-// Summary Stats Block
+// Summary Stats Block (Integrated Streak Risk + XP Guide)
 // ──────────────────────────────────────────────────────────────
 
 @Composable
@@ -1177,70 +1422,98 @@ private fun MasterStatMasthead(
     totalCount: Int,
     totalStars: Int,
     streakAtRisk: Boolean,
+    streakDurationMinutes: Long,
     timeRemaining: String,
     tierAccent: Color,
     compact: Boolean,
     hideStreaks: Boolean = false,
 ) {
+    val reducedMotion = rememberReducedMotion()
+    var showXpGuide by remember { mutableStateOf(false) }
+
     val currentStreak = userLevel.currentStreak
     val animatedStreak by animateIntAsState(
         targetValue = currentStreak,
-        animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 800, easing = FastOutSlowInEasing),
         label = "streakCounter",
     )
     val animatedXp by animateIntAsState(
         targetValue = userLevel.totalXp.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-        animationSpec = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
+        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 950, easing = FastOutSlowInEasing),
         label = "xpCounter",
     )
     val animatedEarnedBadges by animateIntAsState(
         targetValue = earnedCount,
-        animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 800, easing = FastOutSlowInEasing),
         label = "badgeCounter",
     )
 
     val dayWord = if (currentStreak == 1) "day" else "days"
     val suffix =
         when {
-            currentStreak <= 0 -> "days  ·  play a track to start"
-            streakAtRisk -> "$dayWord  ·  ends in $timeRemaining"
-            else -> "$dayWord in motion  ·  safe today"
+            currentStreak <= 0 -> "days · play a track to start"
+            streakAtRisk -> "$dayWord · at risk"
+            else -> "$dayWord in motion"
         }
-    val accentTint = if (streakAtRisk) TempoErrorSoft else tierAccent
+    val riskColor = StudioAlert
 
-    GlassCard(
-        modifier = Modifier.fillMaxWidth(),
+    SolidCard(
+        modifier = Modifier.fillMaxWidth().animateContentSize(),
         shape = RoundedCornerShape(22.dp),
-        variant = GlassCardVariant.Obsidian,
-        borderColor = if (streakAtRisk) TempoErrorSoft.copy(alpha = 0.35f) else GlassBorderSoft,
-        borderWidth = 0.8.dp,
+        backgroundColor = SolidCardSurface,
+        borderColor = if (streakAtRisk) SolidAlertBorder else SolidCardBorder,
+        borderWidth = 1.dp,
         contentPadding = PaddingValues(0.dp),
     ) {
         Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = if (compact) 16.dp else 20.dp, vertical = 20.dp),
+                    .padding(horizontal = if (compact) 16.dp else 18.dp, vertical = 16.dp),
         ) {
-            // Hero metric. The streak is the only thing this card wants to lead with, so when
-            // streaks are hidden the card opens straight on XP and badges instead of a placeholder.
             if (!hideStreaks) {
                 MastheadHeroMetric(
                     label = "Listening rhythm",
                     value = "$animatedStreak",
                     suffix = suffix,
-                    accentTint = accentTint,
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                if (streakAtRisk && timeRemaining.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(SolidAlertSurface)
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocalFireDepartment,
+                            contentDescription = null,
+                            tint = riskColor,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "Play a track in $timeRemaining to keep your streak alive.",
+                            style = CaptionSmall,
+                            color = TextPrimary,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
                 Box(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .height(0.8.dp)
-                            .background(GlassBorderSoft),
+                            .height(1.dp)
+                            .background(SolidCardBorder),
                 )
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
             }
 
             // Secondary metrics row with vertical hairline dividers
@@ -1263,98 +1536,111 @@ private fun MasterStatMasthead(
                         modifier =
                             Modifier
                                 .fillMaxHeight()
-                                .width(0.8.dp)
-                                .background(GlassBorderSoft),
+                                .width(1.dp)
+                                .background(SolidCardBorder),
                     )
                 }
 
-                MastheadSecondaryStat(
-                    label = "Total XP",
-                    value = String.format(Locale.getDefault(), "%,d", animatedXp),
-                    subtext = "Rank: Level ${userLevel.currentLevel}",
+                // Total XP with inline "How XP works" progressive disclosure trigger
+                Column(
                     modifier =
                         Modifier
                             .weight(1f)
-                            // The inset separates this stat from the divider before it; with no
-                            // streak column ahead of it there is nothing to separate from.
-                            .padding(start = if (hideStreaks) 0.dp else if (compact) 10.dp else 16.dp),
-                )
+                            .padding(start = if (hideStreaks) 0.dp else if (compact) 10.dp else 14.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = "Toggle XP scoring guide",
+                            ) { showXpGuide = !showXpGuide },
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = "TOTAL XP",
+                        style = KickerSmall,
+                        color = TextTertiary,
+                        letterSpacing = 1.sp,
+                    )
+                    Text(
+                        text = String.format(Locale.getDefault(), "%,d", animatedXp),
+                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = if (showXpGuide) "Hide XP rules" else "How XP works",
+                            style = CaptionSmall,
+                            color = StudioAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = StudioAccent,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
+                }
 
                 Box(
                     modifier =
                         Modifier
                             .fillMaxHeight()
-                            .width(0.8.dp)
-                            .background(GlassBorderSoft),
+                            .width(1.dp)
+                            .background(SolidCardBorder),
                 )
 
                 MastheadSecondaryStat(
                     label = "Badges",
                     value = "$animatedEarnedBadges / $totalCount",
-                    subtext = if (totalStars > 0) "$totalStars stars" else "Unlocked",
+                    subtext = if (totalStars > 0) "$totalStars stars" else "Earned",
                     modifier =
                         Modifier
                             .weight(1f)
-                            .padding(start = if (compact) 10.dp else 16.dp),
-                    valueColor = if (earnedCount > 0) TempoWarning else TextPrimary,
+                            .padding(start = if (compact) 10.dp else 14.dp),
+                    valueColor = TextPrimary,
+                    subtextColor = if (totalStars > 0) StudioGold else TextSecondary,
                 )
             }
-        }
-    }
-}
 
-@Composable
-private fun StreakRiskBanner(
-    streakDurationMinutes: Long,
-    timeRemaining: String,
-) {
-    val riskColor =
-        when {
-            streakDurationMinutes > 360 -> TempoErrorSoft
-            streakDurationMinutes > 180 -> TempoError
-            else -> TempoErrorDeep
-        }
-    GlassCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        variant = GlassCardVariant.Obsidian,
-        borderColor = riskColor.copy(alpha = 0.40f),
-        borderWidth = 0.8.dp,
-        contentPadding = PaddingValues(16.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Box(
-                modifier =
-                    Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(riskColor.copy(alpha = 0.14f))
-                        .border(0.8.dp, riskColor.copy(alpha = 0.32f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.LocalFireDepartment,
-                    contentDescription = null,
-                    tint = riskColor,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "Streak at risk",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary,
-                )
-                Text(
-                    text = "Play a track in the next $timeRemaining to keep your streak alive.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
-                )
+            AnimatedVisibility(visible = showXpGuide) {
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(SolidInnerSurface)
+                            .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "HOW XP IS EARNED",
+                        style = KickerSmall,
+                        color = TempoPrimary,
+                        letterSpacing = 1.sp,
+                    )
+                    Text(
+                        text =
+                            "${GamificationEngine.XP_FULL_PLAY} XP per full play (≥80%) · " +
+                                "${GamificationEngine.XP_PARTIAL_PLAY} XP partial · " +
+                                "${GamificationEngine.XP_NEW_ARTIST} XP new artist · " +
+                                "up to ${GamificationEngine.MAX_XP_PLAYS_PER_TRACK_PER_DAY} plays/track/day.",
+                        style = CaptionSmall,
+                        color = TextSecondary,
+                    )
+                    Text(
+                        text = "Complete all daily quests in a day for a +${GamificationEngine.DAILY_SWEEP_BONUS_XP} XP sweep bonus.",
+                        style = CaptionSmall,
+                        color = TextTertiary,
+                    )
+                }
             }
         }
     }
@@ -1369,18 +1655,18 @@ private fun StreakRiskBanner(
 // selected label sits on the key; the idle ones sit in the tray.
 // ──────────────────────────────────────────────────────────────
 
-/** Tray floor — matte plastic, darkest at the wall turned away from the light. */
-private val TrayFloorTop = Color(0xFF060909)
-private val TrayFloorMid = Color(0xFF0C1413)
-private val TrayFloorBottom = Color(0xFF131F1C)
+/** Tray floor — neutral matte obsidian, darkest at the wall turned away from the light. */
+private val TrayFloorTop = Color(0xFF070909)
+private val TrayFloorMid = Color(0xFF0D1010)
+private val TrayFloorBottom = TempoDarkSurfaceElevated
 
-/** Key body — the same plastic, one step closer to the light. */
-private val ToggleKeyTop = Color(0xFF2C403A)
-private val ToggleKeyMid = Color(0xFF1B2B27)
-private val ToggleKeyBottom = Color(0xFF101917)
+/** Key body — raised anodized Dusty Rose primary key lit from the top-left. */
+private val ToggleKeyTop = TempoPrimary
+private val ToggleKeyMid = HomeAccentMuted
+private val ToggleKeyBottom = TempoPrimaryDim
 
 /** Contact ink: the bed the key stands on, and the tray's silhouette. */
-private val ToggleInk = Color(0xFF030605)
+private val ToggleInk = Color(0xFF030404)
 
 @Composable
 internal fun TabSwitcher(
@@ -1390,21 +1676,16 @@ internal fun TabSwitcher(
 ) {
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
-    // The key travels with weight, not with an easing curve: a damped spring
-    // overshoots nothing, it just arrives like something with mass.
+    val reducedMotion = rememberReducedMotion()
     val keySlot by animateFloatAsState(
         targetValue = selectedTab.toFloat(),
-        animationSpec = spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow),
         label = "tabKeySlot",
     )
-    // Cast on the key vs. cut into the tray.
-    val castShadow =
-        remember(density) {
-            with(density) { Shadow(ToggleInk.copy(alpha = 0.90f), Offset(0f, 1.dp.toPx()), 2.dp.toPx()) }
-        }
+    // Idle labels sit recessed into the tray floor; selected dark ink stays crisp on the primary key.
     val cutShadow =
         remember(density) {
-            with(density) { Shadow(Color.White.copy(alpha = 0.07f), Offset(0f, 1.dp.toPx()), 1.dp.toPx()) }
+            with(density) { Shadow(Color.White.copy(alpha = 0.06f), Offset(0f, 1.dp.toPx()), 1.dp.toPx()) }
         }
 
     Box(
@@ -1459,7 +1740,7 @@ internal fun TabSwitcher(
                 style = Stroke(width = 1.dp.toPx()),
             )
             // Contact shadow: the key stands off the floor, and because the light
-            //    comes from the top-left the ink pools down and to the right of it.
+            // comes from the top-left the ink pools down and to the right of it.
             drawRoundRect(
                 color = ToggleInk.copy(alpha = 0.45f),
                 topLeft = Offset(keyX + 2.5.dp.toPx(), keyY + 3.dp.toPx()),
@@ -1472,7 +1753,7 @@ internal fun TabSwitcher(
                 size = Size(keyWidth - 1.dp.toPx(), keyHeight + 1.dp.toPx()),
                 cornerRadius = CornerRadius(keyRadius, keyRadius),
             )
-            // 5. Key face.
+            // Key face.
             drawRoundRect(
                 brush =
                     Brush.verticalGradient(
@@ -1484,7 +1765,7 @@ internal fun TabSwitcher(
                 size = Size(keyWidth, keyHeight),
                 cornerRadius = CornerRadius(keyRadius, keyRadius),
             )
-            // 6. Light raking across the crown from the top-left corner.
+            // Light raking across the crown from the top-left corner.
             drawRoundRect(
                 brush =
                     Brush.linearGradient(
@@ -1496,7 +1777,7 @@ internal fun TabSwitcher(
                 size = Size(keyWidth, keyHeight),
                 cornerRadius = CornerRadius(keyRadius, keyRadius),
             )
-            // 7. Moulding line: lit at the crown, inked at the lip.
+            // Moulding line: lit at the crown, inked at the lip.
             drawRoundRect(
                 brush =
                     Brush.verticalGradient(
@@ -1522,11 +1803,13 @@ internal fun TabSwitcher(
                 Text(
                     text = title,
                     style =
-                        MaterialTheme.typography.titleSmall.copy(
-                            shadow = if (selected) castShadow else cutShadow,
-                        ),
+                        if (selected) {
+                            MaterialTheme.typography.titleSmall
+                        } else {
+                            MaterialTheme.typography.titleSmall.copy(shadow = cutShadow)
+                        },
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (selected) Color(0xFFF0FBF7) else Color(0xFF78847F),
+                    color = if (selected) TextOnAccent else TextSecondary,
                     maxLines = 1,
                     textAlign = TextAlign.Center,
                     modifier =
@@ -1542,7 +1825,7 @@ internal fun TabSwitcher(
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
                                 onTabSelected(index)
-                            }.padding(vertical = 11.dp, horizontal = 8.dp),
+                            }.padding(vertical = 12.dp, horizontal = 8.dp),
                 )
             }
         }
@@ -1553,97 +1836,120 @@ internal fun TabSwitcher(
 // Daily Challenges (Quests) Section
 // ──────────────────────────────────────────────────────────────
 
+private fun computeResetCountdownLabel(zoneIdString: String): String {
+    val zone = runCatching { ZoneId.of(zoneIdString) }.getOrDefault(ZoneId.systemDefault())
+    val now = ZonedDateTime.now(zone)
+    val midnight = now.toLocalDate().plusDays(1).atStartOfDay(zone)
+    val diffMinutes = Duration.between(now, midnight).toMinutes().coerceAtLeast(0L)
+    val h = diffMinutes / 60L
+    val m = diffMinutes % 60L
+    return when {
+        diffMinutes <= 0L -> "resets in < 1m"
+        h > 0L -> "resets in ${h}h ${m}m"
+        else -> "resets in ${m}m"
+    }
+}
+
 private fun LazyListScope.challengesSection(
     challenges: List<DailyChallenge>,
     totalXpAvailable: Int,
+    streakZoneId: String,
     contentModifier: Modifier,
 ) {
     val completedCount = challenges.count { it.isCompleted }
+    val earnedXp = challenges.filter { it.isCompleted }.sumOf { it.xpReward }
+
     item(key = "challenges_header") {
-        val resetLabel =
-            remember {
-                val midnight =
-                    LocalDate
-                        .now()
-                        .plusDays(1)
-                        .atStartOfDay(ZoneId.systemDefault())
-                        .toInstant()
-                        .toEpochMilli()
-                val diffMs = midnight - System.currentTimeMillis()
-                val h = (diffMs / (1000 * 60 * 60)).toInt()
-                val m = ((diffMs % (1000 * 60 * 60)) / (1000 * 60)).toInt()
-                if (h > 0) "resets in ${h}h ${m}m" else "resets in ${m}m"
+        var resetLabel by remember(streakZoneId) { mutableStateOf(computeResetCountdownLabel(streakZoneId)) }
+        LaunchedEffect(streakZoneId) {
+            while (true) {
+                resetLabel = computeResetCountdownLabel(streakZoneId)
+                delay(60_000L)
+            }
+        }
+        val sweepHint =
+            if (challenges.size >= 4 && completedCount < challenges.size) {
+                " · +${GamificationEngine.DAILY_SWEEP_BONUS_XP} XP sweep bonus"
+            } else {
+                ""
             }
         Column(modifier = contentModifier) {
-            Spacer(modifier = Modifier.height(24.dp))
-            EditorialSectionHeader(
-                sectionNumber = "01",
+            Spacer(modifier = Modifier.height(18.dp))
+            ProfileSectionHeader(
                 title = "Daily quests",
-                subtitle = "$completedCount of ${challenges.size} complete · $resetLabel",
-                trailing = { XpChip(xp = totalXpAvailable) },
+                subtitle = "$completedCount of ${challenges.size} complete · $resetLabel$sweepHint",
+                trailing = { XpChip(earnedXp = earnedXp, totalXp = totalXpAvailable) },
             )
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             ProgressTrack(
                 progress = if (challenges.isEmpty()) 0f else completedCount.toFloat() / challenges.size,
                 modifier = Modifier.fillMaxWidth(),
-                color = TempoPrimary,
+                color = StudioAccent,
             )
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
         }
     }
     itemsIndexed(challenges, key = { _, c -> "challenge_${c.id}" }) { _, challenge ->
         Column(modifier = contentModifier) {
-            ChallengeCard(
-                challenge = challenge,
-            )
+            ChallengeCard(challenge = challenge)
             Spacer(modifier = Modifier.height(12.dp))
         }
     }
 }
 
 @Composable
-private fun EmptyChallengesState(modifier: Modifier = Modifier) {
-    GlassCard(
+private fun EmptyChallengesState(
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    SolidCard(
         modifier = modifier,
-        variant = GlassCardVariant.Obsidian,
         shape = RoundedCornerShape(20.dp),
-        borderColor = GlassBorderSoft,
-        borderWidth = 0.8.dp,
-        contentPadding = PaddingValues(28.dp),
+        contentPadding = PaddingValues(24.dp),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Box(
                 modifier =
                     Modifier
-                        .size(52.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
-                        .background(TempoDarkSurfaceSunken)
-                        .border(0.8.dp, GlassBorderSoft, CircleShape),
+                        .background(SolidInnerSurface),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Schedule,
                     contentDescription = null,
-                    tint = TextTertiary,
-                    modifier = Modifier.size(26.dp),
+                    tint = TextSecondary,
+                    modifier = Modifier.size(24.dp),
                 )
             }
             Text(
                 text = "Nothing queued yet",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = TextSecondary,
+                color = TextPrimary,
             )
             Text(
-                text = "Pull to refresh or continue listening — new daily quests will appear here.",
+                text = "Play a track or refresh to generate today's listening quests.",
                 style = MaterialTheme.typography.bodySmall,
-                color = TextTertiary,
+                color = TextSecondary,
                 textAlign = TextAlign.Center,
             )
+            TextButton(
+                onClick = onRefresh,
+                colors = ButtonDefaults.textButtonColors(contentColor = TempoPrimary),
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(
+                    text = "Refresh quests",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
         }
     }
 }
@@ -1655,7 +1961,7 @@ private fun ChallengePercentText(
 ) {
     Text(
         text = "${(progress * 100).toInt()}%",
-        style = MaterialTheme.typography.labelMedium,
+        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
         fontWeight = FontWeight.Bold,
         color = accent,
     )
@@ -1664,64 +1970,43 @@ private fun ChallengePercentText(
 @Composable
 private fun ChallengeCard(challenge: DailyChallenge) {
     val isCompleted = challenge.isCompleted
-    val accent = if (isCompleted) TempoSuccessDeep else getDifficultyColor(challenge.difficulty)
+    val semanticColor = if (isCompleted) StudioSuccess else getDifficultyColor(challenge.difficulty)
+    val trackColor = if (isCompleted) StudioSuccess else StudioAccent
+    val reducedMotion = rememberReducedMotion()
     val animatedProgress by animateFloatAsState(
         targetValue = challenge.progressFraction,
-        animationSpec = tween(900, easing = FastOutSlowInEasing),
+        animationSpec = if (reducedMotion) snap() else tween(800, easing = FastOutSlowInEasing),
         label = "challengeProgress",
     )
 
-    GlassCard(
+    SolidCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
-        variant = GlassCardVariant.Obsidian,
-        borderColor = if (isCompleted) TempoSuccessDeep.copy(alpha = 0.25f) else GlassBorderSoft,
-        borderWidth = 0.8.dp,
-        contentPadding = PaddingValues(18.dp),
+        contentPadding = PaddingValues(16.dp),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Top metadata row: Difficulty tag, category label, and XP reward pill
+            // Top metadata row: Solid semantic difficulty pill + solid neutral XP pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Box(
+                    modifier =
+                        Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(semanticColor)
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
                 ) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(accent.copy(alpha = 0.12f))
-                                .border(0.8.dp, accent.copy(alpha = 0.30f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 7.dp, vertical = 3.dp),
-                    ) {
-                        Text(
-                            text = challenge.difficulty.uppercase(Locale.getDefault()),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = accent,
-                            letterSpacing = 0.8.sp,
-                            fontSize = 10.sp,
-                        )
-                    }
                     Text(
-                        text = "·",
+                        text = challenge.difficulty.uppercase(Locale.getDefault()),
                         style = MaterialTheme.typography.labelSmall,
-                        color = TextQuaternary,
-                    )
-                    Text(
-                        text = challenge.category.replace("_", " ").uppercase(Locale.getDefault()),
-                        style = KickerSmall,
-                        fontWeight = FontWeight.Medium,
-                        color = TextTertiary,
-                        letterSpacing = 0.8.sp,
-                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextOnAccent,
+                        letterSpacing = 0.7.sp,
                     )
                 }
 
@@ -1729,26 +2014,22 @@ private fun ChallengeCard(challenge: DailyChallenge) {
                     modifier =
                         Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (isCompleted) TempoSuccessDeep.copy(alpha = 0.12f) else TempoWarning.copy(alpha = 0.10f))
-                            .border(
-                                0.8.dp,
-                                if (isCompleted) TempoSuccessDeep.copy(alpha = 0.30f) else TempoWarning.copy(alpha = 0.25f),
-                                RoundedCornerShape(8.dp),
-                            ).padding(horizontal = 8.dp, vertical = 3.dp),
+                            .background(NeutralPillSurface)
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.AutoAwesome,
                         contentDescription = null,
-                        tint = if (isCompleted) TempoSuccessDeep else TempoWarning,
-                        modifier = Modifier.size(11.dp),
+                        tint = if (isCompleted) StudioSuccess else StudioGold,
+                        modifier = Modifier.size(12.dp),
                     )
                     Text(
                         text = "+${challenge.xpReward} XP",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.Bold,
-                        color = if (isCompleted) TempoSuccessDeep else TempoWarning,
+                        color = TextPrimary,
                         letterSpacing = 0.4.sp,
                     )
                 }
@@ -1765,14 +2046,13 @@ private fun ChallengeCard(challenge: DailyChallenge) {
                         Modifier
                             .size(44.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(TempoDarkSurfaceSunken)
-                            .border(0.8.dp, accent.copy(alpha = if (isCompleted) 0.40f else 0.20f), RoundedCornerShape(12.dp)),
+                            .background(SolidInnerSurface),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         painter = painterResource(getChallengeIcon(challenge)),
                         contentDescription = null,
-                        tint = accent,
+                        tint = if (isCompleted) StudioSuccess else TextPrimary,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -1795,15 +2075,13 @@ private fun ChallengeCard(challenge: DailyChallenge) {
                 }
             }
 
-            // Hairline Progress bar
             ProgressTrack(
                 progress = animatedProgress,
                 modifier = Modifier.fillMaxWidth(),
-                color = accent,
+                color = trackColor,
                 height = 5.dp,
             )
 
-            // Bottom row: numeric progress & status/action
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1811,9 +2089,9 @@ private fun ChallengeCard(challenge: DailyChallenge) {
             ) {
                 Text(
                     text = "${challenge.currentProgress} / ${challenge.targetValue}",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.SemiBold,
-                    color = if (isCompleted) TempoSuccessDeep else TextSecondary,
+                    color = if (isCompleted) StudioSuccess else TextSecondary,
                 )
 
                 if (isCompleted) {
@@ -1823,25 +2101,24 @@ private fun ChallengeCard(challenge: DailyChallenge) {
                         modifier =
                             Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(TempoSuccessDeep.copy(alpha = 0.12f))
-                                .border(0.8.dp, TempoSuccessDeep.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                                .background(StudioSuccess)
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.CheckCircle,
                             contentDescription = null,
-                            tint = TempoSuccessDeep,
+                            tint = TextOnAccent,
                             modifier = Modifier.size(13.dp),
                         )
                         Text(
                             text = "Completed",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = TempoSuccessDeep,
+                            color = TextOnAccent,
                         )
                     }
                 } else {
-                    ChallengePercentText(progress = animatedProgress, accent = accent)
+                    ChallengePercentText(progress = animatedProgress, accent = TextSecondary)
                 }
             }
         }
@@ -1861,7 +2138,9 @@ private fun LazyListScope.badgeSection(
     maxPossibleStars: Int,
     categories: List<String>,
     selectedCategory: String?,
+    badgeStatusFilter: BadgeStatusFilter,
     onCategorySelected: (String?) -> Unit,
+    onBadgeStatusFilterSelected: (BadgeStatusFilter) -> Unit,
     onBadgeClick: (Badge) -> Unit,
     contentModifier: Modifier,
     badgeColumns: Int = 2,
@@ -1869,18 +2148,19 @@ private fun LazyListScope.badgeSection(
     val collectionProgress = if (totalCount == 0) 0f else earnedCount.toFloat() / totalCount
     item(key = "badges_header") {
         val beginnerIds = GamificationEngine.BEGINNER_BADGES
+        // Scope spotlight to the active filtered set so filtering by a category never spotlights another category.
         val almostThereBadge =
-            remember(allBadges) {
-                allBadges
+            remember(filteredBadges) {
+                filteredBadges
                     .filter { !it.isEarned && !it.isMaxed && it.badgeId !in beginnerIds && it.progressFraction >= 0.5f }
                     .maxByOrNull { it.progressFraction }
             }
         val nextStarBadge =
-            remember(allBadges) {
+            remember(filteredBadges, almostThereBadge) {
                 if (almostThereBadge != null) {
                     null
                 } else {
-                    allBadges
+                    filteredBadges
                         .filter { it.isEarned && !it.isMaxed && it.badgeId !in beginnerIds && it.progressFraction >= 0.5f }
                         .maxByOrNull { it.progressFraction }
                 }
@@ -1888,18 +2168,49 @@ private fun LazyListScope.badgeSection(
         val spotlightBadge = almostThereBadge ?: nextStarBadge
 
         Column(modifier = contentModifier) {
-            Spacer(modifier = Modifier.height(24.dp))
-            EditorialSectionHeader(
-                sectionNumber = "02",
+            Spacer(modifier = Modifier.height(18.dp))
+            ProfileSectionHeader(
                 title = "Trophy room",
-                subtitle = "$earnedCount of $totalCount badges earned.",
+                subtitle = "$earnedCount of $totalCount badges earned",
                 trailing = if (totalStars > 0) ({ StarsChip(total = totalStars, max = maxPossibleStars) }) else null,
             )
+            Spacer(modifier = Modifier.height(12.dp))
+            ProgressTrack(progress = collectionProgress, modifier = Modifier.fillMaxWidth(), color = StudioGold)
             Spacer(modifier = Modifier.height(14.dp))
-            ProgressTrack(progress = collectionProgress, modifier = Modifier.fillMaxWidth(), color = TempoWarning)
-            Spacer(modifier = Modifier.height(16.dp))
 
-            // Category Filter Chips
+            // Status filter row: All / Earned / In Progress (solid borderless pills)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BadgeStatusFilter.entries.forEach { filter ->
+                    val selected = badgeStatusFilter == filter
+                    Box(
+                        modifier =
+                            Modifier
+                                .heightIn(min = 38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) TempoPrimary else NeutralPillSurface)
+                                .selectable(
+                                    selected = selected,
+                                    role = Role.Tab,
+                                ) { onBadgeStatusFilterSelected(filter) }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = filter.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) TextOnAccent else TextSecondary,
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            // Category Filter Chips with earned/total counts (solid borderless pills)
             Row(
                 modifier =
                     Modifier
@@ -1910,72 +2221,161 @@ private fun LazyListScope.badgeSection(
                 FilterChip(
                     selected = selectedCategory == null,
                     onClick = { onCategorySelected(null) },
-                    label = { Text("All") },
+                    label = {
+                        Text(
+                            text = "All ($earnedCount/$totalCount)",
+                            fontWeight = if (selectedCategory == null) FontWeight.Bold else FontWeight.Medium,
+                        )
+                    },
+                    shape = RoundedCornerShape(12.dp),
                     colors =
                         FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = TempoPrimary.copy(alpha = 0.14f),
-                            containerColor = Color.Transparent,
+                            selectedContainerColor = TempoPrimary,
+                            containerColor = NeutralPillSurface,
                             labelColor = TextSecondary,
-                            selectedLabelColor = TextPrimary,
+                            selectedLabelColor = TextOnAccent,
                         ),
-                    border =
-                        FilterChipDefaults.filterChipBorder(
-                            borderColor = GlassBorderMedium,
-                            selectedBorderColor = TempoPrimary.copy(alpha = 0.40f),
-                            enabled = true,
-                            selected = selectedCategory == null,
-                        ),
+                    border = null,
                 )
                 categories.forEach { category ->
+                    val catTotal = allBadges.count { it.category == category }
+                    val catEarned = allBadges.count { it.category == category && it.isEarned }
+                    val isSelected = selectedCategory == category
                     FilterChip(
-                        selected = selectedCategory == category,
+                        selected = isSelected,
                         onClick = { onCategorySelected(category) },
-                        label = { Text(getCategoryLabel(category)) },
+                        label = {
+                            Text(
+                                text = "${getCategoryLabel(category)} ($catEarned/$catTotal)",
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            )
+                        },
+                        shape = RoundedCornerShape(12.dp),
                         colors =
                             FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = TempoPrimary.copy(alpha = 0.14f),
-                                containerColor = Color.Transparent,
+                                selectedContainerColor = TempoPrimary,
+                                containerColor = NeutralPillSurface,
                                 labelColor = TextSecondary,
-                                selectedLabelColor = TextPrimary,
+                                selectedLabelColor = TextOnAccent,
                             ),
-                        border =
-                            FilterChipDefaults.filterChipBorder(
-                                borderColor = GlassBorderMedium,
-                                selectedBorderColor = TempoPrimary.copy(alpha = 0.40f),
-                                enabled = true,
-                                selected = selectedCategory == category,
-                            ),
+                        border = null,
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Featured Spotlight Achievement Card (inspired by SongDetails affinity spotlight)
             if (spotlightBadge != null) {
                 SpotlightBadgeCard(
                     badge = spotlightBadge,
                     isAlmostThere = almostThereBadge != null,
                     onClick = { onBadgeClick(spotlightBadge) },
                 )
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
             }
         }
     }
-    itemsIndexed(
-        filteredBadges.chunked(badgeColumns),
-        key = { _, rowBadges -> rowBadges.joinToString("-") { it.badgeId } },
-    ) { _, rowBadges ->
-        Column(modifier = contentModifier) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                rowBadges.forEach { badge ->
-                    BadgeCard(badge = badge, onClick = { onBadgeClick(badge) }, modifier = Modifier.weight(1f))
+
+    if (filteredBadges.isEmpty()) {
+        item(key = "empty_badges") {
+            Column(modifier = contentModifier) {
+                EmptyBadgesState(
+                    hasActiveFilters = selectedCategory != null || badgeStatusFilter != BadgeStatusFilter.ALL,
+                    onClearFilters = {
+                        onCategorySelected(null)
+                        onBadgeStatusFilterSelected(BadgeStatusFilter.ALL)
+                    },
+                )
+            }
+        }
+    } else {
+        itemsIndexed(
+            filteredBadges.chunked(badgeColumns),
+            key = { _, rowBadges -> rowBadges.joinToString("-") { it.badgeId } },
+        ) { _, rowBadges ->
+            Column(modifier = contentModifier) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    rowBadges.forEach { badge ->
+                        BadgeCard(
+                            badge = badge,
+                            onClick = { onBadgeClick(badge) },
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                        )
+                    }
+                    repeat(badgeColumns - rowBadges.size) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
                 }
-                repeat(badgeColumns - rowBadges.size) {
-                    Spacer(modifier = Modifier.weight(1f))
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyBadgesState(
+    hasActiveFilters: Boolean,
+    onClearFilters: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    SolidCard(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        contentPadding = PaddingValues(24.dp),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(SolidInnerSurface),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.EmojiEvents,
+                    contentDescription = null,
+                    tint = TextSecondary,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            Text(
+                text = if (hasActiveFilters) "No matching badges" else "No badges available yet",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary,
+            )
+            Text(
+                text =
+                    if (hasActiveFilters) {
+                        "Try clearing your category or status filters to view all trophies."
+                    } else {
+                        "Listen to tracks to unlock milestones and earn trophy stars."
+                    },
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary,
+                textAlign = TextAlign.Center,
+            )
+            if (hasActiveFilters) {
+                TextButton(
+                    onClick = onClearFilters,
+                    colors = ButtonDefaults.textButtonColors(contentColor = TempoPrimary),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(
+                        text = "Show all badges",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             }
-            Spacer(modifier = Modifier.height(12.dp))
         }
     }
 }
@@ -1986,39 +2386,25 @@ private fun SpotlightBadgeCard(
     isAlmostThere: Boolean,
     onClick: () -> Unit,
 ) {
-    val accent = if (isAlmostThere) TempoPrimary else TempoWarning
+    val accent = StudioAccent
     val remaining = (badge.maxProgress - badge.progress).coerceAtLeast(0)
-    val remainingLabel = "$remaining"
     val progressLabel = "${badge.progress} / ${badge.maxProgress}"
+    val reducedMotion = rememberReducedMotion()
     val animatedProgress by animateFloatAsState(
         targetValue = badge.progressFraction,
-        animationSpec = tween(1200, easing = FastOutSlowInEasing),
+        animationSpec = if (reducedMotion) snap() else tween(900, easing = FastOutSlowInEasing),
         label = "spotlightProgress",
     )
 
-    val reducedMotion = rememberReducedMotion()
-    val pulseAlpha by if (reducedMotion) {
-        remember { mutableFloatStateOf(0.35f) }
-    } else {
-        val transition = rememberInfiniteTransition(label = "spotlightPulse")
-        transition.animateFloat(
-            initialValue = 0.28f,
-            targetValue = 0.55f,
-            animationSpec =
-                infiniteRepeatable(
-                    animation = tween(1500, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse,
-                ),
-            label = "spotlightPulseAlpha",
-        )
-    }
-
     val haptic = LocalHapticFeedback.current
-    GlassCard(
+    SolidCard(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .premiumClickable(
+                .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    stateDescription = if (isAlmostThere) "Almost unlocked, $progressLabel" else "Next star, $progressLabel"
+                }.premiumClickable(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onClick()
@@ -2026,14 +2412,11 @@ private fun SpotlightBadgeCard(
                     pressedScale = 0.96f,
                 ),
         shape = RoundedCornerShape(20.dp),
-        variant = GlassCardVariant.Obsidian,
-        borderColor = accent.copy(alpha = pulseAlpha),
-        borderWidth = 0.8.dp,
-        contentPadding = PaddingValues(18.dp),
+        contentPadding = PaddingValues(16.dp),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2052,17 +2435,16 @@ private fun SpotlightBadgeCard(
                                 .background(accent),
                     )
                     Text(
-                        text = if (isAlmostThere) "FEATURED · ALMOST UNLOCKED" else "FEATURED · NEXT TIER",
+                        text = if (isAlmostThere) "CLOSEST TO UNLOCK" else "CLOSEST NEXT STAR",
                         style = KickerSmall,
                         fontWeight = FontWeight.Bold,
                         color = accent,
-                        letterSpacing = 1.2.sp,
-                        fontSize = 10.sp,
+                        letterSpacing = 1.1.sp,
                     )
                 }
                 Text(
                     text = progressLabel,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Bold,
                     color = TextSecondary,
                 )
@@ -2070,13 +2452,13 @@ private fun SpotlightBadgeCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 BadgeEmblem(
                     badge = badge,
                     intrinsicColor = getUniqueBadgeColor(badge.badgeId),
-                    modifier = Modifier.size(56.dp),
+                    modifier = Modifier.size(54.dp),
                 )
                 Column(
                     modifier = Modifier.weight(1f),
@@ -2100,9 +2482,9 @@ private fun SpotlightBadgeCard(
                     Text(
                         text =
                             if (isAlmostThere) {
-                                "$remainingLabel to go — keep the rhythm going."
+                                "$remaining to go — keep the rhythm going."
                             } else {
-                                "Tier achieved — push for the next star."
+                                "Push $remaining more for ★${badge.stars + 1}."
                             },
                         style = CaptionSmall,
                         color = TextTertiary,
@@ -2128,150 +2510,157 @@ private fun BadgeCard(
 ) {
     val isEarned = badge.isEarned
     val intrinsicColor = getUniqueBadgeColor(badge.badgeId)
-    val rarity = GamificationEngine.getRarity(badge.badgeId)
-    val rarityColor = getRarityColor(rarity)
+    val rarity = remember(badge.badgeId) { GamificationEngine.getRarity(badge.badgeId) }
+    val rarityTextColor =
+        remember(isEarned, rarity) {
+            when {
+                !isEarned -> TextTertiary
+                rarity == GamificationEngine.BadgeRarity.LEGENDARY || rarity == GamificationEngine.BadgeRarity.MYTHIC -> StudioGold
+                else -> TextSecondary
+            }
+        }
     val isBeginner = badge.badgeId in GamificationEngine.BEGINNER_BADGES
+    val reducedMotion = rememberReducedMotion()
     val animatedProgress by animateFloatAsState(
         targetValue = badge.progressFraction,
-        animationSpec = tween(1200, easing = FastOutSlowInEasing),
+        animationSpec = if (reducedMotion) snap() else tween(900, easing = FastOutSlowInEasing),
         label = "badgeProgress",
     )
-    val earnedDate =
-        remember(badge.earnedAt) {
-            if (badge.isEarned && badge.earnedAt > 0L) {
-                SimpleDateFormat("MMM yyyy", Locale.getDefault())
-                    .format(Date(badge.earnedAt))
-            } else {
-                null
-            }
+
+    val accessibilityState =
+        when {
+            !isEarned -> "Locked, ${badge.progress} of ${badge.maxProgress}"
+            isBeginner -> "Unlocked"
+            badge.isMaxed -> "5 of 5 stars, maxed"
+            else -> "${badge.stars} of 5 stars, ${badge.progress} of ${badge.maxProgress}"
         }
 
     val haptic = LocalHapticFeedback.current
-    GlassCard(
+    SolidCard(
         modifier =
-            modifier.premiumClickable(
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onClick()
-                },
-                pressedScale = 0.95f,
-            ),
+            modifier
+                .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    stateDescription = accessibilityState
+                    onClick(label = "View badge details") {
+                        onClick()
+                        true
+                    }
+                }.premiumClickable(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onClick()
+                    },
+                    pressedScale = 0.96f,
+                ),
         shape = RoundedCornerShape(18.dp),
-        variant = if (isEarned) GlassCardVariant.TintedSolid else GlassCardVariant.Obsidian,
-        accentColor = if (isEarned) intrinsicColor else null,
-        borderColor = if (isEarned) intrinsicColor.copy(alpha = 0.32f) else GlassBorderSoft,
-        borderWidth = 0.8.dp,
         contentPadding = PaddingValues(14.dp),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            BadgeEmblem(badge = badge, intrinsicColor = intrinsicColor, modifier = Modifier.size(64.dp))
-            Text(
-                text = badge.name,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = if (isEarned) TextPrimary else TextSecondary,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.heightIn(min = 36.dp),
-            )
-            Text(
-                text = badge.description,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (isEarned) TextSecondary else TextTertiary,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.heightIn(min = 32.dp),
-            )
-            Text(
-                text = rarity.label.uppercase(Locale.getDefault()),
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = if (isEarned) rarityColor else rarityColor.copy(alpha = 0.55f),
-                letterSpacing = 1.sp,
-                fontSize = 10.sp,
-            )
-            if (isEarned) {
-                if (isBeginner) {
-                    Text(
-                        text = "UNLOCKED",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = intrinsicColor,
-                        letterSpacing = 1.sp,
-                        fontSize = 10.sp,
-                    )
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        for (i in 1..5) {
-                            val starColor =
-                                if (i <= badge.stars) {
-                                    if (badge.isMaxed) intrinsicColor else TempoWarningBright
-                                } else {
-                                    Color.White.copy(alpha = 0.12f)
-                                }
-                            Icon(
-                                imageVector = if (i <= badge.stars) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                                contentDescription = null,
-                                tint = starColor,
-                                modifier = Modifier.size(14.dp),
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BadgeEmblem(
+                    badge = badge,
+                    intrinsicColor = intrinsicColor,
+                    modifier = Modifier.size(60.dp),
+                )
+                Text(
+                    text = badge.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isEarned) TextPrimary else TextSecondary,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.heightIn(min = 38.dp),
+                )
+                Text(
+                    text = rarity.label.uppercase(Locale.getDefault()),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = rarityTextColor,
+                    letterSpacing = 0.9.sp,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Footer: Star rating + compact progress (calm studio palette)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (isEarned) {
+                    if (isBeginner) {
+                        Text(
+                            text = "UNLOCKED",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = StudioSuccess,
+                            letterSpacing = 0.9.sp,
+                        )
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            for (i in 1..5) {
+                                val starColor =
+                                    if (i <= badge.stars) {
+                                        StudioGold
+                                    } else {
+                                        Color.White.copy(alpha = 0.14f)
+                                    }
+                                Icon(
+                                    imageVector = if (i <= badge.stars) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                                    contentDescription = null,
+                                    tint = starColor,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                        if (badge.isMaxed) {
+                            Text(
+                                text = "MAXED",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = StudioGold,
+                                letterSpacing = 0.9.sp,
+                            )
+                        } else {
+                            ProgressTrack(
+                                progress = animatedProgress,
+                                modifier = Modifier.fillMaxWidth(),
+                                color = StudioAccent,
+                                height = 4.dp,
+                            )
+                            Text(
+                                text = "${badge.progress} / ${badge.maxProgress}",
+                                style = CaptionSmall.copy(fontFeatureSettings = "tnum"),
+                                color = TextSecondary,
+                                fontWeight = FontWeight.SemiBold,
                             )
                         }
                     }
-                    if (badge.isMaxed) {
-                        Text(
-                            text = "MAXED",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = TempoWarningBright,
-                            letterSpacing = 1.sp,
-                            fontSize = 10.sp,
-                        )
-                    } else {
-                        ProgressTrack(
-                            progress = animatedProgress,
-                            modifier = Modifier.fillMaxWidth(),
-                            color = intrinsicColor,
-                            height = 4.dp,
-                        )
-                        Text(
-                            text = "${badge.progress} / ${badge.maxProgress}  →  ★${badge.stars + 1}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextTertiary,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 9.sp,
-                        )
-                    }
-                }
-                if (earnedDate != null) {
+                } else {
+                    ProgressTrack(
+                        progress = animatedProgress,
+                        modifier = Modifier.fillMaxWidth(),
+                        color = TextTertiary,
+                        height = 4.dp,
+                    )
                     Text(
-                        text = "EARNED · $earnedDate",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 8.sp,
-                        letterSpacing = 1.5.sp,
-                        color = intrinsicColor.copy(alpha = 0.85f),
+                        text = "${badge.progress} / ${badge.maxProgress}",
+                        style = CaptionSmall.copy(fontFeatureSettings = "tnum"),
+                        color = TextSecondary,
+                        fontWeight = FontWeight.SemiBold,
                     )
                 }
-            } else {
-                ProgressTrack(
-                    progress = animatedProgress,
-                    modifier = Modifier.fillMaxWidth(),
-                    color = intrinsicColor.copy(alpha = 0.55f),
-                    height = 4.dp,
-                )
-                Text(
-                    text = "${badge.progress} / ${badge.maxProgress}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextTertiary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 9.sp,
-                )
             }
         }
     }
@@ -2300,7 +2689,6 @@ internal fun BadgeEmblem(
             val facePath = BadgeSilhouettes.getPath(badge.badgeId, size, insetScale = 0.81f)
             val hairlinePath = BadgeSilhouettes.getPath(badge.badgeId, size, insetScale = 0.74f)
 
-            // Soft glow for EPIC+ rarity badges
             if (glowAlpha > 0f) {
                 drawPath(
                     path = outerPath,
@@ -2313,7 +2701,6 @@ internal fun BadgeEmblem(
                 )
             }
 
-            // Metallic rim
             val rimBrush =
                 if (rarity == GamificationEngine.BadgeRarity.MYTHIC && isEarned) {
                     Brush.sweepGradient(metal, center)
@@ -2326,7 +2713,6 @@ internal fun BadgeEmblem(
                 }
             drawPath(path = outerPath, brush = rimBrush)
 
-            // Badge face gradient fill
             val faceBrush =
                 if (isEarned) {
                     Brush.radialGradient(
@@ -2348,14 +2734,12 @@ internal fun BadgeEmblem(
                 }
             drawPath(path = facePath, brush = faceBrush)
 
-            // Inner hairline border
             drawPath(
                 path = hairlinePath,
                 color = Color.White.copy(alpha = if (isEarned) 0.25f else 0.08f),
                 style = Stroke(width = 1.dp.toPx()),
             )
 
-            // Static diagonal sheen highlight
             if (isEarned) {
                 clipPath(facePath) {
                     rotate(degrees = -24f, pivot = center) {
@@ -2377,16 +2761,17 @@ internal fun BadgeEmblem(
             }
         }
 
+        // contentDescription = null so BadgeCard / BadgeDetailsOverlay don't double-announce the name
         Icon(
             imageVector = art,
-            contentDescription = badge.name,
-            tint = if (isEarned) Color.White.copy(alpha = 0.96f) else Color.White.copy(alpha = 0.22f),
+            contentDescription = null,
+            tint = if (isEarned) Color.White.copy(alpha = 0.96f) else Color.White.copy(alpha = 0.28f),
             modifier = Modifier.fillMaxSize(0.40f),
         )
     }
 }
 
-// Maps badge IDs to their base theme colors
+// Maps badge IDs to their base theme colors (used for emblem enamel fill)
 internal fun getUniqueBadgeColor(badgeId: String): Color =
     when (badgeId) {
         "first_play" -> Color(0xFF10B981)
@@ -2499,15 +2884,15 @@ fun BadgeDetailsOverlay(
 ) {
     val intrinsicColor = getUniqueBadgeColor(badge.badgeId)
     val rarity = GamificationEngine.getRarity(badge.badgeId)
-    val rarityColor = getRarityColor(rarity)
     val isBeginner = badge.badgeId in GamificationEngine.BEGINNER_BADGES
     val def =
         remember(badge.badgeId) {
             GamificationEngine.ALL_BADGE_DEFINITIONS.firstOrNull { it.badgeId == badge.badgeId }
         }
+    val reducedMotion = rememberReducedMotion()
     val animatedProgress by animateFloatAsState(
         targetValue = badge.progressFraction,
-        animationSpec = tween(1200, easing = FastOutSlowInEasing),
+        animationSpec = if (reducedMotion) snap() else tween(900, easing = FastOutSlowInEasing),
         label = "badgeDetailProgress",
     )
     val earnedDate =
@@ -2521,34 +2906,33 @@ fun BadgeDetailsOverlay(
         }
     val xpEarned = GamificationEngine.getBadgeXpContribution(badge.badgeId, badge.stars)
 
-    val reducedMotion = rememberReducedMotion()
     val coroutineScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current.density
     var isClosing by remember { mutableStateOf(false) }
 
-    // Entrance animation state
-    val scrimAlpha = remember { Animatable(0f) }
-    val emblemScale = remember { Animatable(if (reducedMotion) 0.85f else 0.35f) }
-    val emblemAlpha = remember { Animatable(0f) }
-    val glowScale = remember { Animatable(0.20f) }
-    val contentAlpha = remember { Animatable(0f) }
+    val scrimAlpha = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    val emblemScale = remember { Animatable(if (reducedMotion) 1f else 0.35f) }
+    val emblemAlpha = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    val contentAlpha = remember { Animatable(if (reducedMotion) 1f else 0f) }
     val contentOffsetY = remember { Animatable(if (reducedMotion) 0f else 48f) }
 
-    // Dismiss animation handler
     fun dismissSmoothly() {
         if (isClosing) return
         isClosing = true
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (reducedMotion) {
+            onDismiss()
+            return
+        }
         coroutineScope.launch {
             launch {
                 contentAlpha.animateTo(0f, tween(160, easing = FastOutLinearInEasing))
                 contentOffsetY.animateTo(28f, tween(160, easing = FastOutLinearInEasing))
             }
             launch {
-                emblemScale.animateTo(if (reducedMotion) 0.80f else 0.38f, tween(190, easing = FastOutLinearInEasing))
+                emblemScale.animateTo(0.38f, tween(190, easing = FastOutLinearInEasing))
                 emblemAlpha.animateTo(0f, tween(180, easing = FastOutLinearInEasing))
-                glowScale.animateTo(0.20f, tween(190, easing = FastOutLinearInEasing))
             }
             launch {
                 scrimAlpha.animateTo(0f, tween(210, easing = FastOutLinearInEasing))
@@ -2558,8 +2942,17 @@ fun BadgeDetailsOverlay(
         }
     }
 
-    // Trigger entrance animations
-    LaunchedEffect(badge.badgeId) {
+    BackHandler(enabled = true) { dismissSmoothly() }
+
+    LaunchedEffect(badge.badgeId, reducedMotion) {
+        if (reducedMotion) {
+            scrimAlpha.snapTo(1f)
+            emblemScale.snapTo(1f)
+            emblemAlpha.snapTo(1f)
+            contentAlpha.snapTo(1f)
+            contentOffsetY.snapTo(0f)
+            return@LaunchedEffect
+        }
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         launch {
             scrimAlpha.animateTo(1f, tween(260, easing = FastOutSlowInEasing))
@@ -2568,27 +2961,17 @@ fun BadgeDetailsOverlay(
             emblemAlpha.animateTo(1f, tween(120, easing = LinearEasing))
         }
         launch {
-            glowScale.animateTo(
-                targetValue = 1.18f,
-                animationSpec =
-                    spring(
-                        dampingRatio = Spring.DampingRatioLowBouncy,
-                        stiffness = Spring.StiffnessLow,
-                    ),
-            )
-        }
-        launch {
             emblemScale.animateTo(
                 targetValue = 1f,
                 animationSpec =
                     spring(
-                        dampingRatio = if (reducedMotion) 1f else 0.62f,
-                        stiffness = if (reducedMotion) 400f else 340f,
+                        dampingRatio = 0.62f,
+                        stiffness = 340f,
                     ),
             )
         }
         launch {
-            if (!reducedMotion) delay(70)
+            delay(70)
             launch {
                 contentAlpha.animateTo(1f, tween(280, easing = FastOutSlowInEasing))
             }
@@ -2606,13 +2989,9 @@ fun BadgeDetailsOverlay(
             Modifier
                 .fillMaxSize()
                 .drawBehind {
-                    drawRect(Color.Black.copy(alpha = 0.88f * scrimAlpha.value))
+                    drawRect(TempoDarkBackground.copy(alpha = 0.97f * scrimAlpha.value))
                 }.clickable(
-                    interactionSource =
-                        remember {
-                            androidx.compose.foundation.interaction
-                                .MutableInteractionSource()
-                        },
+                    interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                 ) { dismissSmoothly() },
     ) {
@@ -2623,37 +3002,15 @@ fun BadgeDetailsOverlay(
                 Modifier
                     .align(Alignment.Center)
                     .fillMaxWidth()
+                    .widthIn(max = ProfileMaxContentWidth)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 24.dp, vertical = 32.dp),
+                    .padding(start = 24.dp, end = 24.dp, top = 36.dp, bottom = 104.dp),
         ) {
             // Badge emblem
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.padding(top = 8.dp),
             ) {
-                // Ambient glow behind emblem
-                Box(
-                    modifier =
-                        Modifier
-                            .size(176.dp)
-                            .graphicsLayer {
-                                scaleX = glowScale.value
-                                scaleY = glowScale.value
-                                alpha = (0.50f * emblemAlpha.value).coerceIn(0f, 0.50f)
-                            }.background(
-                                brush =
-                                    Brush.radialGradient(
-                                        colors =
-                                            listOf(
-                                                intrinsicColor.copy(alpha = 0.45f),
-                                                intrinsicColor.copy(alpha = 0.0f),
-                                            ),
-                                    ),
-                                shape = CircleShape,
-                            ),
-                )
-
-                // Scaled badge emblem
                 Box(
                     modifier =
                         Modifier.graphicsLayer {
@@ -2666,12 +3023,12 @@ fun BadgeDetailsOverlay(
                     BadgeEmblem(
                         badge = badge,
                         intrinsicColor = intrinsicColor,
-                        modifier = Modifier.size(124.dp),
+                        modifier = Modifier.size(120.dp),
                     )
                 }
             }
 
-            // Badge details and criteria
+            // Badge details and criteria (consume clicks on card content so inspection doesn't dismiss)
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -2686,6 +3043,11 @@ fun BadgeDetailsOverlay(
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier =
+                        Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {},
                 ) {
                     Text(
                         text = badge.name,
@@ -2704,25 +3066,51 @@ fun BadgeDetailsOverlay(
                         color = TextSecondary,
                         textAlign = TextAlign.Center,
                     )
+                    val rarityPillColor =
+                        when (rarity) {
+                            GamificationEngine.BadgeRarity.LEGENDARY,
+                            GamificationEngine.BadgeRarity.MYTHIC,
+                            -> StudioGold
+
+                            GamificationEngine.BadgeRarity.RARE,
+                            GamificationEngine.BadgeRarity.EPIC,
+                            -> StudioAccent
+
+                            else -> NeutralPillSurface
+                        }
+                    val rarityLabelColor =
+                        if (rarityPillColor == NeutralPillSurface) TextPrimary else TextOnAccent
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        DetailsChip(text = rarity.label.uppercase(Locale.getDefault()), color = rarityColor)
+                        DetailsChip(
+                            text = rarity.label.uppercase(Locale.getDefault()),
+                            backgroundColor = rarityPillColor,
+                            contentColor = rarityLabelColor,
+                        )
                         DetailsChip(
                             text = getCategoryLabel(badge.category).uppercase(Locale.getDefault()),
-                            color = getCategoryColor(badge.category),
+                            backgroundColor = NeutralPillSurface,
+                            contentColor = TextPrimary,
                         )
-                        if (badge.isMaxed) DetailsChip(text = "MAXED", color = TempoWarningBright)
+                        if (badge.isMaxed) {
+                            DetailsChip(
+                                text = "MAXED",
+                                backgroundColor = StudioGold,
+                                contentColor = TextOnAccent,
+                            )
+                        }
                     }
                 }
 
-                GlassCard(
-                    variant = GlassCardVariant.Obsidian,
+                SolidCard(
+                    modifier =
+                        Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {},
                     shape = RoundedCornerShape(22.dp),
-                    accentColor = intrinsicColor,
-                    borderColor = intrinsicColor.copy(alpha = 0.32f),
-                    borderWidth = 0.8.dp,
                     contentPadding = PaddingValues(20.dp),
                 ) {
                     Column(
@@ -2733,7 +3121,7 @@ fun BadgeDetailsOverlay(
                             text = "STAR TIERS",
                             style = KickerSmall,
                             fontWeight = FontWeight.Bold,
-                            color = TextTertiary,
+                            color = TextSecondary,
                             letterSpacing = 1.4.sp,
                         )
 
@@ -2743,25 +3131,25 @@ fun BadgeDetailsOverlay(
                                     text = "UNLOCKED",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = intrinsicColor,
+                                    color = StudioSuccess,
                                     letterSpacing = 1.sp,
                                 )
                                 Text(
                                     text = "A participation badge — yours from the first moment.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = TextTertiary,
+                                    color = TextSecondary,
                                 )
                             } else {
                                 Text(
                                     text = "${badge.progress} / ${badge.maxProgress}",
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                                     fontWeight = FontWeight.Bold,
                                     color = TextPrimary,
                                 )
                                 ProgressTrack(
                                     progress = animatedProgress,
                                     modifier = Modifier.fillMaxWidth(),
-                                    color = intrinsicColor,
+                                    color = StudioAccent,
                                 )
                             }
                         } else if (def != null) {
@@ -2773,9 +3161,9 @@ fun BadgeDetailsOverlay(
                                     val isNext = !achieved && badge.stars + 1 == tier
                                     val tierColor =
                                         when {
-                                            achieved -> intrinsicColor
-                                            isNext -> TempoWarningBright
-                                            else -> Color.White.copy(alpha = 0.15f)
+                                            achieved -> StudioGold
+                                            isNext -> StudioAccent
+                                            else -> Color.White.copy(alpha = 0.18f)
                                         }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -2799,24 +3187,24 @@ fun BadgeDetailsOverlay(
                                                 val remaining = (threshold - badge.progress).coerceAtLeast(0)
                                                 Text(
                                                     text = "%,d %s to go".format(remaining, unit),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = TempoWarningBright,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                                    color = StudioAccent,
                                                     fontWeight = FontWeight.Bold,
                                                 )
                                             }
                                         }
                                         Text(
                                             text = "%,d".format(threshold),
-                                            style = MaterialTheme.typography.labelMedium,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                             fontWeight = FontWeight.Bold,
-                                            color = if (achieved) intrinsicColor else TextTertiary,
+                                            color = if (achieved) TextPrimary else TextSecondary,
                                         )
                                     }
                                     if (isNext && !badge.isMaxed) {
                                         ProgressTrack(
                                             progress = animatedProgress,
                                             modifier = Modifier.fillMaxWidth(),
-                                            color = intrinsicColor,
+                                            color = StudioAccent,
                                             height = 4.dp,
                                         )
                                     }
@@ -2826,51 +3214,65 @@ fun BadgeDetailsOverlay(
                     }
                 }
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (earnedDate != null) DetailsChip(text = "EARNED · $earnedDate", color = intrinsicColor)
-                    if (xpEarned > 0) DetailsChip(text = "%,d XP".format(xpEarned), color = TempoWarning)
+                if (earnedDate != null || xpEarned > 0) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (earnedDate != null) {
+                            DetailsChip(
+                                text = "EARNED · $earnedDate",
+                                backgroundColor = StudioSuccess,
+                                contentColor = TextOnAccent,
+                            )
+                        }
+                        if (xpEarned > 0) {
+                            DetailsChip(
+                                text = "%,d XP".format(xpEarned),
+                                backgroundColor = StudioGold,
+                                contentColor = TextOnAccent,
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        // Frosted tactile action bar at bottom: Share + Close
+        // Solid tactile action bar at bottom: >=48dp touch targets
         Row(
             modifier =
                 Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = 24.dp)
+                    .padding(bottom = 20.dp)
                     .graphicsLayer { alpha = contentAlpha.value },
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (badge.isEarned && onShareBadge != null) {
                 Row(
                     modifier =
                         Modifier
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(50))
-                            .background(TempoDarkSurfaceElevated.copy(alpha = 0.85f))
-                            .border(0.8.dp, intrinsicColor.copy(alpha = 0.45f), RoundedCornerShape(50))
-                            .clickable {
+                            .background(TempoPrimary)
+                            .clickable(role = Role.Button) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onShareBadge(badge)
-                            }.padding(horizontal = 16.dp, vertical = 8.dp),
+                            }.padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Default.Share,
-                        contentDescription = "Share Trophy",
-                        tint = intrinsicColor,
-                        modifier = Modifier.size(14.dp),
+                        contentDescription = null,
+                        tint = TextOnAccent,
+                        modifier = Modifier.size(16.dp),
                     )
                     Text(
                         text = "Share Trophy",
-                        style = CaptionSmall,
-                        color = TextPrimary,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextOnAccent,
                         fontWeight = FontWeight.Bold,
                     )
                 }
@@ -2879,24 +3281,24 @@ fun BadgeDetailsOverlay(
             Row(
                 modifier =
                     Modifier
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(TempoDarkSurfaceElevated.copy(alpha = 0.85f))
-                        .border(0.8.dp, GlassBorderSoft, RoundedCornerShape(50))
-                        .clickable { dismissSmoothly() }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .background(NeutralPillSurface)
+                        .clickable(role = Role.Button) { dismissSmoothly() }
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = null,
-                    tint = TextTertiary,
-                    modifier = Modifier.size(14.dp),
+                    tint = TextSecondary,
+                    modifier = Modifier.size(16.dp),
                 )
                 Text(
                     text = "Close",
-                    style = CaptionSmall,
-                    color = TextSecondary,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = TextPrimary,
                     fontWeight = FontWeight.Medium,
                 )
             }
@@ -2907,20 +3309,20 @@ fun BadgeDetailsOverlay(
 @Composable
 private fun DetailsChip(
     text: String,
-    color: Color,
+    backgroundColor: Color,
+    contentColor: Color,
 ) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.Bold,
-        color = color,
-        letterSpacing = 1.sp,
+        color = contentColor,
+        letterSpacing = 0.8.sp,
         modifier =
             Modifier
                 .clip(RoundedCornerShape(50))
-                .background(color.copy(alpha = 0.14f))
-                .border(0.8.dp, color.copy(alpha = 0.35f), RoundedCornerShape(50))
-                .padding(horizontal = 10.dp, vertical = 4.dp),
+                .background(backgroundColor)
+                .padding(horizontal = 11.dp, vertical = 5.dp),
     )
 }
 
@@ -2939,7 +3341,7 @@ private fun getBadgeUnit(badgeId: String): String =
         else -> ""
     }
 
-// Level ring — shared with HomeScreen's compact header ring
+// Level ring — kept for shared compatibility
 @Composable
 fun CompactLevelRing(
     progress: Float,
@@ -2956,7 +3358,7 @@ fun CompactLevelRing(
             val arcSize = Size(radius * 2f, radius * 2f)
 
             drawArc(
-                color = Color.White.copy(alpha = 0.10f),
+                color = SolidTrackColor,
                 startAngle = -90f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -2968,11 +3370,7 @@ fun CompactLevelRing(
             val sweep = 360f * progress.coerceIn(0f, 1f)
             if (sweep > 0.5f) {
                 drawArc(
-                    brush =
-                        Brush.sweepGradient(
-                            listOf(LevelRingSweepStart, LevelRingSweepMid, LevelRingSweepEnd),
-                            center,
-                        ),
+                    brush = Brush.sweepGradient(listOf(StudioAccent, TempoPrimary, StudioAccent), center),
                     startAngle = -90f,
                     sweepAngle = sweep,
                     useCenter = false,
@@ -2984,7 +3382,7 @@ fun CompactLevelRing(
         }
         Text(
             text = "$level",
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.Bold,
             color = TextPrimary,
         )
@@ -3000,8 +3398,6 @@ private fun BadgeShareSheet(
     profileImagePath: String?,
     onDismiss: () -> Unit,
 ) {
-    // No artworkUrls on purpose: the backdrop is a procedural badge canvas, so an
-    // animated scene seeds its colours from the theme's own palette.
     ShareCardSheet(onDismiss = onDismiss) { page ->
         BadgeShareCard(
             badge = badge,
@@ -3023,8 +3419,6 @@ private fun MilestoneShareSheet(
     streak: Int,
     onDismiss: () -> Unit,
 ) {
-    // No artworkUrls on purpose: the backdrop is a procedural milestone canvas, so
-    // an animated scene seeds its colours from the theme's own palette.
     ShareCardSheet(onDismiss = onDismiss) { page ->
         MilestoneShareCard(
             level = level,

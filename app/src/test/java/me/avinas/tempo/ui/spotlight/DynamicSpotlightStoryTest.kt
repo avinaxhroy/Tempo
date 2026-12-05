@@ -48,6 +48,7 @@ import me.avinas.tempo.data.local.entities.Badge
 import me.avinas.tempo.data.local.entities.UserLevel
 import me.avinas.tempo.data.local.entities.UserPreferences
 import me.avinas.tempo.data.remote.lastfm.LastFmApi
+import me.avinas.tempo.data.remote.lastfm.LastFmApiKeyStorage
 import me.avinas.tempo.data.remote.spotify.SpotifyApi
 import me.avinas.tempo.data.remote.spotify.SpotifyAuthManager
 import me.avinas.tempo.data.repository.ArtistLinkingService
@@ -617,6 +618,9 @@ class DynamicSpotlightStoryTest {
             val lastFmService = LastFmImportService(
                 context = context,
                 lastFmApi = createProxy<LastFmApi> { _, _ -> null },
+                apiKeyStorage = LastFmApiKeyStorage.forTesting(
+                    context.getSharedPreferences("spotlight_lastfm_test", Context.MODE_PRIVATE),
+                ),
                 trackRepository = createProxy<TrackRepository> { _, _ -> null },
                 trackResolver = allocateInstance(TrackResolver::class.java),
                 listeningRepository = createProxy<ListeningRepository> { _, _ -> null },

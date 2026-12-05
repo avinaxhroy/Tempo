@@ -1,6 +1,10 @@
 package me.avinas.tempo.ui.history
 
+import me.avinas.tempo.data.local.entities.ListeningEvent
+import me.avinas.tempo.data.local.entities.ManualContentMark
 import me.avinas.tempo.data.local.entities.ManualContentRuleResolver
+import me.avinas.tempo.data.local.entities.Track
+import me.avinas.tempo.data.local.entities.UserPreferences
 import me.avinas.tempo.data.local.DatabaseTransactionRunner
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -35,6 +39,33 @@ import me.avinas.tempo.data.analytics.TempoFeature
 import java.util.Locale
 
 private val GroupDateFormatter = DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.getDefault())
+private const val ARCHIVE_PAGE_SIZE = 50
+
+enum class HistoryTimeRange {
+    ALL_TIME,
+    LAST_7_DAYS,
+    LAST_30_DAYS;
+
+    fun computeStartTime(nowMillis: Long = System.currentTimeMillis()): Long? = when (this) {
+        ALL_TIME -> null
+        LAST_7_DAYS -> nowMillis - 7L * 24 * 60 * 60 * 1000L
+        LAST_30_DAYS -> nowMillis - 30L * 24 * 60 * 60 * 1000L
+    }
+}
+
+sealed interface HistoryDayKey {
+    data object Today : HistoryDayKey
+    data object Yesterday : HistoryDayKey
+    data class Date(val formatted: String) : HistoryDayKey
+}
+
+private data class CorrectionUndoSnapshot(
+    val insertedMark: ManualContentMark,
+    val replacedMarks: List<ManualContentMark>,
+    val previousTracks: List<Track>,
+    val deletedEvents: List<ListeningEvent>,
+    val previousPrefs: UserPreferences,
+)
 
 /**
  * History view mode - controls what data is shown.
@@ -88,7 +119,8 @@ class HistoryViewModel @Inject constructor(
     val uiState: StateFlow<HistoryUiState> = _uiState.asStateFlow()
 
     private var searchJob: kotlinx.coroutines.Job? = null
-    
+    private var lastCorrectionUndo: CorrectionUndoSnapshot? = null
+
     // Cached import boundary (calculated once on init)
     private var importBoundaryTimestamp: Long? = null
     private var hasLastFmImport: Boolean = false
@@ -190,6 +222,9 @@ class HistoryViewModel @Inject constructor(
                 lastFmPage = 0,
                 hasMoreLastFm = true,
                 archiveItems = emptyList(),
+                archivePage = 0,
+                hasMoreArchive = false,
+                isLoadingMoreArchive = false,
                 isLoading = true
             ) }
             // Fetch data inline so we actually wait for it before clearing isRefreshing
@@ -209,22 +244,22 @@ class HistoryViewModel @Inject constructor(
     private suspend fun fetchHistoryForRefresh() {
         try {
             val currentState = _uiState.value
-            val prefs = userPreferencesDao.getSync() ?: me.avinas.tempo.data.local.entities.UserPreferences()
+            val prefs = userPreferencesDao.getSync() ?: UserPreferences()
             val filterPodcasts = prefs.filterPodcasts
             val filterAudiobooks = prefs.filterAudiobooks
             val searchQuery = currentState.searchQuery.takeIf { it.isNotBlank() }
+            val effectiveStartTime = currentState.timeRange.computeStartTime()
 
             if (currentState.viewMode == HistoryViewMode.SEPARATED && hasLastFmImport) {
                 val result = statsRepository.getHistoryExcludingLastFm(
                     searchQuery = searchQuery,
-                    startTime = currentState.startDate,
-                    endTime = currentState.endDate,
+                    startTime = effectiveStartTime,
+                    endTime = null,
                     includeSkips = currentState.showSkips,
                     filterPodcasts = filterPodcasts,
                     filterAudiobooks = filterAudiobooks,
                     page = 0
                 )
-                val shouldShowCoachMark = checkShouldShowCoachMark(result.items)
                 _uiState.update { state ->
                     state.copy(
                         rawItems = result.items,
@@ -233,25 +268,24 @@ class HistoryViewModel @Inject constructor(
                         isLoadingMore = false,
                         error = null,
                         page = 0,
-                        hasMore = result.hasMore,
-                        showCoachMark = shouldShowCoachMark
+                        hasMore = result.hasMore
                     )
                 }
 
                 // Also load Last.fm section
                 val lastFmResult = statsRepository.getHistoryLastFmOnly(
                     searchQuery = searchQuery,
-                    startTime = currentState.startDate,
-                    endTime = currentState.endDate,
+                    startTime = effectiveStartTime,
+                    endTime = null,
                     includeSkips = currentState.showSkips,
                     filterPodcasts = filterPodcasts,
                     filterAudiobooks = filterAudiobooks,
                     page = 0
                 )
-                val archiveItems = loadArchiveItems(
+                val (archiveItems, hasMoreArchive) = loadArchiveItems(
                     query = searchQuery,
-                    startTime = currentState.startDate,
-                    endTime = currentState.endDate,
+                    startTime = effectiveStartTime,
+                    endTime = null,
                     page = 0
                 )
                 _uiState.update { state ->
@@ -259,6 +293,9 @@ class HistoryViewModel @Inject constructor(
                         lastFmItems = lastFmResult.items,
                         lastFmGroupedItems = groupHistoryItems(lastFmResult.items),
                         archiveItems = archiveItems,
+                        archivePage = 0,
+                        hasMoreArchive = hasMoreArchive,
+                        isLoadingMoreArchive = false,
                         isLoadingMoreLastFm = false,
                         lastFmPage = 0,
                         hasMoreLastFm = lastFmResult.hasMore
@@ -268,30 +305,52 @@ class HistoryViewModel @Inject constructor(
                 val result = statsRepository.getHistory(
                     timeRange = TimeRange.ALL_TIME,
                     searchQuery = searchQuery,
-                    startTime = currentState.startDate,
-                    endTime = currentState.endDate,
+                    startTime = effectiveStartTime,
+                    endTime = null,
                     includeSkips = currentState.showSkips,
                     filterPodcasts = filterPodcasts,
                     filterAudiobooks = filterAudiobooks,
                     page = 0
                 )
-                val shouldShowCoachMark = checkShouldShowCoachMark(result.items)
+                val (archiveItems, hasMoreArchive) = if (hasLastFmImport && currentState.hasArchiveData) {
+                    loadArchiveItems(
+                        query = searchQuery,
+                        startTime = effectiveStartTime,
+                        endTime = null,
+                        page = 0
+                    )
+                } else {
+                    emptyList<ArchiveHistoryItem>() to false
+                }
                 _uiState.update { state ->
                     state.copy(
                         rawItems = result.items,
                         groupedItems = groupHistoryItems(result.items),
+                        archiveItems = archiveItems,
+                        archivePage = 0,
+                        hasMoreArchive = hasMoreArchive,
+                        isLoadingMoreArchive = false,
                         isLoading = false,
                         isLoadingMore = false,
                         error = null,
                         page = 0,
-                        hasMore = result.hasMore,
-                        showCoachMark = shouldShowCoachMark
+                        hasMore = result.hasMore
                     )
                 }
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error during pull-to-refresh", e)
-            _uiState.update { it.copy(isLoading = false, isLoadingMore = false, error = e.message) }
+            val hasItems = hasAnyDisplayedItems(_uiState.value)
+            _uiState.update { state ->
+                state.copy(
+                    isLoading = false,
+                    isLoadingMore = false,
+                    error = if (hasItems) state.error else "Something went wrong while loading your listening history.",
+                    feedbackMessage = if (hasItems) "Couldn't refresh history. Please try again." else state.feedbackMessage,
+                    feedbackIsError = if (hasItems) true else state.feedbackIsError,
+                    canUndoLastCorrection = if (hasItems) false else state.canUndoLastCorrection
+                )
+            }
         }
     }
 
@@ -299,62 +358,69 @@ class HistoryViewModel @Inject constructor(
         _uiState.update { it.copy(searchQuery = query) }
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
-            kotlinx.coroutines.delay(500) // Debounce
+            delay(500) // Debounce
             _uiState.update { it.copy(
                 page = 0,
                 rawItems = emptyList(),
                 groupedItems = emptyMap(),
-                // Reset Last.fm section too
                 lastFmItems = emptyList(),
                 lastFmGroupedItems = emptyMap(),
                 lastFmPage = 0,
                 hasMoreLastFm = true,
                 archiveItems = emptyList(),
+                archivePage = 0,
+                hasMoreArchive = false,
+                isLoadingMoreArchive = false,
                 isLoading = true
             ) }
             loadHistory()
         }
     }
 
-    fun onFilterChanged(startTime: Long?, endTime: Long?, showSkips: Boolean) {
+    fun onFilterChanged(timeRange: HistoryTimeRange, showSkips: Boolean) {
         // Deliberate (the filter sheet was applied), unlike the per-keystroke search callback.
         tracker.track(FeatureFirstUsed(TempoFeature.HISTORY_FILTER))
         _uiState.update { it.copy(
-            startDate = startTime,
-            endDate = endTime,
+            timeRange = timeRange,
+            startDate = timeRange.computeStartTime(),
+            endDate = null,
             showSkips = showSkips,
             page = 0,
             rawItems = emptyList(),
             groupedItems = emptyMap(),
-            // Reset Last.fm section too
             lastFmItems = emptyList(),
             lastFmGroupedItems = emptyMap(),
             lastFmPage = 0,
             hasMoreLastFm = true,
             archiveItems = emptyList(),
+            archivePage = 0,
+            hasMoreArchive = false,
+            isLoadingMoreArchive = false,
             isLoading = true
         ) }
         loadHistory()
     }
-    
+
     /**
-     * Switch between RECENT and ALL_TIME view modes.
+     * Switch between SEPARATED and UNIFIED view modes.
      */
     fun setViewMode(mode: HistoryViewMode) {
         tracker.track(FeatureFirstUsed(TempoFeature.HISTORY_VIEW_MODE))
         if (_uiState.value.viewMode == mode) return
-        
+
         _uiState.update { it.copy(
             viewMode = mode,
             page = 0,
             rawItems = emptyList(),
             groupedItems = emptyMap(),
-            // Reset Last.fm section too
             lastFmItems = emptyList(),
             lastFmGroupedItems = emptyMap(),
             lastFmPage = 0,
             hasMoreLastFm = true,
             archiveItems = emptyList(),
+            archivePage = 0,
+            hasMoreArchive = false,
+            isLoadingMoreArchive = false,
             isLoading = true
         ) }
         loadHistory()
@@ -365,7 +431,7 @@ class HistoryViewModel @Inject constructor(
         _uiState.update { it.copy(isLoadingMore = true) }
         loadHistory(isLoadMore = true)
     }
-    
+
     /**
      * Load more items for the Last.fm history section (separate pagination).
      */
@@ -376,42 +442,83 @@ class HistoryViewModel @Inject constructor(
     }
 
     /**
+     * Load more items for the Archive history section.
+     */
+    fun loadMoreArchive() {
+        val currentState = _uiState.value
+        if (currentState.isLoadingMoreArchive || !currentState.hasMoreArchive || !hasLastFmImport) return
+        _uiState.update { it.copy(isLoadingMoreArchive = true) }
+        viewModelScope.launch {
+            try {
+                val state = _uiState.value
+                val nextPage = state.archivePage + 1
+                val searchQuery = state.searchQuery.takeIf { it.isNotBlank() }
+                val effectiveStartTime = state.timeRange.computeStartTime()
+                val (nextItems, hasMore) = loadArchiveItems(
+                    query = searchQuery,
+                    startTime = effectiveStartTime,
+                    endTime = null,
+                    page = nextPage
+                )
+                _uiState.update { latest ->
+                    val merged = (latest.archiveItems + nextItems).distinctBy { it.archiveId }
+                    latest.copy(
+                        archiveItems = merged,
+                        archivePage = nextPage,
+                        hasMoreArchive = hasMore,
+                        isLoadingMoreArchive = false
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Error loading more archive history", e)
+                _uiState.update {
+                    it.copy(
+                        isLoadingMoreArchive = false,
+                        feedbackMessage = "Couldn't load more archived tracks.",
+                        feedbackIsError = true,
+                        canUndoLastCorrection = false
+                    )
+                }
+            }
+        }
+    }
+
+    /**
      * Main history loading function.
      * In SEPARATED mode: Loads "Recent Activity" (non-Last.fm events)
-     * In UNIFIED mode: Loads all events combined
+     * In UNIFIED mode: Loads all events combined (plus archive summary below)
      */
     private fun loadHistory(isLoadMore: Boolean = false) {
         viewModelScope.launch {
             try {
                 val currentState = _uiState.value
                 val page = if (isLoadMore) currentState.page + 1 else 0
-                
+
                 // Get user preferences for content filtering
-                val prefs = userPreferencesDao.getSync() ?: me.avinas.tempo.data.local.entities.UserPreferences()
+                val prefs = userPreferencesDao.getSync() ?: UserPreferences()
                 val filterPodcasts = prefs.filterPodcasts
                 val filterAudiobooks = prefs.filterAudiobooks
-                
+
                 val searchQuery = currentState.searchQuery.takeIf { it.isNotBlank() }
-                
+                val effectiveStartTime = currentState.timeRange.computeStartTime()
+
                 if (currentState.viewMode == HistoryViewMode.SEPARATED && hasLastFmImport) {
                     // SEPARATED MODE: Load only non-Last.fm events for "Recent Activity"
                     val result = statsRepository.getHistoryExcludingLastFm(
                         searchQuery = searchQuery,
-                        startTime = currentState.startDate,
-                        endTime = currentState.endDate,
+                        startTime = effectiveStartTime,
+                        endTime = null,
                         includeSkips = currentState.showSkips,
                         filterPodcasts = filterPodcasts,
                         filterAudiobooks = filterAudiobooks,
                         page = page
                     )
-                    
+
                     // Offset pagination shifts under live inserts, so page N+1 can
                     // overlap page N's tail. Dedup by id: duplicates become
                     // duplicate Lazy keys -> subcompose crash mid-fling.
                     val newItems = if (currentState.rawItems.isEmpty() || !isLoadMore)
                         result.items else (currentState.rawItems + result.items).distinctBy { it.id }
-
-                    val shouldShowCoachMark = checkShouldShowCoachMark(newItems)
 
                     _uiState.update { state ->
                         val grouped = groupHistoryItems(newItems)
@@ -422,8 +529,7 @@ class HistoryViewModel @Inject constructor(
                             isLoadingMore = false,
                             error = null,
                             page = page,
-                            hasMore = result.hasMore,
-                            showCoachMark = shouldShowCoachMark
+                            hasMore = result.hasMore
                         )
                     }
 
@@ -433,12 +539,12 @@ class HistoryViewModel @Inject constructor(
                     }
 
                 } else {
-                    // UNIFIED MODE: Load all events combined (original behavior)
+                    // UNIFIED MODE: Load all events combined
                     val result = statsRepository.getHistory(
                         timeRange = TimeRange.ALL_TIME,
                         searchQuery = searchQuery,
-                        startTime = currentState.startDate,
-                        endTime = currentState.endDate,
+                        startTime = effectiveStartTime,
+                        endTime = null,
                         includeSkips = currentState.showSkips,
                         filterPodcasts = filterPodcasts,
                         filterAudiobooks = filterAudiobooks,
@@ -448,35 +554,55 @@ class HistoryViewModel @Inject constructor(
                     val newItemsUnified = if (currentState.rawItems.isEmpty() || !isLoadMore)
                         result.items else (currentState.rawItems + result.items).distinctBy { it.id }
 
-                    val shouldShowCoachMark = checkShouldShowCoachMark(newItemsUnified)
+                    var archiveItems = currentState.archiveItems
+                    var archivePage = currentState.archivePage
+                    var hasMoreArchive = currentState.hasMoreArchive
+                    if (!isLoadMore && hasLastFmImport && currentState.hasArchiveData) {
+                        val (loadedArchive, moreArchive) = loadArchiveItems(
+                            query = searchQuery,
+                            startTime = effectiveStartTime,
+                            endTime = null,
+                            page = 0
+                        )
+                        archiveItems = loadedArchive
+                        archivePage = 0
+                        hasMoreArchive = moreArchive
+                    }
 
                     _uiState.update { state ->
                         val grouped = groupHistoryItems(newItemsUnified)
                         state.copy(
                             rawItems = newItemsUnified,
                             groupedItems = grouped,
+                            archiveItems = archiveItems,
+                            archivePage = archivePage,
+                            hasMoreArchive = hasMoreArchive,
+                            isLoadingMoreArchive = false,
                             isLoading = false,
                             isLoadingMore = false,
                             error = null,
                             page = page,
-                            hasMore = result.hasMore,
-                            showCoachMark = shouldShowCoachMark
+                            hasMore = result.hasMore
                         )
                     }
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Error loading history", e)
-                _uiState.update { 
-                    it.copy(
+                val hasItems = hasAnyDisplayedItems(_uiState.value)
+                _uiState.update { state ->
+                    state.copy(
                         isLoading = false,
                         isLoadingMore = false,
-                        error = e.message
-                    ) 
+                        error = if (hasItems) state.error else "Something went wrong while loading your listening history.",
+                        feedbackMessage = if (hasItems) "Couldn't load more history. Please try again." else state.feedbackMessage,
+                        feedbackIsError = if (hasItems) true else state.feedbackIsError,
+                        canUndoLastCorrection = if (hasItems) false else state.canUndoLastCorrection
+                    )
                 }
             }
         }
     }
-    
+
     /**
      * Load Last.fm history section (imported events + archive).
      * Only used in SEPARATED mode.
@@ -486,43 +612,52 @@ class HistoryViewModel @Inject constructor(
             try {
                 val currentState = _uiState.value
                 val page = if (isLoadMore) currentState.lastFmPage + 1 else 0
-                
-                val prefs = userPreferencesDao.getSync() ?: me.avinas.tempo.data.local.entities.UserPreferences()
+
+                val prefs = userPreferencesDao.getSync() ?: UserPreferences()
                 val filterPodcasts = prefs.filterPodcasts
                 val filterAudiobooks = prefs.filterAudiobooks
                 val searchQuery = currentState.searchQuery.takeIf { it.isNotBlank() }
-                
+                val effectiveStartTime = currentState.timeRange.computeStartTime()
+
                 // Load Last.fm imported events from listening_events table
                 val result = statsRepository.getHistoryLastFmOnly(
                     searchQuery = searchQuery,
-                    startTime = currentState.startDate,
-                    endTime = currentState.endDate,
+                    startTime = effectiveStartTime,
+                    endTime = null,
                     includeSkips = currentState.showSkips,
                     filterPodcasts = filterPodcasts,
                     filterAudiobooks = filterAudiobooks,
                     page = page
                 )
-                
+
                 val newLastFmItems = if (currentState.lastFmItems.isEmpty() || !isLoadMore)
                     result.items else (currentState.lastFmItems + result.items).distinctBy { it.id }
-                
-                // Also load archive items (first page only, grouped by track)
+
+                // Also load archive items (page 0)
                 var archiveItems = currentState.archiveItems
+                var archivePage = currentState.archivePage
+                var hasMoreArchive = currentState.hasMoreArchive
                 if (!isLoadMore) {
-                    archiveItems = loadArchiveItems(
+                    val (loadedArchive, moreArchive) = loadArchiveItems(
                         query = searchQuery,
-                        startTime = currentState.startDate,
-                        endTime = currentState.endDate,
+                        startTime = effectiveStartTime,
+                        endTime = null,
                         page = 0
                     )
+                    archiveItems = loadedArchive
+                    archivePage = 0
+                    hasMoreArchive = moreArchive
                 }
-                
+
                 _uiState.update { state ->
                     val groupedLastFm = groupHistoryItems(newLastFmItems)
                     state.copy(
                         lastFmItems = newLastFmItems,
                         lastFmGroupedItems = groupedLastFm,
                         archiveItems = archiveItems,
+                        archivePage = archivePage,
+                        hasMoreArchive = hasMoreArchive,
+                        isLoadingMoreArchive = false,
                         isLoadingMoreLastFm = false,
                         lastFmPage = page,
                         hasMoreLastFm = result.hasMore
@@ -530,34 +665,41 @@ class HistoryViewModel @Inject constructor(
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Error loading Last.fm history", e)
-                _uiState.update { 
-                    it.copy(isLoadingMoreLastFm = false, error = e.message) 
+                val hasItems = hasAnyDisplayedItems(_uiState.value)
+                _uiState.update { state ->
+                    state.copy(
+                        isLoadingMoreLastFm = false,
+                        error = if (hasItems) state.error else "Something went wrong while loading your listening history.",
+                        feedbackMessage = if (hasItems) "Couldn't load imported plays. Please try again." else state.feedbackMessage,
+                        feedbackIsError = if (hasItems) true else state.feedbackIsError,
+                        canUndoLastCorrection = if (hasItems) false else state.canUndoLastCorrection
+                    )
                 }
             }
         }
     }
-    
+
     /**
-     * Load archive items with pagination support.
+     * Load archive items with pagination support (n+1 probe avoids full COUNT(*)).
      */
     private suspend fun loadArchiveItems(
         query: String?,
         startTime: Long?,
         endTime: Long?,
         page: Int,
-        pageSize: Int = 50
-    ): List<ArchiveHistoryItem> {
-        if (!hasLastFmImport) return emptyList()
-        
+        pageSize: Int = ARCHIVE_PAGE_SIZE
+    ): Pair<List<ArchiveHistoryItem>, Boolean> {
+        if (!hasLastFmImport) return emptyList<ArchiveHistoryItem>() to false
+
         val archives = scrobbleArchiveDao.getArchivePaginated(
             searchQuery = query,
             startTime = startTime,
             endTime = endTime,
-            limit = pageSize,
+            limit = pageSize + 1,
             offset = page * pageSize
         )
-        
-        return archives.map { archive ->
+        val hasMore = archives.size > pageSize
+        val items = archives.take(pageSize).map { archive ->
             ArchiveHistoryItem(
                 archiveId = archive.id,
                 timestamp = archive.lastScrobble,
@@ -569,9 +711,10 @@ class HistoryViewModel @Inject constructor(
                 isFromArchive = true
             )
         }
+        return items to hasMore
     }
 
-    private fun groupHistoryItems(items: List<HistoryItem>): Map<String, List<HistoryItem>> {
+    private fun groupHistoryItems(items: List<HistoryItem>): Map<HistoryDayKey, List<HistoryItem>> {
         val today = Instant.now().atZone(ZoneId.systemDefault()).toLocalDate()
         val yesterday = today.minusDays(1)
         val dateFormatter = GroupDateFormatter
@@ -579,16 +722,19 @@ class HistoryViewModel @Inject constructor(
         return items.groupBy { item ->
             val itemDate = Instant.ofEpochMilli(item.timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
             when {
-                itemDate.isEqual(today) -> "Today"
-                itemDate.isEqual(yesterday) -> "Yesterday"
-                else -> itemDate.format(dateFormatter)
+                itemDate.isEqual(today) -> HistoryDayKey.Today
+                itemDate.isEqual(yesterday) -> HistoryDayKey.Yesterday
+                else -> HistoryDayKey.Date(itemDate.format(dateFormatter))
             }
         }
     }
 
+    private fun hasAnyDisplayedItems(state: HistoryUiState): Boolean =
+        state.rawItems.isNotEmpty() || state.lastFmItems.isNotEmpty() || state.archiveItems.isNotEmpty()
+
     // Track pending deletes to prevent double-delete attempts
     private val pendingDeletes = mutableSetOf<Long>()
-    
+
     // Suppress observer-triggered refresh during delete operations
     // This prevents race conditions where loadHistory() from observer
     // would override our optimistic UI updates
@@ -606,46 +752,56 @@ class HistoryViewModel @Inject constructor(
             Log.d(TAG, "Delete already in progress for event $id, ignoring duplicate request")
             return
         }
-        
+
         viewModelScope.launch {
+            val previousState = _uiState.value
             try {
                 // Mark as pending and suppress observer refresh
                 pendingDeletes.add(id)
                 suppressObserverRefresh = true
-                
-                // Get track_id and item info before deleting
-                val historyItem = _uiState.value.rawItems.find { it.id == id }
-                val trackId = historyItem?.track_id
-                
-                if (trackId == null) {
+
+                // Look up in both rawItems and lastFmItems (covers SEPARATED mode Last.fm rows)
+                val inRaw = previousState.rawItems.find { it.id == id }
+                val inLastFm = previousState.lastFmItems.find { it.id == id }
+                val historyItem = inRaw ?: inLastFm
+
+                if (historyItem == null) {
                     Log.w(TAG, "Could not find track_id for listening event $id")
-                    _uiState.update { it.copy(error = "Could not find item to delete") }
-                    pendingDeletes.remove(id)
-                    suppressObserverRefresh = false
+                    _uiState.update {
+                        it.copy(
+                            deleteResetTick = it.deleteResetTick + 1,
+                            feedbackMessage = "Couldn't delete that play. Please try again.",
+                            feedbackIsError = true,
+                            canUndoLastCorrection = false
+                        )
+                    }
                     return@launch
                 }
-                
+
+                val trackId = historyItem.track_id
+
                 // OPTIMISTIC UPDATE: Remove from UI immediately for instant feedback
-                val previousState = _uiState.value
                 _uiState.update { state ->
-                    val updatedItems = state.rawItems.filter { it.id != id }
-                    val grouped = groupHistoryItems(updatedItems)
+                    val updatedRaw = if (inRaw != null) state.rawItems.filter { it.id != id } else state.rawItems
+                    val updatedLastFm = if (inLastFm != null) state.lastFmItems.filter { it.id != id } else state.lastFmItems
                     state.copy(
-                        rawItems = updatedItems,
-                        groupedItems = grouped,
+                        rawItems = updatedRaw,
+                        groupedItems = if (inRaw != null) groupHistoryItems(updatedRaw) else state.groupedItems,
+                        lastFmItems = updatedLastFm,
+                        lastFmGroupedItems = if (inLastFm != null) groupHistoryItems(updatedLastFm) else state.lastFmGroupedItems,
                         error = null
                     )
                 }
-                
+
                 // Now perform database deletion in the background
                 val deletedRows = listeningRepository.deleteById(id)
-                
+
                 if (deletedRows > 0) {
                     Log.d(TAG, "Successfully deleted listening event $id (deleted $deletedRows row)")
-                    
+
                     // Check if the track has any other listening events
                     val remainingEvents = listeningRepository.getEventsForTrack(trackId)
-                    
+
                     if (remainingEvents.isEmpty()) {
                         // Track is orphaned, delete it
                         val deletedTrackRows = trackRepository.deleteById(trackId)
@@ -653,27 +809,33 @@ class HistoryViewModel @Inject constructor(
                     } else {
                         Log.d(TAG, "Track $trackId still has ${remainingEvents.size} listening event(s), keeping it")
                     }
-                    
+
                     // Keep suppress flag on briefly to let DB changes propagate
                     // then allow observer refreshes again
-                    kotlinx.coroutines.delay(500)
+                    delay(500)
                 } else {
-                    // Database reports 0 rows affected
-                    // This could mean: already deleted (by another process), or error
-                    // Check if item was already removed from our UI state (already deleted)
-                    if (!previousState.rawItems.any { it.id == id }) {
-                        // Item wasn't even in our list - already deleted, no rollback needed
-                        Log.d(TAG, "Event $id was already deleted (not in previous state)")
-                    } else {
-                        // Rollback: Database deletion failed, restore previous state
-                        Log.w(TAG, "Failed to delete listening event $id - no rows affected, rolling back UI")
-                        _uiState.update { previousState.copy(error = "Failed to delete: No rows affected") }
+                    // Rollback: Database deletion failed, restore previous state and reset swipe
+                    Log.w(TAG, "Failed to delete listening event $id - no rows affected, rolling back UI")
+                    _uiState.update {
+                        previousState.copy(
+                            deleteResetTick = it.deleteResetTick + 1,
+                            feedbackMessage = "Couldn't delete that play. Please try again.",
+                            feedbackIsError = true,
+                            canUndoLastCorrection = false
+                        )
                     }
                 }
             } catch (e: Exception) {
-                // On error, reload the history to get the correct state
+                // On error, restore state and reset swipe
                 Log.e(TAG, "Error deleting listening event $id", e)
-                _uiState.update { it.copy(error = "Failed to delete: ${e.message}") }
+                _uiState.update {
+                    previousState.copy(
+                        deleteResetTick = it.deleteResetTick + 1,
+                        feedbackMessage = "Couldn't delete that play. Please try again.",
+                        feedbackIsError = true,
+                        canUndoLastCorrection = false
+                    )
+                }
                 loadHistory() // Resync UI with database after delete failure
             } finally {
                 // Always remove from pending set and re-enable observer
@@ -693,12 +855,12 @@ class HistoryViewModel @Inject constructor(
                     _uiState.update { it.copy(isMarking = false) }
                     return@launch
                 }
-                
+
                 // 1. Save the block pattern for future content. "Unknown Artist" is a
                 // transient metadata placeholder, so binding an exact TITLE_ARTIST rule to it
                 // would stop matching as soon as the real artist/channel is discovered.
                 val hasStableArtist = !me.avinas.tempo.utils.ArtistParser.isUnknownArtist(track.artist)
-                val mark = me.avinas.tempo.data.local.entities.ManualContentMark(
+                val mark = ManualContentMark(
                     targetTrackId = trackId,
                     patternType = if (hasStableArtist) "TITLE_ARTIST" else "TITLE",
                     originalTitle = track.title,
@@ -707,12 +869,29 @@ class HistoryViewModel @Inject constructor(
                     contentType = contentType,
                     markedAt = System.currentTimeMillis()
                 )
+                val previousTracks = mutableListOf<Track>()
+                val deletedEvents = mutableListOf<ListeningEvent>()
+                var insertedMark = mark
+                var replacedMarks: List<ManualContentMark> = emptyList()
+                var previousPrefs = UserPreferences()
+
                 transactionRunner.run {
-                    manualContentMarkDao.insertMark(mark)
+                    val allMarksBefore = manualContentMarkDao.getAllSync()
+                    replacedMarks = allMarksBefore.filter {
+                        it.patternType.equals(mark.patternType, ignoreCase = true) &&
+                            ManualContentRuleResolver.matches(it, mark.originalTitle, mark.originalArtist)
+                    }
+                    val insertedId = manualContentMarkDao.insertMark(mark)
+                    insertedMark = mark.copy(
+                        id = insertedId,
+                        originalTitle = mark.originalTitle.trim(),
+                        originalArtist = mark.originalArtist.trim()
+                    )
                     Log.d(TAG, "Saved block pattern for '${track.title}' by '${track.artist}' as $contentType")
 
                     // Enable content filtering if not already enabled.
-                    val prefs = userPreferencesDao.getSync() ?: me.avinas.tempo.data.local.entities.UserPreferences()
+                    val prefs = userPreferencesDao.getSync() ?: UserPreferences()
+                    previousPrefs = prefs
                     val updatedPrefs = when (contentType) {
                         "PODCAST" -> if (!prefs.filterPodcasts) prefs.copy(filterPodcasts = true) else prefs
                         "AUDIOBOOK" -> if (!prefs.filterAudiobooks) prefs.copy(filterAudiobooks = true) else prefs
@@ -731,14 +910,24 @@ class HistoryViewModel @Inject constructor(
                         .forEach { matchingTrack ->
                             val effectiveType = resolveEffectiveContentType(matchingTrack.title, matchingTrack.artist, marks)
                             if (effectiveType == "ALWAYS_MUSIC") {
+                                previousTracks.add(matchingTrack)
                                 trackRepository.update(matchingTrack.copy(contentType = "MUSIC"))
                             } else if (deleteFromHistory) {
+                                deletedEvents.addAll(listeningRepository.getEventsForTrack(matchingTrack.id))
                                 listeningRepository.deleteByTrackId(matchingTrack.id)
                             } else {
+                                previousTracks.add(matchingTrack)
                                 trackRepository.update(matchingTrack.copy(contentType = effectiveType ?: contentType))
                             }
                         }
                 }
+                lastCorrectionUndo = CorrectionUndoSnapshot(
+                    insertedMark = insertedMark,
+                    replacedMarks = replacedMarks,
+                    previousTracks = previousTracks,
+                    deletedEvents = deletedEvents,
+                    previousPrefs = previousPrefs
+                )
                 val feedbackMsg = if (contentType == "ALWAYS_MUSIC") {
                     "Always Music saved for \"${track.title}\""
                 } else if (deleteFromHistory) {
@@ -746,17 +935,31 @@ class HistoryViewModel @Inject constructor(
                 } else {
                     "Classification updated for \"${track.title}\""
                 }
-                _uiState.update { it.copy(showCoachMark = false, feedbackMessage = feedbackMsg, isMarking = false) }
+                _uiState.update {
+                    it.copy(
+                        feedbackMessage = feedbackMsg,
+                        feedbackIsError = false,
+                        canUndoLastCorrection = true,
+                        isMarking = false
+                    )
+                }
 
                 // Invalidate stats cache
                 statsRepository.invalidateCache()
-                
+
                 // Refresh history
                 loadHistory()
 
             } catch (e: Exception) {
                 Log.e(TAG, "Error marking content", e)
-                _uiState.update { it.copy(error = "Failed to block content: ${e.message}", isMarking = false) }
+                _uiState.update {
+                    it.copy(
+                        feedbackMessage = "Couldn't update that rule. Please try again.",
+                        feedbackIsError = true,
+                        canUndoLastCorrection = false,
+                        isMarking = false
+                    )
+                }
             }
         }
     }
@@ -771,12 +974,14 @@ class HistoryViewModel @Inject constructor(
                     _uiState.update { it.copy(isMarking = false) }
                     return@launch
                 }
-                
+
                 val artistName = track.artist
                 if (me.avinas.tempo.utils.ArtistParser.isUnknownArtist(artistName)) {
                     _uiState.update {
                         it.copy(
                             feedbackMessage = "Artist/channel is unknown — use the track-level correction instead",
+                            feedbackIsError = false,
+                            canUndoLastCorrection = false,
                             isMarking = false
                         )
                     }
@@ -784,7 +989,7 @@ class HistoryViewModel @Inject constructor(
                 }
 
                 // 1. Save the artist-level block pattern for future content
-                val mark = me.avinas.tempo.data.local.entities.ManualContentMark(
+                val mark = ManualContentMark(
                     targetTrackId = trackId,
                     patternType = "ARTIST",
                     originalTitle = "", // Empty - we match by artist only
@@ -795,12 +1000,28 @@ class HistoryViewModel @Inject constructor(
                 )
                 var affectedTracks = 0
                 var protectedTracks = 0
+                val previousTracks = mutableListOf<Track>()
+                val deletedEvents = mutableListOf<ListeningEvent>()
+                var insertedMark = mark
+                var replacedMarks: List<ManualContentMark> = emptyList()
+                var previousPrefs = UserPreferences()
 
                 transactionRunner.run {
-                    manualContentMarkDao.insertMark(mark)
+                    val allMarksBefore = manualContentMarkDao.getAllSync()
+                    replacedMarks = allMarksBefore.filter {
+                        it.patternType.equals(mark.patternType, ignoreCase = true) &&
+                            ManualContentRuleResolver.matches(it, mark.originalTitle, mark.originalArtist)
+                    }
+                    val insertedId = manualContentMarkDao.insertMark(mark)
+                    insertedMark = mark.copy(
+                        id = insertedId,
+                        originalTitle = mark.originalTitle.trim(),
+                        originalArtist = mark.originalArtist.trim()
+                    )
                     Log.d(TAG, "Saved artist block pattern for '$artistName' as $contentType")
 
-                    val prefs = userPreferencesDao.getSync() ?: me.avinas.tempo.data.local.entities.UserPreferences()
+                    val prefs = userPreferencesDao.getSync() ?: UserPreferences()
+                    previousPrefs = prefs
                     val updatedPrefs = when (contentType) {
                         "PODCAST" -> if (!prefs.filterPodcasts) prefs.copy(filterPodcasts = true) else prefs
                         "AUDIOBOOK" -> if (!prefs.filterAudiobooks) prefs.copy(filterAudiobooks = true) else prefs
@@ -824,14 +1045,17 @@ class HistoryViewModel @Inject constructor(
                         )
 
                         if (effectiveType == "ALWAYS_MUSIC") {
+                            previousTracks.add(artistTrack)
                             trackRepository.update(artistTrack.copy(contentType = "MUSIC"))
                             protectedTracks++
                             continue
                         }
 
                         if (deleteFromHistory) {
+                            deletedEvents.addAll(listeningRepository.getEventsForTrack(artistTrack.id))
                             listeningRepository.deleteByTrackId(artistTrack.id)
                         } else {
+                            previousTracks.add(artistTrack)
                             trackRepository.update(
                                 artistTrack.copy(contentType = effectiveType ?: contentType)
                             )
@@ -840,12 +1064,20 @@ class HistoryViewModel @Inject constructor(
                     }
                 }
 
+                lastCorrectionUndo = CorrectionUndoSnapshot(
+                    insertedMark = insertedMark,
+                    replacedMarks = replacedMarks,
+                    previousTracks = previousTracks,
+                    deletedEvents = deletedEvents,
+                    previousPrefs = previousPrefs
+                )
+
                 Log.d(
                     TAG,
                     "Applied artist correction '$contentType' to $affectedTracks track(s) for '$artistName'; " +
                         "preserved $protectedTracks more-specific ALWAYS_MUSIC exception(s)"
                 )
-                
+
                 // Show success feedback
                 val feedbackMsg = if (contentType == "ALWAYS_MUSIC") {
                     "Always Music saved for \"$artistName\"; more-specific exceptions kept"
@@ -856,7 +1088,14 @@ class HistoryViewModel @Inject constructor(
                 } else {
                     "Blocked \"$artistName\" - removed all matching content from history & stats"
                 }
-                _uiState.update { it.copy(showCoachMark = false, feedbackMessage = feedbackMsg, isMarking = false) }
+                _uiState.update {
+                    it.copy(
+                        feedbackMessage = feedbackMsg,
+                        feedbackIsError = false,
+                        canUndoLastCorrection = true,
+                        isMarking = false
+                    )
+                }
 
                 // Invalidate stats cache
                 statsRepository.invalidateCache()
@@ -866,43 +1105,80 @@ class HistoryViewModel @Inject constructor(
 
             } catch (e: Exception) {
                 Log.e(TAG, "Error blocking artist", e)
-                _uiState.update { it.copy(error = "Failed to block artist: ${e.message}", isMarking = false) }
+                _uiState.update {
+                    it.copy(
+                        feedbackMessage = "Couldn't update that rule. Please try again.",
+                        feedbackIsError = true,
+                        canUndoLastCorrection = false,
+                        isMarking = false
+                    )
+                }
             }
         }
     }
-    
+
+    /** Revert the most recent track or artist classification/block action. */
+    fun undoLastCorrection() {
+        val snapshot = lastCorrectionUndo ?: return
+        lastCorrectionUndo = null
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isMarking = true,
+                    feedbackMessage = null,
+                    feedbackIsError = false,
+                    canUndoLastCorrection = false
+                )
+            }
+            try {
+                transactionRunner.run {
+                    manualContentMarkDao.deleteMark(snapshot.insertedMark)
+                    snapshot.replacedMarks.forEach { manualContentMarkDao.insertMark(it) }
+                    snapshot.previousTracks.forEach { trackRepository.update(it) }
+                    if (snapshot.deletedEvents.isNotEmpty()) {
+                        listeningRepository.insertAll(snapshot.deletedEvents)
+                    }
+                    userPreferencesDao.upsert(snapshot.previousPrefs)
+                }
+                statsRepository.invalidateCache()
+                _uiState.update {
+                    it.copy(
+                        feedbackMessage = "Undid last change",
+                        feedbackIsError = false,
+                        canUndoLastCorrection = false,
+                        isMarking = false
+                    )
+                }
+                loadHistory()
+            } catch (e: Exception) {
+                Log.e(TAG, "Error undoing content correction", e)
+                _uiState.update {
+                    it.copy(
+                        feedbackMessage = "Couldn't undo the last change.",
+                        feedbackIsError = true,
+                        canUndoLastCorrection = false,
+                        isMarking = false
+                    )
+                }
+            }
+        }
+    }
+
     /** Resolve manual content rules exactly like the tracking service. */
     private fun resolveEffectiveContentType(
         title: String,
         artist: String,
-        marks: List<me.avinas.tempo.data.local.entities.ManualContentMark>
+        marks: List<ManualContentMark>
     ): String? = ManualContentRuleResolver.resolve(marks, title, artist)?.contentType?.uppercase()
 
-    private suspend fun checkShouldShowCoachMark(history: List<HistoryItem>): Boolean {
-        if (history.isEmpty()) {
-            Log.d(TAG, "CoachMark: Not showing - history is empty")
-            return false
-        }
-        val prefs = userPreferencesDao.getSync()
-        if (prefs == null) {
-            Log.d(TAG, "CoachMark: Not showing - prefs is null")
-            return false
-        }
-        val shouldShow = prefs.hasSeenHistoryCoachMark == false
-        Log.d(TAG, "CoachMark: hasSeenHistoryCoachMark=${prefs.hasSeenHistoryCoachMark}, shouldShow=$shouldShow")
-        return shouldShow
-    }
-
-    fun dismissCoachMark() {
-        viewModelScope.launch {
-            val prefs = userPreferencesDao.getSync() ?: return@launch
-            userPreferencesDao.upsert(prefs.copy(hasSeenHistoryCoachMark = true))
-            _uiState.update { it.copy(showCoachMark = false) }
-        }
-    }
-
     fun clearFeedbackMessage() {
-        _uiState.update { it.copy(feedbackMessage = null) }
+        _uiState.update {
+            it.copy(
+                feedbackMessage = null,
+                feedbackIsError = false,
+                canUndoLastCorrection = false
+            )
+        }
     }
 
     companion object {
@@ -921,58 +1197,37 @@ data class HistoryUiState(
     
     // Recent Activity Section (non-Last.fm events)
     val rawItems: List<HistoryItem> = emptyList(),
-    val groupedItems: Map<String, List<HistoryItem>> = emptyMap(),
+    val groupedItems: Map<HistoryDayKey, List<HistoryItem>> = emptyMap(),
     val page: Int = 0,
     val hasMore: Boolean = true,
-    
+
     // Last.fm History Section (imported events)
     val lastFmItems: List<HistoryItem> = emptyList(),
-    val lastFmGroupedItems: Map<String, List<HistoryItem>> = emptyMap(),
+    val lastFmGroupedItems: Map<HistoryDayKey, List<HistoryItem>> = emptyMap(),
     val lastFmPage: Int = 0,
     val hasMoreLastFm: Boolean = true,
     val isLoadingMoreLastFm: Boolean = false,
-    
+
     // Filters
     val searchQuery: String = "",
+    val timeRange: HistoryTimeRange = HistoryTimeRange.ALL_TIME,
     val startDate: Long? = null,
     val endDate: Long? = null,
     val showSkips: Boolean = true,
-    val showCoachMark: Boolean = false,
-    // User feedback
+    // User feedback & transient UI recovery
     val feedbackMessage: String? = null,
-    
+    val feedbackIsError: Boolean = false,
+    val canUndoLastCorrection: Boolean = false,
+    val deleteResetTick: Int = 0,
+
     // View Mode & Archive Integration
-    
-    /**
-     * Current view mode:
-     * - UNIFIED: All events combined (no Last.fm import)
-     * - SEPARATED: Two sections - Recent Activity + Last.fm History
-     */
     val viewMode: HistoryViewMode = HistoryViewMode.UNIFIED,
-    
-    /**
-     * Whether user has archived Last.fm scrobbles.
-     */
     val hasArchiveData: Boolean = false,
-    
-    /**
-     * Number of unique tracks in archive.
-     */
     val archiveTrackCount: Int = 0,
-    
-    /**
-     * Total play count across all archived tracks.
-     */
     val archiveTotalPlays: Long = 0,
-    
-    /**
-     * Timestamp of the Last.fm import (for UI display).
-     */
     val recentBoundaryDate: Long? = null,
-    
-    /**
-     * Archived items (long-tail tracks from Last.fm import).
-     * Shown at the bottom of Last.fm History section.
-     */
-    val archiveItems: List<ArchiveHistoryItem> = emptyList()
+    val archiveItems: List<ArchiveHistoryItem> = emptyList(),
+    val archivePage: Int = 0,
+    val hasMoreArchive: Boolean = false,
+    val isLoadingMoreArchive: Boolean = false,
 )

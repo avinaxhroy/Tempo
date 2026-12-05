@@ -3,10 +3,9 @@ package me.avinas.tempo.ui.lastfm
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,78 +16,90 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.avinas.tempo.R
 import me.avinas.tempo.data.lastfm.LastFmImportService
-import me.avinas.tempo.ui.components.DeepOceanBackground
-import me.avinas.tempo.ui.theme.*
-import java.text.NumberFormat
+import me.avinas.tempo.data.remote.lastfm.LastFmApiKeyStorage
+import me.avinas.tempo.ui.components.GlassCard
+import me.avinas.tempo.ui.components.GlassCardVariant
+import me.avinas.tempo.ui.components.importflow.ImportCompletedCard
+import me.avinas.tempo.ui.components.importflow.ImportNote
+import me.avinas.tempo.ui.components.importflow.ImportNoticeCard
+import me.avinas.tempo.ui.components.importflow.ImportPrimaryButton
+import me.avinas.tempo.ui.components.importflow.ImportProgressCard
+import me.avinas.tempo.ui.components.importflow.ImportScreenScaffold
+import me.avinas.tempo.ui.components.importflow.ImportSecondaryButton
+import me.avinas.tempo.ui.components.importflow.ImportServiceBadge
+import me.avinas.tempo.ui.components.importflow.formatImportCount
+import me.avinas.tempo.ui.components.importflow.friendlyImportErrorMessage
+import me.avinas.tempo.ui.theme.GlassBorderMedium
+import me.avinas.tempo.ui.theme.GlassBorderSoft
+import me.avinas.tempo.ui.theme.LastFmRed
+import me.avinas.tempo.ui.theme.TempoError
+import me.avinas.tempo.ui.theme.TempoPrimary
+import me.avinas.tempo.ui.theme.TempoSuccess
+import me.avinas.tempo.ui.theme.TempoWarning
+import me.avinas.tempo.ui.theme.TextPrimary
+import me.avinas.tempo.ui.theme.TextSecondary
+import me.avinas.tempo.ui.theme.TextTertiary
 import java.util.Locale
 
-/**
- * Helper data class for destructuring in ImportProgressContent
- */
-private data class Tuple6<A, B, C, D, E, F>(
-    val first: A,
-    val second: B,
-    val third: C,
-    val fourth: D,
-    val fifth: E,
-    val sixth: F,
-)
-
-/**
- * Screen for Last.fm import flow.
- * Handles: username input → discovery → tier selection → import progress → completion
- */
 private val LASTFM_EXPORT_MIME_TYPES =
     arrayOf(
         "text/csv",
@@ -102,14 +113,23 @@ private val LASTFM_EXPORT_MIME_TYPES =
         "*/*",
     )
 
-@OptIn(ExperimentalMaterial3Api::class)
+private data class ProgressSnapshot(
+    val fraction: Float?,
+    val phase: String,
+    val message: String,
+    val eventsCreated: Long,
+    val archived: Long,
+    val total: Long,
+)
+
 @Composable
 fun LastFmImportScreen(
     onNavigateBack: () -> Unit,
     viewModel: LastFmViewModel = hiltViewModel(),
 ) {
-    val uiState by viewModel.uiState.collectAsState()
-    val importProgress by viewModel.importProgress.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val importProgress by viewModel.importProgress.collectAsStateWithLifecycle()
+    var showDisconnectDialog by remember { mutableStateOf(false) }
 
     val exportFilePicker =
         rememberLauncherForActivityResult(
@@ -120,330 +140,453 @@ fun LastFmImportScreen(
             }
         }
 
-    DeepOceanBackground {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.settings_import_lastfm),
-                                color = TextPrimary,
-                            )
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onNavigateBack) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.settings_back),
-                                tint = TextPrimary,
-                            )
-                        }
-                    },
-                    colors =
-                        TopAppBarDefaults.topAppBarColors(
-                            containerColor = Color.Transparent,
-                        ),
-                )
-            },
-            containerColor = Color.Transparent,
-        ) { paddingValues ->
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-            ) {
-                when {
-                    // Show import completion
-                    uiState.importResult != null -> {
-                        ImportCompletionContent(
-                            result = uiState.importResult!!,
-                            onDone = {
-                                viewModel.reset()
-                                onNavigateBack()
-                            },
-                        )
-                    }
-
-                    // Show import progress
-                    uiState.isImporting -> {
-                        ImportProgressContent(
-                            progress = importProgress,
-                            onCancel = viewModel::cancelImport,
-                        )
-                    }
-
-                    // Show tier selection for staged offline export file
-                    uiState.stagedFile != null -> {
-                        FileTierSelectionContent(
-                            stagedFile = uiState.stagedFile!!,
-                            onSelectTier = viewModel::startFileImport,
-                            onBack = viewModel::clearSelectedFile,
-                        )
-                    }
-
-                    // Show tier selection
-                    uiState.showTierSelection && uiState.discoveryResult != null -> {
-                        TierSelectionContent(
-                            discovery = uiState.discoveryResult!!,
-                            onSelectTier = viewModel::startImportDirect,
-                            onBack = viewModel::reset,
-                        )
-                    }
-
-                    // Show loading while discovering or staging file
-                    uiState.isLoading || uiState.isStagingFile -> {
-                        LoadingContent(
-                            message =
-                                if (uiState.isStagingFile) {
-                                    "Preparing export file..."
-                                } else {
-                                    "Discovering your Last.fm account..."
-                                },
-                        )
-                    }
-
-                    // Already connected — show management screen with Sync Now
-                    uiState.isConnected && uiState.username != null -> {
-                        ConnectedContent(
-                            username = uiState.username!!,
-                            syncFrequency = uiState.syncFrequency,
-                            isSyncing = uiState.isSyncing,
-                            lastSyncResult = uiState.lastSyncResult,
-                            resumableImport = uiState.resumableImport,
-                            error = uiState.error,
-                            onSyncNow = viewModel::syncNow,
-                            onResumeImport = viewModel::resumeInterruptedImport,
-                            onImportExportFile = { exportFilePicker.launch(LASTFM_EXPORT_MIME_TYPES) },
-                            onSetFrequency = viewModel::setSyncFrequency,
-                            onDisconnect = viewModel::disconnect,
-                            onClearError = viewModel::clearError,
-                        )
-                    }
-
-                    // Show username input
-                    else -> {
-                        UsernameInputContent(
-                            error = uiState.error,
-                            resumableImport = uiState.resumableImport,
-                            onSubmit = viewModel::discoverUser,
-                            onResumeImport = viewModel::resumeInterruptedImport,
-                            onImportExportFile = { exportFilePicker.launch(LASTFM_EXPORT_MIME_TYPES) },
-                            onClearError = viewModel::clearError,
-                        )
-                    }
+    val backOverride: (() -> Unit)? =
+        when {
+            uiState.importResult != null -> {
+                {
+                    viewModel.reset()
+                    onNavigateBack()
                 }
             }
+            uiState.stagedFile != null -> {
+                { viewModel.clearSelectedFile() }
+            }
+            uiState.showTierSelection -> {
+                { viewModel.reset() }
+            }
+            else -> null
         }
+
+    val lastFmIcon = ImageVector.vectorResource(id = R.drawable.ic_lastfm)
+
+    ImportScreenScaffold(
+        title = stringResource(R.string.settings_import_lastfm),
+        serviceIcon = lastFmIcon,
+        serviceAccent = LastFmRed,
+        onNavigateBack = onNavigateBack,
+        onBackOverride = backOverride,
+    ) {
+        when {
+            uiState.importResult != null -> {
+                ImportCompletionContent(
+                    result = uiState.importResult!!,
+                    onDone = {
+                        viewModel.reset()
+                        onNavigateBack()
+                    },
+                )
+            }
+
+            uiState.isImporting -> {
+                ImportProgressContent(
+                    serviceIcon = lastFmIcon,
+                    progress = importProgress,
+                    onCancel = viewModel::cancelImport,
+                )
+            }
+
+            uiState.stagedFile != null -> {
+                FileTierSelectionContent(
+                    stagedFile = uiState.stagedFile!!,
+                    onSelectTier = viewModel::startFileImport,
+                    onBack = viewModel::clearSelectedFile,
+                )
+            }
+
+            uiState.showTierSelection && uiState.discoveryResult != null -> {
+                TierSelectionContent(
+                    discovery = uiState.discoveryResult!!,
+                    onSelectTier = viewModel::startImportDirect,
+                    onBack = viewModel::reset,
+                )
+            }
+
+            uiState.isLoading || uiState.isStagingFile -> {
+                val loadingMessage =
+                    if (uiState.isStagingFile) {
+                        stringResource(R.string.lastfm_screen_staging_file)
+                    } else {
+                        stringResource(R.string.lastfm_discovering)
+                    }
+                ImportProgressCard(
+                    serviceIcon = lastFmIcon,
+                    serviceAccent = LastFmRed,
+                    title = stringResource(R.string.lastfm_connect),
+                    message = loadingMessage,
+                    progress = null,
+                )
+            }
+
+            uiState.isConnected && uiState.username != null -> {
+                ConnectedContent(
+                    username = uiState.username!!,
+                    syncFrequency = uiState.syncFrequency,
+                    hasApiKeySaved = uiState.hasApiKeySaved,
+                    apiKeyRevision = uiState.apiKeyRevision,
+                    isSavingApiKey = uiState.isSavingApiKey,
+                    isSyncing = uiState.isSyncing,
+                    lastSyncResult = uiState.lastSyncResult,
+                    resumableImport = uiState.resumableImport,
+                    error = uiState.error,
+                    onSyncNow = viewModel::syncNow,
+                    onSaveApiKey = viewModel::saveApiKey,
+                    onClearApiKey = viewModel::clearApiKey,
+                    onResumeImport = viewModel::resumeInterruptedImport,
+                    onImportExportFile = { exportFilePicker.launch(LASTFM_EXPORT_MIME_TYPES) },
+                    onSetFrequency = viewModel::setSyncFrequency,
+                    onRequestDisconnect = { showDisconnectDialog = true },
+                    onClearError = viewModel::clearError,
+                )
+            }
+
+            else -> {
+                UsernameInputContent(
+                    serviceIcon = lastFmIcon,
+                    hasApiKeySaved = uiState.hasApiKeySaved,
+                    error = uiState.error,
+                    resumableImport = uiState.resumableImport,
+                    onSubmit = viewModel::discoverUser,
+                    onResumeImport = viewModel::resumeInterruptedImport,
+                    onImportExportFile = { exportFilePicker.launch(LASTFM_EXPORT_MIME_TYPES) },
+                    onClearError = viewModel::clearError,
+                )
+            }
+        }
+    }
+
+    if (showDisconnectDialog) {
+        AlertDialog(
+            onDismissRequest = { showDisconnectDialog = false },
+            title = { Text(stringResource(R.string.lastfm_screen_disconnect_title)) },
+            text = { Text(stringResource(R.string.lastfm_screen_disconnect_desc)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDisconnectDialog = false
+                        viewModel.disconnect()
+                    },
+                ) {
+                    Text(
+                        text = stringResource(R.string.lastfm_screen_disconnect_confirm),
+                        color = TempoError,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDisconnectDialog = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
     }
 }
 
 @Composable
 private fun UsernameInputContent(
+    serviceIcon: ImageVector,
+    hasApiKeySaved: Boolean,
     error: String?,
     resumableImport: me.avinas.tempo.data.local.entities.LastFmImportMetadata?,
-    onSubmit: (String) -> Unit,
+    onSubmit: (String, String?) -> Unit,
     onResumeImport: () -> Unit,
     onImportExportFile: () -> Unit,
     onClearError: () -> Unit,
 ) {
-    var username by remember { mutableStateOf("") }
+    var username by rememberSaveable { mutableStateOf("") }
+    var apiKey by rememberSaveable { mutableStateOf("") }
+    var apiKeyVisible by rememberSaveable { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
+    val uriHandler = LocalUriHandler.current
+    val canSubmit = username.isNotBlank() && (apiKey.isNotBlank() || hasApiKeySaved)
 
     Column(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Last.fm Logo/Title
-        Icon(
-            painter =
-                androidx.compose.ui.res
-                    .painterResource(id = me.avinas.tempo.R.drawable.ic_lastfm),
-            contentDescription = null,
-            tint = LastFmRed,
-            modifier = Modifier.size(64.dp),
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Text(
-            text = "Connect Last.fm",
-            style = MaterialTheme.typography.headlineMedium,
-            color = TextPrimary,
-            fontWeight = FontWeight.Bold,
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Text(
-            text = "Import your scrobble history to unlock powerful listening insights",
-            style = MaterialTheme.typography.bodyLarge,
-            color = TextSecondary,
-            textAlign = TextAlign.Center,
-        )
-
-        Spacer(modifier = Modifier.height(32.dp))
-
-        // Username input
-        OutlinedTextField(
-            value = username,
-            onValueChange = {
-                username = it
-                if (error != null) onClearError()
-            },
-            label = { Text("Last.fm Username") },
-            placeholder = { Text("Enter your username") },
-            singleLine = true,
-            isError = error != null,
-            supportingText =
-                if (error != null) {
-                    { Text(error, color = MaterialTheme.colorScheme.error) }
-                } else {
-                    null
-                },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions =
-                KeyboardActions(
-                    onDone = {
-                        focusManager.clearFocus()
-                        if (username.isNotBlank()) {
-                            onSubmit(username.trim())
-                        }
-                    },
-                ),
-            colors =
-                OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary,
-                    focusedBorderColor = LastFmRed,
-                    unfocusedBorderColor = GlassBorderMedium,
-                    focusedLabelColor = LastFmRed,
-                    unfocusedLabelColor = TextSecondary,
-                    cursorColor = LastFmRed,
-                ),
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        // Connect button
-        Button(
-            onClick = {
-                focusManager.clearFocus()
-                if (username.isNotBlank()) {
-                    onSubmit(username.trim())
-                }
-            },
-            enabled = username.isNotBlank(),
-            colors =
-                ButtonDefaults.buttonColors(
-                    containerColor = LastFmRed,
-                    disabledContainerColor = LastFmRed.copy(alpha = 0.5f),
-                ),
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .height(56.dp),
-            shape = RoundedCornerShape(12.dp),
-        ) {
-            Text(
-                text = "Connect",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+        AnimatedVisibility(visible = error != null) {
+            ImportNoticeCard(
+                message = friendlyImportErrorMessage(error ?: ""),
+                accent = TempoError,
+                textColor = TempoError,
+                onDismiss = onClearError,
             )
         }
-
-        Spacer(modifier = Modifier.height(16.dp))
 
         if (resumableImport != null) {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
-                isHighlighted = true,
+                variant = GlassCardVariant.QuietGlass,
+                shape = RoundedCornerShape(20.dp),
+                borderColor = LastFmRed.copy(alpha = 0.35f),
+                borderWidth = 1.dp,
+                contentPadding = PaddingValues(18.dp),
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = "Interrupted import for ${resumableImport.lastfmUsername} (${resumableImport.progressPercentage}%)",
-                        style = MaterialTheme.typography.bodyMedium,
+                        text =
+                            stringResource(
+                                R.string.lastfm_screen_resume_title,
+                                resumableImport.lastfmUsername,
+                                resumableImport.progressPercentage,
+                            ),
+                        style = MaterialTheme.typography.titleSmall,
                         color = TextPrimary,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Button(
-                        onClick = onResumeImport,
-                        colors = ButtonDefaults.buttonColors(containerColor = LastFmRed),
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                    ) {
-                        Text("Resume Import", fontWeight = FontWeight.SemiBold)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.lastfm_screen_resume_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                    )
+                    if (!hasApiKeySaved) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = stringResource(R.string.lastfm_screen_resume_need_key),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TempoWarning,
+                        )
                     }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    ImportPrimaryButton(
+                        text = stringResource(R.string.lastfm_screen_resume_cta),
+                        onClick = onResumeImport,
+                        enabled = hasApiKeySaved,
+                    )
                 }
             }
-            Spacer(modifier = Modifier.height(12.dp))
         }
 
-        // Offline export option for massive multi-year histories
-        OutlinedButton(
-            onClick = onImportExportFile,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-            shape = RoundedCornerShape(12.dp),
+        // Path 1: Connect with Last.fm Pro API Key
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            variant = GlassCardVariant.QuietGlass,
+            shape = RoundedCornerShape(20.dp),
+            contentPadding = PaddingValues(20.dp),
         ) {
-            Icon(
-                imageVector = Icons.Default.FileOpen,
-                contentDescription = null,
-                tint = TextPrimary,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "Import CSV / JSON Export File",
-                color = TextPrimary,
-                fontWeight = FontWeight.Medium,
-            )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ImportServiceBadge(
+                        icon = serviceIcon,
+                        accent = LastFmRed,
+                        size = 42.dp,
+                        iconSize = 22.dp,
+                        cornerRadius = 12.dp,
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.lastfm_screen_connect_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary,
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = stringResource(R.string.lastfm_screen_connect_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Text(
+                    text = stringResource(R.string.lastfm_screen_api_notice),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                )
+
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                runCatching { uriHandler.openUri(LastFmApiKeyStorage.CREATE_API_KEY_URL) }
+                            },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Key,
+                        contentDescription = null,
+                        tint = TempoPrimary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.lastfm_screen_get_api_key),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TempoPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                        textDecoration = TextDecoration.Underline,
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = {
+                        username = it
+                        if (error != null) onClearError()
+                    },
+                    label = { Text(stringResource(R.string.lastfm_screen_username_label)) },
+                    placeholder = { Text(stringResource(R.string.lastfm_screen_username_hint)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions =
+                        KeyboardActions(
+                            onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                        ),
+                    colors = lastFmTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                OutlinedTextField(
+                    value = apiKey,
+                    onValueChange = {
+                        apiKey = it
+                        if (error != null) onClearError()
+                    },
+                    label = {
+                        Text(
+                            if (hasApiKeySaved) {
+                                stringResource(R.string.lastfm_screen_api_key_saved_label)
+                            } else {
+                                stringResource(R.string.lastfm_screen_api_key_label)
+                            },
+                        )
+                    },
+                    placeholder = {
+                        Text(
+                            if (hasApiKeySaved) {
+                                stringResource(R.string.lastfm_screen_api_key_saved_hint)
+                            } else {
+                                stringResource(R.string.lastfm_screen_api_key_hint)
+                            },
+                        )
+                    },
+                    singleLine = true,
+                    visualTransformation =
+                        if (apiKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { apiKeyVisible = !apiKeyVisible }) {
+                            Icon(
+                                imageVector =
+                                    if (apiKeyVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription =
+                                    if (apiKeyVisible) {
+                                        stringResource(R.string.lastfm_screen_api_key_hide)
+                                    } else {
+                                        stringResource(R.string.lastfm_screen_api_key_show)
+                                    },
+                                tint = TextSecondary,
+                            )
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions =
+                        KeyboardActions(
+                            onDone = {
+                                focusManager.clearFocus()
+                                if (canSubmit) {
+                                    onSubmit(username.trim(), apiKey.trim().ifBlank { null })
+                                }
+                            },
+                        ),
+                    colors = lastFmTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Lock,
+                        contentDescription = null,
+                        tint = TempoSuccess,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.lastfm_screen_keystore_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextTertiary,
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                ImportPrimaryButton(
+                    text = stringResource(R.string.lastfm_screen_connect_cta),
+                    enabled = canSubmit,
+                    onClick = {
+                        focusManager.clearFocus()
+                        if (canSubmit) {
+                            onSubmit(username.trim(), apiKey.trim().ifBlank { null })
+                        }
+                    },
+                )
+            }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Info text
-        Text(
-            text = "For 10+ year histories (100K+ scrobbles), importing a CSV/JSON export file is instant with no API rate limits. Your data stays on your device.",
-            style = MaterialTheme.typography.bodySmall,
-            color = TextTertiary,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
-@Composable
-private fun LoadingContent(
-    message: String = "Discovering your Last.fm account...",
-) {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
+        // Path 2: Free Offline CSV / JSON Export Import
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            variant = GlassCardVariant.QuietGlass,
+            shape = RoundedCornerShape(20.dp),
+            contentPadding = PaddingValues(20.dp),
         ) {
-            CircularProgressIndicator(
-                color = LastFmRed,
-                modifier = Modifier.size(48.dp),
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = message,
-                color = TextSecondary,
-            )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ImportServiceBadge(
+                        icon = Icons.Default.FileOpen,
+                        accent = TempoPrimary,
+                        size = 40.dp,
+                        iconSize = 20.dp,
+                        cornerRadius = 12.dp,
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = stringResource(R.string.lastfm_screen_offline_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary,
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Text(
+                    text = stringResource(R.string.lastfm_screen_offline_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Text(
+                    text = stringResource(R.string.lastfm_screen_offline_steps),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextTertiary,
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                ImportSecondaryButton(
+                    text = stringResource(R.string.lastfm_screen_offline_cta),
+                    onClick = onImportExportFile,
+                    icon = Icons.Default.FileOpen,
+                )
+            }
         }
     }
 }
@@ -456,74 +599,59 @@ private fun FileTierSelectionContent(
 ) {
     val sizeMb = String.format(Locale.getDefault(), "%.1f MB", stagedFile.sizeBytes / (1024.0 * 1024.0))
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = stagedFile.displayName,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = TextPrimary,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Offline Last.fm export ($sizeMb) — zero API rate limits",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
-                    )
-                }
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            variant = GlassCardVariant.QuietGlass,
+            shape = RoundedCornerShape(20.dp),
+            contentPadding = PaddingValues(18.dp),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = stagedFile.displayName,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.lastfm_screen_offline_file_meta, sizeMb),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                )
             }
         }
 
-        item {
-            Text(
-                text = "Choose Import Level",
-                style = MaterialTheme.typography.titleMedium,
-                color = TextPrimary,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
+        Text(
+            text = stringResource(R.string.lastfm_choose_level),
+            style = MaterialTheme.typography.titleMedium,
+            color = TextPrimary,
+            fontWeight = FontWeight.SemiBold,
+        )
 
-        item {
-            TierCard(
-                tier = LastFmImportService.Companion.Tiers.QUICK,
-                isRecommended = false,
-                totalScrobbles = 0L,
-                onClick = { onSelectTier(LastFmImportService.Companion.Tiers.QUICK) },
-            )
-        }
+        TierCard(
+            tier = LastFmImportService.Companion.Tiers.QUICK,
+            isRecommended = false,
+            onClick = { onSelectTier(LastFmImportService.Companion.Tiers.QUICK) },
+        )
+        TierCard(
+            tier = LastFmImportService.Companion.Tiers.STANDARD,
+            isRecommended = true,
+            onClick = { onSelectTier(LastFmImportService.Companion.Tiers.STANDARD) },
+        )
+        TierCard(
+            tier = LastFmImportService.Companion.Tiers.DEEP,
+            isRecommended = false,
+            onClick = { onSelectTier(LastFmImportService.Companion.Tiers.DEEP) },
+        )
 
-        item {
-            TierCard(
-                tier = LastFmImportService.Companion.Tiers.STANDARD,
-                isRecommended = true,
-                totalScrobbles = 0L,
-                onClick = { onSelectTier(LastFmImportService.Companion.Tiers.STANDARD) },
-            )
-        }
-
-        item {
-            TierCard(
-                tier = LastFmImportService.Companion.Tiers.DEEP,
-                isRecommended = false,
-                totalScrobbles = 0L,
-                onClick = { onSelectTier(LastFmImportService.Companion.Tiers.DEEP) },
-            )
-        }
-
-        item {
-            TextButton(
-                onClick = onBack,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(text = "Choose a different file", color = TextSecondary)
-            }
-        }
+        ImportSecondaryButton(
+            text = stringResource(R.string.lastfm_screen_choose_different_file),
+            onClick = onBack,
+        )
     }
 }
 
@@ -533,130 +661,91 @@ private fun TierSelectionContent(
     onSelectTier: (LastFmImportService.TierConfig) -> Unit,
     onBack: () -> Unit,
 ) {
-    val numberFormat = remember { NumberFormat.getNumberInstance(Locale.getDefault()) }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Header with account info
-        item {
-            GlassCard(
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            variant = GlassCardVariant.QuietGlass,
+            shape = RoundedCornerShape(20.dp),
+            contentPadding = PaddingValues(18.dp),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = stringResource(R.string.lastfm_welcome, discovery.username),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
-                    Text(
-                        text = "Welcome, ${discovery.username}!",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = TextPrimary,
-                        fontWeight = FontWeight.Bold,
+                    StatItem(
+                        label = stringResource(R.string.lastfm_screen_total_scrobbles_label),
+                        value = formatImportCount(discovery.totalScrobbles),
                     )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        StatItem(
-                            label = "Total Scrobbles",
-                            value = numberFormat.format(discovery.totalScrobbles),
-                        )
-                        StatItem(
-                            label = "Top Tracks",
-                            value = numberFormat.format(discovery.topTracksCount),
-                        )
-                    }
-
-                    // Recommend Standard for most users - it captures listening identity
-                    // Quick is for testing, Deep for power users who want more history
-                    val recommendedTier = "Standard"
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            Icons.Default.Info,
-                            contentDescription = null,
-                            tint = LastFmRed,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Recommended: $recommendedTier",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = LastFmRed,
-                        )
-                    }
+                    StatItem(
+                        label = stringResource(R.string.lastfm_screen_top_tracks),
+                        value = formatImportCount(discovery.topTracksCount),
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Info,
+                        contentDescription = null,
+                        tint = TempoPrimary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text =
+                            stringResource(
+                                R.string.lastfm_recommended_tier,
+                                stringResource(R.string.lastfm_screen_tier_standard_title),
+                            ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TempoPrimary,
+                    )
                 }
             }
         }
 
-        // Tier selection title
-        item {
-            Text(
-                text = "Choose Import Level",
-                style = MaterialTheme.typography.titleMedium,
-                color = TextPrimary,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-        }
+        Text(
+            text = stringResource(R.string.lastfm_choose_level),
+            style = MaterialTheme.typography.titleMedium,
+            color = TextPrimary,
+            fontWeight = FontWeight.SemiBold,
+        )
 
-        // Tier cards - Quick, Standard (recommended), Deep
-        item {
-            TierCard(
-                tier = LastFmImportService.Companion.Tiers.QUICK,
-                isRecommended = false,
-                totalScrobbles = discovery.totalScrobbles,
-                onClick = { onSelectTier(LastFmImportService.Companion.Tiers.QUICK) },
-            )
-        }
+        TierCard(
+            tier = LastFmImportService.Companion.Tiers.QUICK,
+            isRecommended = false,
+            onClick = { onSelectTier(LastFmImportService.Companion.Tiers.QUICK) },
+        )
+        TierCard(
+            tier = LastFmImportService.Companion.Tiers.STANDARD,
+            isRecommended = true,
+            onClick = { onSelectTier(LastFmImportService.Companion.Tiers.STANDARD) },
+        )
+        TierCard(
+            tier = LastFmImportService.Companion.Tiers.DEEP,
+            isRecommended = false,
+            onClick = { onSelectTier(LastFmImportService.Companion.Tiers.DEEP) },
+        )
 
-        item {
-            TierCard(
-                tier = LastFmImportService.Companion.Tiers.STANDARD,
-                isRecommended = true, // Standard is recommended for most users
-                totalScrobbles = discovery.totalScrobbles,
-                onClick = { onSelectTier(LastFmImportService.Companion.Tiers.STANDARD) },
-            )
-        }
+        ImportNoticeCard(
+            message = stringResource(R.string.lastfm_screen_tier_hint),
+            accent = TempoPrimary,
+        )
 
-        item {
-            TierCard(
-                tier = LastFmImportService.Companion.Tiers.DEEP,
-                isRecommended = false,
-                totalScrobbles = discovery.totalScrobbles,
-                onClick = { onSelectTier(LastFmImportService.Companion.Tiers.DEEP) },
-            )
-        }
-
-        // User-friendly explanation
-        item {
-            Text(
-                text = "💡 All your history is saved! This just affects how fast your charts load.",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextTertiary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-        }
-
-        // Back button
-        item {
-            TextButton(
-                onClick = onBack,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = "Use a different account",
-                    color = TextSecondary,
-                )
-            }
-        }
+        ImportSecondaryButton(
+            text = stringResource(R.string.lastfm_screen_use_different_account),
+            onClick = onBack,
+        )
     }
 }
 
@@ -664,61 +753,71 @@ private fun TierSelectionContent(
 private fun TierCard(
     tier: LastFmImportService.TierConfig,
     isRecommended: Boolean,
-    totalScrobbles: Long,
     onClick: () -> Unit,
 ) {
-    val numberFormat = remember { NumberFormat.getNumberInstance(Locale.getDefault()) }
-    val description =
+    val (title, description, icon) =
         when (tier.name) {
-            "QUICK" -> {
-                "Last ${tier.recentMonths} months + loved tracks. Fast and lightweight. Perfect for getting started."
-            }
+            "QUICK" ->
+                Triple(
+                    stringResource(R.string.lastfm_screen_tier_quick_title),
+                    stringResource(R.string.lastfm_screen_tier_quick_desc, tier.recentMonths),
+                    Icons.Default.Bolt,
+                )
 
-            "STANDARD" -> {
-                "Last ${tier.recentMonths} months + top ${numberFormat.format(
-                    tier.topTracksCount,
-                )} tracks + loved. Captures your listening identity. ~${tier.estimatedCoverage}% coverage."
-            }
+            "STANDARD" ->
+                Triple(
+                    stringResource(R.string.lastfm_screen_tier_standard_title),
+                    stringResource(
+                        R.string.lastfm_screen_tier_standard_desc,
+                        tier.recentMonths,
+                        formatImportCount(tier.topTracksCount),
+                        tier.estimatedCoverage,
+                    ),
+                    Icons.Default.Star,
+                )
 
-            "DEEP" -> {
-                "Last ${tier.recentMonths} months + top ${numberFormat.format(
-                    tier.topTracksCount,
-                )} tracks + loved. For deep historical analysis. ~${tier.estimatedCoverage}% coverage."
-            }
-
-            else -> {
-                "Import tier"
-            }
-        }
-
-    val icon =
-        when (tier.name) {
-            "QUICK" -> "⚡"
-            "STANDARD" -> "⭐"
-            "DEEP" -> "📊"
-            else -> "📁"
+            else ->
+                Triple(
+                    stringResource(R.string.lastfm_screen_tier_deep_title),
+                    stringResource(
+                        R.string.lastfm_screen_tier_deep_desc,
+                        tier.recentMonths,
+                        formatImportCount(tier.topTracksCount),
+                        tier.estimatedCoverage,
+                    ),
+                    Icons.Default.BarChart,
+                )
         }
 
     GlassCard(
         modifier =
             Modifier
                 .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
                 .clickable(onClick = onClick),
-        isHighlighted = isRecommended,
+        variant = GlassCardVariant.QuietGlass,
+        shape = RoundedCornerShape(20.dp),
+        borderColor = if (isRecommended) TempoPrimary.copy(alpha = 0.45f) else null,
+        borderWidth = if (isRecommended) 1.dp else null,
+        contentPadding = PaddingValues(16.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(text = icon, style = MaterialTheme.typography.titleLarge)
-                    Spacer(modifier = Modifier.width(12.dp))
+                    ImportServiceBadge(
+                        icon = icon,
+                        accent = if (isRecommended) TempoPrimary else LastFmRed,
+                        size = 34.dp,
+                        iconSize = 18.dp,
+                        cornerRadius = 10.dp,
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = tier.name.lowercase().replaceFirstChar { it.uppercase() },
+                        text = title,
                         style = MaterialTheme.typography.titleMedium,
                         color = TextPrimary,
                         fontWeight = FontWeight.SemiBold,
@@ -726,27 +825,27 @@ private fun TierCard(
                 }
 
                 if (isRecommended) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(LastFmRed.copy(alpha = 0.3f))
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                    Surface(
+                        shape = CircleShape,
+                        color = TempoPrimary.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, TempoPrimary.copy(alpha = 0.30f)),
                     ) {
                         Text(
-                            text = "Recommended",
+                            text = stringResource(R.string.lastfm_recommended),
                             style = MaterialTheme.typography.labelSmall,
-                            color = LastFmRed,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TempoPrimary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Text(
                 text = description,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary,
             )
         }
@@ -755,143 +854,109 @@ private fun TierCard(
 
 @Composable
 private fun ImportProgressContent(
+    serviceIcon: ImageVector,
     progress: LastFmImportService.ImportProgress,
     onCancel: () -> Unit,
 ) {
-    val numberFormat = remember { NumberFormat.getNumberInstance(Locale.getDefault()) }
-
-    // Extract values from the progress state
-    val (progressPercent, phase, message, eventsCreated, archived, total) =
+    val snapshot =
         when (progress) {
             is LastFmImportService.ImportProgress.Importing -> {
-                val percent =
-                    if (progress.total > 0) {
-                        ((progress.current * 100) / progress.total).toInt().coerceIn(0, 100)
+                val fraction =
+                    if (progress.total > 0L) {
+                        (progress.current.toFloat() / progress.total.toFloat()).coerceIn(0f, 1f)
                     } else {
-                        0
+                        null
                     }
-                val msg = "Processing ${numberFormat.format(progress.current)} of ${numberFormat.format(progress.total)}"
-                Tuple6(percent, progress.phase, msg, progress.eventsCreated, progress.archived, progress.total)
+                val msg =
+                    stringResource(
+                        R.string.lastfm_screen_progress_count,
+                        formatImportCount(progress.current),
+                        formatImportCount(progress.total),
+                    )
+                ProgressSnapshot(
+                    fraction = fraction,
+                    phase = progress.phase,
+                    message = msg,
+                    eventsCreated = progress.eventsCreated,
+                    archived = progress.archived,
+                    total = progress.total,
+                )
             }
 
-            is LastFmImportService.ImportProgress.Discovering -> {
-                Tuple6(0, "Discovering", progress.message, 0L, 0L, 0L)
-            }
+            is LastFmImportService.ImportProgress.Discovering ->
+                ProgressSnapshot(
+                    fraction = null,
+                    phase = stringResource(R.string.lastfm_discovering_short),
+                    message = progress.message,
+                    eventsCreated = 0L,
+                    archived = 0L,
+                    total = 0L,
+                )
 
-            is LastFmImportService.ImportProgress.ScanningFile -> {
-                Tuple6(0, "Scanning Export", progress.message, 0L, 0L, 0L)
-            }
+            is LastFmImportService.ImportProgress.ScanningFile ->
+                ProgressSnapshot(
+                    fraction = null,
+                    phase = stringResource(R.string.lastfm_screen_staging_file),
+                    message = progress.message,
+                    eventsCreated = 0L,
+                    archived = 0L,
+                    total = 0L,
+                )
 
-            is LastFmImportService.ImportProgress.Processing -> {
-                Tuple6(50, "Processing", progress.message, 0L, 0L, 0L)
-            }
+            is LastFmImportService.ImportProgress.Processing ->
+                ProgressSnapshot(
+                    fraction = 0.5f,
+                    phase = stringResource(R.string.lastfm_import_title),
+                    message = progress.message,
+                    eventsCreated = 0L,
+                    archived = 0L,
+                    total = 0L,
+                )
 
             is LastFmImportService.ImportProgress.RateLimited -> {
                 val seconds = (progress.retryAfterMs / 1000L).coerceAtLeast(1L)
-                Tuple6(0, "Paused for Last.fm Rate Limit", "Resuming automatically in ${seconds}s...", 0L, 0L, 0L)
+                ProgressSnapshot(
+                    fraction = null,
+                    phase = stringResource(R.string.lastfm_screen_rate_limited_title),
+                    message = stringResource(R.string.lastfm_screen_rate_limited_desc, seconds),
+                    eventsCreated = 0L,
+                    archived = 0L,
+                    total = 0L,
+                )
             }
 
-            else -> {
-                Tuple6(0, "Preparing", "Starting import...", 0L, 0L, 0L)
-            }
+            else ->
+                ProgressSnapshot(
+                    fraction = null,
+                    phase = stringResource(R.string.lastfm_import_title),
+                    message = stringResource(R.string.lastfm_this_may_take),
+                    eventsCreated = 0L,
+                    archived = 0L,
+                    total = 0L,
+                )
         }
 
-    val animatedProgress by animateFloatAsState(
-        targetValue = (progressPercent.toFloat() / 100f).coerceIn(0f, 1f),
-        label = "progress",
+    val stats =
+        if (snapshot.total > 0L || snapshot.eventsCreated > 0L || snapshot.archived > 0L) {
+            listOf(
+                stringResource(R.string.lastfm_screen_stat_events) to formatImportCount(snapshot.eventsCreated),
+                stringResource(R.string.lastfm_screen_stat_archived) to formatImportCount(snapshot.archived),
+                stringResource(R.string.lastfm_screen_stat_total) to formatImportCount(snapshot.total),
+            )
+        } else {
+            emptyList()
+        }
+
+    ImportProgressCard(
+        serviceIcon = serviceIcon,
+        serviceAccent = LastFmRed,
+        title = snapshot.phase,
+        message = snapshot.message,
+        progress = snapshot.fraction,
+        stats = stats,
+        cancelLabel = stringResource(R.string.lastfm_cancel_import),
+        onCancel = onCancel,
     )
-
-    Column(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        // Progress indicator
-        Box(
-            modifier = Modifier.size(120.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            CircularProgressIndicator(
-                progress = { animatedProgress.coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxSize(),
-                color = LastFmRed,
-                trackColor = GlassBorderMedium,
-                strokeWidth = 8.dp,
-            )
-
-            Text(
-                text = "$progressPercent%",
-                style = MaterialTheme.typography.headlineMedium,
-                color = TextPrimary,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-
-        Spacer(modifier = Modifier.height(32.dp))
-
-        Text(
-            text = phase,
-            style = MaterialTheme.typography.titleMedium,
-            color = TextPrimary,
-            fontWeight = FontWeight.SemiBold,
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = TextSecondary,
-            textAlign = TextAlign.Center,
-        )
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        // Stats during import
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-            ) {
-                StatItem(
-                    label = "Events",
-                    value = numberFormat.format(eventsCreated),
-                )
-                StatItem(
-                    label = "Archived",
-                    value = numberFormat.format(archived),
-                )
-                StatItem(
-                    label = "Total",
-                    value = numberFormat.format(total),
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(32.dp))
-
-        // Cancel button
-        TextButton(onClick = onCancel) {
-            Icon(
-                Icons.Default.Close,
-                contentDescription = null,
-                tint = TextSecondary,
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "Cancel Import",
-                color = TextSecondary,
-            )
-        }
-    }
 }
 
 @Composable
@@ -899,429 +964,480 @@ private fun ImportCompletionContent(
     result: LastFmImportService.ImportResult,
     onDone: () -> Unit,
 ) {
-    val numberFormat = remember { NumberFormat.getNumberInstance(Locale.getDefault()) }
-
-    Column(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        // Status icon
-        val badgeColor = if (result.success) TempoSuccess else TempoError
-        Box(
-            modifier =
-                Modifier
-                    .size(80.dp)
-                    .clip(RoundedCornerShape(40.dp))
-                    .background(badgeColor.copy(alpha = 0.2f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                if (result.success) Icons.Default.Check else Icons.Default.Close,
-                contentDescription = null,
-                tint = badgeColor,
-                modifier = Modifier.size(40.dp),
-            )
+    val subtitle =
+        when {
+            !result.success -> result.errorMessage ?: stringResource(R.string.lastfm_screen_complete_stopped)
+            result.alreadyImported -> stringResource(R.string.lastfm_screen_complete_already)
+            else -> stringResource(R.string.lastfm_history_connected)
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Text(
-            text = if (result.success) "Import Complete!" else "Import Incomplete",
-            style = MaterialTheme.typography.headlineMedium,
-            color = TextPrimary,
-            fontWeight = FontWeight.Bold,
+    val stats =
+        listOf(
+            stringResource(R.string.lastfm_screen_stat_recent_plays) to formatImportCount(result.activeSetCount),
+            stringResource(R.string.lastfm_screen_stat_older_plays) to formatImportCount(result.archivedCount),
+            stringResource(R.string.lastfm_screen_stat_duplicates) to formatImportCount(result.duplicatesSkipped),
+            stringResource(R.string.lastfm_screen_stat_duration) to "${result.durationSeconds}s",
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Text(
-            text =
-                when {
-                    !result.success -> result.errorMessage ?: "The import stopped before finishing"
-                    result.alreadyImported -> "Everything Last.fm returned was already in your library"
-                    else -> "Your Last.fm history is now connected"
-                },
-            style = MaterialTheme.typography.bodyLarge,
-            color = TextSecondary,
-            textAlign = TextAlign.Center,
-        )
-
-        Spacer(modifier = Modifier.height(32.dp))
-
-        // Results summary
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-            ) {
-                if (result.skippedPages > 0) {
-                    // The import reported success but left holes; say so instead of letting the
-                    // user believe their history is complete.
-                    Text(
-                        text =
-                            "${result.skippedPages} page(s) of history could not be fetched " +
-                                "and were skipped. Re-run the import to fill the gaps.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                }
-
-                if (result.alreadyImported) {
-                    // A zeroed "Active Events" row on its own is what users reported as
-                    // "it says 0 active listens" - say why the number is zero.
-                    Text(
-                        text =
-                            "No new scrobbles were added: every play Last.fm returned is already in " +
-                                "your library, so nothing was double-counted.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                }
-
-                ResultRow(
-                    label = "Active Events",
-                    value = numberFormat.format(result.activeSetCount),
-                    description = "Recent scrobbles for quick access",
+    val notes =
+        buildList {
+            if (result.skippedPages > 0) {
+                add(
+                    ImportNote(
+                        stringResource(R.string.lastfm_screen_skipped_pages, result.skippedPages),
+                        isWarning = true,
+                    ),
                 )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                ResultRow(
-                    label = "Archived",
-                    value = numberFormat.format(result.archivedCount),
-                    description = "Historical data stored efficiently",
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                ResultRow(
-                    label = "Duplicates Skipped",
-                    value = numberFormat.format(result.duplicatesSkipped),
-                    description = "Already in your library",
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                ResultRow(
-                    label = "Duration",
-                    value = "${result.durationSeconds}s",
-                    description = "Time to import",
-                )
+            }
+            if (result.alreadyImported) {
+                add(ImportNote(stringResource(R.string.lastfm_screen_already_note)))
             }
         }
 
-        Spacer(modifier = Modifier.height(32.dp))
-
-        // Done button
-        Button(
-            onClick = onDone,
-            colors =
-                ButtonDefaults.buttonColors(
-                    containerColor = LastFmRed,
-                ),
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .height(56.dp),
-            shape = RoundedCornerShape(12.dp),
-        ) {
-            Text(
-                text = "Done",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-    }
+    ImportCompletedCard(
+        title =
+            if (result.success) {
+                stringResource(R.string.lastfm_import_complete)
+            } else {
+                stringResource(R.string.lastfm_screen_complete_incomplete)
+            },
+        subtitle = subtitle,
+        isSuccess = result.success,
+        stats = stats,
+        notes = notes,
+        doneLabel = stringResource(R.string.lastfm_done),
+        onDone = onDone,
+    )
 }
 
 @Composable
 private fun ConnectedContent(
     username: String,
     syncFrequency: String,
+    hasApiKeySaved: Boolean,
+    apiKeyRevision: Int,
+    isSavingApiKey: Boolean,
     isSyncing: Boolean,
     lastSyncResult: String?,
     resumableImport: me.avinas.tempo.data.local.entities.LastFmImportMetadata?,
     error: String?,
     onSyncNow: () -> Unit,
+    onSaveApiKey: (String) -> Unit,
+    onClearApiKey: () -> Unit,
     onResumeImport: () -> Unit,
     onImportExportFile: () -> Unit,
     onSetFrequency: (String) -> Unit,
-    onDisconnect: () -> Unit,
+    onRequestDisconnect: () -> Unit,
     onClearError: () -> Unit,
 ) {
-    LazyColumn(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        contentPadding = PaddingValues(vertical = 24.dp),
+    var apiKeyInput by rememberSaveable { mutableStateOf("") }
+    var apiKeyVisible by rememberSaveable { mutableStateOf(false) }
+    var showReplaceField by rememberSaveable { mutableStateOf(false) }
+    val uriHandler = LocalUriHandler.current
+    val focusManager = LocalFocusManager.current
+
+    LaunchedEffect(apiKeyRevision) {
+        if (apiKeyRevision > 0) {
+            apiKeyInput = ""
+            showReplaceField = false
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item {
-            // Header
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(
-                    modifier =
-                        Modifier
-                            .size(72.dp)
-                            .clip(RoundedCornerShape(36.dp))
-                            .background(LastFmRed.copy(alpha = 0.2f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painter =
-                            androidx.compose.ui.res
-                                .painterResource(id = me.avinas.tempo.R.drawable.ic_lastfm),
-                        contentDescription = null,
-                        tint = LastFmRed,
-                        modifier = Modifier.size(40.dp),
-                    )
-                }
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = "Connected as",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextTertiary,
-                )
-                Text(
-                    text = username,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = TextPrimary,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
+        AnimatedVisibility(visible = error != null) {
+            ImportNoticeCard(
+                message = friendlyImportErrorMessage(error ?: ""),
+                accent = TempoError,
+                textColor = TempoError,
+                onDismiss = onClearError,
+            )
         }
 
-        // Error banner
-        if (error != null) {
-            item {
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            Icons.Default.Info,
-                            contentDescription = null,
-                            tint = TempoError,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
+        // Account status card
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            variant = GlassCardVariant.QuietGlass,
+            shape = RoundedCornerShape(20.dp),
+            contentPadding = PaddingValues(18.dp),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = error,
+                            text = stringResource(R.string.lastfm_screen_connected_as),
                             style = MaterialTheme.typography.bodySmall,
-                            color = TempoError,
-                            modifier = Modifier.weight(1f),
+                            color = TextTertiary,
                         )
-                        IconButton(onClick = onClearError, modifier = Modifier.size(24.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = TextTertiary)
+                        Text(
+                            text = username,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = TempoSuccess.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, TempoSuccess.copy(alpha = 0.28f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = TempoSuccess,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = stringResource(R.string.settings_status_connected),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TempoSuccess,
+                            )
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = GlassBorderSoft, thickness = 1.dp)
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text(
+                    text = stringResource(R.string.lastfm_screen_sync_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.lastfm_screen_sync_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                )
+                if (!hasApiKeySaved) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.lastfm_screen_sync_need_key),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TempoWarning,
+                    )
+                }
+                if (lastSyncResult != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = lastSyncResult,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TempoSuccess,
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                ImportPrimaryButton(
+                    text =
+                        if (isSyncing) {
+                            stringResource(R.string.lastfm_screen_syncing)
+                        } else {
+                            stringResource(R.string.lastfm_screen_sync_now)
+                        },
+                    enabled = hasApiKeySaved,
+                    loading = isSyncing,
+                    icon = if (isSyncing) null else Icons.Default.Refresh,
+                    onClick = onSyncNow,
+                )
             }
         }
 
         if (resumableImport != null) {
-            item {
-                GlassCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    isHighlighted = true,
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "Interrupted Import (${resumableImport.progressPercentage}%)",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = TextPrimary,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Resume from where your previous multi-year import left off.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextTertiary,
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Button(
-                            onClick = onResumeImport,
-                            colors = ButtonDefaults.buttonColors(containerColor = LastFmRed),
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                        ) {
-                            Text("Resume Import", fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            // Sync card
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                variant = GlassCardVariant.QuietGlass,
+                shape = RoundedCornerShape(20.dp),
+                borderColor = LastFmRed.copy(alpha = 0.35f),
+                borderWidth = 1.dp,
+                contentPadding = PaddingValues(18.dp),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = "Sync History",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = TextPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Sync pulls your latest scrobbles since the last import. It does not run in real time — use the button below to fetch recent plays immediately.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextTertiary,
-                    )
-                    if (lastSyncResult != null) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = lastSyncResult,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TempoSuccess,
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Button(
-                        onClick = onSyncNow,
-                        enabled = !isSyncing,
-                        colors =
-                            ButtonDefaults.buttonColors(
-                                containerColor = LastFmRed,
-                                disabledContainerColor = LastFmRed.copy(alpha = 0.4f),
+                        text =
+                            stringResource(
+                                R.string.lastfm_screen_resume_connected_title,
+                                resumableImport.progressPercentage,
                             ),
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .height(48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                    ) {
-                        if (isSyncing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                color = TextPrimary,
-                                strokeWidth = 2.dp,
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Syncing…", fontWeight = FontWeight.SemiBold)
-                        } else {
-                            Text("Sync Now", fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            // Auto-sync frequency card
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Automatic Sync",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall,
                         color = TextPrimary,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Automatically check for new scrobbles in the background.",
+                        text = stringResource(R.string.lastfm_screen_resume_desc),
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextTertiary,
+                        color = TextSecondary,
+                    )
+                    if (!hasApiKeySaved) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = stringResource(R.string.lastfm_screen_resume_need_key),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TempoWarning,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    ImportPrimaryButton(
+                        text = stringResource(R.string.lastfm_screen_resume_cta),
+                        enabled = hasApiKeySaved,
+                        onClick = onResumeImport,
+                    )
+                }
+            }
+        }
+
+        // Auto-sync frequency card
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            variant = GlassCardVariant.QuietGlass,
+            shape = RoundedCornerShape(20.dp),
+            contentPadding = PaddingValues(18.dp),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = stringResource(R.string.lastfm_screen_auto_sync_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.lastfm_screen_auto_sync_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("DAILY" to "Daily", "WEEKLY" to "Weekly", "NONE" to "Off").forEach { (value, label) ->
+                        FilterChip(
+                            selected = syncFrequency == value,
+                            onClick = { onSetFrequency(value) },
+                            label = { Text(label) },
+                            colors =
+                                FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = TempoPrimary.copy(alpha = 0.2f),
+                                    selectedLabelColor = TempoPrimary,
+                                ),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Personal Last.fm API Key card
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            variant = GlassCardVariant.QuietGlass,
+            shape = RoundedCornerShape(20.dp),
+            borderColor = if (!hasApiKeySaved) LastFmRed.copy(alpha = 0.35f) else null,
+            borderWidth = if (!hasApiKeySaved) 1.dp else null,
+            contentPadding = PaddingValues(18.dp),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = if (hasApiKeySaved) Icons.Default.Lock else Icons.Default.Key,
+                        contentDescription = null,
+                        tint = if (hasApiKeySaved) TempoSuccess else LastFmRed,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text =
+                            if (hasApiKeySaved) {
+                                stringResource(R.string.lastfm_screen_key_card_saved)
+                            } else {
+                                stringResource(R.string.lastfm_screen_key_card_missing)
+                            },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                if (hasApiKeySaved && !showReplaceField) {
+                    Text(
+                        text = stringResource(R.string.lastfm_screen_key_saved_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
                     )
                     Spacer(modifier = Modifier.height(12.dp))
-                    listOf("NONE" to "Off", "DAILY" to "Daily", "WEEKLY" to "Weekly").forEach { (value, label) ->
-                        Row(
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        ImportSecondaryButton(
+                            text = stringResource(R.string.lastfm_screen_key_replace),
+                            onClick = { showReplaceField = true },
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = onClearApiKey,
                             modifier =
                                 Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { onSetFrequency(value) }
-                                    .background(
-                                        if (syncFrequency == value) {
-                                            LastFmRed.copy(alpha = 0.2f)
-                                        } else {
-                                            Color.Transparent
-                                        },
-                                    ).padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp),
                         ) {
                             Text(
-                                text = label,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TextPrimary,
+                                text = stringResource(R.string.lastfm_screen_key_remove),
+                                color = TempoError,
                             )
-                            if (syncFrequency == value) {
-                                Icon(
-                                    Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = LastFmRed,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
                         }
                     }
-                }
-            }
-        }
-
-        item {
-            // Offline CSV / JSON file import card for huge histories
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
+                } else {
                     Text(
-                        text = "Import Export File",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = TextPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Have 10+ years of scrobbles? Import a Last.fm CSV or JSON export offline with zero rate limits.",
+                        text = stringResource(R.string.lastfm_screen_api_notice),
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextTertiary,
+                        color = TextSecondary,
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    OutlinedButton(
-                        onClick = onImportExportFile,
+                    Row(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
-                                .height(46.dp),
-                        shape = RoundedCornerShape(12.dp),
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    runCatching { uriHandler.openUri(LastFmApiKeyStorage.CREATE_API_KEY_URL) }
+                                },
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.FileOpen,
-                            contentDescription = null,
-                            tint = TextPrimary,
-                            modifier = Modifier.size(18.dp),
+                        Text(
+                            text = stringResource(R.string.lastfm_screen_get_api_key),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = TempoPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            textDecoration = TextDecoration.Underline,
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Select CSV / JSON / ZIP", color = TextPrimary)
+                    }
+                    OutlinedTextField(
+                        value = apiKeyInput,
+                        onValueChange = {
+                            apiKeyInput = it
+                            if (error != null) onClearError()
+                        },
+                        label = { Text(stringResource(R.string.lastfm_screen_api_key_label)) },
+                        placeholder = { Text(stringResource(R.string.lastfm_screen_api_key_hint)) },
+                        singleLine = true,
+                        visualTransformation =
+                            if (apiKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { apiKeyVisible = !apiKeyVisible }) {
+                                Icon(
+                                    imageVector =
+                                        if (apiKeyVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription =
+                                        if (apiKeyVisible) {
+                                            stringResource(R.string.lastfm_screen_api_key_hide)
+                                        } else {
+                                            stringResource(R.string.lastfm_screen_api_key_show)
+                                        },
+                                    tint = TextSecondary,
+                                )
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions =
+                            KeyboardActions(
+                                onDone = {
+                                    focusManager.clearFocus()
+                                    if (apiKeyInput.isNotBlank() && !isSavingApiKey) {
+                                        onSaveApiKey(apiKeyInput.trim())
+                                    }
+                                },
+                            ),
+                        colors = lastFmTextFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    ImportPrimaryButton(
+                        text =
+                            if (showReplaceField) {
+                                stringResource(R.string.lastfm_screen_key_verify_short)
+                            } else {
+                                stringResource(R.string.lastfm_screen_key_verify_save)
+                            },
+                        enabled = apiKeyInput.isNotBlank(),
+                        loading = isSavingApiKey,
+                        onClick = {
+                            focusManager.clearFocus()
+                            if (apiKeyInput.isNotBlank()) {
+                                onSaveApiKey(apiKeyInput.trim())
+                            }
+                        },
+                    )
+                    if (showReplaceField) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        ImportSecondaryButton(
+                            text = stringResource(R.string.common_cancel),
+                            onClick = {
+                                showReplaceField = false
+                                apiKeyInput = ""
+                            },
+                        )
                     }
                 }
             }
         }
 
-        item {
-            // Disconnect
-            TextButton(
-                onClick = onDisconnect,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+        // Offline CSV / JSON export card
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            variant = GlassCardVariant.QuietGlass,
+            shape = RoundedCornerShape(20.dp),
+            contentPadding = PaddingValues(18.dp),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Disconnect Last.fm",
-                    color = TextQuaternary,
+                    text = stringResource(R.string.lastfm_screen_offline_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.lastfm_screen_offline_desc),
                     style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                ImportSecondaryButton(
+                    text = stringResource(R.string.lastfm_screen_offline_cta),
+                    onClick = onImportExportFile,
+                    icon = Icons.Default.FileOpen,
                 )
             }
+        }
+
+        TextButton(
+            onClick = onRequestDisconnect,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.lastfm_screen_disconnect),
+                color = TempoError,
+                style = MaterialTheme.typography.labelLarge,
+            )
         }
     }
 }
@@ -1331,9 +1447,7 @@ private fun StatItem(
     label: String,
     value: String,
 ) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = value,
             style = MaterialTheme.typography.titleLarge,
@@ -1349,69 +1463,13 @@ private fun StatItem(
 }
 
 @Composable
-private fun ResultRow(
-    label: String,
-    value: String,
-    description: String,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextPrimary,
-            )
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = TextTertiary,
-            )
-        }
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleMedium,
-            color = TempoPop,
-            fontWeight = FontWeight.Bold,
-        )
-    }
-}
-
-/**
- * Glass card component matching the app's design.
- */
-@Composable
-private fun GlassCard(
-    modifier: Modifier = Modifier,
-    isHighlighted: Boolean = false,
-    content: @Composable () -> Unit,
-) {
-    val backgroundColor =
-        if (isHighlighted) {
-            TempoPop.copy(alpha = 0.15f)
-        } else {
-            GlassFrostSoft
-        }
-
-    val borderColor =
-        if (isHighlighted) {
-            TempoPop.copy(alpha = 0.5f)
-        } else {
-            GlassBorderMedium
-        }
-
-    Card(
-        modifier = modifier,
-        colors =
-            CardDefaults.cardColors(
-                containerColor = backgroundColor,
-            ),
-        shape = RoundedCornerShape(16.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, borderColor),
-    ) {
-        content()
-    }
-}
+private fun lastFmTextFieldColors() =
+    OutlinedTextFieldDefaults.colors(
+        focusedTextColor = TextPrimary,
+        unfocusedTextColor = TextPrimary,
+        focusedBorderColor = TempoPrimary,
+        unfocusedBorderColor = GlassBorderMedium,
+        focusedLabelColor = TempoPrimary,
+        unfocusedLabelColor = TextSecondary,
+        cursorColor = TempoPrimary,
+    )

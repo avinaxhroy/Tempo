@@ -1,24 +1,20 @@
 package me.avinas.tempo.ui.navigation
 
 import me.avinas.tempo.R
-import me.avinas.tempo.ui.theme.TempoDarkSurface
-import me.avinas.tempo.ui.theme.TempoDarkSurfaceElevated
+import me.avinas.tempo.ui.theme.GlassBorderSoft
+import me.avinas.tempo.ui.theme.TempoPrimary
 import me.avinas.tempo.ui.theme.TextPrimary
 import me.avinas.tempo.ui.theme.TextSecondary
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.History
@@ -28,18 +24,15 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Leaderboard
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -47,10 +40,14 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hierarchy
 
@@ -62,56 +59,23 @@ fun TempoBottomNavigation(
     onNavigateToHistory: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 24.dp, vertical = 24.dp)
-            .shadow(
-                elevation = 16.dp,
-                shape = RoundedCornerShape(36.dp),
-                ambientColor = Color.Transparent,
-                spotColor = Color.Black.copy(alpha = 0.35f)
-            )
-            .height(72.dp)
-            .clip(RoundedCornerShape(36.dp))
-            .background(
-                // Vertical gradient fill
-                Brush.verticalGradient(
-                    colors = listOf(TempoDarkSurfaceElevated, TempoDarkSurface)
-                )
-            )
-            .drawBehind {
-                // Top border highlight line
-                drawRect(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.10f), Color.Transparent)
-                    ),
-                    topLeft = Offset.Zero,
-                    size = Size(size.width, 1.dp.toPx())
-                )
-            }
-            .border(
-                width = 1.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.15f), // Increased from 0.05f for visibility
-                        Color.White.copy(alpha = 0.05f)  // Increased from 0.02f
-                    )
-                ),
-                shape = RoundedCornerShape(36.dp)
-            )
+            .background(Color(0xF50B0F0F))
     ) {
-        // Glassmorphism overlay
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .background(Color.White.copy(alpha = 0.02f))
+                .fillMaxWidth()
+                .height(0.5.dp)
+                .background(GlassBorderSoft)
         )
 
         Row(
-            modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .height(60.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             TempoNavItem(
@@ -119,23 +83,26 @@ fun TempoBottomNavigation(
                 onClick = onNavigateToHome,
                 icon = Icons.Rounded.Home,
                 unselectedIcon = Icons.Outlined.Home,
-                label = stringResource(R.string.nav_home)
+                label = stringResource(R.string.nav_home),
+                modifier = Modifier.weight(1f)
             )
-            
+
             TempoNavItem(
                 selected = currentDestination?.hierarchy?.any { it.route == Screen.Stats.route } == true,
                 onClick = onNavigateToStats,
                 icon = Icons.Rounded.Leaderboard,
                 unselectedIcon = Icons.Outlined.Leaderboard,
-                label = stringResource(R.string.nav_stats)
+                label = stringResource(R.string.nav_stats),
+                modifier = Modifier.weight(1f)
             )
-            
+
             TempoNavItem(
                 selected = currentDestination?.hierarchy?.any { it.route == Screen.History.route } == true,
                 onClick = onNavigateToHistory,
                 icon = Icons.Rounded.History,
                 unselectedIcon = Icons.Outlined.History,
-                label = stringResource(R.string.nav_history)
+                label = stringResource(R.string.nav_history),
+                modifier = Modifier.weight(1f)
             )
         }
     }
@@ -147,49 +114,42 @@ private fun TempoNavItem(
     onClick: () -> Unit,
     icon: ImageVector,
     unselectedIcon: ImageVector,
-    label: String
+    label: String,
+    modifier: Modifier = Modifier
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val haptics = LocalHapticFeedback.current
     val isSelected = selected
 
-    val selectedColor = TextPrimary
-    val unselectedColor = TextSecondary
-
-    val iconColor by animateColorAsState(
-        targetValue = if (selected) selectedColor else unselectedColor,
+    val iconTint by animateColorAsState(
+        targetValue = if (selected) TempoPrimary else TextSecondary,
+        animationSpec = tween(160),
         label = "iconColor"
     )
-
-    // Separate selection bounce and touch-press animations
-    val selectionScale by animateFloatAsState(
-        targetValue = if (selected) 1.1f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessLow
-        ),
-        label = "selectionScale"
+    val labelColor by animateColorAsState(
+        targetValue = if (selected) TextPrimary else TextSecondary,
+        animationSpec = tween(160),
+        label = "labelColor"
     )
+    val indicatorAlpha by animateFloatAsState(
+        targetValue = if (selected) 0.85f else 0f,
+        animationSpec = tween(160),
+        label = "indicatorAlpha"
+    )
+
     val pressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.88f else 1f,
-        animationSpec = tween(120, easing = FastOutSlowInEasing),
+        targetValue = if (pressed) 0.92f else 1f,
+        animationSpec = tween(110, easing = FastOutSlowInEasing),
         label = "pressScale"
     )
 
-    // Selection indicator dot alpha transition
-    val dotAlpha by animateFloatAsState(
-        targetValue = if (selected) 1f else 0f,
-        animationSpec = tween(150),
-        label = "dotAlpha"
-    )
-
     Box(
-        modifier = Modifier
-            .clip(CircleShape)
+        modifier = modifier
+            .fillMaxHeight()
             .clickable(
                 interactionSource = interactionSource,
-                indication = null, // Scale press feedback instead of ripple
+                indication = null,
                 onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onClick()
@@ -198,26 +158,45 @@ private fun TempoNavItem(
             .semantics {
                 role = Role.Tab
                 this.selected = isSelected
+                contentDescription = label
             }
-            .padding(12.dp)
-            .scale(selectionScale * pressScale),
-        contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = if (selected) icon else unselectedIcon,
-            contentDescription = label,
-            tint = iconColor,
-            modifier = Modifier.size(26.dp)
-        )
-
-        // Selection indicator dot positioned cleanly below without displacing the icon
         Box(
             modifier = Modifier
-                .align(Alignment.Center)
-                .offset(y = 18.dp)
-                .size(4.dp)
-                .graphicsLayer { alpha = dotAlpha }
-                .background(selectedColor, CircleShape)
+                .align(Alignment.TopCenter)
+                .width(20.dp)
+                .height(2.dp)
+                .clip(RoundedCornerShape(bottomStart = 2.dp, bottomEnd = 2.dp))
+                .graphicsLayer { alpha = indicatorAlpha }
+                .background(TempoPrimary)
         )
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .scale(pressScale),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
+        ) {
+            Icon(
+                imageVector = if (selected) icon else unselectedIcon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(22.dp)
+            )
+
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.sp,
+                    lineHeight = 13.sp,
+                    letterSpacing = 0.1.sp,
+                ),
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = labelColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }

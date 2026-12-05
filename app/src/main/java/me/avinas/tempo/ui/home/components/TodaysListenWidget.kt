@@ -5,8 +5,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,8 +20,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,10 +34,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import me.avinas.tempo.R
 import me.avinas.tempo.data.stats.HourlyDistribution
 import me.avinas.tempo.data.stats.ListeningOverview
 import me.avinas.tempo.data.stats.PeriodComparison
@@ -73,22 +88,47 @@ fun TodaysListenWidget(
 
     val overviewAction = onOpenOverview ?: onMoreInsightsClick
 
-    val currentDateLabel = remember {
-        LocalDate.now().format(DateTimeFormatter.ofPattern("MMM d", Locale.US)).uppercase()
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var liveDate by remember { mutableStateOf(LocalDate.now()) }
+    var liveHour by remember { mutableIntStateOf(LocalTime.now().hour) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                liveDate = LocalDate.now()
+                liveHour = LocalTime.now().hour
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    LaunchedEffect(todayOverview, hourlyDistribution) {
+        liveDate = LocalDate.now()
+        liveHour = LocalTime.now().hour
+    }
+
+    val is24Hour = remember(context) { android.text.format.DateFormat.is24HourFormat(context) }
+    val currentDateLabel = remember(liveDate) {
+        liveDate.format(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())).uppercase(Locale.getDefault())
+    }
+    val openOverviewCd = stringResource(R.string.today_widget_open_cd)
 
     GlassCard(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                enabled = overviewAction != null,
-                onClickLabel = "Open today's overview"
-            ) { overviewAction?.invoke() },
+            .then(
+                if (overviewAction != null) {
+                    Modifier
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = openOverviewCd
+                        }
+                        .premiumClickable(onClick = overviewAction, pressedScale = 0.985f)
+                } else {
+                    Modifier
+                }
+            ),
         shape = RoundedCornerShape(22.dp),
-        accentColor = TempoPrimary,
-        accentStrength = 0.05f,
         variant = GlassCardVariant.Obsidian,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
     ) {
@@ -96,38 +136,92 @@ fun TodaysListenWidget(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(11.dp)
         ) {
-            // ─── Upper Zone: Metric & Day Cadence Wave (Side-by-Side) ───
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                // Left: Kicker + Headline Time + Volume subtitle
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+            if (overviewAction != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Kicker line with trend
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Text(
-                            text = "TODAY · $currentDateLabel",
+                            text = stringResource(R.string.today_kicker_date, currentDateLabel),
                             style = KickerSmall,
-                            color = TempoPrimaryMuted,
+                            color = TextTertiary,
                             letterSpacing = 0.7.sp
                         )
 
                         Text(
                             text = "·",
                             style = CaptionSmall,
-                            color = TextQuaternary
+                            color = TextTertiary
                         )
 
                         DayOverDayTrendInline(
                             periodComparison = periodComparison
                         )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(100.dp))
+                            .background(GlassFrostMedium)
+                            .border(0.5.dp, GlassBorderSoft, RoundedCornerShape(100.dp))
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.home_today_recap),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextPrimary
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                            contentDescription = null,
+                            tint = TextSecondary,
+                            modifier = Modifier.size(9.dp)
+                        )
+                    }
+                }
+            }
+
+            // ─── Upper Zone: Metric & Day Cadence Wave (Side-by-Side) ───
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                // Left: Headline Time + Volume subtitle (plus kicker when no recap header)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (overviewAction == null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.today_kicker_date, currentDateLabel),
+                                style = KickerSmall,
+                                color = TextTertiary,
+                                letterSpacing = 0.7.sp
+                            )
+
+                            Text(
+                                text = "·",
+                                style = CaptionSmall,
+                                color = TextTertiary
+                            )
+
+                            DayOverDayTrendInline(
+                                periodComparison = periodComparison
+                            )
+                        }
                     }
 
                     // Headline listening time
@@ -142,13 +236,14 @@ fun TodaysListenWidget(
 
                     // Volume summary
                     val tracksCount = todayOverview?.uniqueTracksCount ?: totalPlays
+                    val playsSummary = pluralStringResource(R.plurals.today_plays_count, totalPlays, totalPlays)
+                    val tracksSummary = if (tracksCount > 0) {
+                        " · " + pluralStringResource(R.plurals.today_tracks_count, tracksCount, tracksCount)
+                    } else {
+                        ""
+                    }
                     Text(
-                        text = buildString {
-                            append("$totalPlays ${if (totalPlays == 1) "play" else "plays"}")
-                            if (tracksCount > 0) {
-                                append(" · $tracksCount ${if (tracksCount == 1) "track" else "tracks"}")
-                            }
-                        },
+                        text = "$playsSummary$tracksSummary",
                         style = CaptionSmall,
                         color = TextSecondary
                     )
@@ -159,6 +254,8 @@ fun TodaysListenWidget(
                 // Right: Compact Day Cadence Equalizer
                 CompactDayCadenceEqualizer(
                     hourlyDistribution = hourlyDistribution,
+                    currentHour = liveHour,
+                    is24Hour = is24Hour,
                     modifier = Modifier
                         .width(116.dp)
                         .height(46.dp)
@@ -195,9 +292,7 @@ fun TodaysListenWidget(
                 )
             } else {
                 CompactRecapFooter(
-                    totalPlays = totalPlays,
-                    todayOverview = todayOverview,
-                    onOpenOverview = overviewAction
+                    todayOverview = todayOverview
                 )
             }
         }
@@ -213,7 +308,27 @@ private fun DayOverDayTrendInline(
 ) {
     if (periodComparison != null) {
         val timeChange = periodComparison.timeChangePercent
+        val hasYesterdayBaseline = periodComparison.previousPeriodTimeMs > 0L
         when {
+            !hasYesterdayBaseline && periodComparison.currentPeriodTimeMs > 0L -> {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.TrendingUp,
+                        contentDescription = null,
+                        tint = HomeSuccessMuted,
+                        modifier = Modifier.size(11.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.today_widget_no_prior),
+                        style = CaptionSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = HomeSuccessMuted
+                    )
+                }
+            }
             timeChange > 0.5 -> {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -222,14 +337,14 @@ private fun DayOverDayTrendInline(
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.TrendingUp,
                         contentDescription = null,
-                        tint = TempoPrimary,
+                        tint = HomeSuccessMuted,
                         modifier = Modifier.size(11.dp)
                     )
                     Text(
                         text = "+${timeChange.roundToInt()}%",
                         style = CaptionSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = TempoPrimary
+                        color = HomeSuccessMuted
                     )
                 }
             }
@@ -287,18 +402,18 @@ private fun DayOverDayTrendInline(
 @Composable
 private fun CompactDayCadenceEqualizer(
     hourlyDistribution: List<HourlyDistribution>,
+    currentHour: Int,
+    is24Hour: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val currentHour = remember { LocalTime.now().hour }
     val isReducedMotion = rememberReducedMotion()
 
     val animProgress = remember { Animatable(if (isReducedMotion) 1f else 0f) }
-    LaunchedEffect(hourlyDistribution) {
+    LaunchedEffect(Unit) {
         if (!isReducedMotion) {
-            animProgress.snapTo(0f)
             animProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
             )
         }
     }
@@ -348,30 +463,30 @@ private fun CompactDayCadenceEqualizer(
                     isCurrentHour && playCount > 0 -> {
                         Brush.verticalGradient(
                             listOf(
-                                TempoAccentBright,
-                                TempoPrimary
+                                TextPrimary.copy(alpha = 0.90f),
+                                HomeAccentMuted
                             )
                         )
                     }
                     isPeak -> {
                         Brush.verticalGradient(
                             listOf(
-                                TempoAccent,
-                                TempoPrimary
+                                HomeAccentMuted,
+                                HomeAccentDeep
                             )
                         )
                     }
                     playCount > 0 -> {
-                        val alpha = (0.7f + 0.3f * (playCount.toFloat() / maxPlays)).coerceIn(0.6f, 1f)
+                        val alpha = (0.65f + 0.35f * (playCount.toFloat() / maxPlays)).coerceIn(0.6f, 1f)
                         Brush.verticalGradient(
                             listOf(
-                                TempoPrimary.copy(alpha = alpha),
-                                TempoPrimaryDeep.copy(alpha = alpha * 0.85f)
+                                Color(0xFF6B7B78).copy(alpha = alpha),
+                                Color(0xFF475452).copy(alpha = alpha)
                             )
                         )
                     }
                     isCurrentHour -> {
-                        SolidColor(TempoPrimary.copy(alpha = 0.35f))
+                        SolidColor(Color.White.copy(alpha = 0.24f))
                     }
                     else -> {
                         SolidColor(Color.White.copy(alpha = 0.08f))
@@ -397,19 +512,17 @@ private fun CompactDayCadenceEqualizer(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = formatHourLabel(startHour),
+                text = formatHourLabel(startHour, is24Hour),
                 style = CaptionSmall,
-                fontSize = 10.sp,
-                color = TextQuaternary,
+                color = TextTertiary,
                 letterSpacing = 0.2.sp
             )
 
             Text(
-                text = if (endHour == currentHour) "NOW" else formatHourLabel(endHour),
+                text = if (endHour == currentHour) "NOW" else formatHourLabel(endHour, is24Hour),
                 style = CaptionSmall,
-                fontSize = 10.sp,
                 fontWeight = if (endHour == currentHour) FontWeight.Bold else FontWeight.Normal,
-                color = if (endHour == currentHour) TempoPrimary else TextQuaternary,
+                color = if (endHour == currentHour) TextPrimary else TextTertiary,
                 letterSpacing = 0.2.sp
             )
         }
@@ -424,18 +537,39 @@ private fun CompactTrackRow(
     track: TopTrack,
     onClick: (() -> Unit)?
 ) {
+    val labelText = stringResource(
+        if (track.playCount > 1) R.string.today_widget_most_played else R.string.today_widget_lead_track
+    )
+    val playsText = pluralStringResource(R.plurals.today_plays_count, track.playCount, track.playCount)
+    val durationText = if (track.totalTimeMs > 0) formatListeningTime(track.totalTimeMs) else ""
+    val cdText = stringResource(
+        R.string.today_anthem_row_cd,
+        labelText,
+        track.title,
+        track.artist,
+        playsText,
+        durationText,
+    )
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
             .clip(RoundedCornerShape(12.dp))
+            .clearAndSetSemantics {
+                if (onClick != null) {
+                    role = Role.Button
+                }
+                contentDescription = cdText
+            }
             .then(
                 if (onClick != null) {
-                    Modifier.premiumClickable(onClick = onClick, pressedScale = 0.98f)
+                    Modifier.premiumClickable(onClick = onClick, pressedScale = 0.98f, role = Role.Button)
                 } else {
                     Modifier
                 }
             )
-            .padding(vertical = 2.dp),
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -449,20 +583,20 @@ private fun CompactTrackRow(
         ) {
             CachedAsyncImage(
                 imageUrl = track.albumArtUrl,
-                contentDescription = "Album art for ${track.title}",
+                contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
                 placeholder = {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(TempoPrimary.copy(alpha = 0.12f)),
+                            .background(GlassFrostSoft),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.MusicNote,
                             contentDescription = null,
-                            tint = TempoPrimary.copy(alpha = 0.7f),
+                            tint = TextSecondary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -480,28 +614,27 @@ private fun CompactTrackRow(
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Text(
-                    text = if (track.playCount > 1) "MOST PLAYED" else "LEAD TRACK",
+                    text = labelText,
                     style = KickerSmall,
-                    fontSize = 10.5.sp,
-                    color = TempoPrimary,
+                    color = TextSecondary,
                     letterSpacing = 0.6.sp
                 )
 
                 Text(
                     text = "·",
                     style = CaptionSmall,
-                    color = TextQuaternary
+                    color = TextTertiary
                 )
 
                 Text(
-                    text = "${track.playCount} ${if (track.playCount == 1) "play" else "plays"}",
+                    text = playsText,
                     style = CaptionSmall,
                     color = TextTertiary
                 )
 
-                if (track.totalTimeMs > 0) {
+                if (durationText.isNotEmpty()) {
                     Text(
-                        text = "· ${formatTrackDuration(track.totalTimeMs)}",
+                        text = "· $durationText",
                         style = CaptionSmall,
                         color = TextTertiary
                     )
@@ -533,14 +666,14 @@ private fun CompactTrackRow(
             modifier = Modifier
                 .size(28.dp)
                 .clip(CircleShape)
-                .background(TempoPrimary.copy(alpha = 0.08f))
-                .border(0.5.dp, TempoPrimary.copy(alpha = 0.20f), CircleShape),
+                .background(GlassFrostMedium)
+                .border(0.5.dp, GlassBorderSoft, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
-                contentDescription = "View track details",
-                tint = TempoPrimary,
+                contentDescription = null,
+                tint = TextSecondary,
                 modifier = Modifier.size(10.dp)
             )
         }
@@ -555,25 +688,36 @@ private fun CompactArtistRow(
     artist: TopArtist,
     onClick: (() -> Unit)?
 ) {
+    val labelText = stringResource(R.string.today_widget_top_artist)
+    val playsText = pluralStringResource(R.plurals.today_plays_count, artist.playCount, artist.playCount)
+    val cdText = "$labelText: ${artist.artist}, $playsText"
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
             .clip(RoundedCornerShape(12.dp))
+            .clearAndSetSemantics {
+                if (onClick != null) {
+                    role = Role.Button
+                }
+                contentDescription = cdText
+            }
             .then(
                 if (onClick != null) {
-                    Modifier.premiumClickable(onClick = onClick, pressedScale = 0.98f)
+                    Modifier.premiumClickable(onClick = onClick, pressedScale = 0.98f, role = Role.Button)
                 } else {
                     Modifier
                 }
             )
-            .padding(vertical = 2.dp),
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // Circular artist photo
         CachedAsyncImage(
             imageUrl = artist.imageUrl,
-            contentDescription = "Photo of ${artist.artist}",
+            contentDescription = null,
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
@@ -584,13 +728,13 @@ private fun CompactArtistRow(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(TempoInfo.copy(alpha = 0.15f)),
+                        .background(GlassFrostSoft),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.Person,
                         contentDescription = null,
-                        tint = TempoInfoSoft,
+                        tint = TextSecondary,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -603,10 +747,9 @@ private fun CompactArtistRow(
             verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
             Text(
-                text = "TOP ARTIST",
+                text = labelText,
                 style = KickerSmall,
-                fontSize = 10.5.sp,
-                color = TempoInfoSoft,
+                color = TextSecondary,
                 letterSpacing = 0.6.sp
             )
             Text(
@@ -619,7 +762,7 @@ private fun CompactArtistRow(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "${artist.playCount} ${if (artist.playCount == 1) "play" else "plays"} today",
+                text = playsText,
                 style = CaptionSmall,
                 color = TextSecondary,
                 maxLines = 1,
@@ -632,14 +775,14 @@ private fun CompactArtistRow(
             modifier = Modifier
                 .size(28.dp)
                 .clip(CircleShape)
-                .background(TempoInfo.copy(alpha = 0.10f))
-                .border(0.5.dp, TempoInfo.copy(alpha = 0.24f), CircleShape),
+                .background(GlassFrostMedium)
+                .border(0.5.dp, GlassBorderSoft, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
-                contentDescription = "View artist details",
-                tint = TempoInfoSoft,
+                contentDescription = null,
+                tint = TextSecondary,
                 modifier = Modifier.size(10.dp)
             )
         }
@@ -651,9 +794,7 @@ private fun CompactArtistRow(
  */
 @Composable
 private fun CompactRecapFooter(
-    totalPlays: Int,
-    todayOverview: ListeningOverview?,
-    onOpenOverview: (() -> Unit)?
+    todayOverview: ListeningOverview?
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -667,36 +808,37 @@ private fun CompactRecapFooter(
             Icon(
                 imageVector = Icons.Rounded.GraphicEq,
                 contentDescription = null,
-                tint = TempoPrimary,
+                tint = TextSecondary,
                 modifier = Modifier.size(14.dp)
             )
             val artistsCount = todayOverview?.uniqueArtistsCount ?: 0
             Text(
-                text = if (artistsCount > 0) "$artistsCount artists active today" else "Today's recap",
+                text = if (artistsCount > 0) {
+                    stringResource(R.string.today_widget_active_artists, artistsCount)
+                } else {
+                    stringResource(R.string.today_widget_recap_fallback)
+                },
                 style = CaptionSmall,
                 color = TextSecondary
             )
         }
 
         Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(100.dp))
-                .clickable(enabled = onOpenOverview != null) { onOpenOverview?.invoke() }
-                .padding(horizontal = 6.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Text(
-                text = "Recap",
+                text = stringResource(R.string.home_today_recap),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 11.sp,
-                color = TempoAccent
+                color = TextPrimary
             )
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
                 contentDescription = null,
-                tint = TempoAccent,
+                tint = TextSecondary,
                 modifier = Modifier.size(9.dp)
             )
         }
@@ -716,17 +858,10 @@ private fun formatListeningTime(ms: Long): String {
     }
 }
 
-private fun formatTrackDuration(ms: Long): String {
-    val totalSeconds = ms / 1000
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    return when {
-        minutes == 0L -> "${seconds}s"
-        else -> String.format(Locale.US, "%02d:%02d", minutes, seconds)
+private fun formatHourLabel(hour: Int, is24Hour: Boolean = false): String {
+    if (is24Hour) {
+        return String.format(Locale.getDefault(), "%02d:00", hour)
     }
-}
-
-private fun formatHourLabel(hour: Int): String {
     val h = when (val mod = hour % 12) {
         0 -> 12
         else -> mod

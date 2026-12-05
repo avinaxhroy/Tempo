@@ -26,7 +26,7 @@ private val DarkColorScheme = darkColorScheme(
 
     secondary = TempoSecondary,
     onSecondary = TextOnAccent,
-    secondaryContainer = Color(0xFF123B32),
+    secondaryContainer = Color(0xFF3A1D29),
     onSecondaryContainer = TempoAccentBright,
 
     tertiary = TempoPop,

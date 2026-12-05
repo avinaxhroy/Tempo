@@ -253,7 +253,10 @@ data class LastFmError(
         const val INVALID_SESSION_KEY = 9
         const val INVALID_API_KEY = 10
         const val SERVICE_OFFLINE = 11
+        const val LOGIN_REQUIRED = 17
+        const val API_KEY_SUSPENDED = 26
         const val RATE_LIMIT_EXCEEDED = 29
+        const val PRO_REQUIRED = 33
         const val TRACK_NOT_FOUND = 6 // Returns as "Track not found"
         const val ARTIST_NOT_FOUND = 6 // Returns as "Artist not found"
     }

@@ -24,21 +24,27 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import me.avinas.tempo.R
 import me.avinas.tempo.ui.theme.GlassBorderSoft
+import me.avinas.tempo.ui.theme.GlassBorderTint
 import me.avinas.tempo.ui.theme.GlassFrostSoft
 import me.avinas.tempo.ui.theme.KickerSmall
 import me.avinas.tempo.ui.theme.TempoPrimary
 import me.avinas.tempo.ui.theme.TextPrimary
 import me.avinas.tempo.ui.theme.TextSecondary
 import me.avinas.tempo.ui.theme.TextTertiary
+import me.avinas.tempo.ui.theme.rememberReducedMotion
 import java.util.Locale
 
 private val PillShape = RoundedCornerShape(999.dp)
 private val IconBadgeShape = RoundedCornerShape(10.dp)
+private val OptionBadgeShape = RoundedCornerShape(9.dp)
 private val HubIconShape = RoundedCornerShape(11.dp)
 private val BannerActionShape = RoundedCornerShape(10.dp)
 private val BannerAccentBarShape = RoundedCornerShape(999.dp)
@@ -47,8 +53,14 @@ private val GroupCardShape = RoundedCornerShape(20.dp)
 private val TactileButtonFill = Brush.verticalGradient(
     colors = listOf(Color(0xFF1F2525), Color(0xFF131818)),
 )
+private val TactileButtonDisabledFill = Brush.verticalGradient(
+    colors = listOf(Color(0xFF151919), Color(0xFF101414)),
+)
 private val TactileButtonBorder = Brush.verticalGradient(
     colors = listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.03f)),
+)
+private val TactileButtonDisabledBorder = Brush.verticalGradient(
+    colors = listOf(Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.02f)),
 )
 
 private val SwitchTrackOffFill = Brush.verticalGradient(
@@ -58,10 +70,10 @@ private val SwitchTrackOffBorder = Brush.verticalGradient(
     colors = listOf(Color.Black.copy(alpha = 0.55f), Color.White.copy(alpha = 0.09f)),
 )
 private val SwitchTrackOnFill = Brush.verticalGradient(
-    colors = listOf(Color(0xFF126353), Color(0xFF1C9179)),
+    colors = listOf(Color(0xFF733B51), Color(0xFFA6667F)),
 )
 private val SwitchTrackOnBorder = Brush.verticalGradient(
-    colors = listOf(Color.Black.copy(alpha = 0.35f), Color(0xFF5EEAD4).copy(alpha = 0.22f)),
+    colors = listOf(Color.Black.copy(alpha = 0.35f), Color(0xFFE4B8C9).copy(alpha = 0.24f)),
 )
 private val SwitchThumbOffFill = Brush.verticalGradient(
     colors = listOf(Color(0xFF889292), Color(0xFF616A6A)),
@@ -98,9 +110,12 @@ fun SettingsGroupCard(
 }
 
 @Composable
-fun SettingsInsetDivider(hasLeadingIcon: Boolean = false) {
+fun SettingsInsetDivider(
+    hasLeadingIcon: Boolean = false,
+    startIndent: Dp = if (hasLeadingIcon) 52.dp else 16.dp,
+) {
     HorizontalDivider(
-        modifier = Modifier.padding(start = if (hasLeadingIcon) 52.dp else 16.dp),
+        modifier = Modifier.padding(start = startIndent),
         color = GlassBorderSoft,
     )
 }
@@ -162,6 +177,7 @@ fun SettingsHubRow(
     onClick: () -> Unit,
     iconTint: Color = TextPrimary.copy(alpha = 0.85f),
     iconContainerColor: Color = GlassFrostSoft,
+    iconBorderColor: Color = GlassBorderSoft,
     statusDotColor: Color? = null,
     badgeText: String? = null,
     badgeColor: Color = TempoPrimary,
@@ -169,7 +185,9 @@ fun SettingsHubRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .heightIn(min = 56.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) {}
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -178,7 +196,7 @@ fun SettingsHubRow(
                 .size(38.dp)
                 .clip(HubIconShape)
                 .background(iconContainerColor)
-                .border(1.dp, GlassBorderSoft, HubIconShape),
+                .border(1.dp, iconBorderColor, HubIconShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -196,10 +214,10 @@ fun SettingsHubRow(
             ) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = TextPrimary,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
@@ -207,6 +225,7 @@ fun SettingsHubRow(
                     Box(
                         modifier = Modifier
                             .size(7.dp)
+                            .clearAndSetSemantics {}
                             .clip(CircleShape)
                             .background(statusDotColor),
                     )
@@ -217,7 +236,7 @@ fun SettingsHubRow(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -236,23 +255,22 @@ fun SettingsHubRow(
 }
 
 @Composable
-fun TactileActionButton(
+fun TactileActionPill(
     text: String,
-    onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     Box(
         modifier = modifier
             .shadow(
-                elevation = 3.dp,
+                elevation = if (enabled) 3.dp else 0.dp,
                 shape = BannerActionShape,
                 ambientColor = Color.Black.copy(alpha = 0.5f),
                 spotColor = Color.Black.copy(alpha = 0.6f),
             )
             .clip(BannerActionShape)
-            .background(TactileButtonFill, BannerActionShape)
-            .border(1.dp, TactileButtonBorder, BannerActionShape)
-            .clickable(onClick = onClick)
+            .background(if (enabled) TactileButtonFill else TactileButtonDisabledFill, BannerActionShape)
+            .border(1.dp, if (enabled) TactileButtonBorder else TactileButtonDisabledBorder, BannerActionShape)
             .padding(horizontal = 13.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -260,7 +278,28 @@ fun TactileActionButton(
             text = text,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
-            color = TextPrimary,
+            color = if (enabled) TextPrimary else TextTertiary,
+        )
+    }
+}
+
+@Composable
+fun TactileActionButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Box(
+        modifier = modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(BannerActionShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        TactileActionPill(
+            text = text,
+            enabled = enabled,
         )
     }
 }
@@ -270,9 +309,10 @@ fun TempoTactileSwitch(
     checked: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val reducedMotion = rememberReducedMotion()
     val thumbOffset by animateDpAsState(
         targetValue = if (checked) 22.dp else 0.dp,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 180),
         label = "TactileSwitchThumb",
     )
 
@@ -324,7 +364,8 @@ fun SettingsStatusBanner(
         modifier = modifier
             .fillMaxWidth()
             .clip(GroupCardShape)
-            .clickable(onClick = onClick),
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) {},
         contentPadding = PaddingValues(14.dp),
         variant = GlassCardVariant.Obsidian,
     ) {
@@ -371,10 +412,7 @@ fun SettingsStatusBanner(
                 )
             }
             Spacer(modifier = Modifier.width(10.dp))
-            TactileActionButton(
-                text = actionLabel,
-                onClick = onClick,
-            )
+            TactileActionPill(text = actionLabel)
         }
     }
 }
@@ -407,22 +445,44 @@ fun SettingsOption(
     iconTint: Color = TextSecondary,
     badgeText: String? = null,
     badgeColor: Color = TempoPrimary,
+    useIconBadge: Boolean = false,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = onClick != null, onClick = onClick ?: {})
+            .heightIn(min = 56.dp)
+            .clickable(enabled = onClick != null, role = if (onClick != null) Role.Button else null, onClick = onClick ?: {})
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (textColor != TextPrimary) textColor else iconTint,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(modifier = Modifier.width(16.dp))
+            val resolvedTint = if (textColor != TextPrimary) textColor else iconTint
+            if (useIconBadge) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(OptionBadgeShape)
+                        .background(GlassFrostSoft)
+                        .border(1.dp, GlassBorderSoft, OptionBadgeShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = resolvedTint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.width(14.dp))
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = resolvedTint,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.width(16.dp))
+            }
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -468,6 +528,7 @@ fun SettingsSwitch(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 56.dp)
             .toggleable(
                 value = checked,
                 role = Role.Switch,

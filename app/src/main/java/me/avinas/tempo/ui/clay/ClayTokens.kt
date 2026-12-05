@@ -17,6 +17,13 @@ object ClayTokens {
 
     /** Detail tone for insets on clay, per clay.css light content. */
     val Cream = Color(0xFFFFF7ED)
+
+    // Harmonized Warm Studio Clay palette (Dusty Rose + Champagne Gold + Sage)
+    val StudioRose = Color(0xFFD69EB3)
+    val StudioBlush = Color(0xFFE4B8C9)
+    val StudioGold = Color(0xFFE6C27A)
+    val StudioSand = Color(0xFFE7C5B4)
+    val StudioSage = Color(0xFF7CB898)
 }
 
 /** Linear blend between two colors. The workhorse behind rims and edges. */

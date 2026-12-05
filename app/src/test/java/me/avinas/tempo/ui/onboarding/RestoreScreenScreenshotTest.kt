@@ -27,7 +27,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** Visual & layout verification for the redesigned onboarding RestoreScreen. */
+/** Visual & layout verification for the onboarding RestoreScreen. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi", application = android.app.Application::class)
@@ -38,7 +38,7 @@ class RestoreScreenScreenshotTest {
     private val tag = "restore_screen_case"
 
     @Test
-    fun rendersCollapsedAboveTheFold() {
+    fun rendersReadySummaryByDefault() {
         compose.setContent {
             TempoTheme {
                 Box(
@@ -48,6 +48,7 @@ class RestoreScreenScreenshotTest {
                             .testTag(tag),
                 ) {
                     RestoreScreenContent(
+                        showImportOptions = false,
                         expandedId = null,
                         onExpandedIdChange = {},
                         isOperationActive = false,
@@ -61,7 +62,68 @@ class RestoreScreenScreenshotTest {
                         onSelectLocalBackup = {},
                         lastFmUiState = LastFmUiState(),
                         lastFmImportProgress = LastFmImportService.ImportProgress.Idle,
-                        onLastFmUsernameSubmit = {},
+                        onLastFmUsernameSubmit = { _, _ -> },
+                        onLastFmSelectTier = {},
+                        onLastFmCancel = {},
+                        onLastFmCancelImport = {},
+                        onLastFmClearError = {},
+                        onLastFmFinish = {},
+                        spotifyJsonImportUiState = SpotifyJsonImportUiState.Idle,
+                        spotifyJsonImportState = SpotifyJsonImportService.ImportState.Idle,
+                        onSpotifyImport = {},
+                        onSpotifyReset = {},
+                        onSpotifyFinish = {},
+                        youTubeMusicImportUiState = YouTubeMusicImportUiState.Idle,
+                        youTubeMusicImportState = YouTubeMusicImportService.ImportState.Idle,
+                        onYouTubeImport = {},
+                        onYouTubeReset = {},
+                        onYouTubeFinish = {},
+                        appleMusicImportUiState = AppleMusicImportUiState.Idle,
+                        appleMusicImportState = AppleMusicImportService.ImportState.Idle,
+                        onAppleMusicImport = {},
+                        onAppleMusicCancel = {},
+                        onAppleMusicReset = {},
+                        onAppleMusicFinish = {},
+                    )
+                }
+            }
+        }
+
+        compose.waitForIdle()
+        compose.onNodeWithText("You're ready to track").assertIsDisplayed()
+        compose.onNodeWithText("Already have listening history?").assertIsDisplayed()
+        compose.onNodeWithText("Start Tracking").assertIsDisplayed()
+        compose.onNodeWithText("Skip").assertDoesNotExist()
+
+        compose.onNodeWithTag(tag).captureRoboImage("build/outputs/roborazzi/restore_screen_ready.png")
+    }
+
+    @Test
+    fun rendersCollapsedAboveTheFold() {
+        compose.setContent {
+            TempoTheme {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .testTag(tag),
+                ) {
+                    RestoreScreenContent(
+                        showImportOptions = true,
+                        expandedId = null,
+                        onExpandedIdChange = {},
+                        isOperationActive = false,
+                        onBack = {},
+                        onFinish = {},
+                        isSignedIn = false,
+                        driveBackups = emptyList(),
+                        driveOperation = DriveOperationState.Idle,
+                        onRequestDriveSignIn = {},
+                        onSelectDriveBackup = {},
+                        onSelectLocalBackup = {},
+                        lastFmUiState = LastFmUiState(),
+                        lastFmImportProgress = LastFmImportService.ImportProgress.Idle,
+                        onLastFmUsernameSubmit = { _, _ -> },
                         onLastFmSelectTier = {},
                         onLastFmCancel = {},
                         onLastFmCancelImport = {},
@@ -124,6 +186,7 @@ class RestoreScreenScreenshotTest {
                             .testTag(tag),
                 ) {
                     RestoreScreenContent(
+                        showImportOptions = true,
                         expandedId = "lastfm",
                         onExpandedIdChange = {},
                         isOperationActive = false,
@@ -137,7 +200,7 @@ class RestoreScreenScreenshotTest {
                         onSelectLocalBackup = {},
                         lastFmUiState = LastFmUiState(),
                         lastFmImportProgress = LastFmImportService.ImportProgress.Idle,
-                        onLastFmUsernameSubmit = {},
+                        onLastFmUsernameSubmit = { _, _ -> },
                         onLastFmSelectTier = {},
                         onLastFmCancel = {},
                         onLastFmCancelImport = {},

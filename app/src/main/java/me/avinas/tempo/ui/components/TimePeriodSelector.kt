@@ -1,14 +1,14 @@
 package me.avinas.tempo.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Row
@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,14 +25,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import me.avinas.tempo.R
 import me.avinas.tempo.data.stats.TimeRange
 import me.avinas.tempo.ui.theme.*
@@ -50,11 +55,13 @@ fun TimePeriodSelector(
     selectedRange: TimeRange,
     onRangeSelected: (TimeRange) -> Unit,
     availableRanges: List<TimeRange> = listOf(TimeRange.THIS_MONTH, TimeRange.THIS_YEAR, TimeRange.ALL_TIME),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    itemHeight: Dp = 40.dp,
 ) {
     val haptic = LocalHapticFeedback.current
-    val railShape = RoundedCornerShape(22.dp)
-    val pillShape = RoundedCornerShape(18.dp)
+    val reducedMotion = rememberReducedMotion()
+    val railShape = RoundedCornerShape(23.dp)
+    val pillShape = RoundedCornerShape(19.dp)
 
     Box(
         modifier = modifier
@@ -72,16 +79,17 @@ fun TimePeriodSelector(
             availableRanges.forEach { range ->
                 val isSelected = range == selectedRange
                 val contentColor by animateColorAsState(
-                    if (isSelected) TextOnAccent else TextSecondary,
+                    targetValue = if (isSelected) TextOnAccent else TextSecondary,
+                    animationSpec = tween(if (reducedMotion) 0 else 180),
                     label = "textColor"
                 )
 
                 val displayText = when (range) {
+                    TimeRange.TODAY -> stringResource(R.string.stats_range_today)
                     TimeRange.THIS_WEEK -> stringResource(R.string.stats_range_week)
                     TimeRange.THIS_MONTH -> stringResource(R.string.stats_range_month)
                     TimeRange.THIS_YEAR -> stringResource(R.string.stats_range_year)
                     TimeRange.ALL_TIME -> stringResource(R.string.stats_range_all_time)
-                    else -> range.name
                 }
 
                 val itemWeight = 2f + displayText.length.toFloat()
@@ -96,7 +104,7 @@ fun TimePeriodSelector(
                         )
                         .clip(pillShape)
                         .background(TempoPrimary)
-                        .border(0.5.dp, Color.White.copy(alpha = 0.18f), pillShape)
+                        .border(0.5.dp, Color.White.copy(alpha = 0.12f), pillShape)
                 } else {
                     Modifier
                         .clip(pillShape)
@@ -106,8 +114,13 @@ fun TimePeriodSelector(
                 Box(
                     modifier = Modifier
                         .weight(itemWeight)
-                        .height(36.dp)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .height(itemHeight)
                         .then(activeModifier)
+                        .semantics {
+                            role = Role.Tab
+                            selected = isSelected
+                        }
                         .premiumClickable(
                             onClick = {
                                 if (!isSelected) {
@@ -119,13 +132,17 @@ fun TimePeriodSelector(
                         ),
                     contentAlignment = Alignment.Center
                 ) {
+                    val maxPillFont = if (availableRanges.size >= 5) 12.sp else 13.sp
                     Text(
                         text = displayText,
                         color = contentColor,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        softWrap = false,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = maxPillFont),
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 4.dp)
                     )
                 }
             }
@@ -149,6 +166,7 @@ fun BoxScope.DetailTimeFilterBar(
         selectedRange = selectedRange,
         onRangeSelected = onRangeSelected,
         availableRanges = DetailTimeRanges,
+        itemHeight = 48.dp,
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .windowInsetsPadding(WindowInsets.navigationBars)
@@ -157,4 +175,4 @@ fun BoxScope.DetailTimeFilterBar(
     )
 }
 
-val DetailTimeFilterContentPadding = 112.dp
+val DetailTimeFilterContentPadding = 120.dp

@@ -1,16 +1,13 @@
 package me.avinas.tempo.ui.home.components
 
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,11 +27,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,19 +42,20 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
 import me.avinas.tempo.R
 import me.avinas.tempo.data.stats.InsightCardData
 import me.avinas.tempo.data.stats.InsightPayload
@@ -89,7 +86,7 @@ fun InsightFeed(
     val cards = remember(insights) {
         insights.filter { it.payload !is InsightPayload.GamificationProgress }
     }
-    var selected by remember(cards) { mutableStateOf<InsightType?>(null) }
+    var selected by remember(cards) { mutableStateOf<InsightType?>(cards.firstOrNull()?.type) }
     val selectedCard = cards.firstOrNull { it.type == selected }
 
     Column(modifier = modifier) {
@@ -98,8 +95,7 @@ fun InsightFeed(
                 insights = cards,
                 selectedType = selected,
                 onTypeSelected = { type ->
-                    // Re-tapping the open star closes it again, so the section can be dismissed.
-                    selected = if (type == selected) null else type
+                    selected = type
                 },
             )
         } else {
@@ -112,8 +108,8 @@ fun InsightFeed(
             animationSpec = tween(durationMillis = 260),
             label = "insight_card",
         ) { card ->
-            if (card != null) {
-                Box(modifier = Modifier.padding(top = 22.dp)) {
+            if (card != null && cards.size > 1) {
+                Box(modifier = Modifier.padding(top = 18.dp)) {
                     InsightCard(card, onNavigateToArtist = onNavigateToArtist)
                 }
             }
@@ -142,15 +138,21 @@ fun ConstellationWeb(
     val angles = remember(nodes.size) {
         nodes.indices.map { index -> (index * (2f * Math.PI) / nodes.size).toFloat() }
     }
-    val dragged = remember(nodes) { mutableStateMapOf<InsightType, Offset>() }
-    val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
 
-    val packetProgress by animateFloatAsState(
-        targetValue = if (selectedType != null) 1f else 0f,
-        animationSpec = tween(durationMillis = 420),
-        label = "packet",
-    )
+    val reducedMotion = rememberReducedMotion()
+    val packetAnim = remember { Animatable(1f) }
+    LaunchedEffect(selectedType, reducedMotion) {
+        if (selectedType == null || reducedMotion) {
+            packetAnim.snapTo(1f)
+        } else {
+            packetAnim.snapTo(0f)
+            packetAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing),
+            )
+        }
+    }
+    val packetProgress = packetAnim.value
 
     Column(modifier = modifier.fillMaxWidth()) {
         Box(
@@ -179,11 +181,10 @@ fun ConstellationWeb(
                     )
                 }
 
-                val positions = nodes.mapIndexed { index, insight ->
-                    val drag = dragged[insight.type] ?: Offset.Zero
+                val positions = nodes.mapIndexed { index, _ ->
                     Offset(
-                        x = cxPx + radiusPx * cos(angles[index]) + drag.x.dp.toPx(),
-                        y = cyPx + radiusPx * sin(angles[index]) + drag.y.dp.toPx(),
+                        x = cxPx + radiusPx * cos(angles[index]),
+                        y = cyPx + radiusPx * sin(angles[index]),
                     )
                 }
 
@@ -221,53 +222,40 @@ fun ConstellationWeb(
                     )
                     val accent = accentOf(nodes[selectedIndex].payload)
                     drawCircle(
-                        color = accent.copy(alpha = 0.16f + 0.5f * packetProgress),
-                        radius = 9.dp.toPx(),
+                        color = TempoDarkSurfaceSunken,
+                        radius = 4.5.dp.toPx(),
                         center = packet,
                     )
-                    drawCircle(color = accent, radius = 3.dp.toPx(), center = packet)
+                    drawCircle(color = accent, radius = 3.2.dp.toPx(), center = packet)
                 }
             }
 
             nodes.forEachIndexed { index, insight ->
                 val accent = accentOf(insight.payload)
                 val isSelected = insight.type == selectedType
-                val drag = dragged[insight.type] ?: Offset.Zero
-                val nodeX = cx + radius * cos(angles[index]) + drag.x.dp
-                val nodeY = cy + radius * sin(angles[index]) + drag.y.dp
+                val nodeX = cx + radius * cos(angles[index])
+                val nodeY = cy + radius * sin(angles[index])
+                val nodeLabel = labelOf(insight)
 
                 Column(
                     modifier = Modifier
                         // 34dp puts the disc's centre on the orbit point: label 13 + gap 4 + radius 17.
                         .offset(x = nodeX - 40.dp, y = nodeY - 34.dp)
+                        .sizeIn(minWidth = 80.dp, minHeight = 52.dp)
                         .width(80.dp)
-                        // The label is the target as much as the disc: it is the part people read.
-                        .pointerInput(insight.type) {
-                            detectDragGestures(
-                                onDragStart = { onTypeSelected(insight.type) },
-                                onDrag = { change, amount ->
-                                    change.consume()
-                                    val current = dragged[insight.type] ?: Offset.Zero
-                                    dragged[insight.type] = Offset(
-                                        x = current.x + with(density) { amount.x.toDp().value },
-                                        y = current.y + with(density) { amount.y.toDp().value },
-                                    )
-                                },
-                                onDragEnd = {
-                                    scope.launch { release(dragged, insight.type) }
-                                },
-                                onDragCancel = {
-                                    scope.launch { release(dragged, insight.type) }
-                                },
-                            )
+                        .clip(RoundedCornerShape(12.dp))
+                        .semantics {
+                            role = Role.Tab
+                            selected = isSelected
+                            contentDescription = nodeLabel
                         }
                         .clickable {
-                            onTypeSelected(if (isSelected) null else insight.type)
+                            onTypeSelected(insight.type)
                         },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        text = labelOf(insight),
+                        text = nodeLabel,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 11.sp,
                             lineHeight = 13.sp,
@@ -285,16 +273,12 @@ fun ConstellationWeb(
                             .size(34.dp)
                             .clip(CircleShape)
                             .background(
-                                Brush.radialGradient(
-                                    colors = listOf(
-                                        accent.copy(alpha = if (isSelected) 0.42f else 0.14f),
-                                        Color.Transparent,
-                                    ),
-                                ),
+                                if (isSelected) accent.copy(alpha = 0.14f)
+                                else TempoDarkSurfaceElevated
                             )
                             .border(
-                                width = if (isSelected) 1.5.dp else 1.dp,
-                                color = if (isSelected) accent else accent.copy(alpha = 0.45f),
+                                width = if (isSelected) 1.2.dp else 0.8.dp,
+                                color = if (isSelected) accent.copy(alpha = 0.75f) else accent.copy(alpha = 0.30f),
                                 shape = CircleShape,
                             ),
                         contentAlignment = Alignment.Center,
@@ -302,7 +286,7 @@ fun ConstellationWeb(
                         Icon(
                             imageVector = iconOf(insight.payload),
                             contentDescription = null,
-                            tint = if (isSelected) accent else accent.copy(alpha = 0.8f),
+                            tint = if (isSelected) accent else accent.copy(alpha = 0.75f),
                             modifier = Modifier.size(16.dp),
                         )
                     }
@@ -311,32 +295,17 @@ fun ConstellationWeb(
             }
         }
 
-        // Nothing is open yet, so say what the stars do; once a card is up the map needs no caption.
-        if (selectedType == null) {
-            Text(
-                text = stringResource(R.string.constellation_hint),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 2.dp),
-                style = CaptionSmall,
-                fontWeight = FontWeight.Medium,
-                color = TextTertiary,
-                textAlign = TextAlign.Center,
-            )
-        }
+        Text(
+            text = stringResource(R.string.constellation_hint),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 2.dp),
+            style = CaptionSmall,
+            fontWeight = FontWeight.Medium,
+            color = TextTertiary,
+            textAlign = TextAlign.Center,
+        )
     }
-}
-
-private suspend fun release(dragged: MutableMap<InsightType, Offset>, type: InsightType) {
-    val start = dragged[type] ?: return
-    animate(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
-    ) { fraction, _ ->
-        dragged[type] = start * (1f - fraction)
-    }
-    dragged.remove(type)
 }
 
 private fun iconOf(payload: InsightPayload): ImageVector = when (payload) {
@@ -391,10 +360,20 @@ fun VibeHeader(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Premium Opaque Card for Profile - Minimalist Pill Edition
+            // White high-contrast Profile Pill
             Surface(
                 modifier = Modifier
                     .weight(1f, fill = false)
+                    .then(
+                        if (isGamificationEnabled) {
+                            Modifier.semantics {
+                                role = Role.Button
+                                contentDescription = "$userName, Level ${userLevel ?: 0}"
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
                     .clickable(
                         enabled = isGamificationEnabled,
                         onClick = onLevelClick
@@ -441,10 +420,10 @@ fun VibeHeader(
                                 drawArc(
                                     brush = Brush.sweepGradient(
                                         listOf(
-                                            LevelRingSweepStart,
-                                            LevelRingSweepMid,
-                                            LevelRingSweepEnd,
-                                            LevelRingSweepStart
+                                            Color(0xFF9F2B56),
+                                            Color(0xFF6B5A7A),
+                                            Color(0xFF475569),
+                                            Color(0xFF9F2B56)
                                         )
                                     ),
                                     startAngle = -90f,
@@ -508,7 +487,7 @@ fun VibeHeader(
                             if (isGamificationEnabled) {
                                 Surface(
                                     shape = RoundedCornerShape(999.dp),
-                                    color = TempoPop.copy(alpha = 0.08f),
+                                    color = PillAccentSurface,
                                     tonalElevation = 0.dp,
                                     shadowElevation = 0.dp
                                 ) {
@@ -517,7 +496,7 @@ fun VibeHeader(
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Black,
-                                        color = TempoPop,
+                                        color = PillAccentText,
                                         maxLines = 1
                                     )
                                 }
@@ -527,7 +506,7 @@ fun VibeHeader(
                             ResponsiveText(
                                 text = levelTitle.uppercase(),
                                 style = titleStyle.copy(letterSpacing = 0.9.sp, lineHeight = titleStyle.fontSize * 1.15f),
-                                color = InsightBinge,
+                                color = PillAccentText,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -565,13 +544,10 @@ private fun ResponsiveText(
     overflow: TextOverflow = TextOverflow.Clip
 ) {
     var fontSize by remember(text, style.fontSize, maxLines, softWrap) { mutableStateOf(style.fontSize) }
-    var readyToDraw by remember(text, style.fontSize, maxLines, softWrap) { mutableStateOf(false) }
 
     Text(
         text = text,
-        modifier = modifier.graphicsLayer {
-            alpha = if (readyToDraw) 1f else 0f
-        },
+        modifier = modifier,
         style = style.copy(fontSize = fontSize),
         color = color,
         fontWeight = fontWeight,
@@ -581,8 +557,6 @@ private fun ResponsiveText(
         onTextLayout = { textLayoutResult ->
             if (textLayoutResult.hasVisualOverflow && fontSize.value > 12f) {
                 fontSize = (fontSize.value * 0.9f).sp
-            } else {
-                readyToDraw = true
             }
         }
     )

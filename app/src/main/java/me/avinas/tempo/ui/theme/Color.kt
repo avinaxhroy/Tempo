@@ -3,7 +3,7 @@ package me.avinas.tempo.ui.theme
 import androidx.compose.ui.graphics.Color
 
 // ──────────────────────────────────────────────────────────────
-// App color palette: Teal anchor, neutral dark surfaces, accent tokens.
+// App color palette: Dusty Rose anchor, neutral dark surfaces, accent tokens.
 // ──────────────────────────────────────────────────────────────
 
 // Studio surfaces
@@ -15,13 +15,13 @@ val TempoDarkSurfaceSunken = Color(0xFF080A0A)
 // green cast so the mint rim reads as light on ink rather than a teal wash.
 val RecapSheetBase = Color(0xFF0A1312)
 
-val TempoPrimary = Color(0xFF2FDBB8)
-val TempoSecondary = Color(0xFF1FA88C)
-val TempoAccent = Color(0xFF5EEAD4)
-val TempoAccentBright = Color(0xFF6DE8CC)
-val TempoPrimaryMuted = Color(0xFF1FA88C)
-val TempoPrimaryDeep = Color(0xFF167A66)
-val TempoPrimaryDim = Color(0xFF1A9A80)
+val TempoPrimary = Color(0xFFD69EB3)
+val TempoSecondary = Color(0xFFB57890)
+val TempoAccent = Color(0xFFE4B8C9)
+val TempoAccentBright = Color(0xFFEECAD8)
+val TempoPrimaryMuted = Color(0xFFB57890)
+val TempoPrimaryDeep = Color(0xFF7D455B)
+val TempoPrimaryDim = Color(0xFFA66A82)
 val TempoError = Color(0xFFF43F5E)
 val TempoErrorAlt = Color(0xFFEF4444)
 val TempoErrorSoft = Color(0xFFFCA5A5)
@@ -39,8 +39,8 @@ val TempoSky = Color(0xFF0EA5E9)
 
 val TextPrimary = Color(0xFFE6EAEA)
 val TextSecondary = Color(0xFF9AA2A2)
-val TextTertiary = Color(0xFF707878)
-val TextQuaternary = Color(0xFF414848)
+val TextTertiary = Color(0xFF8B9494)
+val TextQuaternary = Color(0xFF6B7474)
 val Divider = Color(0xFF1C2020)
 val TextOnAccent = Color(0xFF0A0E0E)
 
@@ -66,7 +66,7 @@ val MeshGradient2 = Color(0xFF0A0E0E)
 val MeshGradient3 = Color(0xFF111616)
 
 // Legacy alias support
-val TempoRed = Color(0xFF2FDBB8)
+val TempoRed = Color(0xFFD69EB3)
 val TempoBackground = TempoDarkBackground
 val TempoSurface = TempoDarkSurface
 val TempoSurfaceElevated = TempoDarkSurfaceElevated
@@ -85,7 +85,7 @@ val TempoSecondaryAlias = TempoSecondary
 val GlassWhite = Color(0x12E6EAEA)
 val SubtlerGlass = Color(0x0DE6EAEA)
 
-val NeonRed = Color(0xFF2FDBB8)
+val NeonRed = Color(0xFFD69EB3)
 val ElectricBlue = Color(0xFF3B82F6)
 val GoldenAmber = Color(0xFFF59E0B)
 
@@ -121,6 +121,14 @@ val PillSurface = Color(0xFFF6FAF8)
 val PillBorder = Color(0xFFE2E8F0)
 val PillInnerSurface = Color(0xFFF1F5F9)
 val PillTextPrimary = Color(0xFF111827)
+val PillAccentText = Color(0xFF9F2B56)
+val PillAccentSurface = Color(0x149F2B56)
+
+// Calm studio-editorial tokens for Homepage (harmonized with Dusty Rose)
+val HomeAccentMuted = Color(0xFFC48FA4)
+val HomeAccentDeep = Color(0xFF6B3E50)
+val HomeSuccessMuted = Color(0xFF7CB898)
+val HomeWarningMuted = Color(0xFFD4A36A)
 
 // ──────────────────────────────────────────────────────────────
 // Glass system tokens
@@ -133,7 +141,7 @@ val GlassFrostStrong = Color(0x1AE6EAEA)
 val GlassBorderSoft = Color(0x0FE6EAEA)
 val GlassBorderMedium = Color(0x14E6EAEA)
 val GlassBorderStrong = Color(0x1FE6EAEA)
-val GlassBorderTint = Color(0x142FDBB8)
+val GlassBorderTint = Color(0x14D69EB3)
 val GlassCardOnArt = Color(0x2EE6EAEA)
 val GlassHighlightTop = Color(0x0CE6EAEA)
 val GlassShadowTeal = Color(0x4D080A0A)

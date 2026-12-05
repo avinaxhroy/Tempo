@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
-import me.avinas.tempo.BuildConfig
 import me.avinas.tempo.data.local.ArchiveTimestampCodec
 import me.avinas.tempo.data.local.dao.EnrichedMetadataDao
 import me.avinas.tempo.data.local.dao.LastFmImportMetadataDao
@@ -30,12 +29,14 @@ import me.avinas.tempo.data.local.entities.ScrobbleArchive
 import me.avinas.tempo.data.local.entities.Track
 import me.avinas.tempo.data.local.entities.UserPreferences
 import me.avinas.tempo.data.remote.lastfm.LastFmApi
+import me.avinas.tempo.data.remote.lastfm.LastFmApiKeyStorage
 import me.avinas.tempo.data.remote.lastfm.LastFmModelSanitizer
 import me.avinas.tempo.data.remote.lastfm.LastFmScrobble
 import me.avinas.tempo.data.repository.ArtistLinkingService
 import me.avinas.tempo.data.repository.ListeningRepository
 import me.avinas.tempo.data.repository.TrackRepository
 import me.avinas.tempo.data.repository.TrackResolver
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
@@ -60,6 +61,7 @@ class LastFmImportService
     constructor(
         @param:dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
         private val lastFmApi: LastFmApi,
+        private val apiKeyStorage: LastFmApiKeyStorage,
         private val trackRepository: TrackRepository,
         private val trackResolver: TrackResolver,
         private val listeningRepository: ListeningRepository,
@@ -74,10 +76,6 @@ class LastFmImportService
     ) {
         companion object {
             private const val TAG = "LastFmImportService"
-
-            // API configuration - uses BuildConfig from local.properties
-            private val API_KEY: String
-                get() = BuildConfig.LASTFM_API_KEY
 
             private const val PAGE_SIZE = 200 // Documented safe max for user.getRecentTracks
             private const val TOP_AND_LOVED_PAGE_SIZE = 1_000 // Max for getTopTracks & getLovedTracks
@@ -255,6 +253,14 @@ class LastFmImportService
                 override val message: String,
             ) : LastFmApiError()
 
+            data class MissingApiKey(
+                override val message: String,
+            ) : LastFmApiError()
+
+            data class ProRequired(
+                override val message: String,
+            ) : LastFmApiError()
+
             data class RateLimited(
                 val retryAfterMs: Long,
             ) : LastFmApiError() {
@@ -276,7 +282,12 @@ class LastFmImportService
             ) : LastFmApiError()
 
             val isFatal: Boolean
-                get() = this is UserNotFound || this is PrivateProfile || this is InvalidApiKey
+                get() =
+                    this is UserNotFound ||
+                        this is PrivateProfile ||
+                        this is InvalidApiKey ||
+                        this is MissingApiKey ||
+                        this is ProRequired
 
             val isTransient: Boolean
                 get() = this is RateLimited || this is ServiceUnavailable || this is NetworkError
@@ -399,6 +410,7 @@ class LastFmImportService
          * - 17: Login required (private profile / hidden recent tracks)
          * - 26: Suspended API key
          * - 29: Rate limit exceeded
+         * - 33: Pro required for the API key owner
          */
         internal fun checkApiError(
             errorCode: Int?,
@@ -409,17 +421,36 @@ class LastFmImportService
             return when (errorCode) {
                 6 -> LastFmApiError.UserNotFound(errorMessage ?: "User not found")
                 8 -> LastFmApiError.ServiceUnavailable(errorMessage ?: "Last.fm operation failed (error 8)")
-                10 -> LastFmApiError.InvalidApiKey(errorMessage ?: "Invalid API key")
+                10 -> LastFmApiError.InvalidApiKey("Invalid Last.fm API key. Double-check your key and try again.")
                 11 -> LastFmApiError.ServiceUnavailable(errorMessage ?: "Last.fm service offline (error 11)")
                 16 -> LastFmApiError.ServiceUnavailable(errorMessage ?: "Last.fm temporary error (error 16)")
                 17 ->
                     LastFmApiError.PrivateProfile(
                         "Recent listening history is private on Last.fm. Disable \"Hide recent listening information\" in Last.fm Privacy Settings to import.",
                     )
-                26 -> LastFmApiError.InvalidApiKey(errorMessage ?: "API key has been suspended")
+                26 -> LastFmApiError.InvalidApiKey("This Last.fm API key has been suspended by Last.fm.")
                 29 -> LastFmApiError.RateLimited(RATE_LIMIT_BACKOFF_MS)
+                33 ->
+                    LastFmApiError.ProRequired(
+                        "Last.fm requires an active Last.fm Pro subscription on the account that owns this API key. Use a Pro API key or import an offline CSV/JSON export file.",
+                    )
                 else -> LastFmApiError.UnknownError(errorMessage ?: "Unknown Last.fm error ($errorCode)", errorCode)
             }
+        }
+
+        private fun parseErrorBody(raw: String?): Pair<Int?, String?> {
+            if (raw.isNullOrBlank()) return null to null
+            val parsed =
+                runCatching {
+                    val json = JSONObject(raw)
+                    val code = if (json.has("error")) json.optInt("error", 0).takeIf { it != 0 } else null
+                    val msg = json.optString("message").takeIf { it.isNotBlank() }
+                    code to msg
+                }.getOrNull()
+            if (parsed != null && parsed.first != null) return parsed
+
+            val regexCode = Regex(""""error"\s*:\s*(\d+)""").find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            return regexCode to null
         }
 
         private fun <T> handleHttpError(response: retrofit2.Response<T>): LastFmApiError {
@@ -437,21 +468,35 @@ class LastFmImportService
                     LastFmApiError.ServiceUnavailable(
                         "Last.fm service temporarily unavailable (${response.code()})",
                     )
-                401 -> LastFmApiError.InvalidApiKey("Authentication failed")
-                403 ->
-                    LastFmApiError.PrivateProfile(
-                        "Recent listening history is private on Last.fm. Disable \"Hide recent listening information\" in Last.fm Privacy Settings to import.",
-                    )
+                401 -> {
+                    val raw = runCatching { response.errorBody()?.string() }.getOrNull()
+                    val (code, msg) = parseErrorBody(raw)
+                    if (code != null) {
+                        checkApiError(code, msg) ?: LastFmApiError.InvalidApiKey("Last.fm authentication failed. Check your API key.")
+                    } else {
+                        LastFmApiError.InvalidApiKey("Last.fm authentication failed. Check your API key.")
+                    }
+                }
+                403 -> {
+                    val raw = runCatching { response.errorBody()?.string() }.getOrNull()
+                    val (code, msg) = parseErrorBody(raw)
+                    if (code != null) {
+                        checkApiError(code, msg)
+                            ?: LastFmApiError.InvalidApiKey(
+                                "Last.fm rejected this request (HTTP 403). Make sure your API key belongs to an active Last.fm Pro account, or import a CSV/JSON export file.",
+                            )
+                    } else {
+                        LastFmApiError.InvalidApiKey(
+                            "Last.fm rejected this request (HTTP 403). Make sure your API key belongs to an active Last.fm Pro account, or import a CSV/JSON export file.",
+                        )
+                    }
+                }
                 404 -> LastFmApiError.UserNotFound("User not found")
                 400 -> {
-                    // Last.fm wraps some transient errors (and error 17) in HTTP 400.
                     val raw = runCatching { response.errorBody()?.string() }.getOrNull()
-                    if (raw?.contains("\"error\":17") == true || raw?.contains("\"error\": 17") == true) {
-                        LastFmApiError.PrivateProfile(
-                            "Recent listening history is private on Last.fm. Disable \"Hide recent listening information\" in Last.fm Privacy Settings to import.",
-                        )
-                    } else if (raw?.contains("\"error\":6") == true || raw?.contains("\"error\": 6") == true) {
-                        LastFmApiError.UserNotFound("User not found or invalid parameters")
+                    val (code, msg) = parseErrorBody(raw)
+                    if (code != null && code in setOf(6, 10, 17, 26, 33)) {
+                        checkApiError(code, msg) ?: LastFmApiError.ServiceUnavailable("Last.fm returned HTTP 400")
                     } else {
                         LastFmApiError.ServiceUnavailable("Last.fm returned HTTP 400")
                     }
@@ -615,7 +660,9 @@ class LastFmImportService
                 is LastFmApiError.UserNotFound ->
                     if (username != null) "User '$username' not found on Last.fm" else error.message
                 is LastFmApiError.PrivateProfile -> error.message
-                is LastFmApiError.InvalidApiKey -> "Last.fm API configuration error"
+                is LastFmApiError.InvalidApiKey -> error.message
+                is LastFmApiError.MissingApiKey -> error.message
+                is LastFmApiError.ProRequired -> error.message
                 is LastFmApiError.NetworkError -> error.message
                 is LastFmApiError.RateLimited -> "Last.fm rate limit reached, please try again shortly"
                 is LastFmApiError.ServiceUnavailable -> "Last.fm is temporarily unavailable, please try again"
@@ -628,14 +675,38 @@ class LastFmImportService
 
         /**
          * Discover user's Last.fm account information and verify recent tracks are publicly readable.
+         *
+         * When [rawApiKey] is supplied, it is validated against Last.fm and saved encrypted only
+         * after discovery succeeds. Otherwise the previously stored user API key is used.
          */
-        suspend fun discoverUser(rawUsername: String): Result<DiscoveryResult> =
+        suspend fun discoverUser(
+            rawUsername: String,
+            rawApiKey: String? = null,
+        ): Result<DiscoveryResult> =
             withContext(Dispatchers.IO) {
                 val username =
                     sanitizeUsername(rawUsername)
                         ?: return@withContext Result.failure(
                             LastFmApiError.UserNotFound("Please enter a valid Last.fm username"),
                         )
+
+                val apiKey =
+                    if (!rawApiKey.isNullOrBlank()) {
+                        LastFmApiKeyStorage.sanitizeApiKey(rawApiKey)
+                            ?: run {
+                                val msg = "Please enter a valid Last.fm API key"
+                                _progress.value = ImportProgress.Failed(msg, false)
+                                return@withContext Result.failure(LastFmApiError.InvalidApiKey(msg))
+                            }
+                    } else {
+                        apiKeyStorage.getApiKey()
+                            ?: run {
+                                val msg =
+                                    "Last.fm now requires your own Last.fm Pro API key. Enter your key above or import a CSV/JSON export file."
+                                _progress.value = ImportProgress.Failed(msg, false)
+                                return@withContext Result.failure(LastFmApiError.MissingApiKey(msg))
+                            }
+                    }
 
                 try {
                     _progress.value = ImportProgress.Discovering("Connecting to Last.fm...")
@@ -645,7 +716,7 @@ class LastFmImportService
                             operation = "getUserInfo",
                             extractApiError = { it.error to it.message },
                         ) {
-                            lastFmApi.getUserInfo(user = username, apiKey = API_KEY)
+                            lastFmApi.getUserInfo(user = username, apiKey = apiKey)
                         }
 
                     val userInfo =
@@ -678,7 +749,7 @@ class LastFmImportService
                         ) {
                             lastFmApi.getRecentTracks(
                                 user = canonicalUsername,
-                                apiKey = API_KEY,
+                                apiKey = apiKey,
                                 limit = 1,
                                 page = 1,
                                 extended = 0,
@@ -721,7 +792,7 @@ class LastFmImportService
                             operation = "discoverTopTracks",
                             extractApiError = { it.error to it.message },
                         ) {
-                            lastFmApi.getTopTracks(user = canonicalUsername, apiKey = API_KEY, limit = 1, page = 1)
+                            lastFmApi.getTopTracks(user = canonicalUsername, apiKey = apiKey, limit = 1, page = 1)
                         }
                     val topTracksCount =
                         topTracksResult
@@ -737,7 +808,7 @@ class LastFmImportService
                             operation = "discoverLovedTracks",
                             extractApiError = { it.error to it.message },
                         ) {
-                            lastFmApi.getLovedTracks(user = canonicalUsername, apiKey = API_KEY, limit = 1, page = 1)
+                            lastFmApi.getLovedTracks(user = canonicalUsername, apiKey = apiKey, limit = 1, page = 1)
                         }
                     val lovedTracksCount =
                         lovedTracksResult
@@ -745,6 +816,14 @@ class LastFmImportService
                             ?.lovedtracks
                             ?.attr
                             ?.getTotal() ?: 0
+
+                    if (!rawApiKey.isNullOrBlank()) {
+                        if (!apiKeyStorage.saveApiKey(apiKey)) {
+                            val msg = "Could not store API key securely on this device."
+                            _progress.value = ImportProgress.Failed(msg, false)
+                            return@withContext Result.failure(LastFmApiError.InvalidApiKey(msg))
+                        }
+                    }
 
                     _progress.value = ImportProgress.Idle
 
@@ -773,6 +852,53 @@ class LastFmImportService
                 }
             }
 
+        /**
+         * Verify that [rawApiKey] works for reading Last.fm profile data (e.g. from the Connected
+         * management screen) and persist it only on success.
+         */
+        suspend fun verifyAndSaveApiKey(
+            rawApiKey: String,
+            rawUsername: String?,
+        ): Result<Unit> =
+            withContext(Dispatchers.IO) {
+                val sanitized =
+                    LastFmApiKeyStorage.sanitizeApiKey(rawApiKey)
+                        ?: return@withContext Result.failure(
+                            LastFmApiError.InvalidApiKey("Please enter a valid Last.fm API key"),
+                        )
+
+                val checkUser = rawUsername?.let(::sanitizeUsername) ?: "rj"
+                val result =
+                    executeWithRetry(
+                        operation = "verifyApiKey",
+                        emitRateLimitProgress = false,
+                        extractApiError = { it.error to it.message },
+                    ) {
+                        lastFmApi.getUserInfo(user = checkUser, apiKey = sanitized)
+                    }
+
+                result.fold(
+                    onSuccess = { response ->
+                        if (response.user == null) {
+                            return@withContext Result.failure(
+                                LastFmApiError.InvalidApiKey(
+                                    "Last.fm returned an unexpected response while verifying this API key.",
+                                ),
+                            )
+                        }
+                        if (!apiKeyStorage.saveApiKey(sanitized)) {
+                            return@withContext Result.failure(
+                                LastFmApiError.InvalidApiKey("Could not store API key securely on this device."),
+                            )
+                        }
+                        Result.success(Unit)
+                    },
+                    onFailure = { error ->
+                        Result.failure(error)
+                    },
+                )
+            }
+
         // -----------------------------------------------------------------------------------------
         // Full API Import (Drift-Free Backwards Timestamp Cursor)
         // -----------------------------------------------------------------------------------------
@@ -792,6 +918,14 @@ class LastFmImportService
                         ?: return@withContext Result.failure(
                             LastFmApiError.UserNotFound("Invalid Last.fm username"),
                         )
+
+                val apiKey =
+                    apiKeyStorage.getApiKey()
+                        ?: run {
+                            val msg = "Enter your Last.fm Pro API key to import, or use an offline CSV/JSON export file."
+                            _progress.value = ImportProgress.Failed(msg, false)
+                            return@withContext Result.failure(LastFmApiError.MissingApiKey(msg))
+                        }
 
                 if (!importMutex.tryLock()) {
                     Log.w(TAG, "An import is already running; rejecting duplicate startImport call")
@@ -840,7 +974,7 @@ class LastFmImportService
                             )
                             true
                         } else {
-                            val built = buildActiveSet(username, tier)
+                            val built = buildActiveSet(username, tier, apiKey)
                             if (built.isFailure) {
                                 val err = built.exceptionOrNull()!!
                                 val errorMessage = friendlyErrorMessage(err, username)
@@ -879,6 +1013,7 @@ class LastFmImportService
                             tier = tier,
                             startTimeMs = startTimeMs,
                             resumeFrom = resumeFrom,
+                            apiKey = apiKey,
                         )
 
                     val result = outcome.result
@@ -1344,6 +1479,14 @@ class LastFmImportService
          */
         suspend fun syncNewScrobbles(): Result<Int> =
             withContext(Dispatchers.IO) {
+                val apiKey =
+                    apiKeyStorage.getApiKey()
+                        ?: return@withContext Result.failure(
+                            LastFmApiError.MissingApiKey(
+                                "Last.fm now requires your own Last.fm Pro API key to sync. Add your API key above.",
+                            ),
+                        )
+
                 if (importMutex.isLocked) {
                     Log.d(TAG, "Skipping incremental sync while full Last.fm import is running")
                     return@withContext Result.success(0)
@@ -1406,7 +1549,7 @@ class LastFmImportService
                             ) {
                                 lastFmApi.getRecentTracks(
                                     user = username,
-                                    apiKey = API_KEY,
+                                    apiKey = apiKey,
                                     limit = PAGE_SIZE,
                                     page = page,
                                     extended = 0,
@@ -1564,6 +1707,7 @@ class LastFmImportService
         private suspend fun buildActiveSet(
             username: String,
             tier: TierConfig,
+            apiKey: String,
         ): Result<Unit> {
             activeSetKeys.clear()
             lovedTrackKeys.clear()
@@ -1583,7 +1727,7 @@ class LastFmImportService
                     ) {
                         lastFmApi.getLovedTracks(
                             user = username,
-                            apiKey = API_KEY,
+                            apiKey = apiKey,
                             limit = TOP_AND_LOVED_PAGE_SIZE,
                             page = lovedPage,
                         )
@@ -1649,7 +1793,7 @@ class LastFmImportService
                     ) {
                         lastFmApi.getTopTracks(
                             user = username,
-                            apiKey = API_KEY,
+                            apiKey = apiKey,
                             limit = TOP_AND_LOVED_PAGE_SIZE,
                             page = topPage,
                         )
@@ -1793,6 +1937,7 @@ class LastFmImportService
             tier: TierConfig,
             startTimeMs: Long,
             resumeFrom: LastFmImportMetadata?,
+            apiKey: String,
         ): ImportLoopOutcome {
             val resumeTotals = resumeFrom?.let { ImportTotals.from(it) } ?: ImportTotals()
             var eventsImported = resumeTotals.eventsImported
@@ -1835,7 +1980,7 @@ class LastFmImportService
                     ) {
                         lastFmApi.getRecentTracks(
                             user = username,
-                            apiKey = API_KEY,
+                            apiKey = apiKey,
                             limit = PAGE_SIZE,
                             page = cursor.page,
                             extended = 0,

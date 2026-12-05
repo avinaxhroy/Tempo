@@ -1,5 +1,6 @@
 package me.avinas.tempo.ui.profile
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -79,17 +80,21 @@ fun LevelUpCelebrationOverlay(
     val contentAlpha = remember { Animatable(0f) }
     val contentOffsetY = remember { Animatable(if (reducedMotion) 0f else 48f) }
 
-    // Rotating orbital ray animation
-    val infiniteTransition = rememberInfiniteTransition(label = "orbitalRays")
-    val orbitAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(12000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "orbitAngle"
-    )
+    // Rotating orbital ray animation (disabled under reduced motion)
+    val orbitAngle by if (reducedMotion) {
+        remember { mutableFloatStateOf(0f) }
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "orbitalRays")
+        infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(12000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "orbitAngle"
+        )
+    }
 
     // Smooth dismissal sequence
     fun dismissSmoothly() {
@@ -113,6 +118,8 @@ fun LevelUpCelebrationOverlay(
             onDismiss()
         }
     }
+
+    BackHandler(enabled = true) { dismissSmoothly() }
 
     // Launch emergence on entry
     LaunchedEffect(level) {

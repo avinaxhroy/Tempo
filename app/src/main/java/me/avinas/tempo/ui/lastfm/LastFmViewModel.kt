@@ -21,6 +21,7 @@ import me.avinas.tempo.data.local.dao.LastFmImportMetadataDao
 import me.avinas.tempo.data.local.dao.UserPreferencesDao
 import me.avinas.tempo.data.local.entities.LastFmImportMetadata
 import me.avinas.tempo.data.local.entities.UserPreferences
+import me.avinas.tempo.data.remote.lastfm.LastFmApiKeyStorage
 import me.avinas.tempo.worker.LastFmImportWorker
 import javax.inject.Inject
 
@@ -34,6 +35,7 @@ class LastFmViewModel
     constructor(
         @param:ApplicationContext private val context: Context,
         private val lastFmImportService: LastFmImportService,
+        private val apiKeyStorage: LastFmApiKeyStorage,
         private val userPreferencesDao: UserPreferencesDao,
         private val importMetadataDao: LastFmImportMetadataDao,
         private val tracker: AnalyticsTracker,
@@ -167,13 +169,17 @@ class LastFmViewModel
                         isConnected = prefs.lastfmConnected,
                         username = prefs.lastfmUsername,
                         syncFrequency = prefs.lastfmSyncFrequency ?: "NONE",
+                        hasApiKeySaved = apiKeyStorage.hasApiKey(),
                         lastSyncResult = lastSyncDisplay,
                         resumableImport = resumable,
                     )
             }
         }
 
-        fun discoverUser(username: String) {
+        fun discoverUser(
+            username: String,
+            apiKey: String? = null,
+        ) {
             viewModelScope.launch {
                 _uiState.value =
                     _uiState.value.copy(
@@ -181,7 +187,7 @@ class LastFmViewModel
                         error = null,
                     )
 
-                val result = lastFmImportService.discoverUser(username)
+                val result = lastFmImportService.discoverUser(username, apiKey)
 
                 result.fold(
                     onSuccess = { discovery ->
@@ -191,6 +197,7 @@ class LastFmViewModel
                                 discoveryResult = discovery,
                                 // Use Last.fm's canonical username casing for consistent DB resume lookups.
                                 inputUsername = discovery.username,
+                                hasApiKeySaved = apiKeyStorage.hasApiKey(),
                                 showTierSelection = true,
                             )
                     },
@@ -203,6 +210,36 @@ class LastFmViewModel
                     },
                 )
             }
+        }
+
+        fun saveApiKey(rawApiKey: String) {
+            viewModelScope.launch {
+                _uiState.value = _uiState.value.copy(isSavingApiKey = true, error = null)
+                val result = lastFmImportService.verifyAndSaveApiKey(rawApiKey, _uiState.value.username)
+                result.fold(
+                    onSuccess = {
+                        _uiState.value =
+                            _uiState.value.copy(
+                                isSavingApiKey = false,
+                                hasApiKeySaved = apiKeyStorage.hasApiKey(),
+                                apiKeyRevision = _uiState.value.apiKeyRevision + 1,
+                                error = null,
+                            )
+                    },
+                    onFailure = { error ->
+                        _uiState.value =
+                            _uiState.value.copy(
+                                isSavingApiKey = false,
+                                error = error.message ?: "Could not verify Last.fm API key",
+                            )
+                    },
+                )
+            }
+        }
+
+        fun clearApiKey() {
+            apiKeyStorage.clearApiKey()
+            _uiState.value = _uiState.value.copy(hasApiKeySaved = false)
         }
 
         fun startImportDirect(tier: LastFmImportService.TierConfig) {
@@ -301,6 +338,7 @@ class LastFmViewModel
 
         fun disconnect() {
             viewModelScope.launch {
+                apiKeyStorage.clearApiKey()
                 val prefs = userPreferencesDao.getSync() ?: UserPreferences()
                 userPreferencesDao.upsert(
                     prefs.copy(
@@ -317,6 +355,7 @@ class LastFmViewModel
                         isConnected = false,
                         username = null,
                         syncFrequency = "NONE",
+                        hasApiKeySaved = false,
                     )
             }
         }
@@ -392,6 +431,19 @@ class LastFmViewModel
 
         fun clearError() {
             _uiState.value = _uiState.value.copy(error = null)
+            if (!_uiState.value.isImporting) {
+                lastFmImportService.resetProgress()
+            }
+        }
+
+        override fun onCleared() {
+            super.onCleared()
+            if (
+                !_uiState.value.isImporting &&
+                lastFmImportService.progress.value is LastFmImportService.ImportProgress.Failed
+            ) {
+                lastFmImportService.resetProgress()
+            }
         }
 
         fun clearSyncResult() {
@@ -406,6 +458,8 @@ class LastFmViewModel
                     isConnected = _uiState.value.isConnected,
                     username = _uiState.value.username,
                     syncFrequency = _uiState.value.syncFrequency,
+                    hasApiKeySaved = apiKeyStorage.hasApiKey(),
+                    apiKeyRevision = _uiState.value.apiKeyRevision,
                     resumableImport = _uiState.value.resumableImport,
                 )
         }
@@ -416,6 +470,9 @@ data class LastFmUiState(
     val isConnected: Boolean = false,
     val username: String? = null,
     val syncFrequency: String = "NONE",
+    val hasApiKeySaved: Boolean = false,
+    val apiKeyRevision: Int = 0,
+    val isSavingApiKey: Boolean = false,
     // Discovery state
     val isLoading: Boolean = false,
     val inputUsername: String? = null,

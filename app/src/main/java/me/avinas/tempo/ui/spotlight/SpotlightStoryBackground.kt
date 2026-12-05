@@ -179,7 +179,7 @@ fun SpotlightStoryBackground(
                 )
 
                 val vignetteBrush = Brush.verticalGradient(
-                    0.0f to TempoDarkBackground.copy(alpha = 0.28f),
+                    0.0f to TempoDarkBackground.copy(alpha = 0.36f),
                     0.22f to Color.Transparent,
                     0.78f to Color.Transparent,
                     1.0f to TempoDarkBackground.copy(alpha = 0.34f),

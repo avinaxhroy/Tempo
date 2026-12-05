@@ -12,9 +12,17 @@ import me.avinas.tempo.data.local.dao.TrackDao
 import me.avinas.tempo.data.local.entities.Album
 import me.avinas.tempo.data.local.entities.ArtistRole
 import me.avinas.tempo.data.local.entities.Track
+import kotlinx.coroutines.CancellationException
 import me.avinas.tempo.utils.ArtistNameReplacer
 import javax.inject.Inject
 import javax.inject.Singleton
+
+sealed interface AlbumRenameResult {
+    data object Success : AlbumRenameResult
+    data class DuplicateFound(val targetAlbum: Album) : AlbumRenameResult
+    data object NotFound : AlbumRenameResult
+    data object Failure : AlbumRenameResult
+}
 
 /**
  * Repository for managing album merging operations.
@@ -75,6 +83,41 @@ open class AlbumMergeRepository @Inject constructor(
         excludeAlbumId: Long? = null
     ): List<AlbumSearchResult> {
         return albumDao.getAlbumsByArtistWithArtist(artistId, excludeAlbumId)
+    }
+
+    open suspend fun renameAlbum(albumId: Long, newTitle: String): AlbumRenameResult {
+        val trimmed = newTitle.trim()
+        if (trimmed.isEmpty()) return AlbumRenameResult.Failure
+
+        val album = albumDao.getAlbumById(albumId) ?: return AlbumRenameResult.NotFound
+        val artist = artistDao.getArtistById(album.artistId) ?: return AlbumRenameResult.NotFound
+        if (album.title == trimmed) return AlbumRenameResult.Success
+
+        val existing = albumDao.getAlbumsForArtistSync(album.artistId)
+            .firstOrNull { it.id != albumId && it.title.trim().equals(trimmed, ignoreCase = true) }
+        if (existing != null) {
+            return AlbumRenameResult.DuplicateFound(existing)
+        }
+
+        return try {
+            transactionRunner {
+                albumDao.update(album.copy(title = trimmed))
+                trackDao.reassignAlbumTracks(album.title, trimmed, artist.id, artist.name)
+                scrobbleArchiveDao.updateAlbumName(
+                    album.title,
+                    trimmed,
+                    artist.name.lowercase().trim(),
+                )
+            }
+            statsRepository.invalidateCache()
+            statsRepository.notifyMetadataUpdate()
+            AlbumRenameResult.Success
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Error renaming album $albumId to '$trimmed': ${e.message}", e)
+            AlbumRenameResult.Failure
+        }
     }
 
     /**

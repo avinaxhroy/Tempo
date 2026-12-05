@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.Android
@@ -17,12 +18,13 @@ import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.FilterAlt
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HourglassBottom
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Merge
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsNone
+import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Refresh
@@ -39,6 +42,7 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.VolunteerActivism
@@ -58,6 +62,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,7 +74,6 @@ import me.avinas.tempo.ui.components.CachedAsyncImage
 import me.avinas.tempo.ui.components.GlassCard
 import me.avinas.tempo.ui.components.GlassCardVariant
 import me.avinas.tempo.ui.components.NeoSearchEmptyState
-import me.avinas.tempo.ui.components.NeoTactileSurface
 import me.avinas.tempo.ui.components.SettingsGroupCard
 import me.avinas.tempo.ui.components.SettingsHubRow
 import me.avinas.tempo.ui.components.SettingsInsetDivider
@@ -76,9 +82,10 @@ import me.avinas.tempo.ui.components.SettingsSearchBar
 import me.avinas.tempo.ui.components.SettingsSectionHeader
 import me.avinas.tempo.ui.components.SettingsStatusBanner
 import me.avinas.tempo.ui.components.SettingsSwitch
-import me.avinas.tempo.ui.components.TactileActionButton
+import me.avinas.tempo.ui.components.TactileActionPill
 import me.avinas.tempo.ui.theme.Divider as ThemeDivider
 import me.avinas.tempo.ui.theme.GlassBorderMedium
+import me.avinas.tempo.ui.theme.GlassBorderTint
 import me.avinas.tempo.ui.theme.TempoDarkSurfaceElevated
 import me.avinas.tempo.ui.theme.TempoDarkSurfaceSunken
 import me.avinas.tempo.ui.theme.TempoError
@@ -91,6 +98,7 @@ import me.avinas.tempo.ui.theme.TextTertiary
 import me.avinas.tempo.utils.OemBackgroundHelper
 
 private val HubCardShape = RoundedCornerShape(20.dp)
+private const val TOTAL_IMPORT_SOURCES = 8
 
 @Immutable
 private sealed interface SearchResultEntry {
@@ -109,6 +117,7 @@ private sealed interface SearchResultEntry {
         override val keywords: String,
         override val icon: ImageVector,
         val textColor: Color = TextPrimary,
+        val showArrow: Boolean = true,
         val badgeText: String? = null,
         val badgeColor: Color = TempoPrimary,
         val onClick: (() -> Unit)? = null,
@@ -184,7 +193,7 @@ internal fun SettingsHubContent(
     onToggleHideStreaks: (Boolean) -> Unit,
     onToggleSmartMerge: (Boolean) -> Unit,
     onToggleAnalytics: (Boolean) -> Unit,
-    onResetAnalyticsId: () -> Unit,
+    onRequestResetAnalyticsId: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         SettingsSearchBar(
@@ -251,7 +260,7 @@ internal fun SettingsHubContent(
                 onToggleHideStreaks = onToggleHideStreaks,
                 onToggleSmartMerge = onToggleSmartMerge,
                 onToggleAnalytics = onToggleAnalytics,
-                onResetAnalyticsId = onResetAnalyticsId,
+                onRequestResetAnalyticsId = onRequestResetAnalyticsId,
             )
         } else {
             ProfileHeroCard(
@@ -339,18 +348,28 @@ internal fun SettingsHubContent(
                     icon = Icons.Rounded.GraphicEq,
                     title = stringResource(R.string.settings_hub_tracking_title),
                     subtitle = trackingSubtitle,
-                    iconTint = if (trackingNeedsAttention) TempoWarning else TextPrimary.copy(alpha = 0.85f),
+                    iconTint = if (trackingNeedsAttention) TempoWarning else TempoPrimary,
+                    iconContainerColor = if (trackingNeedsAttention) {
+                        TempoWarning.copy(alpha = 0.12f)
+                    } else {
+                        TempoPrimary.copy(alpha = 0.10f)
+                    },
+                    iconBorderColor = if (trackingNeedsAttention) {
+                        TempoWarning.copy(alpha = 0.25f)
+                    } else {
+                        GlassBorderTint
+                    },
                     statusDotColor = if (trackingNeedsAttention) TempoWarning else TempoSuccess,
                     onClick = { onOpenPage(SettingsPage.TRACKING) },
                 )
-                SettingsInsetDivider(hasLeadingIcon = true)
+                SettingsInsetDivider(startIndent = 68.dp)
                 SettingsHubRow(
                     icon = Icons.Rounded.NotificationsNone,
                     title = stringResource(R.string.settings_notifications),
                     subtitle = notificationsSubtitle,
                     onClick = { onOpenPage(SettingsPage.NOTIFICATIONS) },
                 )
-                SettingsInsetDivider(hasLeadingIcon = true)
+                SettingsInsetDivider(startIndent = 68.dp)
                 SettingsHubRow(
                     icon = Icons.Rounded.Tune,
                     title = stringResource(R.string.settings_hub_experience_title),
@@ -362,14 +381,33 @@ internal fun SettingsHubContent(
             Spacer(modifier = Modifier.height(22.dp))
 
             // Group 2: Connections & Import
+            val bothLiveSyncConnected = uiState.isLastFmConnected && uiState.isListenBrainzConnected
             val importSubtitle = when {
+                bothLiveSyncConnected ->
+                    stringResource(R.string.settings_hub_import_both_connected, TOTAL_IMPORT_SOURCES - 2)
                 uiState.isLastFmConnected && !uiState.lastFmUsername.isNullOrBlank() ->
-                    stringResource(R.string.settings_hub_import_connected, uiState.lastFmUsername)
+                    stringResource(
+                        R.string.settings_hub_import_connected,
+                        uiState.lastFmUsername,
+                        TOTAL_IMPORT_SOURCES - 1,
+                    )
                 uiState.isListenBrainzConnected && !uiState.listenBrainzUsername.isNullOrBlank() ->
-                    stringResource(R.string.settings_listenbrainz_connected, uiState.listenBrainzUsername)
-                else -> stringResource(R.string.settings_hub_import_default)
+                    stringResource(
+                        R.string.settings_hub_import_listenbrainz_connected,
+                        uiState.listenBrainzUsername,
+                        TOTAL_IMPORT_SOURCES - 1,
+                    )
+                else -> stringResource(R.string.settings_hub_import_default, TOTAL_IMPORT_SOURCES - 3)
             }
-            val anyLiveSyncConnected = uiState.isLastFmConnected || uiState.isListenBrainzConnected
+            val importBadgeText = when {
+                uiState.isLastFmConnected && !uiState.hasLastFmApiKey ->
+                    stringResource(R.string.settings_status_key_needed)
+                uiState.isLastFmConnected || uiState.isListenBrainzConnected ->
+                    stringResource(R.string.settings_status_connected)
+                else -> null
+            }
+            val importBadgeColor =
+                if (uiState.isLastFmConnected && !uiState.hasLastFmApiKey) TempoWarning else TempoSuccess
             val desktopBadgeText = when {
                 isBatteryCritical -> stringResource(R.string.settings_status_critical_battery, batteryLevel)
                 isLowBattery -> stringResource(R.string.settings_status_low_battery, batteryLevel)
@@ -383,11 +421,11 @@ internal fun SettingsHubContent(
                     icon = Icons.Rounded.CloudDownload,
                     title = stringResource(R.string.settings_hub_import_title),
                     subtitle = importSubtitle,
-                    badgeText = if (anyLiveSyncConnected) stringResource(R.string.settings_status_connected) else null,
-                    badgeColor = TempoSuccess,
+                    badgeText = importBadgeText,
+                    badgeColor = importBadgeColor,
                     onClick = { onOpenPage(SettingsPage.IMPORT_HISTORY) },
                 )
-                SettingsInsetDivider(hasLeadingIcon = true)
+                SettingsInsetDivider(startIndent = 68.dp)
                 SettingsHubRow(
                     icon = Icons.Rounded.Devices,
                     title = stringResource(R.string.desktop_link_settings_title),
@@ -400,8 +438,8 @@ internal fun SettingsHubContent(
 
             Spacer(modifier = Modifier.height(22.dp))
 
-            // Group 3: Data & Privacy
-            SettingsSectionHeader(stringResource(R.string.settings_group_data_privacy))
+            // Group 3: Data & App
+            SettingsSectionHeader(stringResource(R.string.settings_group_data_app))
             SettingsGroupCard {
                 SettingsHubRow(
                     icon = Icons.Rounded.Shield,
@@ -409,17 +447,11 @@ internal fun SettingsHubContent(
                     subtitle = stringResource(R.string.settings_hub_data_subtitle),
                     onClick = { onOpenPage(SettingsPage.DATA_PRIVACY) },
                 )
-            }
-
-            Spacer(modifier = Modifier.height(22.dp))
-
-            // Group 4: Tempo
-            SettingsSectionHeader(stringResource(R.string.settings_group_tempo))
-            SettingsGroupCard {
+                SettingsInsetDivider(startIndent = 68.dp)
                 SettingsHubRow(
                     icon = Icons.Rounded.Info,
                     title = stringResource(R.string.settings_hub_about_title),
-                    subtitle = stringResource(R.string.settings_hub_about_subtitle, versionName),
+                    subtitle = stringResource(R.string.settings_hub_about_subtitle),
                     onClick = { onOpenPage(SettingsPage.ABOUT) },
                 )
             }
@@ -444,20 +476,26 @@ private fun ProfileHeroCard(
     onCardClick: () -> Unit,
     onAvatarClick: () -> Unit,
 ) {
+    val changePhotoDesc = stringResource(R.string.settings_change_photo)
     GlassCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(HubCardShape)
-            .clickable(onClick = onCardClick),
-        contentPadding = PaddingValues(16.dp),
+        modifier = Modifier.fillMaxWidth(),
+        shape = HubCardShape,
+        contentPadding = PaddingValues(14.dp),
         variant = GlassCardVariant.HighProminence,
+        accentColor = TempoPrimary,
+        accentStrength = 0.04f,
+        borderColor = GlassBorderTint,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                modifier = Modifier.size(58.dp),
+                modifier = Modifier
+                    .size(58.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onAvatarClick)
+                    .semantics { contentDescription = changePhotoDesc },
                 contentAlignment = Alignment.BottomEnd,
             ) {
                 Box(
@@ -472,7 +510,6 @@ private fun ProfileHeroCard(
                         modifier = Modifier
                             .fillMaxSize()
                             .clip(CircleShape)
-                            .clickable(onClick = onAvatarClick)
                             .background(TempoDarkSurfaceElevated, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -486,7 +523,7 @@ private fun ProfileHeroCard(
                         } else {
                             CachedAsyncImage(
                                 imageUrl = profileImagePath,
-                                contentDescription = stringResource(R.string.settings_profile_photo),
+                                contentDescription = null,
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop,
                             )
@@ -502,7 +539,7 @@ private fun ProfileHeroCard(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.Edit,
-                            contentDescription = stringResource(R.string.settings_change_photo),
+                            contentDescription = null,
                             tint = TextSecondary,
                             modifier = Modifier.size(11.dp),
                         )
@@ -510,31 +547,41 @@ private fun ProfileHeroCard(
                 }
             }
 
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(12.dp))
 
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = userName,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = stringResource(R.string.settings_profile_edit_subtitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 56.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(role = Role.Button, onClick = onCardClick)
+                    .semantics(mergeDescendants = true) {}
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = userName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = stringResource(R.string.settings_profile_edit_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                TactileActionPill(
+                    text = stringResource(R.string.settings_edit),
                 )
             }
-
-            Spacer(modifier = Modifier.width(10.dp))
-
-            TactileActionButton(
-                text = stringResource(R.string.settings_edit),
-                onClick = onCardClick,
-            )
         }
     }
 }
@@ -595,14 +642,14 @@ private fun SettingsSearchResults(
     onToggleHideStreaks: (Boolean) -> Unit,
     onToggleSmartMerge: (Boolean) -> Unit,
     onToggleAnalytics: (Boolean) -> Unit,
-    onResetAnalyticsId: () -> Unit,
+    onRequestResetAnalyticsId: () -> Unit,
 ) {
     val entries = buildList<SearchResultEntry> {
         val catProfile = stringResource(R.string.settings_profile)
         val catTracking = stringResource(R.string.settings_hub_tracking_title)
         val catNotif = stringResource(R.string.settings_notifications)
         val catExperience = stringResource(R.string.settings_hub_experience_title)
-        val catImport = stringResource(R.string.settings_import_history)
+        val catConnections = stringResource(R.string.settings_group_connections)
         val catData = stringResource(R.string.settings_hub_data_title)
         val catAbout = stringResource(R.string.settings_hub_about_title)
 
@@ -612,7 +659,7 @@ private fun SettingsSearchResults(
                 category = catProfile,
                 title = stringResource(R.string.settings_profile_dialog_title),
                 subtitle = uiState.userName,
-                keywords = "name photo avatar user display",
+                keywords = stringResource(R.string.settings_search_kw_profile),
                 icon = Icons.Rounded.Edit,
                 onClick = onOpenProfileDialog,
             ),
@@ -624,7 +671,7 @@ private fun SettingsSearchResults(
                 category = catTracking,
                 title = stringResource(R.string.settings_manage_permissions),
                 subtitle = stringResource(R.string.settings_manage_permissions_desc),
-                keywords = "notification access permission listener tracking",
+                keywords = stringResource(R.string.settings_search_kw_permissions),
                 icon = Icons.Rounded.NotificationsActive,
                 badgeText = if (notificationListenerEnabled) {
                     stringResource(R.string.settings_status_enabled)
@@ -641,7 +688,7 @@ private fun SettingsSearchResults(
                 category = catTracking,
                 title = stringResource(R.string.settings_manage_apps),
                 subtitle = stringResource(R.string.settings_manage_apps_desc),
-                keywords = "spotify youtube apple music apps players whitelist block",
+                keywords = stringResource(R.string.settings_search_kw_apps),
                 icon = Icons.Rounded.Apps,
                 onClick = onOpenSupportedApps,
             ),
@@ -652,7 +699,7 @@ private fun SettingsSearchResults(
                 category = catTracking,
                 title = stringResource(R.string.tracking_count_listen_after),
                 subtitle = formatDuration(minimumPlayDurationMs),
-                keywords = "minimum listening time duration seconds scrobble threshold",
+                keywords = stringResource(R.string.settings_search_kw_min_play),
                 icon = Icons.Rounded.HourglassBottom,
                 onClick = onMinimumPlayClick,
             ),
@@ -664,7 +711,7 @@ private fun SettingsSearchResults(
                 title = stringResource(R.string.tracking_default_max_duration),
                 subtitle = defaultMaxMusicDurationMs?.let(::formatDuration)
                     ?: stringResource(R.string.tracking_no_limit),
-                keywords = "maximum duration limit podcast length",
+                keywords = stringResource(R.string.settings_search_kw_max_duration),
                 icon = Icons.Rounded.Timer,
                 onClick = onDefaultMaxClick,
             ),
@@ -679,7 +726,7 @@ private fun SettingsSearchResults(
                 } else {
                     pluralStringResource(R.plurals.tracking_saved_rules, overrideCount, overrideCount)
                 },
-                keywords = "exceptions overrides always music video non-music rules",
+                keywords = stringResource(R.string.settings_search_kw_exceptions),
                 icon = Icons.Rounded.Tune,
                 onClick = onOverridesClick,
             ),
@@ -690,7 +737,7 @@ private fun SettingsSearchResults(
                 category = catTracking,
                 title = stringResource(R.string.tracking_track_unrecognized_apps),
                 subtitle = stringResource(R.string.tracking_track_unrecognized_apps_desc),
-                keywords = "unrecognized apps default deny allowlist permissive",
+                keywords = stringResource(R.string.settings_search_kw_unrecognized),
                 icon = Icons.Rounded.Android,
                 checked = trackUnrecognizedApps,
                 onCheckedChange = onTrackUnrecognizedChange,
@@ -706,7 +753,7 @@ private fun SettingsSearchResults(
                     stringResource(R.string.settings_background_protection)
                 },
                 subtitle = stringResource(R.string.settings_prevent_killed),
-                keywords = "background battery killed samsung xiaomi oneplus oppo vivo huawei autostart reconnect",
+                keywords = stringResource(R.string.settings_search_kw_bg_protection),
                 icon = Icons.Rounded.Security,
                 badgeText = if (needsBackgroundProtection) {
                     stringResource(R.string.settings_status_action_needed)
@@ -723,8 +770,8 @@ private fun SettingsSearchResults(
                 category = catTracking,
                 title = stringResource(R.string.settings_filter_podcasts),
                 subtitle = stringResource(R.string.settings_filter_podcasts_desc),
-                keywords = "podcast filter exclude",
-                icon = Icons.Rounded.FilterAlt,
+                keywords = stringResource(R.string.settings_search_kw_filter_podcasts),
+                icon = Icons.Rounded.Podcasts,
                 checked = uiState.filterPodcasts,
                 onCheckedChange = onToggleFilterPodcasts,
             ),
@@ -735,21 +782,10 @@ private fun SettingsSearchResults(
                 category = catTracking,
                 title = stringResource(R.string.settings_filter_audiobooks),
                 subtitle = stringResource(R.string.settings_filter_audiobooks_desc),
-                keywords = "audiobook filter exclude",
-                icon = Icons.Rounded.FilterAlt,
+                keywords = stringResource(R.string.settings_search_kw_filter_audiobooks),
+                icon = Icons.AutoMirrored.Rounded.MenuBook,
                 checked = uiState.filterAudiobooks,
                 onCheckedChange = onToggleFilterAudiobooks,
-            ),
-        )
-        add(
-            SearchResultEntry.Action(
-                key = "cover_source",
-                category = catTracking,
-                title = stringResource(R.string.settings_cover_source_title),
-                subtitle = selectedCoverSourceName,
-                keywords = "album art cover artwork musicbrainz itunes deezer",
-                icon = Icons.Rounded.Album,
-                onClick = onOpenCoverSourceDialog,
             ),
         )
         add(
@@ -762,7 +798,7 @@ private fun SettingsSearchResults(
                 } else {
                     stringResource(R.string.settings_pause_tracking_off_desc)
                 },
-                keywords = "battery saver low power pause",
+                keywords = stringResource(R.string.settings_search_kw_low_battery),
                 icon = Icons.Rounded.BatterySaver,
                 checked = uiState.pauseTrackingOnLowBattery,
                 onCheckedChange = onTogglePauseLowBattery,
@@ -775,8 +811,8 @@ private fun SettingsSearchResults(
                 category = catNotif,
                 title = stringResource(R.string.settings_daily_summary),
                 subtitle = stringResource(R.string.settings_daily_summary_desc),
-                keywords = "notification daily summary 8pm",
-                icon = Icons.Rounded.NotificationsNone,
+                keywords = stringResource(R.string.settings_search_kw_daily_summary),
+                icon = Icons.Rounded.Today,
                 checked = uiState.dailySummaryEnabled,
                 onCheckedChange = onToggleDailySummary,
             ),
@@ -787,8 +823,8 @@ private fun SettingsSearchResults(
                 category = catNotif,
                 title = stringResource(R.string.settings_weekly_recap),
                 subtitle = stringResource(R.string.settings_weekly_recap_desc),
-                keywords = "notification weekly recap sunday",
-                icon = Icons.Rounded.NotificationsNone,
+                keywords = stringResource(R.string.settings_search_kw_weekly_recap),
+                icon = Icons.Rounded.DateRange,
                 checked = uiState.weeklyRecapEnabled,
                 onCheckedChange = onToggleWeeklyRecap,
             ),
@@ -800,8 +836,8 @@ private fun SettingsSearchResults(
                     category = catNotif,
                     title = stringResource(R.string.settings_daily_challenges),
                     subtitle = stringResource(R.string.settings_daily_challenges_desc),
-                    keywords = "notification challenges reminders",
-                    icon = Icons.Rounded.EmojiEvents,
+                    keywords = stringResource(R.string.settings_search_kw_daily_challenges),
+                    icon = Icons.Rounded.Flag,
                     checked = uiState.dailyChallengesEnabled,
                     onCheckedChange = onToggleDailyChallenges,
                 ),
@@ -812,7 +848,7 @@ private fun SettingsSearchResults(
                     category = catNotif,
                     title = stringResource(R.string.settings_achievements),
                     subtitle = stringResource(R.string.settings_achievements_desc),
-                    keywords = "notification badges milestones achievements",
+                    keywords = stringResource(R.string.settings_search_kw_achievements),
                     icon = Icons.Rounded.EmojiEvents,
                     checked = uiState.achievementsEnabled,
                     onCheckedChange = onToggleAchievements,
@@ -826,7 +862,7 @@ private fun SettingsSearchResults(
                 category = catExperience,
                 title = stringResource(R.string.settings_language_title),
                 subtitle = currentLanguageName,
-                keywords = "locale language english french german hungarian portuguese russian",
+                keywords = stringResource(R.string.settings_search_kw_language),
                 icon = Icons.Rounded.Language,
                 onClick = onOpenLanguageDialog,
             ),
@@ -837,7 +873,7 @@ private fun SettingsSearchResults(
                 category = catExperience,
                 title = stringResource(R.string.settings_extended_audio),
                 subtitle = stringResource(R.string.settings_extended_audio_desc),
-                keywords = "mood preview audio analysis experimental",
+                keywords = stringResource(R.string.settings_search_kw_extended_audio),
                 icon = Icons.Rounded.AutoAwesome,
                 checked = uiState.extendedAudioAnalysisEnabled,
                 onCheckedChange = onToggleExtendedAudio,
@@ -849,7 +885,7 @@ private fun SettingsSearchResults(
                 category = catExperience,
                 title = stringResource(R.string.settings_enable_gamification),
                 subtitle = stringResource(R.string.settings_enable_gamification_desc),
-                keywords = "xp levels badges challenges gamification",
+                keywords = stringResource(R.string.settings_search_kw_gamification),
                 icon = Icons.Rounded.EmojiEvents,
                 checked = uiState.isGamificationEnabled,
                 onCheckedChange = onToggleGamification,
@@ -861,7 +897,7 @@ private fun SettingsSearchResults(
                 category = catExperience,
                 title = stringResource(R.string.settings_hide_streaks),
                 subtitle = stringResource(R.string.settings_hide_streaks_desc),
-                keywords = "streaks hide counter share",
+                keywords = stringResource(R.string.settings_search_kw_hide_streaks),
                 icon = Icons.Rounded.VisibilityOff,
                 checked = uiState.hideStreaks,
                 onCheckedChange = onToggleHideStreaks,
@@ -871,40 +907,66 @@ private fun SettingsSearchResults(
         add(
             SearchResultEntry.Action(
                 key = "lastfm",
-                category = catImport,
+                category = catConnections,
                 title = if (uiState.isLastFmConnected) {
-                    stringResource(R.string.settings_lastfm_connected, uiState.lastFmUsername ?: "Connected")
+                    stringResource(
+                        R.string.settings_lastfm_connected,
+                        uiState.lastFmUsername ?: stringResource(R.string.settings_status_connected),
+                    )
                 } else {
-                    stringResource(R.string.settings_import_lastfm)
+                    stringResource(R.string.settings_import_row_lastfm)
                 },
-                subtitle = stringResource(R.string.settings_import_lastfm_desc),
-                keywords = "lastfm scrobble import sync",
+                subtitle = if (uiState.isLastFmConnected && !uiState.hasLastFmApiKey) {
+                    stringResource(R.string.settings_lastfm_key_required_desc)
+                } else {
+                    stringResource(R.string.settings_import_row_lastfm_desc)
+                },
+                keywords = stringResource(R.string.settings_search_kw_lastfm),
                 icon = Icons.Rounded.CloudDownload,
+                badgeText = if (uiState.isLastFmConnected) {
+                    if (uiState.hasLastFmApiKey) {
+                        stringResource(R.string.settings_status_connected)
+                    } else {
+                        stringResource(R.string.settings_status_key_needed)
+                    }
+                } else {
+                    null
+                },
+                badgeColor = if (uiState.hasLastFmApiKey) TempoSuccess else TempoWarning,
                 onClick = onOpenLastFmImport,
             ),
         )
         add(
             SearchResultEntry.Action(
                 key = "listenbrainz",
-                category = catImport,
+                category = catConnections,
                 title = if (uiState.isListenBrainzConnected) {
-                    stringResource(R.string.settings_listenbrainz_connected, uiState.listenBrainzUsername ?: "Connected")
+                    stringResource(
+                        R.string.settings_listenbrainz_connected,
+                        uiState.listenBrainzUsername ?: stringResource(R.string.settings_status_connected),
+                    )
                 } else {
-                    stringResource(R.string.settings_import_listenbrainz)
+                    stringResource(R.string.settings_import_row_listenbrainz)
                 },
-                subtitle = stringResource(R.string.settings_import_listenbrainz_desc),
-                keywords = "listenbrainz musicbrainz jsonl zip scrobble import sync",
+                subtitle = stringResource(R.string.settings_import_row_listenbrainz_desc),
+                keywords = stringResource(R.string.settings_search_kw_listenbrainz),
                 icon = Icons.Rounded.CloudDownload,
+                badgeText = if (uiState.isListenBrainzConnected) {
+                    stringResource(R.string.settings_status_connected)
+                } else {
+                    null
+                },
+                badgeColor = TempoSuccess,
                 onClick = onOpenListenBrainzImport,
             ),
         )
         add(
             SearchResultEntry.Action(
                 key = "spotify_json",
-                category = catImport,
-                title = stringResource(R.string.settings_import_spotify_json),
-                subtitle = stringResource(R.string.settings_import_spotify_json_desc),
-                keywords = "spotify json export import history",
+                category = catConnections,
+                title = stringResource(R.string.settings_import_row_spotify),
+                subtitle = stringResource(R.string.settings_import_row_spotify_desc),
+                keywords = stringResource(R.string.settings_search_kw_spotify),
                 icon = Icons.Rounded.LibraryMusic,
                 onClick = onOpenSpotifyJsonImport,
             ),
@@ -912,10 +974,10 @@ private fun SettingsSearchResults(
         add(
             SearchResultEntry.Action(
                 key = "apple_music",
-                category = catImport,
-                title = stringResource(R.string.settings_import_apple_music),
-                subtitle = stringResource(R.string.settings_import_apple_music_desc),
-                keywords = "apple music zip privacy export import",
+                category = catConnections,
+                title = stringResource(R.string.settings_import_row_apple_music),
+                subtitle = stringResource(R.string.settings_import_row_apple_music_desc),
+                keywords = stringResource(R.string.settings_search_kw_apple_music),
                 icon = Icons.Rounded.LibraryMusic,
                 onClick = onOpenAppleMusicImport,
             ),
@@ -923,10 +985,10 @@ private fun SettingsSearchResults(
         add(
             SearchResultEntry.Action(
                 key = "youtube_music",
-                category = catImport,
-                title = stringResource(R.string.settings_import_youtube_music),
-                subtitle = stringResource(R.string.settings_import_youtube_music_desc),
-                keywords = "youtube takeout yt music import",
+                category = catConnections,
+                title = stringResource(R.string.settings_import_row_youtube_music),
+                subtitle = stringResource(R.string.settings_import_row_youtube_music_desc),
+                keywords = stringResource(R.string.settings_search_kw_youtube_music),
                 icon = Icons.Rounded.LibraryMusic,
                 onClick = onOpenYouTubeMusicImport,
             ),
@@ -934,10 +996,10 @@ private fun SettingsSearchResults(
         add(
             SearchResultEntry.Action(
                 key = "deezer",
-                category = catImport,
-                title = stringResource(R.string.settings_import_deezer),
-                subtitle = stringResource(R.string.settings_import_deezer_desc),
-                keywords = "deezer xlsx import",
+                category = catConnections,
+                title = stringResource(R.string.settings_import_row_deezer),
+                subtitle = stringResource(R.string.settings_import_row_deezer_desc),
+                keywords = stringResource(R.string.settings_search_kw_deezer),
                 icon = Icons.Rounded.LibraryMusic,
                 onClick = onOpenDeezerImport,
             ),
@@ -945,10 +1007,10 @@ private fun SettingsSearchResults(
         add(
             SearchResultEntry.Action(
                 key = "musicolet",
-                category = catImport,
-                title = stringResource(R.string.settings_import_musicolet),
-                subtitle = stringResource(R.string.settings_import_musicolet_desc),
-                keywords = "musicolet backup zip import",
+                category = catConnections,
+                title = stringResource(R.string.settings_import_row_musicolet),
+                subtitle = stringResource(R.string.settings_import_row_musicolet_desc),
+                keywords = stringResource(R.string.settings_search_kw_musicolet),
                 icon = Icons.Rounded.LibraryMusic,
                 onClick = onOpenMusicoletImport,
             ),
@@ -956,10 +1018,10 @@ private fun SettingsSearchResults(
         add(
             SearchResultEntry.Action(
                 key = "extension_import",
-                category = catImport,
-                title = stringResource(R.string.settings_import_extension),
-                subtitle = stringResource(R.string.settings_import_extension_desc),
-                keywords = "browser extension chrome firefox import",
+                category = catConnections,
+                title = stringResource(R.string.settings_import_row_extension),
+                subtitle = stringResource(R.string.settings_import_row_extension_desc),
+                keywords = stringResource(R.string.settings_search_kw_extension),
                 icon = Icons.Rounded.Extension,
                 onClick = onOpenExtensionImport,
             ),
@@ -973,10 +1035,10 @@ private fun SettingsSearchResults(
         add(
             SearchResultEntry.Action(
                 key = "desktop_sync",
-                category = stringResource(R.string.settings_group_connections),
+                category = catConnections,
                 title = stringResource(R.string.desktop_link_settings_title),
                 subtitle = stringResource(R.string.desktop_link_settings_subtitle),
-                keywords = "desktop mac pc wifi sync qr link",
+                keywords = stringResource(R.string.settings_search_kw_desktop),
                 icon = Icons.Rounded.Devices,
                 badgeText = desktopBadgeText,
                 badgeColor = desktopBadgeColor,
@@ -990,7 +1052,7 @@ private fun SettingsSearchResults(
                 category = catData,
                 title = stringResource(R.string.settings_backup_restore),
                 subtitle = stringResource(R.string.settings_backup_restore_desc),
-                keywords = "backup restore google drive export zip",
+                keywords = stringResource(R.string.settings_search_kw_backup),
                 icon = Icons.Rounded.Backup,
                 onClick = onOpenBackup,
             ),
@@ -1001,10 +1063,21 @@ private fun SettingsSearchResults(
                 category = catData,
                 title = stringResource(R.string.settings_smart_merge),
                 subtitle = stringResource(R.string.settings_smart_merge_desc),
-                keywords = "merge remix live alternate versions duplicates",
+                keywords = stringResource(R.string.settings_search_kw_smart_merge),
                 icon = Icons.Rounded.Merge,
                 checked = uiState.mergeAlternateVersions,
                 onCheckedChange = onToggleSmartMerge,
+            ),
+        )
+        add(
+            SearchResultEntry.Action(
+                key = "cover_source",
+                category = catData,
+                title = stringResource(R.string.settings_cover_source_title),
+                subtitle = selectedCoverSourceName,
+                keywords = stringResource(R.string.settings_search_kw_cover_source),
+                icon = Icons.Rounded.Album,
+                onClick = onOpenCoverSourceDialog,
             ),
         )
         add(
@@ -1013,7 +1086,7 @@ private fun SettingsSearchResults(
                 category = catData,
                 title = stringResource(R.string.enrichment_report_settings_option),
                 subtitle = stringResource(R.string.enrichment_report_settings_option_desc),
-                keywords = "enrichment cover art genres metadata",
+                keywords = stringResource(R.string.settings_search_kw_enrichment),
                 icon = Icons.Rounded.AutoAwesome,
                 onClick = onOpenEnrichmentReport,
             ),
@@ -1024,7 +1097,7 @@ private fun SettingsSearchResults(
                 category = catData,
                 title = stringResource(R.string.settings_data_diagnostics),
                 subtitle = stringResource(R.string.settings_data_diagnostics_desc),
-                keywords = "diagnostics health service status data",
+                keywords = stringResource(R.string.settings_search_kw_diagnostics),
                 icon = Icons.Rounded.Analytics,
                 onClick = onOpenYourData,
             ),
@@ -1036,7 +1109,7 @@ private fun SettingsSearchResults(
                     category = catData,
                     title = stringResource(R.string.settings_analytics_toggle),
                     subtitle = stringResource(R.string.settings_analytics_toggle_desc),
-                    keywords = "analytics telemetry privacy crash reporting",
+                    keywords = stringResource(R.string.settings_search_kw_analytics),
                     icon = Icons.Rounded.PrivacyTip,
                     checked = uiState.analyticsEnabled,
                     onCheckedChange = onToggleAnalytics,
@@ -1048,9 +1121,10 @@ private fun SettingsSearchResults(
                     category = catData,
                     title = stringResource(R.string.settings_analytics_reset_id),
                     subtitle = stringResource(R.string.settings_analytics_reset_id_desc),
-                    keywords = "analytics reset id identifier",
+                    keywords = stringResource(R.string.settings_search_kw_analytics_reset),
                     icon = Icons.Rounded.Refresh,
-                    onClick = onResetAnalyticsId,
+                    showArrow = false,
+                    onClick = onRequestResetAnalyticsId,
                 ),
             )
         }
@@ -1060,9 +1134,10 @@ private fun SettingsSearchResults(
                 category = catData,
                 title = stringResource(R.string.settings_clear_all),
                 subtitle = stringResource(R.string.settings_clear_all_desc),
-                keywords = "delete reset wipe clear history data",
+                keywords = stringResource(R.string.settings_search_kw_clear_all),
                 icon = Icons.Rounded.DeleteForever,
                 textColor = TempoError,
+                showArrow = false,
                 onClick = onOpenClearDataDialog,
             ),
         )
@@ -1073,7 +1148,7 @@ private fun SettingsSearchResults(
                 category = catAbout,
                 title = stringResource(R.string.settings_reddit),
                 subtitle = stringResource(R.string.settings_reddit_sub),
-                keywords = "reddit community support",
+                keywords = stringResource(R.string.settings_search_kw_reddit),
                 icon = Icons.Rounded.Forum,
                 onClick = { onOpenUrl("https://www.reddit.com/r/TempoStats/") },
             ),
@@ -1084,7 +1159,7 @@ private fun SettingsSearchResults(
                 category = catAbout,
                 title = stringResource(R.string.settings_github),
                 subtitle = stringResource(R.string.settings_github_desc),
-                keywords = "github source code open source issues",
+                keywords = stringResource(R.string.settings_search_kw_github),
                 icon = Icons.Rounded.Code,
                 onClick = { onOpenUrl("https://github.com/avinaxhroy/Tempo") },
             ),
@@ -1095,7 +1170,7 @@ private fun SettingsSearchResults(
                 category = catAbout,
                 title = stringResource(R.string.settings_contribute),
                 subtitle = stringResource(R.string.settings_contribute_desc),
-                keywords = "contribute help translate develop",
+                keywords = stringResource(R.string.settings_search_kw_contribute),
                 icon = Icons.Rounded.VolunteerActivism,
                 onClick = { onOpenUrl("https://github.com/avinaxhroy/Tempo/blob/main/CONTRIBUTION.md") },
             ),
@@ -1106,7 +1181,7 @@ private fun SettingsSearchResults(
                 category = catAbout,
                 title = stringResource(R.string.settings_rate_play_store),
                 subtitle = null,
-                keywords = "rate review play store",
+                keywords = stringResource(R.string.settings_search_kw_rate),
                 icon = Icons.Rounded.StarOutline,
                 onClick = onRateApp,
             ),
@@ -1117,7 +1192,7 @@ private fun SettingsSearchResults(
                 category = catAbout,
                 title = stringResource(R.string.settings_privacy_policy),
                 subtitle = null,
-                keywords = "privacy policy legal",
+                keywords = stringResource(R.string.settings_search_kw_privacy_policy),
                 icon = Icons.Rounded.Policy,
                 onClick = { onOpenUrl("https://tempo.avinash.im/privacy/") },
             ),
@@ -1128,8 +1203,9 @@ private fun SettingsSearchResults(
                 category = catAbout,
                 title = stringResource(R.string.settings_version),
                 subtitle = versionName,
-                keywords = "version build about",
+                keywords = stringResource(R.string.settings_search_kw_version),
                 icon = Icons.Rounded.Info,
+                showArrow = false,
                 onClick = null,
             ),
         )
@@ -1158,10 +1234,7 @@ private fun SettingsSearchResults(
                 Spacer(modifier = Modifier.height(20.dp))
             }
             SettingsSectionHeader(category)
-            NeoTactileSurface(
-                cornerRadius = 20.dp,
-                contentPadding = PaddingValues(0.dp),
-            ) {
+            SettingsGroupCard {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     items.forEachIndexed { itemIndex, entry ->
                         if (itemIndex > 0) {
@@ -1184,7 +1257,7 @@ private fun SettingsSearchResults(
                                     subtitle = entry.subtitle,
                                     onClick = entry.onClick,
                                     textColor = entry.textColor,
-                                    showArrow = entry.onClick != null,
+                                    showArrow = entry.showArrow && entry.onClick != null,
                                     icon = entry.icon,
                                     iconTint = if (entry.textColor != TextPrimary) entry.textColor else TextSecondary,
                                     badgeText = entry.badgeText,

@@ -3,58 +3,48 @@ package me.avinas.tempo.ui.listenbrainz
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FileOpen
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,15 +62,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.avinas.tempo.R
 import me.avinas.tempo.data.listenbrainz.ListenBrainzImportService
 import me.avinas.tempo.data.local.entities.ListenBrainzImportMetadata
-import me.avinas.tempo.ui.components.DeepOceanBackground
 import me.avinas.tempo.ui.components.GlassCard
 import me.avinas.tempo.ui.components.GlassCardVariant
+import me.avinas.tempo.ui.components.importflow.ImportCompletedCard
+import me.avinas.tempo.ui.components.importflow.ImportNote
+import me.avinas.tempo.ui.components.importflow.ImportNoticeCard
+import me.avinas.tempo.ui.components.importflow.ImportPrimaryButton
+import me.avinas.tempo.ui.components.importflow.ImportProgressCard
+import me.avinas.tempo.ui.components.importflow.ImportScreenScaffold
+import me.avinas.tempo.ui.components.importflow.ImportSecondaryButton
+import me.avinas.tempo.ui.components.importflow.ImportSelectedFileChip
+import me.avinas.tempo.ui.components.importflow.ImportServiceBadge
+import me.avinas.tempo.ui.components.importflow.formatImportCount
+import me.avinas.tempo.ui.components.importflow.friendlyImportErrorMessage
+import me.avinas.tempo.ui.theme.GlassBorderMedium
+import me.avinas.tempo.ui.theme.GlassBorderSoft
 import me.avinas.tempo.ui.theme.TempoError
 import me.avinas.tempo.ui.theme.TempoPrimary
 import me.avinas.tempo.ui.theme.TempoSuccess
@@ -101,14 +103,13 @@ private val LISTENBRAINZ_EXPORT_MIME_TYPES =
         "*/*",
     )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ListenBrainzImportScreen(
     onNavigateBack: () -> Unit,
     viewModel: ListenBrainzViewModel = hiltViewModel(),
 ) {
-    val uiState by viewModel.uiState.collectAsState()
-    val importProgress by viewModel.importProgress.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val importProgress by viewModel.importProgress.collectAsStateWithLifecycle()
 
     var showDisconnectDialog by remember { mutableStateOf(false) }
     var showFileImportSection by rememberSaveable { mutableStateOf(false) }
@@ -123,166 +124,142 @@ fun ListenBrainzImportScreen(
             }
         }
 
-    DeepOceanBackground {
-        Scaffold(
-            containerColor = Color.Transparent,
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = ImageVector.vectorResource(id = R.drawable.ic_import_listenbrainz),
-                                contentDescription = null,
-                                tint = ListenBrainzAccent,
-                                modifier = Modifier.size(22.dp),
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.listenbrainz_title),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = TextPrimary,
-                            )
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(
-                            onClick = {
-                                if (uiState.showTierSelection) {
-                                    viewModel.backToInput()
-                                } else {
-                                    if (uiState.importResult != null) {
-                                        viewModel.reset()
-                                    }
-                                    onNavigateBack()
-                                }
-                            },
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.settings_back),
-                                tint = TextPrimary,
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+    val backOverride: (() -> Unit)? =
+        when {
+            uiState.importResult != null -> {
+                {
+                    viewModel.reset()
+                    onNavigateBack()
+                }
+            }
+            uiState.showTierSelection -> {
+                { viewModel.backToInput() }
+            }
+            uiState.isConnected && showFileImportSection -> {
+                { showFileImportSection = false }
+            }
+            else -> null
+        }
+
+    val listenBrainzIcon = ImageVector.vectorResource(id = R.drawable.ic_import_listenbrainz)
+
+    ImportScreenScaffold(
+        title = stringResource(R.string.listenbrainz_title),
+        serviceIcon = listenBrainzIcon,
+        serviceAccent = ListenBrainzAccent,
+        onNavigateBack = onNavigateBack,
+        onBackOverride = backOverride,
+    ) {
+        AnimatedVisibility(visible = uiState.error != null) {
+            ImportNoticeCard(
+                message = friendlyImportErrorMessage(uiState.error ?: ""),
+                accent = TempoError,
+                textColor = TempoError,
+                modifier = Modifier.padding(bottom = 12.dp),
+                onDismiss = viewModel::clearError,
+            )
+        }
+
+        val resumable = uiState.resumableImport
+        if (resumable != null &&
+            !uiState.isImporting &&
+            !uiState.isLoading &&
+            !uiState.showTierSelection &&
+            uiState.importResult == null
+        ) {
+            ResumeImportBanner(
+                metadata = resumable,
+                onResume = viewModel::resumeInterruptedImport,
+                onDiscard = viewModel::discardInterruptedImport,
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+        }
+
+        when {
+            uiState.isLoading -> {
+                val message =
+                    (importProgress as? ListenBrainzImportService.ImportProgress.Discovering)?.message
+                        ?: stringResource(R.string.listenbrainz_discovering)
+                ImportProgressCard(
+                    serviceIcon = listenBrainzIcon,
+                    serviceAccent = ListenBrainzAccent,
+                    title = stringResource(R.string.listenbrainz_connect_title),
+                    message = message,
+                    progress = null,
                 )
-            },
-        ) { padding ->
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .padding(padding)
-                        .padding(horizontal = 16.dp)
-                        .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Spacer(modifier = Modifier.height(12.dp))
+            }
 
-                AnimatedVisibility(visible = uiState.error != null) {
-                    ErrorBanner(
-                        message = uiState.error ?: "",
-                        onDismiss = viewModel::clearError,
-                    )
-                }
+            uiState.isImporting -> {
+                ImportProgressSection(
+                    serviceIcon = listenBrainzIcon,
+                    progress = importProgress,
+                    onCancel = viewModel::cancelImport,
+                )
+            }
 
-                val resumable = uiState.resumableImport
-                if (resumable != null &&
-                    !uiState.isImporting &&
-                    !uiState.isLoading &&
-                    !uiState.showTierSelection &&
-                    uiState.importResult == null
-                ) {
-                    ResumeImportBanner(
-                        metadata = resumable,
-                        onResume = viewModel::resumeInterruptedImport,
-                        onDiscard = viewModel::discardInterruptedImport,
-                    )
+            uiState.importResult != null -> {
+                ImportCompletionSection(
+                    result = uiState.importResult!!,
+                    onDone = {
+                        viewModel.reset()
+                        onNavigateBack()
+                    },
+                )
+            }
+
+            uiState.showTierSelection && uiState.discoveryResult != null -> {
+                TierSelectionCard(
+                    discovery = uiState.discoveryResult!!,
+                    onSelectTier = viewModel::startApiImport,
+                    onUseExportFile = {
+                        viewModel.backToInput()
+                        showFileImportSection = true
+                    },
+                )
+            }
+
+            uiState.isConnected && !showFileImportSection -> {
+                ConnectedAccountCard(
+                    uiState = uiState,
+                    onSyncNow = viewModel::syncNow,
+                    onSyncFrequencyChange = viewModel::setSyncFrequency,
+                    onReimportApi = {
+                        val user = uiState.username ?: return@ConnectedAccountCard
+                        viewModel.discoverUser(user, null)
+                    },
+                    onImportExportFile = { showFileImportSection = true },
+                    onClearToken = viewModel::clearToken,
+                    onDisconnect = { showDisconnectDialog = true },
+                )
+            }
+
+            else -> {
+                ApiConnectCard(
+                    serviceIcon = listenBrainzIcon,
+                    initialUsername = uiState.username ?: "",
+                    onDiscover = viewModel::discoverUser,
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                ExportFileImportCard(
+                    isStaging = uiState.isStagingFile,
+                    selectedFileName = uiState.selectedFileName,
+                    selectedTierName = selectedFileTierName,
+                    onSelectTierName = { selectedFileTierName = it },
+                    onPickFile = { filePicker.launch(LISTENBRAINZ_EXPORT_MIME_TYPES) },
+                    onClearFile = viewModel::clearSelectedFile,
+                    onStartImport = {
+                        viewModel.startFileImport(
+                            ListenBrainzImportService.Companion.Tiers.fromName(selectedFileTierName),
+                        )
+                    },
+                )
+                if (uiState.isConnected && showFileImportSection) {
                     Spacer(modifier = Modifier.height(12.dp))
+                    ImportSecondaryButton(
+                        text = stringResource(R.string.listenbrainz_back_to_account),
+                        onClick = { showFileImportSection = false },
+                    )
                 }
-
-                when {
-                    uiState.isLoading -> {
-                        LoadingDiscoveryCard(
-                            message =
-                                (importProgress as? ListenBrainzImportService.ImportProgress.Discovering)?.message
-                                    ?: stringResource(R.string.listenbrainz_discovering),
-                        )
-                    }
-
-                    uiState.isImporting -> {
-                        ImportProgressCard(
-                            progress = importProgress,
-                            onCancel = viewModel::cancelImport,
-                        )
-                    }
-
-                    uiState.importResult != null -> {
-                        ImportCompletionCard(
-                            result = uiState.importResult!!,
-                            onDone = {
-                                viewModel.reset()
-                                onNavigateBack()
-                            },
-                        )
-                    }
-
-                    uiState.showTierSelection && uiState.discoveryResult != null -> {
-                        TierSelectionCard(
-                            discovery = uiState.discoveryResult!!,
-                            onSelectTier = viewModel::startApiImport,
-                            onUseExportFile = {
-                                viewModel.backToInput()
-                                showFileImportSection = true
-                            },
-                        )
-                    }
-
-                    uiState.isConnected && !showFileImportSection -> {
-                        ConnectedAccountCard(
-                            uiState = uiState,
-                            onSyncNow = viewModel::syncNow,
-                            onSyncFrequencyChange = viewModel::setSyncFrequency,
-                            onReimportApi = {
-                                val user = uiState.username ?: return@ConnectedAccountCard
-                                viewModel.discoverUser(user, null)
-                            },
-                            onImportExportFile = { showFileImportSection = true },
-                            onClearToken = viewModel::clearToken,
-                            onDisconnect = { showDisconnectDialog = true },
-                        )
-                    }
-
-                    else -> {
-                        ApiConnectCard(
-                            initialUsername = uiState.username ?: "",
-                            onDiscover = viewModel::discoverUser,
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        ExportFileImportCard(
-                            isStaging = uiState.isStagingFile,
-                            selectedFileName = uiState.selectedFileName,
-                            selectedTierName = selectedFileTierName,
-                            onSelectTierName = { selectedFileTierName = it },
-                            onPickFile = { filePicker.launch(LISTENBRAINZ_EXPORT_MIME_TYPES) },
-                            onClearFile = viewModel::clearSelectedFile,
-                            onStartImport = {
-                                viewModel.startFileImport(
-                                    ListenBrainzImportService.Companion.Tiers.fromName(selectedFileTierName),
-                                )
-                            },
-                        )
-                        if (uiState.isConnected && showFileImportSection) {
-                            Spacer(modifier = Modifier.height(12.dp))
-                            TextButton(onClick = { showFileImportSection = false }) {
-                                Text(stringResource(R.string.listenbrainz_back_to_account), color = TempoPrimary)
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(32.dp))
             }
         }
     }
@@ -319,8 +296,11 @@ private fun ResumeImportBanner(
 ) {
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(16.dp),
-        variant = GlassCardVariant.HighProminence,
+        variant = GlassCardVariant.QuietGlass,
+        shape = RoundedCornerShape(20.dp),
+        borderColor = ListenBrainzAccent.copy(alpha = 0.35f),
+        borderWidth = 1.dp,
+        contentPadding = PaddingValues(18.dp),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Text(
@@ -343,46 +323,18 @@ private fun ResumeImportBanner(
             Spacer(modifier = Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                OutlinedButton(onClick = onDiscard, modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.listenbrainz_discard_resume))
-                }
-                Button(
+                ImportSecondaryButton(
+                    text = stringResource(R.string.listenbrainz_discard_resume),
+                    onClick = onDiscard,
+                    modifier = Modifier.weight(1f),
+                )
+                ImportPrimaryButton(
+                    text = stringResource(R.string.listenbrainz_resume_action),
                     onClick = onResume,
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = ListenBrainzAccent, contentColor = Color.White),
-                ) {
-                    Text(stringResource(R.string.listenbrainz_resume_action))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ErrorBanner(
-    message: String,
-    onDismiss: () -> Unit,
-) {
-    GlassCard(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-        contentPadding = PaddingValues(14.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Default.Info, contentDescription = null, tint = TempoError, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodySmall,
-                color = TempoError,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                Icon(Icons.Default.Close, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(16.dp))
+                )
             }
         }
     }
@@ -390,6 +342,7 @@ private fun ErrorBanner(
 
 @Composable
 private fun ApiConnectCard(
+    serviceIcon: ImageVector,
     initialUsername: String,
     onDiscover: (String, String?) -> Unit,
 ) {
@@ -401,22 +354,36 @@ private fun ApiConnectCard(
 
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
+        variant = GlassCardVariant.QuietGlass,
+        shape = RoundedCornerShape(20.dp),
         contentPadding = PaddingValues(20.dp),
-        variant = GlassCardVariant.HighProminence,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = stringResource(R.string.listenbrainz_connect_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary,
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = stringResource(R.string.listenbrainz_connect_desc),
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ImportServiceBadge(
+                    icon = serviceIcon,
+                    accent = ListenBrainzAccent,
+                    size = 42.dp,
+                    iconSize = 22.dp,
+                    cornerRadius = 12.dp,
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.listenbrainz_connect_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = stringResource(R.string.listenbrainz_connect_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.height(14.dp))
 
             OutlinedTextField(
@@ -435,31 +402,31 @@ private fun ApiConnectCard(
                             }
                         },
                     ),
-                colors =
-                    OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = ListenBrainzAccent,
-                        focusedLabelColor = ListenBrainzAccent,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
-                    ),
+                colors = listenBrainzTextFieldColors(),
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             Row(
                 modifier =
                     Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { showTokenField = !showTokenField }
-                        .padding(vertical = 6.dp),
+                        .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Default.Key, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(16.dp))
+                Icon(
+                    imageVector = Icons.Default.Key,
+                    contentDescription = null,
+                    tint = TempoPrimary,
+                    modifier = Modifier.size(16.dp),
+                )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = stringResource(R.string.listenbrainz_token_toggle),
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelLarge,
                     color = TempoPrimary,
                 )
             }
@@ -479,23 +446,22 @@ private fun ApiConnectCard(
                                 Icon(
                                     imageVector =
                                         if (tokenVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = null,
+                                    contentDescription =
+                                        if (tokenVisible) {
+                                            stringResource(R.string.listenbrainz_token_hide)
+                                        } else {
+                                            stringResource(R.string.listenbrainz_token_show)
+                                        },
                                     tint = TextSecondary,
                                 )
                             }
                         },
-                        colors =
-                            OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = ListenBrainzAccent,
-                                focusedLabelColor = ListenBrainzAccent,
-                                focusedTextColor = TextPrimary,
-                                unfocusedTextColor = TextPrimary,
-                            ),
+                        colors = listenBrainzTextFieldColors(),
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            Icons.Default.Lock,
+                            imageVector = Icons.Default.Lock,
                             contentDescription = null,
                             tint = TempoSuccess,
                             modifier = Modifier.size(14.dp),
@@ -510,23 +476,16 @@ private fun ApiConnectCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            Button(
+            ImportPrimaryButton(
+                text = stringResource(R.string.listenbrainz_continue),
+                enabled = username.isNotBlank() || token.isNotBlank(),
                 onClick = {
                     keyboard?.hide()
                     onDiscover(username, token.ifBlank { null })
                 },
-                enabled = username.isNotBlank() || token.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(),
-                colors =
-                    ButtonDefaults.buttonColors(
-                        containerColor = ListenBrainzAccent,
-                        contentColor = Color.White,
-                    ),
-            ) {
-                Text(stringResource(R.string.listenbrainz_continue))
-            }
+            )
         }
     }
 }
@@ -543,12 +502,20 @@ private fun ExportFileImportCard(
 ) {
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
+        variant = GlassCardVariant.QuietGlass,
+        shape = RoundedCornerShape(20.dp),
         contentPadding = PaddingValues(20.dp),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.FileOpen, contentDescription = null, tint = TempoPrimary, modifier = Modifier.size(22.dp))
-                Spacer(modifier = Modifier.width(8.dp))
+                ImportServiceBadge(
+                    icon = Icons.Default.FileOpen,
+                    accent = TempoPrimary,
+                    size = 40.dp,
+                    iconSize = 20.dp,
+                    cornerRadius = 12.dp,
+                )
+                Spacer(modifier = Modifier.width(12.dp))
                 Text(
                     text = stringResource(R.string.listenbrainz_export_title),
                     style = MaterialTheme.typography.titleMedium,
@@ -556,13 +523,13 @@ private fun ExportFileImportCard(
                     color = TextPrimary,
                 )
             }
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = stringResource(R.string.listenbrainz_export_desc),
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary,
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Text(
                 text = stringResource(R.string.listenbrainz_export_steps),
@@ -576,13 +543,12 @@ private fun ExportFileImportCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 listOf(
-                    "QUICK" to "Quick",
-                    "STANDARD" to "Standard",
-                    "DEEP" to "Deep",
+                    "QUICK" to stringResource(R.string.listenbrainz_tier_quick_label),
+                    "STANDARD" to stringResource(R.string.listenbrainz_tier_standard_label),
+                    "DEEP" to stringResource(R.string.listenbrainz_tier_deep_label),
                 ).forEach { (key, label) ->
-                    val selected = selectedTierName == key
                     FilterChip(
-                        selected = selected,
+                        selected = selectedTierName == key,
                         onClick = { onSelectTierName(key) },
                         label = { Text(label) },
                         colors =
@@ -594,15 +560,32 @@ private fun ExportFileImportCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Text(
+                text =
+                    when (selectedTierName) {
+                        "QUICK" -> stringResource(R.string.listenbrainz_tier_quick_summary)
+                        "DEEP" -> stringResource(R.string.listenbrainz_tier_deep_summary)
+                        else -> stringResource(R.string.listenbrainz_tier_standard_summary)
+                    },
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary,
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
 
             if (isStaging) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = TempoPrimary)
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = TempoPrimary,
+                    )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = stringResource(R.string.listenbrainz_staging_file),
@@ -611,59 +594,22 @@ private fun ExportFileImportCard(
                     )
                 }
             } else if (selectedFileName == null) {
-                OutlinedButton(
+                ImportSecondaryButton(
+                    text = stringResource(R.string.listenbrainz_select_export_file),
                     onClick = onPickFile,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(stringResource(R.string.listenbrainz_select_export_file))
-                }
+                    icon = Icons.Default.FileOpen,
+                )
             } else {
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color.White.copy(alpha = 0.06f))
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = selectedFileName,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextPrimary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(onClick = onClearFile, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Default.Close, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(16.dp))
-                    }
-                }
+                ImportSelectedFileChip(
+                    label = selectedFileName,
+                    onClear = onClearFile,
+                )
                 Spacer(modifier = Modifier.height(12.dp))
-                Button(
+                ImportPrimaryButton(
+                    text = stringResource(R.string.listenbrainz_start_file_import),
                     onClick = onStartImport,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors =
-                        ButtonDefaults.buttonColors(
-                            containerColor = TempoPrimary,
-                            contentColor = Color.White,
-                        ),
-                ) {
-                    Text(stringResource(R.string.listenbrainz_start_file_import))
-                }
+                )
             }
-        }
-    }
-}
-
-@Composable
-private fun LoadingDiscoveryCard(message: String) {
-    GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(28.dp)) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            CircularProgressIndicator(color = ListenBrainzAccent)
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(text = message, style = MaterialTheme.typography.bodyMedium, color = TextPrimary, textAlign = TextAlign.Center)
         }
     }
 }
@@ -675,7 +621,12 @@ private fun TierSelectionCard(
     onUseExportFile: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(18.dp)) {
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            variant = GlassCardVariant.QuietGlass,
+            shape = RoundedCornerShape(20.dp),
+            contentPadding = PaddingValues(18.dp),
+        ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = stringResource(R.string.listenbrainz_account_found, discovery.username),
@@ -685,7 +636,11 @@ private fun TierSelectionCard(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = stringResource(R.string.listenbrainz_total_listens, discovery.totalListens),
+                    text =
+                        stringResource(
+                            R.string.listenbrainz_total_listens_formatted,
+                            formatImportCount(discovery.totalListens),
+                        ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = ListenBrainzAccent,
                 )
@@ -701,23 +656,36 @@ private fun TierSelectionCard(
         }
 
         if (discovery.totalListens >= 100_000L) {
-            GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(14.dp)) {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                variant = GlassCardVariant.QuietGlass,
+                shape = RoundedCornerShape(20.dp),
+                borderColor = TempoWarning.copy(alpha = 0.30f),
+                borderWidth = 1.dp,
+                contentPadding = PaddingValues(16.dp),
+            ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = stringResource(R.string.listenbrainz_large_history_tip),
                         style = MaterialTheme.typography.bodySmall,
                         color = TempoWarning,
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    TextButton(onClick = onUseExportFile) {
-                        Text(stringResource(R.string.listenbrainz_switch_to_file), color = TempoPrimary)
-                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    ImportSecondaryButton(
+                        text = stringResource(R.string.listenbrainz_switch_to_file),
+                        onClick = onUseExportFile,
+                    )
                 }
             }
         }
 
         if (discovery.totalListens == 0L) {
-            GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(18.dp)) {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                variant = GlassCardVariant.QuietGlass,
+                shape = RoundedCornerShape(20.dp),
+                contentPadding = PaddingValues(18.dp),
+            ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = stringResource(R.string.listenbrainz_empty_account_title),
@@ -734,7 +702,12 @@ private fun TierSelectionCard(
                 }
             }
         } else if (discovery.totalListens <= ListenBrainzImportService.ARCHIVE_THRESHOLD) {
-            GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(18.dp)) {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                variant = GlassCardVariant.QuietGlass,
+                shape = RoundedCornerShape(20.dp),
+                contentPadding = PaddingValues(18.dp),
+            ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = stringResource(R.string.listenbrainz_all_active_title),
@@ -749,13 +722,10 @@ private fun TierSelectionCard(
                         color = TextSecondary,
                     )
                     Spacer(modifier = Modifier.height(14.dp))
-                    Button(
+                    ImportPrimaryButton(
+                        text = stringResource(R.string.listenbrainz_start_import),
                         onClick = { onSelectTier(ListenBrainzImportService.Companion.Tiers.STANDARD) },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = ListenBrainzAccent, contentColor = Color.White),
-                    ) {
-                        Text(stringResource(R.string.listenbrainz_start_import))
-                    }
+                    )
                 }
             }
         } else {
@@ -767,13 +737,23 @@ private fun TierSelectionCard(
                 )
             tiers.forEach { tier ->
                 val isRecommended = tier.name == discovery.recommendedTier.name
+                val (label, icon) =
+                    when (tier.name) {
+                        "QUICK" -> stringResource(R.string.listenbrainz_tier_quick_label) to Icons.Default.Bolt
+                        "STANDARD" -> stringResource(R.string.listenbrainz_tier_standard_label) to Icons.Default.Star
+                        else -> stringResource(R.string.listenbrainz_tier_deep_label) to Icons.Default.BarChart
+                    }
                 GlassCard(
                     modifier =
                         Modifier
                             .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
                             .clickable { onSelectTier(tier) },
+                    variant = GlassCardVariant.QuietGlass,
+                    shape = RoundedCornerShape(20.dp),
+                    borderColor = if (isRecommended) TempoPrimary.copy(alpha = 0.45f) else null,
+                    borderWidth = if (isRecommended) 1.dp else null,
                     contentPadding = PaddingValues(16.dp),
-                    variant = if (isRecommended) GlassCardVariant.HighProminence else GlassCardVariant.LowProminence,
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
@@ -781,21 +761,49 @@ private fun TierSelectionCard(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = "${tier.name} (${tier.recentMonths} mo + top ${tier.topTracksCount})",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = TextPrimary,
-                            )
-                            if (isRecommended) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                ImportServiceBadge(
+                                    icon = icon,
+                                    accent = if (isRecommended) TempoPrimary else ListenBrainzAccent,
+                                    size = 34.dp,
+                                    iconSize = 18.dp,
+                                    cornerRadius = 10.dp,
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
                                 Text(
-                                    text = stringResource(R.string.lastfm_recommended),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ListenBrainzAccent,
+                                    text =
+                                        stringResource(
+                                            R.string.listenbrainz_tier_card_title,
+                                            label,
+                                            tier.recentMonths,
+                                            formatImportCount(tier.topTracksCount),
+                                        ),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimary,
                                 )
                             }
+                            if (isRecommended) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Surface(
+                                    shape = CircleShape,
+                                    color = TempoPrimary.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, TempoPrimary.copy(alpha = 0.30f)),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.lastfm_recommended),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = TempoPrimary,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = stringResource(R.string.listenbrainz_tier_archive_note, tier.estimatedCoverage),
                             style = MaterialTheme.typography.bodySmall,
@@ -809,155 +817,111 @@ private fun TierSelectionCard(
 }
 
 @Composable
-private fun ImportProgressCard(
+private fun ImportProgressSection(
+    serviceIcon: ImageVector,
     progress: ListenBrainzImportService.ImportProgress,
     onCancel: () -> Unit,
 ) {
-    GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            when (progress) {
-                is ListenBrainzImportService.ImportProgress.Importing -> {
-                    Text(
-                        text = progress.phase,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary,
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    val ratio =
-                        if (progress.total > 0L) {
-                            (progress.current.toFloat() / progress.total.toFloat()).coerceIn(0f, 1f)
-                        } else {
-                            0f
-                        }
-                    LinearProgressIndicator(
-                        progress = { ratio },
-                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
-                        color = ListenBrainzAccent,
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = "${progress.current} / ${progress.total}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                    ) {
-                        StatBadge(label = "Active", value = progress.eventsCreated.toString())
-                        StatBadge(label = "New Tracks", value = progress.tracksCreated.toString())
-                        StatBadge(label = "Archived", value = progress.archived.toString())
+    val (title, message, fraction, stats) =
+        when (progress) {
+            is ListenBrainzImportService.ImportProgress.Importing -> {
+                val ratio =
+                    if (progress.total > 0L) {
+                        (progress.current.toFloat() / progress.total.toFloat()).coerceIn(0f, 1f)
+                    } else {
+                        null
                     }
-                }
-
-                is ListenBrainzImportService.ImportProgress.RateLimited -> {
-                    CircularProgressIndicator(color = TempoWarning)
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = stringResource(R.string.listenbrainz_rate_limited, progress.retryAfterMs / 1000L),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TempoWarning,
-                        textAlign = TextAlign.Center,
+                val msg =
+                    stringResource(
+                        R.string.listenbrainz_progress_counter,
+                        formatImportCount(progress.current),
+                        formatImportCount(progress.total),
                     )
-                }
-
-                else -> {
-                    val label =
-                        when (progress) {
-                            is ListenBrainzImportService.ImportProgress.ScanningFile -> progress.message
-                            is ListenBrainzImportService.ImportProgress.Discovering -> progress.message
-                            else -> stringResource(R.string.listenbrainz_preparing)
-                        }
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-                        color = ListenBrainzAccent,
+                val statPairs =
+                    listOf(
+                        stringResource(R.string.listenbrainz_stat_recent_plays) to formatImportCount(progress.eventsCreated),
+                        stringResource(R.string.listenbrainz_stat_older_plays) to formatImportCount(progress.archived),
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(text = label, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-                }
+                Quad(progress.phase, msg, ratio, statPairs)
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
-            OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.lastfm_cancel_import))
-            }
+            is ListenBrainzImportService.ImportProgress.RateLimited ->
+                Quad(
+                    stringResource(R.string.listenbrainz_title),
+                    stringResource(R.string.listenbrainz_rate_limited, (progress.retryAfterMs / 1000L).coerceAtLeast(1L)),
+                    null,
+                    emptyList(),
+                )
+
+            is ListenBrainzImportService.ImportProgress.ScanningFile ->
+                Quad(stringResource(R.string.listenbrainz_title), progress.message, null, emptyList())
+
+            is ListenBrainzImportService.ImportProgress.Discovering ->
+                Quad(stringResource(R.string.listenbrainz_title), progress.message, null, emptyList())
+
+            else ->
+                Quad(
+                    stringResource(R.string.listenbrainz_title),
+                    stringResource(R.string.listenbrainz_preparing),
+                    null,
+                    emptyList(),
+                )
         }
-    }
+
+    ImportProgressCard(
+        serviceIcon = serviceIcon,
+        serviceAccent = ListenBrainzAccent,
+        title = title,
+        message = message,
+        progress = fraction,
+        stats = stats,
+        cancelLabel = stringResource(R.string.lastfm_cancel_import),
+        onCancel = onCancel,
+    )
 }
 
-@Composable
-private fun StatBadge(
-    label: String,
-    value: String,
-) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(text = value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = TextPrimary)
-        Text(text = label, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-    }
-}
+private data class Quad<A, B, C, D>(
+    val first: A,
+    val second: B,
+    val third: C,
+    val fourth: D,
+)
 
 @Composable
-private fun ImportCompletionCard(
+private fun ImportCompletionSection(
     result: ListenBrainzImportService.ImportResult,
     onDone: () -> Unit,
 ) {
-    GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(22.dp)) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Icon(
-                imageVector = Icons.Default.CheckCircle,
-                contentDescription = null,
-                tint = TempoSuccess,
-                modifier = Modifier.size(48.dp),
+    val stats =
+        listOf(
+            stringResource(R.string.listenbrainz_stat_recent_plays) to formatImportCount(result.eventsImported),
+            stringResource(R.string.listenbrainz_stat_older_plays) to formatImportCount(result.listensArchived),
+            stringResource(R.string.listenbrainz_stat_duplicates) to formatImportCount(result.duplicatesSkipped),
+        )
+    val notes =
+        if (result.skippedPages > 0) {
+            listOf(
+                ImportNote(
+                    stringResource(R.string.listenbrainz_skipped_pages_warning, result.skippedPages),
+                    isWarning = true,
+                ),
             )
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text =
-                    if (result.alreadyImported) {
-                        stringResource(R.string.listenbrainz_already_imported_title)
-                    } else {
-                        stringResource(R.string.lastfm_import_complete)
-                    },
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-            ) {
-                StatBadge(label = "Active", value = result.eventsImported.toString())
-                StatBadge(label = "Archived", value = result.listensArchived.toString())
-                StatBadge(label = "Duplicates", value = result.duplicatesSkipped.toString())
-            }
-            if (result.skippedPages > 0) {
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = stringResource(R.string.listenbrainz_skipped_pages_warning, result.skippedPages),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TempoWarning,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            Spacer(modifier = Modifier.height(18.dp))
-            Button(
-                onClick = onDone,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = ListenBrainzAccent, contentColor = Color.White),
-            ) {
-                Text(stringResource(R.string.lastfm_done))
-            }
+        } else {
+            emptyList()
         }
-    }
+
+    ImportCompletedCard(
+        title =
+            if (result.alreadyImported) {
+                stringResource(R.string.listenbrainz_already_imported_title)
+            } else {
+                stringResource(R.string.lastfm_import_complete)
+            },
+        stats = stats,
+        notes = notes,
+        doneLabel = stringResource(R.string.lastfm_done),
+        onDone = onDone,
+    )
 }
 
 @Composable
@@ -970,15 +934,20 @@ private fun ConnectedAccountCard(
     onClearToken: () -> Unit,
     onDisconnect: () -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(18.dp)) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            variant = GlassCardVariant.QuietGlass,
+            shape = RoundedCornerShape(20.dp),
+            contentPadding = PaddingValues(18.dp),
+        ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = uiState.username ?: "ListenBrainz",
                             style = MaterialTheme.typography.titleMedium,
@@ -990,26 +959,48 @@ private fun ConnectedAccountCard(
                             Text(text = it, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Check, contentDescription = null, tint = TempoSuccess, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = stringResource(R.string.settings_status_connected),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = TempoSuccess,
-                        )
+                    Surface(
+                        shape = CircleShape,
+                        color = TempoSuccess.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, TempoSuccess.copy(alpha = 0.28f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = TempoSuccess,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = stringResource(R.string.settings_status_connected),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TempoSuccess,
+                            )
+                        }
                     }
                 }
 
                 if (uiState.hasTokenSaved) {
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(color = GlassBorderSoft, thickness = 1.dp)
+                    Spacer(modifier = Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Lock, contentDescription = null, tint = TempoSuccess, modifier = Modifier.size(14.dp))
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = null,
+                                tint = TempoSuccess,
+                                modifier = Modifier.size(14.dp),
+                            )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = stringResource(R.string.listenbrainz_token_stored),
@@ -1017,31 +1008,34 @@ private fun ConnectedAccountCard(
                                 color = TextSecondary,
                             )
                         }
-                        TextButton(onClick = onClearToken) {
-                            Text(stringResource(R.string.listenbrainz_remove_token), color = TempoWarning)
+                        TextButton(
+                            onClick = onClearToken,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.listenbrainz_remove_token),
+                                color = TempoWarning,
+                            )
                         }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
-                Button(
+                ImportPrimaryButton(
+                    text = stringResource(R.string.listenbrainz_sync_now),
+                    loading = uiState.isSyncing,
+                    icon = if (uiState.isSyncing) null else Icons.Default.Refresh,
                     onClick = onSyncNow,
-                    enabled = !uiState.isSyncing,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = ListenBrainzAccent, contentColor = Color.White),
-                ) {
-                    if (uiState.isSyncing) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
-                    } else {
-                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.listenbrainz_sync_now))
-                    }
-                }
+                )
             }
         }
 
-        GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(18.dp)) {
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            variant = GlassCardVariant.QuietGlass,
+            shape = RoundedCornerShape(20.dp),
+            contentPadding = PaddingValues(18.dp),
+        ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = stringResource(R.string.listenbrainz_sync_frequency),
@@ -1056,24 +1050,59 @@ private fun ConnectedAccountCard(
                             selected = uiState.syncFrequency == freq,
                             onClick = { onSyncFrequencyChange(freq) },
                             label = { Text(label) },
+                            colors =
+                                FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = TempoPrimary.copy(alpha = 0.2f),
+                                    selectedLabelColor = TempoPrimary,
+                                ),
                         )
                     }
                 }
             }
         }
 
-        GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(18.dp)) {
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            variant = GlassCardVariant.QuietGlass,
+            shape = RoundedCornerShape(20.dp),
+            contentPadding = PaddingValues(18.dp),
+        ) {
             Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = onReimportApi, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.listenbrainz_reimport_api))
-                }
-                OutlinedButton(onClick = onImportExportFile, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.listenbrainz_import_export_file))
-                }
-                TextButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.listenbrainz_disconnect_confirm), color = TempoError)
+                ImportSecondaryButton(
+                    text = stringResource(R.string.listenbrainz_reimport_api),
+                    onClick = onReimportApi,
+                )
+                ImportSecondaryButton(
+                    text = stringResource(R.string.listenbrainz_import_export_file),
+                    onClick = onImportExportFile,
+                    icon = Icons.Default.FileOpen,
+                )
+                TextButton(
+                    onClick = onDisconnect,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.listenbrainz_disconnect_confirm),
+                        color = TempoError,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
                 }
             }
         }
     }
 }
+
+@Composable
+private fun listenBrainzTextFieldColors() =
+    OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = TempoPrimary,
+        unfocusedBorderColor = GlassBorderMedium,
+        focusedLabelColor = TempoPrimary,
+        unfocusedLabelColor = TextSecondary,
+        focusedTextColor = TextPrimary,
+        unfocusedTextColor = TextPrimary,
+        cursorColor = TempoPrimary,
+    )

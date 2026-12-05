@@ -13,14 +13,14 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -135,6 +135,8 @@ sealed class Screen(
     }
 
     object Profile : Screen("profile")
+
+    object TodaysOverview : Screen("todays_overview")
 }
 
 /**
@@ -227,13 +229,16 @@ fun AppNavigation(
     walkthroughController: me.avinas.tempo.ui.components.WalkthroughController,
     onResetToOnboarding: () -> Unit,
     navigationTrigger: String? = null,
+    onNavigationTriggerConsumed: () -> Unit = {},
 ) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
     val currentDestination = navBackStackEntry?.destination
+    var pendingStatsTimeRange by remember { mutableStateOf<me.avinas.tempo.data.stats.TimeRange?>(null) }
 
     androidx.compose.runtime.LaunchedEffect(navigationTrigger) {
+        if (navigationTrigger == null) return@LaunchedEffect
         if (navigationTrigger == "profile_challenges") {
             navController.navigate(Screen.Profile.route) {
                 popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -242,7 +247,12 @@ fun AppNavigation(
             }
         } else if (navigationTrigger == "background_protection") {
             navController.navigate(Screen.BackgroundProtection.route)
+        } else if (navigationTrigger == "spotlight" || navigationTrigger.startsWith("spotlight:")) {
+            val timeRange = navigationTrigger.removePrefix("spotlight:")
+                .takeIf { navigationTrigger.startsWith("spotlight:") && it.isNotBlank() }
+            navController.navigate(Screen.Spotlight.createRoute(timeRange = timeRange, directLaunch = false))
         }
+        onNavigationTriggerConsumed()
     }
 
     // Dismiss active walkthrough on route changes.
@@ -310,14 +320,29 @@ fun AppNavigation(
                             },
                             onNavigateToSupportedApps = { navController.navigate(Screen.SupportedApps.route) },
                             onNavigateToProfile = { navController.navigate(Screen.Profile.route) },
+                            onNavigateToTodaysOverview = { navController.safeNavigate(Screen.TodaysOverview.route) },
                         )
                     }
 
-                    composable(Screen.Stats.route) {
-                        val scope = rememberCoroutineScope()
-                        val navigationViewModel: me.avinas.tempo.ui.navigation.NavigationViewModel = hiltViewModel()
-
-                        me.avinas.tempo.ui.stats.StatsScreen(
+                    composable(Screen.TodaysOverview.route) {
+                        me.avinas.tempo.ui.home.components.TodaysOverviewScreen(
+                            onNavigateBack = { navController.popBackStack() },
+                            onViewAllStats = {
+                                pendingStatsTimeRange = me.avinas.tempo.data.stats.TimeRange.TODAY
+                                navController.navigate(Screen.Stats.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) { saveState = false }
+                                    launchSingleTop = true
+                                    restoreState = false
+                                }
+                            },
+                            onViewAllTimeStats = {
+                                pendingStatsTimeRange = me.avinas.tempo.data.stats.TimeRange.ALL_TIME
+                                navController.navigate(Screen.Stats.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) { saveState = false }
+                                    launchSingleTop = true
+                                    restoreState = false
+                                }
+                            },
                             onNavigateToTrack = { trackId -> navController.safeNavigate(Screen.SongDetails.createRoute(trackId)) },
                             onNavigateToArtist = { artistIdentifier ->
                                 if (artistIdentifier.startsWith("id:")) {
@@ -329,15 +354,33 @@ fun AppNavigation(
                                     navController.safeNavigate(Screen.ArtistDetails.createRouteByName(artistIdentifier))
                                 }
                             },
-                            onNavigateToAlbum = { albumInfo ->
-                                scope.launch {
-                                    val parts = albumInfo.split("|")
-                                    if (parts.size == 2) {
-                                        val albumId = navigationViewModel.getAlbumIdByTitleAndArtist(parts[0], parts[1])
-                                        if (albumId != null) {
-                                            navController.safeNavigate(Screen.AlbumDetails.createRoute(albumId))
-                                        }
+                        )
+                    }
+
+                    composable(Screen.Stats.route) {
+                        val navigationViewModel: me.avinas.tempo.ui.navigation.NavigationViewModel = hiltViewModel()
+
+                        me.avinas.tempo.ui.stats.StatsScreen(
+                            pendingTimeRange = pendingStatsTimeRange,
+                            onPendingTimeRangeConsumed = { pendingStatsTimeRange = null },
+                            onNavigateToTrack = { trackId -> navController.safeNavigate(Screen.SongDetails.createRoute(trackId)) },
+                            onNavigateToArtist = { artistIdentifier ->
+                                if (artistIdentifier.startsWith("id:")) {
+                                    val artistId = artistIdentifier.removePrefix("id:").toLongOrNull()
+                                    if (artistId != null && artistId > 0) {
+                                        navController.safeNavigate(Screen.ArtistDetails.createRouteById(artistId))
                                     }
+                                } else {
+                                    navController.safeNavigate(Screen.ArtistDetails.createRouteByName(artistIdentifier))
+                                }
+                            },
+                            onNavigateToAlbum = { albumTitle, artistName ->
+                                val albumId = navigationViewModel.getAlbumIdByTitleAndArtist(albumTitle, artistName)
+                                if (albumId != null) {
+                                    navController.safeNavigate(Screen.AlbumDetails.createRoute(albumId))
+                                    true
+                                } else {
+                                    false
                                 }
                             },
                             onNavigateToSupportedApps = { navController.navigate(Screen.SupportedApps.route) },
@@ -475,6 +518,7 @@ fun AppNavigation(
                                 "THIS_WEEK" -> me.avinas.tempo.data.stats.TimeRange.THIS_WEEK
                                 "THIS_MONTH" -> me.avinas.tempo.data.stats.TimeRange.THIS_MONTH
                                 "THIS_YEAR" -> me.avinas.tempo.data.stats.TimeRange.THIS_YEAR
+                                "ALL_TIME" -> me.avinas.tempo.data.stats.TimeRange.ALL_TIME
                                 else -> null
                             }
 
@@ -536,6 +580,16 @@ fun AppNavigation(
                         // Navigation already percent-decodes query arguments. A second
                         // java.net.URLDecoder pass corrupts literal '+' into spaces.
                         val artistName = backStackEntry.arguments?.getString("artistName")
+                        val scope = rememberCoroutineScope()
+                        val navigationViewModel: me.avinas.tempo.ui.navigation.NavigationViewModel = hiltViewModel()
+                        val navigateToAlbum: (String, String) -> Unit = { albumTitle, artistNameArg ->
+                            scope.launch {
+                                val albumId = navigationViewModel.getAlbumIdByTitleAndArtist(albumTitle, artistNameArg)
+                                if (albumId != null) {
+                                    navController.safeNavigate(Screen.AlbumDetails.createRoute(albumId))
+                                }
+                            }
+                        }
 
                         if (artistId > 0) {
                             me.avinas.tempo.ui.details.ArtistDetailsScreen(
@@ -543,6 +597,7 @@ fun AppNavigation(
                                 artistName = null,
                                 onNavigateBack = { navController.popBackStack() },
                                 onNavigateToSong = { trackId -> navController.safeNavigate(Screen.SongDetails.createRoute(trackId)) },
+                                onNavigateToAlbum = navigateToAlbum,
                             )
                         } else if (artistName != null) {
                             me.avinas.tempo.ui.details.ArtistDetailsScreen(
@@ -550,6 +605,7 @@ fun AppNavigation(
                                 artistName = artistName,
                                 onNavigateBack = { navController.popBackStack() },
                                 onNavigateToSong = { trackId -> navController.safeNavigate(Screen.SongDetails.createRoute(trackId)) },
+                                onNavigateToAlbum = navigateToAlbum,
                             )
                         } else {
                             navController.popBackStack()

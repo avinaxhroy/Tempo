@@ -6,12 +6,13 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -25,7 +26,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -40,6 +43,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import me.avinas.tempo.R
 import me.avinas.tempo.data.importexport.ImportConflictStrategy
 import me.avinas.tempo.data.importexport.ImportExportResult
@@ -49,7 +53,9 @@ import me.avinas.tempo.service.TrackingServiceHeartbeat
 import me.avinas.tempo.ui.components.DeepOceanBackground
 import me.avinas.tempo.ui.components.TempoSnackbar
 import me.avinas.tempo.ui.theme.GlassBorderSoft
+import me.avinas.tempo.ui.theme.TempoDarkBackground
 import me.avinas.tempo.ui.theme.TextPrimary
+import me.avinas.tempo.ui.theme.rememberReducedMotion
 import me.avinas.tempo.utils.BatteryUtils
 import me.avinas.tempo.utils.OemBackgroundHelper
 import me.avinas.tempo.utils.PermissionUtils
@@ -89,6 +95,8 @@ fun SettingsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val coroutineScope = rememberCoroutineScope()
+    val reducedMotion = rememberReducedMotion()
     val versionName = remember {
         try {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "Unknown"
@@ -97,7 +105,27 @@ fun SettingsScreen(
         }
     }
 
-    var currentPage by rememberSaveable { mutableStateOf(SettingsPage.HUB) }
+    var pageStack by rememberSaveable(
+        stateSaver = listSaver(
+            save = { stack -> stack.map(SettingsPage::name) },
+            restore = { saved ->
+                saved.mapNotNull { name -> runCatching { SettingsPage.valueOf(name) }.getOrNull() }
+                    .ifEmpty { listOf(SettingsPage.HUB) }
+            },
+        ),
+    ) { mutableStateOf(listOf(SettingsPage.HUB)) }
+    val currentPage = pageStack.last()
+    fun pushPage(page: SettingsPage) {
+        if (pageStack.lastOrNull() != page) {
+            pageStack = pageStack + page
+        }
+    }
+    fun popPage() {
+        if (pageStack.size > 1) {
+            pageStack = pageStack.dropLast(1)
+        }
+    }
+
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var isContentScrolled by remember { mutableStateOf(false) }
 
@@ -105,6 +133,7 @@ fun SettingsScreen(
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showCoverSourceDialog by remember { mutableStateOf(false) }
     var showClearDataDialog by remember { mutableStateOf(false) }
+    var showResetAnalyticsDialog by remember { mutableStateOf(false) }
     var showMinPlayDialog by remember { mutableStateOf(false) }
     var showDefaultMaxDialog by remember { mutableStateOf(false) }
     var showContentOverridesDialog by remember { mutableStateOf(false) }
@@ -120,8 +149,12 @@ fun SettingsScreen(
     val importExportProgress by viewModel.importExportProgress.collectAsStateWithLifecycle()
     val importExportResult by viewModel.importExportResult.collectAsStateWithLifecycle()
     val conflictDialogUri by viewModel.showConflictDialog.collectAsStateWithLifecycle()
-    val profileImageMessage by viewModel.profileImageMessage.collectAsStateWithLifecycle()
+    val profileImageEvent by viewModel.profileImageEvent.collectAsStateWithLifecycle()
+    val coverSourceUpdateEvent by viewModel.coverSourceUpdateEvent.collectAsStateWithLifecycle()
+    val isClearingData by viewModel.isClearingData.collectAsStateWithLifecycle()
     val analyticsIdResetMessage = stringResource(R.string.settings_analytics_reset_id_done)
+    val ruleRemovedLabel = stringResource(R.string.tracking_rule_removed)
+    val undoLabel = stringResource(R.string.tracking_undo)
 
     val isXiaomiDevice = remember { OemBackgroundHelper.isXiaomiDevice() }
     var autostartState by remember { mutableStateOf(OemBackgroundHelper.getAutostartState(context)) }
@@ -235,10 +268,28 @@ fun SettingsScreen(
         }
     }
 
-    LaunchedEffect(profileImageMessage) {
-        profileImageMessage?.let { message ->
+    LaunchedEffect(profileImageEvent) {
+        profileImageEvent?.let { event ->
+            val messageRes = when (event) {
+                ProfileImageEvent.UPDATED -> R.string.settings_profile_photo_updated
+                ProfileImageEvent.REMOVED -> R.string.settings_profile_photo_removed
+                ProfileImageEvent.UPDATE_FAILED -> R.string.settings_profile_photo_update_failed
+                ProfileImageEvent.REMOVE_FAILED -> R.string.settings_profile_photo_remove_failed
+            }
+            snackbarHostState.showSnackbar(context.getString(messageRes))
+            viewModel.clearProfileImageEvent()
+        }
+    }
+
+    LaunchedEffect(coverSourceUpdateEvent) {
+        coverSourceUpdateEvent?.let { event ->
+            val message = if (event.queuedCount > 0) {
+                context.getString(R.string.settings_cover_source_refreshing, event.queuedCount)
+            } else {
+                context.getString(R.string.settings_cover_source_updated)
+            }
             snackbarHostState.showSnackbar(message)
-            viewModel.clearProfileImageMessage()
+            viewModel.clearCoverSourceUpdateEvent()
         }
     }
 
@@ -249,9 +300,9 @@ fun SettingsScreen(
         }
     }
 
-    BackHandler(enabled = currentPage != SettingsPage.HUB || searchQuery.isNotEmpty()) {
-        if (currentPage != SettingsPage.HUB) {
-            currentPage = SettingsPage.HUB
+    BackHandler(enabled = pageStack.size > 1 || searchQuery.isNotEmpty()) {
+        if (pageStack.size > 1) {
+            popPage()
         } else {
             searchQuery = ""
         }
@@ -266,6 +317,12 @@ fun SettingsScreen(
         SettingsPage.DATA_PRIVACY -> stringResource(R.string.settings_hub_data_title)
         SettingsPage.ABOUT -> stringResource(R.string.settings_hub_about_title)
     }
+
+    val topBarContainerColor by animateColorAsState(
+        targetValue = if (isContentScrolled) TempoDarkBackground.copy(alpha = 0.94f) else Color.Transparent,
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 180),
+        label = "SettingsTopBarColor",
+    )
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -283,10 +340,10 @@ fun SettingsScreen(
                     navigationIcon = {
                         IconButton(
                             onClick = {
-                                when {
-                                    currentPage != SettingsPage.HUB -> currentPage = SettingsPage.HUB
-                                    searchQuery.isNotEmpty() -> searchQuery = ""
-                                    else -> onNavigateBack()
+                                if (pageStack.size > 1) {
+                                    popPage()
+                                } else {
+                                    onNavigateBack()
                                 }
                             },
                         ) {
@@ -298,7 +355,7 @@ fun SettingsScreen(
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.Transparent,
+                        containerColor = topBarContainerColor,
                         titleContentColor = TextPrimary,
                         navigationIconContentColor = TextPrimary,
                     ),
@@ -312,23 +369,32 @@ fun SettingsScreen(
     ) { padding ->
         DeepOceanBackground {
             AnimatedContent(
-                targetState = currentPage,
+                targetState = pageStack,
                 transitionSpec = {
-                    val forward = targetState != SettingsPage.HUB
-                    val slideInOffset = { width: Int -> if (forward) width / 5 else -width / 5 }
-                    val slideOutOffset = { width: Int -> if (forward) -width / 6 else width / 6 }
-                    (slideInHorizontally(animationSpec = tween(200), initialOffsetX = slideInOffset) +
-                        fadeIn(animationSpec = tween(180)))
+                    val forward = targetState.size >= initialState.size
+                    val openMs = if (reducedMotion) 0 else 260
+                    val closeMs = if (reducedMotion) 0 else 220
+                    val slideInOffset = { width: Int ->
+                        val drift = (width * 0.08f).toInt()
+                        if (forward) drift else -drift
+                    }
+                    val slideOutOffset = { width: Int ->
+                        val recede = (width * 0.04f).toInt()
+                        if (forward) -recede else recede
+                    }
+                    (slideInHorizontally(animationSpec = tween(openMs, easing = FastOutSlowInEasing), initialOffsetX = slideInOffset) +
+                        fadeIn(animationSpec = tween(openMs, easing = FastOutSlowInEasing)))
                         .togetherWith(
-                            slideOutHorizontally(animationSpec = tween(180), targetOffsetX = slideOutOffset) +
-                                fadeOut(animationSpec = tween(140)),
+                            slideOutHorizontally(animationSpec = tween(closeMs, easing = FastOutSlowInEasing), targetOffsetX = slideOutOffset) +
+                                fadeOut(animationSpec = tween(closeMs)),
                         )
                 },
                 label = "SettingsPageTransition",
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding),
-            ) { page ->
+            ) { stack ->
+                val page = stack.last()
                 val scrollState = rememberScrollState()
                 val canScrollBackward by remember(scrollState) {
                     derivedStateOf { scrollState.canScrollBackward }
@@ -338,163 +404,185 @@ fun SettingsScreen(
                         isContentScrolled = canScrollBackward
                     }
                 }
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(scrollState)
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.TopCenter,
                 ) {
-                    when (page) {
-                        SettingsPage.HUB -> {
-                            SettingsHubContent(
-                                uiState = uiState,
-                                searchQuery = searchQuery,
-                                onSearchQueryChange = { searchQuery = it },
-                                notificationListenerEnabled = notificationListenerEnabled,
-                                isXiaomiDevice = isXiaomiDevice,
-                                autostartState = autostartState,
-                                needsBackgroundProtection = needsBackgroundProtection,
-                                batteryLevel = batteryLevel,
-                                isLowBattery = isLowBattery,
-                                isBatteryCritical = isBatteryCritical,
-                                currentLanguageName = currentLanguageName,
-                                selectedCoverSourceName = selectedCoverSourceName,
-                                versionName = versionName,
-                                minimumPlayDurationMs = minimumPlayDurationMs,
-                                defaultMaxMusicDurationMs = defaultMaxMusicDurationMs,
-                                overrideCount = contentOverrides.size,
-                                trackUnrecognizedApps = trackUnrecognizedApps,
-                                onOpenPage = { currentPage = it },
-                                onOpenProfileDialog = { showProfileDialog = true },
-                                onPickProfilePhoto = { profileImageLauncher.launch("image/*") },
-                                onOpenNotificationListenerSettings = { openNotificationAccess(context) },
-                                onOpenSupportedApps = { onNavigateToSupportedApps?.invoke() },
-                                onOpenBackgroundProtection = { onNavigateToBackgroundProtection?.invoke() },
-                                onMinimumPlayClick = { showMinPlayDialog = true },
-                                onDefaultMaxClick = { showDefaultMaxDialog = true },
-                                onOverridesClick = { showContentOverridesDialog = true },
-                                onTrackUnrecognizedChange = { enabled ->
-                                    trackingRules.trackUnrecognizedApps = enabled
-                                    rulesRevision++
-                                },
-                                onOpenLanguageDialog = { showLanguageDialog = true },
-                                onOpenCoverSourceDialog = { showCoverSourceDialog = true },
-                                onOpenDesktop = onNavigateToDesktop,
-                                onOpenLastFmImport = { onNavigateToLastFmImport?.invoke() },
-                                onOpenListenBrainzImport = { onNavigateToListenBrainzImport?.invoke() },
-                                onOpenSpotifyJsonImport = { onNavigateToSpotifyJsonImport?.invoke() },
-                                onOpenDeezerImport = { onNavigateToDeezerImport?.invoke() },
-                                onOpenAppleMusicImport = { onNavigateToAppleMusicImport?.invoke() },
-                                onOpenYouTubeMusicImport = { onNavigateToYouTubeMusicImport?.invoke() },
-                                onOpenMusicoletImport = { onNavigateToMusicoletImport?.invoke() },
-                                onOpenExtensionImport = { onNavigateToExtensionImport?.invoke() },
-                                onOpenBackup = { onNavigateToBackup?.invoke() },
-                                onOpenEnrichmentReport = { onNavigateToEnrichmentReport?.invoke() },
-                                onOpenYourData = { onNavigateToYourData?.invoke() },
-                                onOpenClearDataDialog = { showClearDataDialog = true },
-                                onOpenUrl = { url -> openExternalUrl(context, url) },
-                                onRateApp = { ReviewUtils.openPlayStoreListing(context) },
-                                onToggleDailySummary = viewModel::toggleDailySummary,
-                                onToggleWeeklyRecap = viewModel::toggleWeeklyRecap,
-                                onToggleDailyChallenges = viewModel::toggleDailyChallenges,
-                                onToggleAchievements = viewModel::toggleAchievements,
-                                onTogglePauseLowBattery = viewModel::togglePauseTrackingOnLowBattery,
-                                onToggleFilterPodcasts = viewModel::toggleFilterPodcasts,
-                                onToggleFilterAudiobooks = viewModel::toggleFilterAudiobooks,
-                                onToggleExtendedAudio = viewModel::toggleExtendedAudioAnalysis,
-                                onToggleGamification = viewModel::toggleGamificationEnabled,
-                                onToggleHideStreaks = viewModel::toggleHideStreaks,
-                                onToggleSmartMerge = viewModel::toggleMergeAlternateVersions,
-                                onToggleAnalytics = viewModel::setAnalyticsEnabled,
-                                onResetAnalyticsId = viewModel::resetAnalyticsId,
-                            )
-                        }
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 640.dp)
+                            .fillMaxWidth()
+                            .verticalScroll(scrollState)
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        when (page) {
+                            SettingsPage.HUB -> {
+                                SettingsHubContent(
+                                    uiState = uiState,
+                                    searchQuery = searchQuery,
+                                    onSearchQueryChange = { searchQuery = it },
+                                    notificationListenerEnabled = notificationListenerEnabled,
+                                    isXiaomiDevice = isXiaomiDevice,
+                                    autostartState = autostartState,
+                                    needsBackgroundProtection = needsBackgroundProtection,
+                                    batteryLevel = batteryLevel,
+                                    isLowBattery = isLowBattery,
+                                    isBatteryCritical = isBatteryCritical,
+                                    currentLanguageName = currentLanguageName,
+                                    selectedCoverSourceName = selectedCoverSourceName,
+                                    versionName = versionName,
+                                    minimumPlayDurationMs = minimumPlayDurationMs,
+                                    defaultMaxMusicDurationMs = defaultMaxMusicDurationMs,
+                                    overrideCount = contentOverrides.size,
+                                    trackUnrecognizedApps = trackUnrecognizedApps,
+                                    onOpenPage = { pushPage(it) },
+                                    onOpenProfileDialog = { showProfileDialog = true },
+                                    onPickProfilePhoto = { profileImageLauncher.launch("image/*") },
+                                    onOpenNotificationListenerSettings = {
+                                        openNotificationAccess(context) { msg ->
+                                            coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
+                                        }
+                                    },
+                                    onOpenSupportedApps = { onNavigateToSupportedApps?.invoke() },
+                                    onOpenBackgroundProtection = { onNavigateToBackgroundProtection?.invoke() },
+                                    onMinimumPlayClick = { showMinPlayDialog = true },
+                                    onDefaultMaxClick = { showDefaultMaxDialog = true },
+                                    onOverridesClick = { showContentOverridesDialog = true },
+                                    onTrackUnrecognizedChange = { enabled ->
+                                        trackingRules.trackUnrecognizedApps = enabled
+                                        rulesRevision++
+                                    },
+                                    onOpenLanguageDialog = { showLanguageDialog = true },
+                                    onOpenCoverSourceDialog = { showCoverSourceDialog = true },
+                                    onOpenDesktop = onNavigateToDesktop,
+                                    onOpenLastFmImport = { onNavigateToLastFmImport?.invoke() },
+                                    onOpenListenBrainzImport = { onNavigateToListenBrainzImport?.invoke() },
+                                    onOpenSpotifyJsonImport = { onNavigateToSpotifyJsonImport?.invoke() },
+                                    onOpenDeezerImport = { onNavigateToDeezerImport?.invoke() },
+                                    onOpenAppleMusicImport = { onNavigateToAppleMusicImport?.invoke() },
+                                    onOpenYouTubeMusicImport = { onNavigateToYouTubeMusicImport?.invoke() },
+                                    onOpenMusicoletImport = { onNavigateToMusicoletImport?.invoke() },
+                                    onOpenExtensionImport = { onNavigateToExtensionImport?.invoke() },
+                                    onOpenBackup = { onNavigateToBackup?.invoke() },
+                                    onOpenEnrichmentReport = { onNavigateToEnrichmentReport?.invoke() },
+                                    onOpenYourData = { onNavigateToYourData?.invoke() },
+                                    onOpenClearDataDialog = { showClearDataDialog = true },
+                                    onOpenUrl = { url ->
+                                        openExternalUrl(context, url) { msg ->
+                                            coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
+                                        }
+                                    },
+                                    onRateApp = { ReviewUtils.openPlayStoreListing(context) },
+                                    onToggleDailySummary = viewModel::toggleDailySummary,
+                                    onToggleWeeklyRecap = viewModel::toggleWeeklyRecap,
+                                    onToggleDailyChallenges = viewModel::toggleDailyChallenges,
+                                    onToggleAchievements = viewModel::toggleAchievements,
+                                    onTogglePauseLowBattery = viewModel::togglePauseTrackingOnLowBattery,
+                                    onToggleFilterPodcasts = viewModel::toggleFilterPodcasts,
+                                    onToggleFilterAudiobooks = viewModel::toggleFilterAudiobooks,
+                                    onToggleExtendedAudio = viewModel::toggleExtendedAudioAnalysis,
+                                    onToggleGamification = viewModel::toggleGamificationEnabled,
+                                    onToggleHideStreaks = viewModel::toggleHideStreaks,
+                                    onToggleSmartMerge = viewModel::toggleMergeAlternateVersions,
+                                    onToggleAnalytics = viewModel::setAnalyticsEnabled,
+                                    onRequestResetAnalyticsId = { showResetAnalyticsDialog = true },
+                                )
+                            }
 
-                        SettingsPage.TRACKING -> {
-                            TrackingSettingsPage(
-                                uiState = uiState,
-                                notificationListenerEnabled = notificationListenerEnabled,
-                                isXiaomiDevice = isXiaomiDevice,
-                                autostartState = autostartState,
-                                needsBackgroundProtection = needsBackgroundProtection,
-                                batteryLevel = batteryLevel,
-                                selectedCoverSourceName = selectedCoverSourceName,
-                                minimumPlayDurationMs = minimumPlayDurationMs,
-                                defaultMaxMusicDurationMs = defaultMaxMusicDurationMs,
-                                overrideCount = contentOverrides.size,
-                                trackUnrecognizedApps = trackUnrecognizedApps,
-                                onOpenNotificationListenerSettings = { openNotificationAccess(context) },
-                                onOpenSupportedApps = { onNavigateToSupportedApps?.invoke() },
-                                onOpenBackgroundProtection = { onNavigateToBackgroundProtection?.invoke() },
-                                onMinimumPlayClick = { showMinPlayDialog = true },
-                                onDefaultMaxClick = { showDefaultMaxDialog = true },
-                                onOverridesClick = { showContentOverridesDialog = true },
-                                onTrackUnrecognizedChange = { enabled ->
-                                    trackingRules.trackUnrecognizedApps = enabled
-                                    rulesRevision++
-                                },
-                                onTogglePauseLowBattery = viewModel::togglePauseTrackingOnLowBattery,
-                                onOpenCoverSourceDialog = { showCoverSourceDialog = true },
-                                onToggleFilterPodcasts = viewModel::toggleFilterPodcasts,
-                                onToggleFilterAudiobooks = viewModel::toggleFilterAudiobooks,
-                            )
-                        }
+                            SettingsPage.TRACKING -> {
+                                TrackingSettingsPage(
+                                    uiState = uiState,
+                                    notificationListenerEnabled = notificationListenerEnabled,
+                                    isXiaomiDevice = isXiaomiDevice,
+                                    autostartState = autostartState,
+                                    needsBackgroundProtection = needsBackgroundProtection,
+                                    batteryLevel = batteryLevel,
+                                    minimumPlayDurationMs = minimumPlayDurationMs,
+                                    defaultMaxMusicDurationMs = defaultMaxMusicDurationMs,
+                                    overrideCount = contentOverrides.size,
+                                    trackUnrecognizedApps = trackUnrecognizedApps,
+                                    onOpenNotificationListenerSettings = {
+                                        openNotificationAccess(context) { msg ->
+                                            coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
+                                        }
+                                    },
+                                    onOpenSupportedApps = { onNavigateToSupportedApps?.invoke() },
+                                    onOpenBackgroundProtection = { onNavigateToBackgroundProtection?.invoke() },
+                                    onMinimumPlayClick = { showMinPlayDialog = true },
+                                    onDefaultMaxClick = { showDefaultMaxDialog = true },
+                                    onOverridesClick = { showContentOverridesDialog = true },
+                                    onTrackUnrecognizedChange = { enabled ->
+                                        trackingRules.trackUnrecognizedApps = enabled
+                                        rulesRevision++
+                                    },
+                                    onTogglePauseLowBattery = viewModel::togglePauseTrackingOnLowBattery,
+                                    onToggleFilterPodcasts = viewModel::toggleFilterPodcasts,
+                                    onToggleFilterAudiobooks = viewModel::toggleFilterAudiobooks,
+                                )
+                            }
 
-                        SettingsPage.NOTIFICATIONS -> {
-                            NotificationsSettingsPage(
-                                uiState = uiState,
-                                onToggleDailySummary = viewModel::toggleDailySummary,
-                                onToggleWeeklyRecap = viewModel::toggleWeeklyRecap,
-                                onToggleDailyChallenges = viewModel::toggleDailyChallenges,
-                                onToggleAchievements = viewModel::toggleAchievements,
-                                onOpenExperience = { currentPage = SettingsPage.EXPERIENCE },
-                            )
-                        }
+                            SettingsPage.NOTIFICATIONS -> {
+                                NotificationsSettingsPage(
+                                    uiState = uiState,
+                                    onToggleDailySummary = viewModel::toggleDailySummary,
+                                    onToggleWeeklyRecap = viewModel::toggleWeeklyRecap,
+                                    onToggleDailyChallenges = viewModel::toggleDailyChallenges,
+                                    onToggleAchievements = viewModel::toggleAchievements,
+                                    onOpenExperience = { pushPage(SettingsPage.EXPERIENCE) },
+                                )
+                            }
 
-                        SettingsPage.EXPERIENCE -> {
-                            ExperienceSettingsPage(
-                                uiState = uiState,
-                                currentLanguageName = currentLanguageName,
-                                onOpenLanguageDialog = { showLanguageDialog = true },
-                                onToggleExtendedAudio = viewModel::toggleExtendedAudioAnalysis,
-                                onToggleGamification = viewModel::toggleGamificationEnabled,
-                                onToggleHideStreaks = viewModel::toggleHideStreaks,
-                            )
-                        }
+                            SettingsPage.EXPERIENCE -> {
+                                ExperienceSettingsPage(
+                                    uiState = uiState,
+                                    currentLanguageName = currentLanguageName,
+                                    onOpenLanguageDialog = { showLanguageDialog = true },
+                                    onToggleExtendedAudio = viewModel::toggleExtendedAudioAnalysis,
+                                    onToggleGamification = viewModel::toggleGamificationEnabled,
+                                    onToggleHideStreaks = viewModel::toggleHideStreaks,
+                                )
+                            }
 
-                        SettingsPage.IMPORT_HISTORY -> {
-                            ImportHistorySettingsPage(
-                                uiState = uiState,
-                                onOpenLastFmImport = { onNavigateToLastFmImport?.invoke() },
-                                onOpenListenBrainzImport = { onNavigateToListenBrainzImport?.invoke() },
-                                onOpenSpotifyJsonImport = { onNavigateToSpotifyJsonImport?.invoke() },
-                                onOpenAppleMusicImport = { onNavigateToAppleMusicImport?.invoke() },
-                                onOpenYouTubeMusicImport = { onNavigateToYouTubeMusicImport?.invoke() },
-                                onOpenDeezerImport = { onNavigateToDeezerImport?.invoke() },
-                                onOpenMusicoletImport = { onNavigateToMusicoletImport?.invoke() },
-                                onOpenExtensionImport = { onNavigateToExtensionImport?.invoke() },
-                            )
-                        }
+                            SettingsPage.IMPORT_HISTORY -> {
+                                ImportHistorySettingsPage(
+                                    uiState = uiState,
+                                    onOpenLastFmImport = { onNavigateToLastFmImport?.invoke() },
+                                    onOpenListenBrainzImport = { onNavigateToListenBrainzImport?.invoke() },
+                                    onOpenSpotifyJsonImport = { onNavigateToSpotifyJsonImport?.invoke() },
+                                    onOpenAppleMusicImport = { onNavigateToAppleMusicImport?.invoke() },
+                                    onOpenYouTubeMusicImport = { onNavigateToYouTubeMusicImport?.invoke() },
+                                    onOpenDeezerImport = { onNavigateToDeezerImport?.invoke() },
+                                    onOpenMusicoletImport = { onNavigateToMusicoletImport?.invoke() },
+                                    onOpenExtensionImport = { onNavigateToExtensionImport?.invoke() },
+                                )
+                            }
 
-                        SettingsPage.DATA_PRIVACY -> {
-                            DataPrivacySettingsPage(
-                                uiState = uiState,
-                                onOpenBackup = { onNavigateToBackup?.invoke() },
-                                onToggleSmartMerge = viewModel::toggleMergeAlternateVersions,
-                                onOpenEnrichmentReport = { onNavigateToEnrichmentReport?.invoke() },
-                                onOpenYourData = { onNavigateToYourData?.invoke() },
-                                onToggleAnalytics = viewModel::setAnalyticsEnabled,
-                                onResetAnalyticsId = viewModel::resetAnalyticsId,
-                                onOpenClearDataDialog = { showClearDataDialog = true },
-                            )
-                        }
+                            SettingsPage.DATA_PRIVACY -> {
+                                DataPrivacySettingsPage(
+                                    uiState = uiState,
+                                    selectedCoverSourceName = selectedCoverSourceName,
+                                    onOpenBackup = { onNavigateToBackup?.invoke() },
+                                    onToggleSmartMerge = viewModel::toggleMergeAlternateVersions,
+                                    onOpenCoverSourceDialog = { showCoverSourceDialog = true },
+                                    onOpenEnrichmentReport = { onNavigateToEnrichmentReport?.invoke() },
+                                    onOpenYourData = { onNavigateToYourData?.invoke() },
+                                    onToggleAnalytics = viewModel::setAnalyticsEnabled,
+                                    onRequestResetAnalyticsId = { showResetAnalyticsDialog = true },
+                                    onOpenClearDataDialog = { showClearDataDialog = true },
+                                )
+                            }
 
-                        SettingsPage.ABOUT -> {
-                            AboutCommunitySettingsPage(
-                                versionName = versionName,
-                                onOpenUrl = { url -> openExternalUrl(context, url) },
-                                onRateApp = { ReviewUtils.openPlayStoreListing(context) },
-                            )
+                            SettingsPage.ABOUT -> {
+                                AboutCommunitySettingsPage(
+                                    versionName = versionName,
+                                    onOpenUrl = { url ->
+                                        openExternalUrl(context, url) { msg ->
+                                            coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
+                                        }
+                                    },
+                                    onRateApp = { ReviewUtils.openPlayStoreListing(context) },
+                                )
+                            }
                         }
                     }
                 }
@@ -543,7 +631,10 @@ fun SettingsScreen(
     }
 
     importExportProgress?.let { progress ->
-        ImportProgressDialog(progress = progress)
+        ImportProgressDialog(
+            progress = progress,
+            onCancel = viewModel::cancelActiveImportExport,
+        )
     }
 
     conflictDialogUri?.let { uri ->
@@ -554,12 +645,30 @@ fun SettingsScreen(
         )
     }
 
+    if (showResetAnalyticsDialog) {
+        ResetAnalyticsIdConfirmDialog(
+            onConfirm = {
+                showResetAnalyticsDialog = false
+                viewModel.resetAnalyticsId()
+            },
+            onDismiss = { showResetAnalyticsDialog = false },
+        )
+    }
+
     if (showClearDataDialog) {
         ClearDataConfirmDialog(
+            isClearing = isClearingData,
+            onBackupFirst = onNavigateToBackup?.let { navigateToBackup ->
+                {
+                    showClearDataDialog = false
+                    navigateToBackup()
+                }
+            },
             onConfirm = {
-                viewModel.clearAllData()
-                showClearDataDialog = false
-                onNavigateToOnboarding?.invoke()
+                viewModel.clearAllData {
+                    showClearDataDialog = false
+                    onNavigateToOnboarding?.invoke()
+                }
             },
             onDismiss = { showClearDataDialog = false },
         )
@@ -593,36 +702,47 @@ fun SettingsScreen(
         ContentOverridesDialog(
             rules = contentOverrides,
             onAdd = viewModel::addContentOverride,
-            onDelete = viewModel::removeContentOverride,
+            onDelete = { mark ->
+                viewModel.removeContentOverride(mark)
+                coroutineScope.launch {
+                    val result = snackbarHostState.showSnackbar(
+                        message = ruleRemovedLabel,
+                        actionLabel = undoLabel,
+                        duration = SnackbarDuration.Short,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        viewModel.restoreContentOverride(mark)
+                    }
+                }
+            },
             onDismiss = { showContentOverridesDialog = false },
         )
     }
 }
 
-private fun openNotificationAccess(context: Context) {
+private fun openNotificationAccess(
+    context: Context,
+    onError: (String) -> Unit,
+) {
     try {
         val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
         context.startActivity(intent)
     } catch (_: ActivityNotFoundException) {
-        Toast.makeText(
-            context,
-            context.getString(R.string.settings_notification_settings_error),
-            Toast.LENGTH_SHORT,
-        ).show()
+        onError(context.getString(R.string.settings_notification_settings_error))
     }
 }
 
-private fun openExternalUrl(context: Context, url: String) {
+private fun openExternalUrl(
+    context: Context,
+    url: String,
+    onError: (String) -> Unit,
+) {
     try {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
         context.startActivity(intent)
     } catch (_: ActivityNotFoundException) {
-        Toast.makeText(
-            context,
-            context.getString(R.string.settings_no_browser),
-            Toast.LENGTH_SHORT,
-        ).show()
+        onError(context.getString(R.string.settings_no_browser))
     }
 }

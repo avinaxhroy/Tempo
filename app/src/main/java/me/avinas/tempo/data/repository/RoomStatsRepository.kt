@@ -32,6 +32,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.concurrent.ConcurrentHashMap
@@ -69,10 +71,14 @@ class RoomStatsRepository @Inject constructor(
         private const val TAG = "StatsRepository"
         private const val CACHE_TTL_MS = 5 * 60 * 1000L // 5 minutes
         private const val MAX_CACHE_SIZE = 64 // LRU cache max entries
-        private const val CACHE_SIZE_BYTES = 4 * 1024 * 1024 // 4MB max cache memory
         private const val MAX_ARTIST_IMAGE_SEARCH_CACHE = 2_048
         private const val USER_PREFS_TTL_MS = 5_000L // memoize content-filter preference reads
     }
+
+    private val cacheGeneration = AtomicLong(0L)
+
+    private fun cacheDateSuffix(timeRange: TimeRange): String =
+        if (timeRange == TimeRange.TODAY) "_${LocalDate.now()}" else ""
 
     // Thread-safe LRU cache with expiration
     private val cache = object : LruCache<String, CachedValue<*>>(MAX_CACHE_SIZE) {
@@ -199,18 +205,20 @@ class RoomStatsRepository @Inject constructor(
 
             val mine = CompletableDeferred<Any?>()
             if (inFlight.putIfAbsent(key, mine) == null) {
-                // Capture the event watermark BEFORE computing: if a new listening event
-                // lands mid-computation, the result must not be recorded as though it had
-                // included that event (isStale() then forces the next caller to recompute).
+                // Capture the event watermark and cache epoch BEFORE computing so an
+                // invalidation or new listening event mid-computation never poisons cache.
                 val eventTimestamp = lastKnownEventTimestamp
+                val startGeneration = cacheGeneration.get()
                 cacheMisses++
                 try {
                     // Compute new value
                     val value = compute()
 
-                    // Store in cache
+                    // Store in cache only if no invalidation occurred while computing
                     cacheMutex.withLock {
-                        cache.put(key, CachedValue(value, eventTimestamp = eventTimestamp))
+                        if (cacheGeneration.get() == startGeneration && inFlight[key] === mine) {
+                            cache.put(key, CachedValue(value, eventTimestamp = eventTimestamp))
+                        }
                     }
 
                     // Log cache stats periodically
@@ -260,6 +268,7 @@ class RoomStatsRepository @Inject constructor(
     val dataInvalidations: Flow<Unit> = _dataInvalidations.asSharedFlow()
 
     override fun invalidateCache() {
+        cacheGeneration.incrementAndGet()
         _dataInvalidations.tryEmit(Unit)
         cache.evictAll()
         // Also drop in-flight computations: they were started against the pre-invalidation
@@ -288,6 +297,7 @@ class RoomStatsRepository @Inject constructor(
     }
 
     override fun invalidateCache(timeRange: TimeRange) {
+        cacheGeneration.incrementAndGet()
         // Remove all cache entries for this time range
         val snapshot = cache.snapshot()
         val keysToRemove = snapshot.keys.filter { key -> key.contains(timeRange.name) }
@@ -402,7 +412,7 @@ class RoomStatsRepository @Inject constructor(
     override suspend fun getListeningOverview(timeRange: TimeRange, withLeeway: Boolean): ListeningOverview {
         // Get user content filtering preferences for cache key
         val prefs = getCachedUserPrefs()
-        val key = "overview_${timeRange.name}_pod${if (prefs.filterPodcasts) 1 else 0}_audio${if (prefs.filterAudiobooks) 1 else 0}_leeway${if (withLeeway) 1 else 0}"
+        val key = "overview_${timeRange.name}${cacheDateSuffix(timeRange)}_pod${if (prefs.filterPodcasts) 1 else 0}_audio${if (prefs.filterAudiobooks) 1 else 0}_leeway${if (withLeeway) 1 else 0}"
         return getCached(key) {
             computeListeningOverview(timeRange, withLeeway)
         }
@@ -410,7 +420,7 @@ class RoomStatsRepository @Inject constructor(
 
     override suspend fun getInsights(timeRange: TimeRange, withLeeway: Boolean): List<InsightCardData> {
         val prefs = getCachedUserPrefs()
-        val key = "insights_${timeRange.name}_pod${if (prefs.filterPodcasts) 1 else 0}_audio${if (prefs.filterAudiobooks) 1 else 0}_leeway${if (withLeeway) 1 else 0}"
+        val key = "insights_${timeRange.name}${cacheDateSuffix(timeRange)}_pod${if (prefs.filterPodcasts) 1 else 0}_audio${if (prefs.filterAudiobooks) 1 else 0}_leeway${if (withLeeway) 1 else 0}"
         return getCached(key) {
             val (startTime, endTime) = getTimeRangeBounds(timeRange, withLeeway)
             try {
@@ -579,9 +589,8 @@ class RoomStatsRepository @Inject constructor(
         // Use combined query with content filtering to reduce database round trips
         val combinedStats = statsDao.getCombinedBasicStatsFiltered(startTime, endTime, filterPodcasts, filterAudiobooks)
 
-        // Calculate average session duration (approximate: total time / number of days)
-        val activeDays = statsDao.getActiveDaysCount(startTime, endTime).coerceAtLeast(1)
-        val avgSessionDuration = combinedStats.totalTimeMs / activeDays
+        // Compute true session stats matching content filters
+        val sessionStats = calculateSessionStats(startTime, endTime, filterPodcasts, filterAudiobooks)
 
         return ListeningOverview(
             totalListeningTimeMs = combinedStats.totalTimeMs,
@@ -589,62 +598,29 @@ class RoomStatsRepository @Inject constructor(
             uniqueTracksCount = combinedStats.uniqueTracks,
             uniqueArtistsCount = combinedStats.uniqueArtists,
             uniqueAlbumsCount = combinedStats.uniqueAlbums,
-            averageSessionDurationMs = avgSessionDuration,
-            longestSessionMs = calculateLongestSession(startTime, endTime), // Use actual session calculation
+            averageSessionDurationMs = sessionStats.averageSessionMs,
+            longestSessionMs = sessionStats.longestSessionMs,
             timeRange = timeRange
         )
 
     }
 
     /**
-     * Calculate the longest continuous listening session in a time range.
+     * Calculate average and longest continuous listening session durations in a time range.
      * A session is defined as a sequence of songs with less than 20 minutes gap between them.
      */
-    private suspend fun calculateLongestSession(startTime: Long, endTime: Long): Long {
-        val points = listeningEventDao.getSessionPointsInRange(startTime, endTime)
-        if (points.isEmpty()) return 0L
-
-        var maxDuration = 0L
-        var currentSessionDuration = 0L
-        var sessionStartTime = points.first().timestamp
-        var lastEndTime = points.first().timestamp + points.first().playDuration
-
-        currentSessionDuration = points.first().playDuration
-        maxDuration = currentSessionDuration
-
-        // Threshold for session break: 20 minutes (1200000 ms)
-        val sessionThreshold = 20 * 60 * 1000L
-
-        for (i in 1 until points.size) {
-            val point = points[i]
-            val gap = point.timestamp - lastEndTime
-            
-            if (gap <= sessionThreshold) {
-                // Continue session
-                // Add gap time to duration? Ideally yes for "wall clock" session time, 
-                // but let's stick to "active listening time" sum or "total elapsed"?
-                // Let's use total elapsed time (wall clock) for the session length
-                val pointEndTime = point.timestamp + point.playDuration
-                currentSessionDuration = pointEndTime - sessionStartTime
-                lastEndTime = pointEndTime
-            } else {
-                // End of session
-                if (currentSessionDuration > maxDuration) {
-                    maxDuration = currentSessionDuration
-                }
-                // Start new session
-                sessionStartTime = point.timestamp
-                currentSessionDuration = point.playDuration
-                lastEndTime = sessionStartTime + point.playDuration
-            }
+    private suspend fun calculateSessionStats(
+        startTime: Long,
+        endTime: Long,
+        filterPodcasts: Boolean,
+        filterAudiobooks: Boolean,
+    ): SessionStats {
+        val points = if (filterPodcasts || filterAudiobooks) {
+            listeningEventDao.getSessionPointsInRangeFiltered(startTime, endTime, filterPodcasts, filterAudiobooks)
+        } else {
+            listeningEventDao.getSessionPointsInRange(startTime, endTime)
         }
-        
-        // Check last session
-        if (currentSessionDuration > maxDuration) {
-            maxDuration = currentSessionDuration
-        }
-
-        return maxDuration
+        return computeSessionStats(points)
     }
 
     // Top Charts
@@ -658,7 +634,7 @@ class RoomStatsRepository @Inject constructor(
     ): PaginatedResult<TopTrack> {
         // Get user content filtering preferences for cache key
         val prefs = userPreferencesDao.getSync() ?: me.avinas.tempo.data.local.entities.UserPreferences()
-        val key = "top_tracks_${timeRange.name}_${sortBy.name}_${page}_${pageSize}_pod${if (prefs.filterPodcasts) 1 else 0}_audio${if (prefs.filterAudiobooks) 1 else 0}_leeway${if (withLeeway) 1 else 0}"
+        val key = "top_tracks_${timeRange.name}${cacheDateSuffix(timeRange)}_${sortBy.name}_${page}_${pageSize}_pod${if (prefs.filterPodcasts) 1 else 0}_audio${if (prefs.filterAudiobooks) 1 else 0}_leeway${if (withLeeway) 1 else 0}"
         return getCached(key) {
             computeTopTracks(timeRange, sortBy, page, pageSize, withLeeway)
         }
@@ -706,7 +682,7 @@ class RoomStatsRepository @Inject constructor(
     ): PaginatedResult<TopArtist> {
         // Get user content filtering preferences for cache key
         val prefs = userPreferencesDao.getSync() ?: me.avinas.tempo.data.local.entities.UserPreferences()
-        val key = "top_artists_${timeRange.name}_${sortBy.name}_${page}_${pageSize}_pod${if (prefs.filterPodcasts) 1 else 0}_audio${if (prefs.filterAudiobooks) 1 else 0}_leeway${if (withLeeway) 1 else 0}"
+        val key = "top_artists_${timeRange.name}${cacheDateSuffix(timeRange)}_${sortBy.name}_${page}_${pageSize}_pod${if (prefs.filterPodcasts) 1 else 0}_audio${if (prefs.filterAudiobooks) 1 else 0}_leeway${if (withLeeway) 1 else 0}"
         return getCached(key) {
             computeTopArtists(timeRange, sortBy, page, pageSize, withLeeway)
         }
@@ -1098,7 +1074,7 @@ class RoomStatsRepository @Inject constructor(
         val prefs = userPreferencesDao.getSync() ?: me.avinas.tempo.data.local.entities.UserPreferences()
         val filterPodcasts = prefs.filterPodcasts
         val filterAudiobooks = prefs.filterAudiobooks
-        val key = "top_albums_${timeRange.name}_${sortBy.name}_${page}_${pageSize}_pod${if (filterPodcasts) 1 else 0}_audio${if (filterAudiobooks) 1 else 0}_leeway${if (withLeeway) 1 else 0}"
+        val key = "top_albums_${timeRange.name}${cacheDateSuffix(timeRange)}_${sortBy.name}_${page}_${pageSize}_pod${if (filterPodcasts) 1 else 0}_audio${if (filterAudiobooks) 1 else 0}_leeway${if (withLeeway) 1 else 0}"
         return getCached(key) {
             val startTime = timeRange.getStartTimestamp(withLeeway = withLeeway)
             val endTime = timeRange.getEndTimestamp(withLeeway = withLeeway)
@@ -1189,7 +1165,7 @@ class RoomStatsRepository @Inject constructor(
         if (trimmed.isEmpty()) return emptyList()
 
         val prefs = userPreferencesDao.getSync() ?: me.avinas.tempo.data.local.entities.UserPreferences()
-        val key = "search_tracks_${timeRange.name}_${sortBy.name}_${trimmed.lowercase()}_${limit}_pod${if (prefs.filterPodcasts) 1 else 0}_audio${if (prefs.filterAudiobooks) 1 else 0}_leeway${if (withLeeway) 1 else 0}"
+        val key = "search_tracks_${timeRange.name}${cacheDateSuffix(timeRange)}_${sortBy.name}_${trimmed.lowercase()}_${limit}_pod${if (prefs.filterPodcasts) 1 else 0}_audio${if (prefs.filterAudiobooks) 1 else 0}_leeway${if (withLeeway) 1 else 0}"
         return getCached(key) {
             val startTime = timeRange.getStartTimestamp(withLeeway = withLeeway)
             val endTime = timeRange.getEndTimestamp(withLeeway = withLeeway)
@@ -1225,7 +1201,7 @@ class RoomStatsRepository @Inject constructor(
         if (trimmed.isEmpty()) return emptyList()
 
         val prefs = userPreferencesDao.getSync() ?: me.avinas.tempo.data.local.entities.UserPreferences()
-        val key = "search_artists_${timeRange.name}_${sortBy.name}_${trimmed.lowercase()}_${limit}_pod${if (prefs.filterPodcasts) 1 else 0}_audio${if (prefs.filterAudiobooks) 1 else 0}_leeway${if (withLeeway) 1 else 0}"
+        val key = "search_artists_${timeRange.name}${cacheDateSuffix(timeRange)}_${sortBy.name}_${trimmed.lowercase()}_${limit}_pod${if (prefs.filterPodcasts) 1 else 0}_audio${if (prefs.filterAudiobooks) 1 else 0}_leeway${if (withLeeway) 1 else 0}"
         return getCached(key) {
             val startTime = timeRange.getStartTimestamp(withLeeway = withLeeway)
             val endTime = timeRange.getEndTimestamp(withLeeway = withLeeway)
@@ -1266,7 +1242,7 @@ class RoomStatsRepository @Inject constructor(
         if (trimmed.isEmpty()) return emptyList()
 
         val prefs = userPreferencesDao.getSync() ?: me.avinas.tempo.data.local.entities.UserPreferences()
-        val key = "search_albums_${timeRange.name}_${sortBy.name}_${trimmed.lowercase()}_${limit}_pod${if (prefs.filterPodcasts) 1 else 0}_audio${if (prefs.filterAudiobooks) 1 else 0}_leeway${if (withLeeway) 1 else 0}"
+        val key = "search_albums_${timeRange.name}${cacheDateSuffix(timeRange)}_${sortBy.name}_${trimmed.lowercase()}_${limit}_pod${if (prefs.filterPodcasts) 1 else 0}_audio${if (prefs.filterAudiobooks) 1 else 0}_leeway${if (withLeeway) 1 else 0}"
         return getCached(key) {
             val startTime = timeRange.getStartTimestamp(withLeeway = withLeeway)
             val endTime = timeRange.getEndTimestamp(withLeeway = withLeeway)
@@ -1285,13 +1261,18 @@ class RoomStatsRepository @Inject constructor(
     // Temporal Analysis
 
     override suspend fun getHourlyDistribution(timeRange: TimeRange): List<HourlyDistribution> {
-        val key = "hourly_dist_${timeRange.name}"
+        val prefs = getCachedUserPrefs()
+        val key = "hourly_dist_${timeRange.name}${cacheDateSuffix(timeRange)}_pod${if (prefs.filterPodcasts) 1 else 0}_audio${if (prefs.filterAudiobooks) 1 else 0}"
         return getCached(key) {
             val startTime = timeRange.getStartTimestamp()
             val endTime = timeRange.getEndTimestamp()
-            
-            val result = statsDao.getHourlyDistribution(startTime, endTime)
-            
+
+            val result = if (prefs.filterPodcasts || prefs.filterAudiobooks) {
+                statsDao.getHourlyDistributionFiltered(startTime, endTime, prefs.filterPodcasts, prefs.filterAudiobooks)
+            } else {
+                statsDao.getHourlyDistribution(startTime, endTime)
+            }
+
             // Fill in missing hours with zero values
             val hourMap = result.associateBy { it.hour }
             (0..23).map { hour ->
@@ -1301,7 +1282,7 @@ class RoomStatsRepository @Inject constructor(
     }
 
     override suspend fun getDayOfWeekDistribution(timeRange: TimeRange): List<DayOfWeekDistribution> {
-        val key = "dow_dist_${timeRange.name}"
+        val key = "dow_dist_${timeRange.name}${cacheDateSuffix(timeRange)}"
         return getCached(key) {
             val startTime = timeRange.getStartTimestamp()
             val endTime = timeRange.getEndTimestamp()
@@ -1317,7 +1298,7 @@ class RoomStatsRepository @Inject constructor(
     }
 
     override suspend fun getDailyListening(timeRange: TimeRange, limit: Int, withLeeway: Boolean): List<DailyListening> {
-        val key = "daily_${timeRange.name}_${limit}_leeway${if (withLeeway) 1 else 0}"
+        val key = "daily_${timeRange.name}${cacheDateSuffix(timeRange)}_${limit}_leeway${if (withLeeway) 1 else 0}"
         return getCached(key) {
             statsDao.getDailyListening(
                 timeRange.getStartTimestamp(withLeeway = withLeeway),
@@ -1328,7 +1309,7 @@ class RoomStatsRepository @Inject constructor(
     }
 
     override suspend fun getActiveDaysCount(timeRange: TimeRange, withLeeway: Boolean): Int {
-        val key = "active_days_${timeRange.name}_leeway${if (withLeeway) 1 else 0}"
+        val key = "active_days_${timeRange.name}${cacheDateSuffix(timeRange)}_leeway${if (withLeeway) 1 else 0}"
         return getCached(key) {
             statsDao.getActiveDaysCount(
                 timeRange.getStartTimestamp(withLeeway = withLeeway),
@@ -1338,7 +1319,7 @@ class RoomStatsRepository @Inject constructor(
     }
 
     override suspend fun getPeakDayListeningMs(timeRange: TimeRange, withLeeway: Boolean): Long {
-        val key = "peak_day_${timeRange.name}_leeway${if (withLeeway) 1 else 0}"
+        val key = "peak_day_${timeRange.name}${cacheDateSuffix(timeRange)}_leeway${if (withLeeway) 1 else 0}"
         return getCached(key) {
             statsDao.getPeakDayListeningMs(
                 timeRange.getStartTimestamp(withLeeway = withLeeway),
@@ -1943,23 +1924,33 @@ class RoomStatsRepository @Inject constructor(
     }
 
     override suspend fun getPeriodComparison(timeRange: TimeRange, withLeeway: Boolean): PeriodComparison {
-        val key = "period_comp_${timeRange.name}_leeway${if (withLeeway) 1 else 0}"
+        val prefs = getCachedUserPrefs()
+        val key = "period_comp_${timeRange.name}${cacheDateSuffix(timeRange)}_pod${if (prefs.filterPodcasts) 1 else 0}_audio${if (prefs.filterAudiobooks) 1 else 0}_leeway${if (withLeeway) 1 else 0}"
         return getCached(key) {
-            val currentStart = timeRange.getStartTimestamp(withLeeway = withLeeway)
-            val currentEnd = timeRange.getEndTimestamp(withLeeway = withLeeway)
-            val duration = currentEnd - currentStart
-            
-            val previousEnd = currentStart - 1
-            val previousStart = previousEnd - duration
+            val bounds = computeComparisonBounds(timeRange = timeRange, withLeeway = withLeeway)
+            val currentStart = bounds.currentStart
+            val currentEnd = bounds.currentEnd
+            val previousStart = bounds.previousStart
+            val previousEnd = bounds.previousEnd
 
-            val currentPlayCount = statsDao.getTotalPlayCount(currentStart, currentEnd)
-            val previousPlayCount = statsDao.getTotalPlayCount(previousStart, previousEnd)
-            
-            val currentTime = statsDao.getTotalListeningTime(currentStart, currentEnd)
-            val previousTime = statsDao.getTotalListeningTime(previousStart, previousEnd)
+            val (currentPlayCount, currentTime, previousPlayCount, previousTime) =
+                if (prefs.filterPodcasts || prefs.filterAudiobooks) {
+                    val cur = statsDao.getCombinedBasicStatsFiltered(currentStart, currentEnd, prefs.filterPodcasts, prefs.filterAudiobooks)
+                    val prev = statsDao.getCombinedBasicStatsFiltered(previousStart, previousEnd, prefs.filterPodcasts, prefs.filterAudiobooks)
+                    listOf(cur.playCount.toLong(), cur.totalTimeMs, prev.playCount.toLong(), prev.totalTimeMs)
+                } else {
+                    listOf(
+                        statsDao.getTotalPlayCount(currentStart, currentEnd).toLong(),
+                        statsDao.getTotalListeningTime(currentStart, currentEnd),
+                        statsDao.getTotalPlayCount(previousStart, previousEnd).toLong(),
+                        statsDao.getTotalListeningTime(previousStart, previousEnd),
+                    )
+                }
+            val currentCount = currentPlayCount.toInt()
+            val prevCount = previousPlayCount.toInt()
 
-            val playCountChange = if (previousPlayCount > 0) {
-                ((currentPlayCount - previousPlayCount).toDouble() / previousPlayCount) * 100
+            val playCountChange = if (prevCount > 0) {
+                ((currentCount - prevCount).toDouble() / prevCount) * 100
             } else 0.0
 
             val timeChange = if (previousTime > 0) {
@@ -1973,8 +1964,8 @@ class RoomStatsRepository @Inject constructor(
             }
 
             PeriodComparison(
-                currentPeriodPlayCount = currentPlayCount,
-                previousPeriodPlayCount = previousPlayCount,
+                currentPeriodPlayCount = currentCount,
+                previousPeriodPlayCount = prevCount,
                 currentPeriodTimeMs = currentTime,
                 previousPeriodTimeMs = previousTime,
                 playCountChangePercent = playCountChange,
@@ -2824,5 +2815,88 @@ class RoomStatsRepository @Inject constructor(
         return getCached(key) {
            listeningEventDao.getEarliestEventTimestamp()
         }
+    }
+}
+
+internal data class SessionStats(
+    val averageSessionMs: Long,
+    val longestSessionMs: Long,
+)
+
+internal fun computeSessionStats(points: List<SessionPoint>): SessionStats {
+    if (points.isEmpty()) return SessionStats(0L, 0L)
+
+    val sessionThreshold = 20 * 60 * 1000L
+    var sessionStartTime = points.first().timestamp
+    var lastEndTime = sessionStartTime + points.first().playDuration.coerceAtLeast(0L)
+    var currentSessionDuration = (lastEndTime - sessionStartTime).coerceAtLeast(0L)
+
+    var totalSessionMs = 0L
+    var sessionCount = 0
+    var maxDuration = currentSessionDuration
+
+    for (i in 1 until points.size) {
+        val point = points[i]
+        val gap = point.timestamp - lastEndTime
+        val pointEndTime = point.timestamp + point.playDuration.coerceAtLeast(0L)
+        if (gap <= sessionThreshold) {
+            lastEndTime = maxOf(lastEndTime, pointEndTime)
+            currentSessionDuration = (lastEndTime - sessionStartTime).coerceAtLeast(0L)
+        } else {
+            totalSessionMs += currentSessionDuration
+            sessionCount++
+            if (currentSessionDuration > maxDuration) {
+                maxDuration = currentSessionDuration
+            }
+            sessionStartTime = point.timestamp
+            lastEndTime = pointEndTime
+            currentSessionDuration = (lastEndTime - sessionStartTime).coerceAtLeast(0L)
+        }
+    }
+
+    totalSessionMs += currentSessionDuration
+    sessionCount++
+    if (currentSessionDuration > maxDuration) {
+        maxDuration = currentSessionDuration
+    }
+
+    val averageSessionMs = if (sessionCount > 0) totalSessionMs / sessionCount else 0L
+    return SessionStats(averageSessionMs = averageSessionMs, longestSessionMs = maxDuration)
+}
+
+internal data class ComparisonBounds(
+    val currentStart: Long,
+    val currentEnd: Long,
+    val previousStart: Long,
+    val previousEnd: Long,
+)
+
+internal fun computeComparisonBounds(
+    timeRange: TimeRange,
+    now: LocalDateTime = LocalDateTime.now(),
+    zone: ZoneId = ZoneId.systemDefault(),
+    withLeeway: Boolean = true,
+): ComparisonBounds {
+    val currentStart = timeRange.getStartTimestamp(now = now, zone = zone, withLeeway = withLeeway)
+    val currentEnd = timeRange.getEndTimestamp(now = now, zone = zone, withLeeway = withLeeway)
+    return if (timeRange == TimeRange.TODAY) {
+        val previousStart = now.toLocalDate().minusDays(1).atStartOfDay().atZone(zone).toInstant().toEpochMilli()
+        val previousEnd = now.minusDays(1).atZone(zone).toInstant().toEpochMilli()
+        ComparisonBounds(
+            currentStart = currentStart,
+            currentEnd = currentEnd,
+            previousStart = previousStart,
+            previousEnd = previousEnd,
+        )
+    } else {
+        val duration = currentEnd - currentStart
+        val previousEnd = currentStart - 1
+        val previousStart = previousEnd - duration
+        ComparisonBounds(
+            currentStart = currentStart,
+            currentEnd = currentEnd,
+            previousStart = previousStart,
+            previousEnd = previousEnd,
+        )
     }
 }

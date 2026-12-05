@@ -1,5 +1,6 @@
 package me.avinas.tempo.ui.profile
 
+import androidx.compose.ui.graphics.luminance
 import me.avinas.tempo.data.local.entities.Badge
 import me.avinas.tempo.data.local.entities.UserLevel
 import me.avinas.tempo.data.stats.GamificationEngine
@@ -308,5 +309,76 @@ class ProfileViewModelTest {
         assertEquals("Music Legend", GamificationEngine.computeTitle(75, 750))
         assertEquals("Audiophile", GamificationEngine.computeTitle(100, 1000))
         assertEquals("Sound God", GamificationEngine.computeTitle(150, 2000))
+    }
+
+    @Test
+    fun `test sortCategories places known categories in display order`() {
+        val input = listOf("LEVEL", "DISCOVERY", "TIME", "ENGAGEMENT", "STREAK", "MILESTONE", "CUSTOM")
+        val sorted = ProfileUiState.sortCategories(input)
+        assertEquals(
+            listOf("MILESTONE", "STREAK", "TIME", "DISCOVERY", "ENGAGEMENT", "LEVEL", "CUSTOM"),
+            sorted,
+        )
+    }
+
+    @Test
+    fun `test filterBadges filters by category and status`() {
+        val earnedMaxed =
+            Badge(
+                badgeId = "level_100",
+                name = "Centurion",
+                description = "Maxed",
+                iconName = "star",
+                category = "LEVEL",
+                progress = 100,
+                maxProgress = 100,
+                isEarned = true,
+                stars = 5,
+            )
+        val inProgressLow =
+            Badge(
+                badgeId = "streak_30",
+                name = "Monthly",
+                description = "Streak",
+                iconName = "star",
+                category = "STREAK",
+                progress = 5,
+                maxProgress = 30,
+                isEarned = false,
+                stars = 0,
+            )
+        val inProgressHigh =
+            Badge(
+                badgeId = "streak_7",
+                name = "Weekly",
+                description = "Streak",
+                iconName = "star",
+                category = "STREAK",
+                progress = 6,
+                maxProgress = 7,
+                isEarned = false,
+                stars = 0,
+            )
+        val all = listOf(earnedMaxed, inProgressLow, inProgressHigh)
+
+        assertEquals(listOf(earnedMaxed), ProfileUiState.filterBadges(all, null, BadgeStatusFilter.EARNED))
+        assertEquals(
+            listOf(inProgressHigh, inProgressLow),
+            ProfileUiState.filterBadges(all, "STREAK", BadgeStatusFilter.IN_PROGRESS),
+        )
+        assertEquals(listOf(earnedMaxed), ProfileUiState.filterBadges(all, "LEVEL", BadgeStatusFilter.ALL))
+    }
+
+    @Test
+    fun `test legibleBadgeAccent lifts dark badge colors for dark-surface contrast`() {
+        val darkIds = listOf("night_owl", "level_100", "streak_365", "level_75")
+        for (id in darkIds) {
+            val raw = getUniqueBadgeColor(id)
+            val lifted = legibleBadgeAccent(raw)
+            assertTrue(
+                "Expected $id accent luminance >= 0.28f after lifting, got ${lifted.luminance()}",
+                lifted.luminance() >= 0.28f,
+            )
+        }
     }
 }

@@ -198,8 +198,6 @@ fun ListeningMinutesPage(page: SpotlightStoryPage.ListeningMinutes) {
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            StoryHairlineRule(modifier = Modifier.fillMaxWidth(0.68f))
-                            Spacer(modifier = Modifier.height(10.dp * dimens.scale))
                             Text(
                                 text = pluralStringResource(R.plurals.story_days_nonstop, daysInt, daysInt),
                                 style = MaterialTheme.typography.titleMedium.copy(fontSize = dimens.textBody),
@@ -220,8 +218,6 @@ fun ListeningMinutesPage(page: SpotlightStoryPage.ListeningMinutes) {
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            StoryHairlineRule(modifier = Modifier.fillMaxWidth(0.68f))
-                            Spacer(modifier = Modifier.height(10.dp * dimens.scale))
                             Text(
                                 text = pluralStringResource(R.plurals.story_hours_of_music, totalHours, totalHours),
                                 style = MaterialTheme.typography.titleMedium.copy(fontSize = dimens.textBody),
@@ -335,8 +331,7 @@ fun ListeningStreakPage(page: SpotlightStoryPage.ListeningStreak) {
                     Box(
                         modifier = Modifier
                             .size(82.dp * dimens.scale)
-                            .background(emberAccent, CircleShape)
-                            .border(2.dp * dimens.scale, storyInk(0.25f), CircleShape),
+                            .background(emberAccent, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -401,69 +396,63 @@ fun ListeningStreakPage(page: SpotlightStoryPage.ListeningStreak) {
                 Spacer(modifier = Modifier.weight(1f))
             }
 
-            // Editorial open hairline split table instead of twin glass boxes
+            // Open borderless stat row with subtle vertical separator
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(dimens.spacerSmall),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 EnterAnimation(delay = 420) {
-                    val hairline = LocalStoryInk.current.hairline
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        StoryHairlineRule(color = hairline)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(IntrinsicSize.Min)
-                                .padding(vertical = 12.dp * dimens.scale),
-                            verticalAlignment = Alignment.CenterVertically,
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp * dimens.scale),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.weight(1f),
                         ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text(
-                                    text = formatStoryInteger(page.longestStreakDays),
-                                    style = MaterialTheme.typography.headlineMedium.copy(fontSize = dimens.textTitle),
-                                    fontWeight = FontWeight.Black,
-                                    color = adaptedEmber,
-                                    maxLines = 1,
-                                )
-                                Text(
-                                    text = stringResource(R.string.spotlight_best_streak),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontSize = dimens.textLabel),
-                                    color = storyInk(0.72f),
-                                    maxLines = 1,
-                                )
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .width(1.dp)
-                                    .fillMaxHeight()
-                                    .background(hairline),
+                            Text(
+                                text = formatStoryInteger(page.longestStreakDays),
+                                style = MaterialTheme.typography.headlineMedium.copy(fontSize = dimens.textTitle),
+                                fontWeight = FontWeight.Black,
+                                color = adaptedEmber,
+                                maxLines = 1,
                             )
-
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text(
-                                    text = formatStoryInteger(page.totalActiveDays),
-                                    style = MaterialTheme.typography.headlineMedium.copy(fontSize = dimens.textTitle),
-                                    fontWeight = FontWeight.Black,
-                                    color = storyInk(),
-                                    maxLines = 1,
-                                )
-                                Text(
-                                    text = stringResource(R.string.spotlight_active_days),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontSize = dimens.textLabel),
-                                    color = storyInk(0.72f),
-                                    maxLines = 1,
-                                )
-                            }
+                            Text(
+                                text = stringResource(R.string.spotlight_best_streak),
+                                style = MaterialTheme.typography.labelMedium.copy(fontSize = dimens.textLabel),
+                                color = storyInk(0.72f),
+                                maxLines = 1,
+                            )
                         }
-                        StoryHairlineRule(color = hairline)
+
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(34.dp)
+                                .background(storyInk(0.14f)),
+                        )
+
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                text = formatStoryInteger(page.totalActiveDays),
+                                style = MaterialTheme.typography.headlineMedium.copy(fontSize = dimens.textTitle),
+                                fontWeight = FontWeight.Black,
+                                color = storyInk(),
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = stringResource(R.string.spotlight_active_days),
+                                style = MaterialTheme.typography.labelMedium.copy(fontSize = dimens.textLabel),
+                                color = storyInk(0.72f),
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
 
@@ -837,8 +826,8 @@ private fun TopArtistHeroBlock(
                     imageUrl = page.topArtistImageUrl,
                     size = imageSize,
                     shape = CircleShape,
-                    borderWidth = 2.5.dp * dimens.scale * heroImageScale,
-                    borderColor = storyInk(0.28f),
+                    borderWidth = 0.dp,
+                    borderColor = Color.Transparent,
                     placeholderModifier = Modifier.testTag("story_top_artist_hero_placeholder"),
                 )
             }
@@ -889,8 +878,6 @@ private fun TopArtistGridBlock(
     hasRank10: Boolean,
 ) {
     val gridItems = page.topArtists.drop(1).take(8)
-    val cellFill = if (isStoryDark()) Color(0xFF11131D).copy(alpha = 0.74f) else Color.White.copy(alpha = 0.94f)
-    val cellBorder = LocalStoryInk.current.matteBorder
     val rowGap = if (compactMode) 5.dp else 6.dp * dimens.scale
     val rowHeight = if (compactMode) 44.dp else (50.dp * dimens.scale).coerceIn(44.dp, 60.dp)
     val labelSize = if (dimens.isCompactWidth || dimens.scale < 0.94f) 11.sp else 11.4.sp
@@ -914,12 +901,12 @@ private fun TopArtistGridBlock(
                     rowItems.forEachIndexed { colIndex, artist ->
                         Box(modifier = Modifier.weight(1f).height(rowHeight)) {
                             EnterAnimation(delay = 220 + (rowIndex * 50) + (colIndex * 30)) {
-                                StoryOutlinedFrame(
+                                StorySurfaceCard(
                                     modifier = Modifier.fillMaxSize(),
                                     shape = RoundedCornerShape(dimens.cardCornerRadius * 0.58f),
-                                    backgroundColor = cellFill,
-                                    borderColor = cellBorder,
-                                    borderWidth = 1.dp,
+                                    backgroundColor = storySurface(),
+                                    borderColor = Color.Transparent,
+                                    borderWidth = 0.dp,
                                     contentPadding = PaddingValues(horizontal = 6.dp * dimens.scale, vertical = 4.dp),
                                     contentAlignment = Alignment.CenterStart,
                                 ) {
@@ -978,9 +965,12 @@ private fun TopArtistGridBlock(
                     contentAlignment = Alignment.Center,
                 ) {
                     EnterAnimation(delay = 420) {
-                        StoryMatteCard(
+                        StorySurfaceCard(
                             modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
                             shape = RoundedCornerShape(dimens.cardCornerRadius * 0.62f),
+                            backgroundColor = storySurface(),
+                            borderColor = Color.Transparent,
+                            borderWidth = 0.dp,
                             contentPadding = PaddingValues(horizontal = 6.dp * dimens.scale, vertical = 7.dp * dimens.scale),
                             contentAlignment = Alignment.CenterStart,
                         ) {
@@ -1106,12 +1096,9 @@ fun TopTrackSetupPage(page: SpotlightStoryPage.TopTrackSetup) {
                                     scaleX = pulse
                                     scaleY = pulse
                                 }
-                                .border(1.2.dp, slideAccent.copy(alpha = 0.36f), RoundedCornerShape(26.dp * dimens.scale))
-                                .padding(7.dp)
-                                .border(0.8.dp, slideAccent.copy(alpha = 0.18f), RoundedCornerShape(22.dp * dimens.scale))
                                 .background(
                                     brush = Brush.radialGradient(
-                                        colors = listOf(slideAccent.copy(alpha = if (isStoryDark()) 0.24f else 0.12f), Color.Transparent),
+                                        colors = listOf(slideAccent.copy(alpha = if (isStoryDark()) 0.28f else 0.14f), Color.Transparent),
                                     ),
                                     shape = RoundedCornerShape(22.dp * dimens.scale),
                                 ),
@@ -1120,36 +1107,34 @@ fun TopTrackSetupPage(page: SpotlightStoryPage.TopTrackSetup) {
                             imageUrl = page.topSongImageUrl,
                             size = sleeveSize,
                             shape = sleeveRadius,
-                            borderWidth = 1.5.dp * dimens.scale,
-                            borderColor = storyInk(0.28f),
+                            borderWidth = 0.dp,
+                            borderColor = Color.Transparent,
                             blurRadius = 18.dp,
                         )
                     }
 
                     Spacer(modifier = Modifier.height(dimens.spacerSmall))
 
-                    StoryOutlinedFrame(
-                        shape = RoundedCornerShape(50),
-                        borderColor = slideAccent.copy(alpha = 0.42f),
-                        borderWidth = 1.dp,
-                        backgroundColor = if (isStoryDark()) Color(0xFF141210).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.90f),
-                        contentPadding = PaddingValues(horizontal = 12.dp * dimens.scale, vertical = 5.dp),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(vertical = 4.dp),
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.GraphicEq,
-                                contentDescription = null,
-                                tint = storyAdaptiveAccent(slideAccent),
-                                modifier = Modifier.size(15.dp * dimens.scale),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.spotlight_setup_badge),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = dimens.textLabel),
-                                fontWeight = FontWeight.SemiBold,
-                                color = storyInk(0.84f),
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Default.GraphicEq,
+                            contentDescription = null,
+                            tint = storyAdaptiveAccent(slideAccent),
+                            modifier = Modifier.size(15.dp * dimens.scale),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.spotlight_setup_badge),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = dimens.textLabel,
+                                shadow = storyAdaptiveShadow(),
+                            ),
+                            fontWeight = FontWeight.SemiBold,
+                            color = storyInk(0.86f),
+                        )
                     }
                 }
             }
@@ -1264,8 +1249,8 @@ fun TopAlbumPage(page: SpotlightStoryPage.TopAlbum) {
                         imageUrl = page.albumArtUrl,
                         size = artSize,
                         shape = RoundedCornerShape(14.dp * dimens.scale),
-                        borderWidth = 1.5.dp * dimens.scale,
-                        borderColor = storyInk(0.28f),
+                        borderWidth = 0.8.dp,
+                        borderColor = storyInk(0.18f),
                     )
                 }
             }
@@ -1307,7 +1292,7 @@ fun TopAlbumPage(page: SpotlightStoryPage.TopAlbum) {
                 Spacer(modifier = Modifier.weight(1f))
             }
 
-            // Open hairline-divided 3-column liner-note metadata strip (replaces 3 glass boxes)
+            // Frosted glass 3-column metadata strip with subtle internal vertical dividers
             EnterAnimation(delay = 460) {
                 val timeText = formatStoryDuration(context, page.totalTimeMs)
                 val items = listOf(
@@ -1315,14 +1300,16 @@ fun TopAlbumPage(page: SpotlightStoryPage.TopAlbum) {
                     timeText to stringResource(R.string.spotlight_time_spent),
                     formatStoryInteger(page.uniqueTracksPlayed) to stringResource(R.string.spotlight_tracks),
                 )
-                val hairline = LocalStoryInk.current.hairline
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    StoryHairlineRule(color = hairline)
+                val dividerColor = storyInk(0.12f)
+                StorySurfaceCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(dimens.cardCornerRadius),
+                    contentPadding = PaddingValues(vertical = 12.dp * dimens.scale, horizontal = 8.dp * dimens.scale),
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(IntrinsicSize.Min)
-                            .padding(vertical = 10.dp * dimens.scale),
+                            .height(IntrinsicSize.Min),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         items.forEachIndexed { idx, (value, label) ->
@@ -1352,12 +1339,11 @@ fun TopAlbumPage(page: SpotlightStoryPage.TopAlbum) {
                                     modifier = Modifier
                                         .width(1.dp)
                                         .fillMaxHeight()
-                                        .background(hairline),
+                                        .background(dividerColor),
                                 )
                             }
                         }
                     }
-                    StoryHairlineRule(color = hairline)
                 }
             }
         }
@@ -1483,8 +1469,8 @@ private fun TopSongHeroBlock(
                 imageUrl = page.topSongImageUrl,
                 size = (dimens.imageMain * heroImageScale).coerceAtLeast(78.dp),
                 shape = RoundedCornerShape(18.dp * dimens.scale),
-                borderWidth = 1.5.dp * dimens.scale,
-                borderColor = storyInk(0.26f),
+                borderWidth = 0.dp,
+                borderColor = Color.Transparent,
                 placeholderModifier = Modifier.testTag("story_top_song_hero_placeholder"),
             )
 
@@ -1545,10 +1531,10 @@ private fun TopSongHeroBlock(
                         } else {
                             formatStoryDuration(context, page.totalTimeMs)
                         }
-                        StoryOutlinedFrame(
+                        StorySurfaceCard(
                             shape = RoundedCornerShape(50),
-                            borderColor = LocalStoryInk.current.hairline,
-                            borderWidth = 1.dp,
+                            borderColor = Color.Transparent,
+                            borderWidth = 0.dp,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         ) {
                             Text(
@@ -1574,8 +1560,6 @@ private fun TopSongsGridBlock(
     hasRank10: Boolean,
 ) {
     val gridItems = page.topSongs.drop(1).take(8)
-    val cellFill = if (isStoryDark()) Color(0xFF12141E).copy(alpha = 0.76f) else Color.White.copy(alpha = 0.94f)
-    val cellBorder = LocalStoryInk.current.matteBorder
     val rowGap = if (compactMode) 5.dp else 6.dp * dimens.scale
     val rowHeight = if (compactMode) 52.dp else (56.dp * dimens.scale).coerceIn(52.dp, 66.dp)
     val titleSize = if (dimens.isCompactWidth) 10.6.sp else 11.4.sp
@@ -1600,11 +1584,12 @@ private fun TopSongsGridBlock(
                     rowItems.forEachIndexed { colIndex, item ->
                         Box(modifier = Modifier.weight(1f).height(rowHeight)) {
                             EnterAnimation(delay = 220 + (rowIndex * 2 + colIndex) * 30) {
-                                StoryMatteCard(
+                                StorySurfaceCard(
                                     modifier = Modifier.fillMaxSize(),
                                     shape = RoundedCornerShape(dimens.cardCornerRadius * 0.58f),
-                                    backgroundColor = cellFill,
-                                    borderColor = cellBorder,
+                                    backgroundColor = storySurface(),
+                                    borderColor = Color.Transparent,
+                                    borderWidth = 0.dp,
                                     contentPadding = PaddingValues(horizontal = 5.dp * dimens.scale, vertical = 4.dp),
                                     contentAlignment = Alignment.CenterStart,
                                 ) {
@@ -1674,12 +1659,13 @@ private fun TopSongsGridBlock(
                     contentAlignment = Alignment.Center,
                 ) {
                     EnterAnimation(delay = 420) {
-                        // Consistent matte family + identical rank/cover column alignment with #2-#9
-                        StoryMatteCard(
+                        // Consistent borderless frosted glass family + identical rank/cover column alignment with #2-#9
+                        StorySurfaceCard(
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             shape = RoundedCornerShape(dimens.cardCornerRadius * 0.62f),
-                            backgroundColor = cellFill,
-                            borderColor = cellBorder,
+                            backgroundColor = storySurface(),
+                            borderColor = Color.Transparent,
+                            borderWidth = 0.dp,
                             contentPadding = PaddingValues(horizontal = 5.dp * dimens.scale, vertical = 7.dp * dimens.scale),
                             contentAlignment = Alignment.CenterStart,
                         ) {
@@ -1826,10 +1812,7 @@ fun TopGenresPage(page: SpotlightStoryPage.TopGenres) {
                         .size(orbSize)
                         .clip(CircleShape)
                         .background(heroBg)
-                        .border(1.5.dp, emeraldAccent.copy(alpha = 0.45f), CircleShape)
-                        .padding(7.dp)
-                        .border(0.8.dp, heroInk.copy(alpha = 0.20f), CircleShape)
-                        .padding(11.dp * dimens.scale),
+                        .padding(16.dp * dimens.scale),
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1884,10 +1867,9 @@ fun TopGenresPage(page: SpotlightStoryPage.TopGenres) {
                 Spacer(modifier = Modifier.weight(1f))
             }
 
-            // Open hairline-ruled equalizer list (no boxed glass per genre item)
+            // Open equalizer list (progress bars already separate each item cleanly)
             if (otherGenres.isNotEmpty()) {
                 val barAccent = storyAdaptiveAccent(emeraldAccent)
-                val hairline = LocalStoryInk.current.hairline
                 Column(modifier = Modifier.fillMaxWidth()) {
                     otherGenres.forEachIndexed { index, genre ->
                         EnterAnimation(delay = 280 + index * 60) {
@@ -1949,9 +1931,6 @@ fun TopGenresPage(page: SpotlightStoryPage.TopGenres) {
                                             }
                                         },
                                 )
-                            }
-                            if (index < otherGenres.lastIndex) {
-                                StoryHairlineRule(color = hairline)
                             }
                         }
                     }

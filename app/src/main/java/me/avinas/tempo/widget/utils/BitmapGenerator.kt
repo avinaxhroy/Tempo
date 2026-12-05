@@ -1590,7 +1590,7 @@ object BitmapGenerator {
         val stats = listOf(
             Triple("TRACKS", "$trackCount", if (albumCount == 1) "1 album" else "$albumCount albums"),
             Triple("ARTISTS", "$artistCount", "unique"),
-            Triple("AVG SESSION", avgSession, "per listen"),
+            Triple("AVG SESSION", avgSession, "per session"),
         )
         val hairPaint = Paint().apply {
             color = hairInk

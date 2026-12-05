@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import me.avinas.tempo.data.applemusic.AppleMusicImportService
@@ -111,7 +112,7 @@ class AppleMusicImportCardScreenshotTest {
     }
 
     @Test
-    fun completingAnImportStartedHereAdvancesOnboarding() {
+    fun completingAnImportStartedHereRequiresExplicitContinue() {
         var finishes = 0
         val state = mutableStateOf<AppleMusicImportUiState>(AppleMusicImportUiState.Idle)
         compose.setContent {
@@ -129,7 +130,7 @@ class AppleMusicImportCardScreenshotTest {
         compose.waitForIdle()
         state.value = AppleMusicImportUiState.Importing
         compose.waitForIdle()
-        compose.onNodeWithText("Preparing...").assertExists()
+        compose.onNodeWithText("Preparing…").assertExists()
         state.value = AppleMusicImportUiState.Completed(result())
         compose.waitForIdle()
         compose.onNodeWithText("Import Complete!").assertExists()
@@ -137,6 +138,9 @@ class AppleMusicImportCardScreenshotTest {
         compose.mainClock.advanceTimeBy(3_000)
         idleForSeconds(3)
 
+        // Explicit Continue contract: does not surprise-exit after 2 seconds.
+        assertEquals(0, finishes)
+        compose.onNodeWithText("Continue").performClick()
         assertEquals(1, finishes)
     }
 

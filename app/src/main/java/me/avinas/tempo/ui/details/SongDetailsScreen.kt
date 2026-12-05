@@ -9,7 +9,8 @@ package me.avinas.tempo.ui.details
  */
 
 
-import androidx.compose.animation.AnimatedVisibility
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -20,10 +21,6 @@ import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.ui.window.Dialog
 import me.avinas.tempo.ui.components.TempoDialogSurface
 import me.avinas.tempo.ui.components.TempoDialogIcon
@@ -50,8 +47,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DarkMode
@@ -62,12 +59,10 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalFireDepartment
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MusicOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material.icons.rounded.WbSunny
@@ -87,9 +82,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -99,15 +92,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -126,6 +119,7 @@ import me.avinas.tempo.data.enrichment.MusicBrainzEnrichmentService
 import me.avinas.tempo.data.repository.TrackAudioFeatures
 import me.avinas.tempo.data.stats.DailyListening
 import me.avinas.tempo.data.stats.TagBasedMoodAnalyzer
+import me.avinas.tempo.data.stats.TimeRange
 import me.avinas.tempo.data.stats.TrackDetails
 import me.avinas.tempo.data.stats.TrackEngagement
 import me.avinas.tempo.ui.components.AlbumArtImage
@@ -135,13 +129,11 @@ import me.avinas.tempo.ui.components.DetailTimeFilterBar
 import me.avinas.tempo.ui.components.DetailTimeFilterContentPadding
 import me.avinas.tempo.ui.components.GlassCard
 import me.avinas.tempo.ui.components.GlassCardVariant
-import me.avinas.tempo.ui.components.FrostedIconButton
+import me.avinas.tempo.ui.components.SectionCatalogKicker
 import me.avinas.tempo.ui.components.SongShareCard
+import me.avinas.tempo.ui.components.TelemetryMiniCell
 import me.avinas.tempo.ui.components.share.SingleCardShareSheet
-import me.avinas.tempo.ui.spotify.SpotifyViewModel
 import me.avinas.tempo.ui.theme.*
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.roundToInt
@@ -154,7 +146,6 @@ fun SongDetailsScreen(
     onNavigateToArtist: (String) -> Unit,
     onNavigateToAlbum: (String, String) -> Unit,
     viewModel: SongDetailsViewModel = hiltViewModel(),
-    spotifyViewModel: SpotifyViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val isPlayingPreview by viewModel.isPlayingPreview.collectAsState()
@@ -185,35 +176,12 @@ fun SongDetailsScreen(
             viewModel = viewModel,
         )
     } else {
-        DeepOceanBackground {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.MusicOff,
-                    contentDescription = null,
-                    tint = TempoError.copy(alpha = 0.7f),
-                    modifier = Modifier.size(36.dp),
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                    text = uiState.error ?: stringResource(R.string.details_track_not_found),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                Spacer(modifier = Modifier.height(20.dp))
-                OutlinedButton(
-                    onClick = { viewModel.refresh() },
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(0.8.dp, GlassBorderMedium),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
-                ) {
-                    Text(stringResource(R.string.common_retry).uppercase(Locale.getDefault()))
-                }
-            }
-        }
+        DetailErrorState(
+            icon = Icons.Rounded.MusicOff,
+            message = uiState.error ?: stringResource(R.string.details_track_not_found),
+            onNavigateBack = onNavigateBack,
+            onRetry = { viewModel.refresh() },
+        )
     }
 
     // Auto-return only after successful delete/merge; a load error stays put so
@@ -294,6 +262,16 @@ fun SongDetailsContent(
     var showMenu by remember { mutableStateOf(false) }
     var showShareDialog by remember { mutableStateOf(false) }
     var showMergeDialog by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(uiState.snackbarMessage) {
+        val msg = uiState.snackbarMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearSnackbar()
+        }
+    }
 
     val dominantColor = rememberDominantColor(trackDetails)
     val listState = rememberLazyListState()
@@ -404,6 +382,17 @@ fun SongDetailsContent(
                     }
                 }
 
+                if (uiState.selectedTimeRange != TimeRange.ALL_TIME && trackDetails.playCount == 0) {
+                    item(key = "empty_range_banner") {
+                        Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)) {
+                            DetailEmptyRangeBanner(
+                                accent = dominantColor,
+                                onResetToAllTime = { viewModel.onTimeRangeSelected(TimeRange.ALL_TIME) },
+                            )
+                        }
+                    }
+                }
+
                 // Affinity and library ranking
                 if (hasPlaybackData) {
                     item(key = "listener_affinity") {
@@ -424,7 +413,6 @@ fun SongDetailsContent(
                                 engagement = uiState.engagement,
                                 habitualHour = uiState.habitualHour,
                                 habitualHourOfDay = uiState.habitualHourOfDay,
-                                tint = dominantColor,
                                 sectionNumber = sectionNumbers["odyssey"] ?: "01",
                             )
                         }
@@ -472,19 +460,25 @@ fun SongDetailsContent(
                     }
                 }
 
-                // Share action
-                item(key = "streaming_hub") {
-                    Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp)) {
-                        StreamingHubSection(
-                            onShare = { showShareDialog = true },
-                        )
+                // External streaming links (when resolved)
+                if (!uiState.spotifyTrackUrl.isNullOrBlank() || !uiState.appleMusicUrl.isNullOrBlank()) {
+                    item(key = "streaming_hub") {
+                        Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp)) {
+                            StreamingHubSection(
+                                spotifyUrl = uiState.spotifyTrackUrl,
+                                appleMusicUrl = uiState.appleMusicUrl,
+                                onError = { msg ->
+                                    scope.launch { snackbarHostState.showSnackbar(msg) }
+                                },
+                            )
+                        }
                     }
                 }
 
                 // 9. Footer
                 item(key = "footer") {
                     Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 32.dp)) {
-                        SongDetailsFooter()
+                        DetailFooter()
                     }
                 }
             }
@@ -494,30 +488,17 @@ fun SongDetailsContent(
                 onRangeSelected = viewModel::onTimeRangeSelected,
             )
 
-            // Gradient scrim so scrolled content never collides with the
-            // collapsed title; fades in with the title itself.
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(136.dp)
-                    .graphicsLayer { alpha = headerScrimAlpha }
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                TempoDarkBackground.copy(alpha = 0.94f),
-                                TempoDarkBackground.copy(alpha = 0.60f),
-                                Color.Transparent,
-                            )
-                        )
-                    )
-            )
+            DetailSnackbarHost(hostState = snackbarHostState)
+
+            DetailHeaderScrim(headerScrimAlpha = headerScrimAlpha)
 
             // Fixed Top Bar with Collapsible Title
-            TopBarNavigation(
+            DetailTopBar(
                 showCollapsedTitle = showCollapsedTitle,
                 title = trackDetails.track.title,
-                artist = trackDetails.track.artist,
+                subtitle = trackDetails.track.artist,
+                shareContentDescription = stringResource(R.string.details_action_share_card),
+                menuContentDescription = stringResource(R.string.details_action_song_options),
                 onNavigateBack = onNavigateBack,
                 onShare = { showShareDialog = true },
                 onMenuClick = { showMenu = true },
@@ -625,85 +606,6 @@ fun SongDetailsContent(
         )
     }
 }
-
-// ──────────────────────────────────────────────────────────────
-// Top Bar Navigation with Collapsible Title
-// ──────────────────────────────────────────────────────────────
-
-@Composable
-private fun TopBarNavigation(
-    showCollapsedTitle: Boolean,
-    title: String,
-    artist: String,
-    onNavigateBack: () -> Unit,
-    onShare: () -> Unit,
-    onMenuClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        FrostedIconButton(
-            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-            contentDescription = stringResource(R.string.details_action_back),
-            onClick = onNavigateBack,
-        )
-
-        // Collapsed Header Title (smooth fade in)
-        AnimatedVisibility(
-            visible = showCollapsedTitle,
-            enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { -10 },
-            exit = fadeOut(tween(140)) + slideOutVertically(tween(140)) { -10 },
-            modifier = Modifier.weight(1f).padding(horizontal = 12.dp)
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center
-                )
-                Text(
-                    text = artist,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
-
-        if (!showCollapsedTitle) {
-            Spacer(modifier = Modifier.weight(1f))
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FrostedIconButton(
-                icon = Icons.Rounded.Share,
-                contentDescription = stringResource(R.string.details_action_share_card),
-                onClick = onShare,
-            )
-
-            FrostedIconButton(
-                icon = Icons.Rounded.MoreVert,
-                contentDescription = stringResource(R.string.details_action_song_options),
-                onClick = onMenuClick,
-            )
-        }
-    }
-}
-
 
 // ──────────────────────────────────────────────────────────────
 // 1. Song Hero Stage
@@ -861,26 +763,38 @@ fun SongHeroEditorialStage(
                     .premiumClickable(onClick = onEditTitle),
             )
 
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            val editTitleCd = stringResource(R.string.details_edit_title)
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
-                    .background(GlassFrostSoft)
-                    .border(0.6.dp, GlassBorderSoft, CircleShape)
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = editTitleCd
+                    }
                     .premiumClickable(onClick = onEditTitle),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = stringResource(R.string.details_edit_title),
-                    tint = TextTertiary,
-                    modifier = Modifier.size(15.dp),
-                )
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(GlassFrostSoft)
+                        .border(0.6.dp, GlassBorderSoft, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = null,
+                        tint = TextTertiary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
         // Artist link
         val artistIdentifier = if (trackDetails.track.primaryArtistId != null && trackDetails.track.primaryArtistId > 0) {
@@ -897,7 +811,7 @@ fun SongHeroEditorialStage(
 
         // Album link
         if (!trackDetails.track.album.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(3.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             ClickableEntityRow(
                 text = trackDetails.track.album!!,
                 style = MaterialTheme.typography.bodyMedium,
@@ -964,61 +878,72 @@ private fun AudioPreviewPill(
         animationSpec = tween(250, easing = LinearEasing),
         label = "previewProgressFill",
     )
+    val pillShape = RoundedCornerShape(14.dp)
+    val pillSurface = remember(accentColor) {
+        lerp(TempoDarkSurfaceElevated, accentColor, 0.16f)
+    }
 
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(PillSurface)
-            .border(1.dp, PillBorder, RoundedCornerShape(14.dp))
-            .premiumClickable(onClick = onToggle, pressedScale = 0.96f),
+            .heightIn(min = 48.dp)
+            .clip(pillShape)
+            .premiumClickable(role = Role.Button, onClick = onToggle, pressedScale = 0.96f),
+        contentAlignment = Alignment.Center,
     ) {
-        Row(
-            modifier = Modifier.padding(
-                start = 14.dp,
-                end = 14.dp,
-                top = 7.dp,
-                bottom = if (isPlaying || progress > 0f) 9.dp else 7.dp,
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        Box(
+            modifier = Modifier
+                .clip(pillShape)
+                .background(pillSurface)
+                .border(0.8.dp, accentColor.copy(alpha = 0.45f), pillShape),
         ) {
-            Icon(
-                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                contentDescription = stringResource(
-                    if (isPlaying) R.string.details_preview_pause_cd else R.string.details_preview_play_cd
+            Row(
+                modifier = Modifier.padding(
+                    start = 14.dp,
+                    end = 14.dp,
+                    top = 8.dp,
+                    bottom = if (isPlaying || progress > 0f) 10.dp else 8.dp,
                 ),
-                tint = PillTextPrimary,
-                modifier = Modifier.size(15.dp),
-            )
-
-            Text(
-                text = if (isPlaying) timecode else stringResource(R.string.details_preview_label),
-                style = CaptionSmall,
-                fontWeight = FontWeight.Bold,
-                color = PillTextPrimary,
-            )
-
-            if (isPlaying) {
-                MiniEqualizer(color = PillTextPrimary)
-            }
-        }
-
-        // Hairline position indicator — appears only once listening has
-        // started; never on the untouched idle chip.
-        if (isPlaying || progress > 0f) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(2.5.dp)
-                    .background(PillTextPrimary.copy(alpha = 0.14f))
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = stringResource(
+                        if (isPlaying) R.string.details_preview_pause_cd else R.string.details_preview_play_cd
+                    ),
+                    tint = TextPrimary,
+                    modifier = Modifier.size(15.dp),
+                )
+
+                Text(
+                    text = if (isPlaying) timecode else stringResource(R.string.details_preview_label),
+                    style = CaptionSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary,
+                )
+
+                if (isPlaying) {
+                    MiniEqualizer(color = accentColor)
+                }
+            }
+
+            // Hairline position indicator — appears only once listening has
+            // started; never on the untouched idle chip.
+            if (isPlaying || progress > 0f) {
                 Box(
                     modifier = Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(animatedProgress)
-                        .background(PillTextPrimary)
-                )
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(2.5.dp)
+                        .background(accentColor.copy(alpha = 0.20f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(animatedProgress)
+                            .background(accentColor)
+                    )
+                }
             }
         }
     }
@@ -1070,9 +995,10 @@ internal fun ClickableEntityRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .premiumClickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .premiumClickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
         Text(
             text = text,
@@ -1207,22 +1133,11 @@ internal fun EditorialStatBlock(
             vertical = if (isCompact) 14.dp else 18.dp
         ),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(5.dp)
-                    .clip(CircleShape)
-                    .background(accentTint)
-            )
-            Text(
-                text = label.uppercase(Locale.getDefault()),
-                style = KickerSmall,
-                color = TextTertiary,
-            )
-        }
+        Text(
+            text = label.uppercase(Locale.getDefault()),
+            style = KickerSmall,
+            color = TextTertiary,
+        )
 
         Spacer(modifier = Modifier.height(4.dp))
 
@@ -1249,32 +1164,21 @@ internal fun EditorialStatBlock(
 }
 
 /**
- * Hero metric header for editorial stat mastheads: accent-dot kicker over a
- * display-size value with a trailing suffix line. Shared by song and artist.
+ * Hero metric header for editorial stat mastheads: kicker label over a
+ * display-size value with a trailing suffix line. Shared by song, artist, and album.
  */
 @Composable
 internal fun MastheadHeroMetric(
     label: String,
     value: String,
     suffix: String,
-    accentTint: Color,
+    accentTint: Color = TempoPrimary,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(5.dp)
-                .clip(CircleShape)
-                .background(accentTint)
-        )
-        Text(
-            text = label.uppercase(Locale.getDefault()),
-            style = KickerSmall,
-            color = TextTertiary,
-        )
-    }
+    Text(
+        text = label.uppercase(Locale.getDefault()),
+        style = KickerSmall,
+        color = TextTertiary,
+    )
 
     Spacer(modifier = Modifier.height(6.dp))
 
@@ -1299,8 +1203,8 @@ internal fun MastheadHeroMetric(
 }
 
 /**
- * Secondary masthead stat: kicker label over value with inline 11sp subtext.
- * Shared by song and artist mastheads.
+ * Secondary masthead stat: kicker label over value with subtext stacked below
+ * so neither clips under larger system font scales. Shared by song, artist, and album.
  */
 @Composable
 internal fun MastheadSecondaryStat(
@@ -1315,26 +1219,24 @@ internal fun MastheadSecondaryStat(
             text = label.uppercase(Locale.getDefault()),
             style = KickerSmall,
             color = TextTertiary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
         Spacer(modifier = Modifier.height(3.dp))
         Text(
-            text = buildAnnotatedString {
-                append(value)
-                append("  ")
-                withStyle(
-                    SpanStyle(
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = TextTertiary,
-                    )
-                ) {
-                    append(subtext)
-                }
-            },
+            text = value,
             style = MaterialTheme.typography.titleMedium.copy(fontFamily = DisplayFontFamily),
             fontWeight = FontWeight.Bold,
             color = valueColor,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = subtext,
+            style = CaptionSmall,
+            color = TextTertiary,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -1359,28 +1261,10 @@ fun TemporalRhythmSection(
         contentPadding = PaddingValues(18.dp),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SectionCatalogKicker(
-                    number = sectionNumber,
-                    label = stringResource(R.string.details_listening_trends),
-                )
-                if (peakBinge != null && peakBinge.second > 1) {
-                    Text(
-                        text = stringResource(
-                            R.string.details_trends_peak,
-                            peakBinge.second,
-                            formatChartDate(peakBinge.first),
-                        ),
-                        style = CaptionSmall,
-                        color = TextTertiary,
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
-            }
+            SectionCatalogKicker(
+                number = sectionNumber,
+                label = stringResource(R.string.details_listening_trends),
+            )
 
             Spacer(modifier = Modifier.height(14.dp))
 
@@ -1431,7 +1315,7 @@ private fun ScrubbableRhythmChart(
         val timeStr = if (mins >= 60) "${mins / 60}h ${mins % 60}m" else "${mins}m"
         stringResource(
             R.string.details_trends_day_summary,
-            formatSongDate(parseIsoToTimestamp(inspectedItem.date)),
+            formatDetailFullDate(parseIsoToTimestamp(inspectedItem.date)),
             inspectedItem.playCount,
             timeStr,
         )
@@ -1628,7 +1512,7 @@ private fun ScrubbableRhythmChart(
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = formatSongDate(parseIsoToTimestamp(item.date)),
+                        text = formatDetailFullDate(parseIsoToTimestamp(item.date)),
                         style = KickerSmall,
                         color = TextPrimary,
                     )
@@ -1651,7 +1535,7 @@ private fun ScrubbableRhythmChart(
         // Date axis labels with optional midpoint for wide ranges
         val midIndex = history.size / 2
         val midDate = if (history.size >= 45 && midIndex in history.indices) {
-            formatChartDate(history[midIndex].date)
+            formatDetailChartDate(history[midIndex].date)
         } else {
             null
         }
@@ -1660,7 +1544,7 @@ private fun ScrubbableRhythmChart(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = formatChartDate(history.first().date),
+                text = formatDetailChartDate(history.first().date),
                 style = CaptionSmall,
                 color = TextTertiary,
             )
@@ -1673,9 +1557,20 @@ private fun ScrubbableRhythmChart(
                 )
             }
             Text(
-                text = formatChartDate(history.last().date),
+                text = formatDetailChartDate(history.last().date),
                 style = CaptionSmall,
                 color = TextTertiary,
+            )
+        }
+
+        if (selectedIndex == null) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.details_trends_drag_hint),
+                style = CaptionSmall,
+                color = TextTertiary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }
@@ -1994,106 +1889,164 @@ fun ListenerAffinitySection(
     val score = engagement.engagementScore
     val tier = when {
         score >= 90 -> AffinityTierInfo(
-            Icons.Rounded.AutoAwesome,
-            stringResource(R.string.details_tier_top_status),
-            stringResource(R.string.details_tier_top_name),
-            stringResource(R.string.details_tier_top_desc),
+            icon = Icons.Rounded.AutoAwesome,
+            status = stringResource(R.string.details_tier_top_status),
+            name = stringResource(R.string.details_tier_top_name),
+            description = stringResource(R.string.details_tier_top_desc),
+            pastelBackground = Color(0xFFFEF3C7),
+            pastelBorder = Color(0xFFFDE68A),
+            iconBackground = Color(0xFFFDE68A),
+            iconBorder = Color(0xFFF59E0B).copy(alpha = 0.35f),
+            iconTint = Color(0xFFB45309),
+            titleColor = Color(0xFF92400E),
+            descColor = Color(0xFF78350F).copy(alpha = 0.88f),
         )
         score >= 80 -> AffinityTierInfo(
-            Icons.Rounded.LocalFireDepartment,
-            stringResource(R.string.details_tier_heavy_status),
-            stringResource(R.string.details_tier_heavy_name),
-            stringResource(R.string.details_tier_heavy_desc),
+            icon = Icons.Rounded.LocalFireDepartment,
+            status = stringResource(R.string.details_tier_heavy_status),
+            name = stringResource(R.string.details_tier_heavy_name),
+            description = stringResource(R.string.details_tier_heavy_desc),
+            pastelBackground = Color(0xFFFFEDD5),
+            pastelBorder = Color(0xFFFED7AA),
+            iconBackground = Color(0xFFFED7AA),
+            iconBorder = Color(0xFFEA580C).copy(alpha = 0.35f),
+            iconTint = Color(0xFFEA580C),
+            titleColor = Color(0xFF9A3412),
+            descColor = Color(0xFF7C2D12).copy(alpha = 0.88f),
         )
         score >= 70 -> AffinityTierInfo(
-            Icons.Rounded.Speed,
-            stringResource(R.string.details_tier_regular_status),
-            stringResource(R.string.details_tier_regular_name),
-            stringResource(R.string.details_tier_regular_desc),
+            icon = Icons.Rounded.Speed,
+            status = stringResource(R.string.details_tier_regular_status),
+            name = stringResource(R.string.details_tier_regular_name),
+            description = stringResource(R.string.details_tier_regular_desc),
+            pastelBackground = Color(0xFFFFE4E6),
+            pastelBorder = Color(0xFFFECDD3),
+            iconBackground = Color(0xFFFECDD3),
+            iconBorder = Color(0xFFE11D48).copy(alpha = 0.35f),
+            iconTint = Color(0xFFE11D48),
+            titleColor = Color(0xFF9F1239),
+            descColor = Color(0xFF881337).copy(alpha = 0.88f),
         )
         score >= 55 -> AffinityTierInfo(
-            Icons.Rounded.MusicNote,
-            stringResource(R.string.details_tier_moderate_status),
-            stringResource(R.string.details_tier_moderate_name),
-            stringResource(R.string.details_tier_moderate_desc),
+            icon = Icons.Rounded.MusicNote,
+            status = stringResource(R.string.details_tier_moderate_status),
+            name = stringResource(R.string.details_tier_moderate_name),
+            description = stringResource(R.string.details_tier_moderate_desc),
+            pastelBackground = Color(0xFFE0F2FE),
+            pastelBorder = Color(0xFFBAE6FD),
+            iconBackground = Color(0xFFBAE6FD),
+            iconBorder = Color(0xFF0284C7).copy(alpha = 0.35f),
+            iconTint = Color(0xFF0284C7),
+            titleColor = Color(0xFF075985),
+            descColor = Color(0xFF0C4A6E).copy(alpha = 0.88f),
         )
         score >= 40 -> AffinityTierInfo(
-            Icons.Rounded.Headphones,
-            stringResource(R.string.details_tier_occasional_status),
-            stringResource(R.string.details_tier_occasional_name),
-            stringResource(R.string.details_tier_occasional_desc),
+            icon = Icons.Rounded.Headphones,
+            status = stringResource(R.string.details_tier_occasional_status),
+            name = stringResource(R.string.details_tier_occasional_name),
+            description = stringResource(R.string.details_tier_occasional_desc),
+            pastelBackground = Color(0xFFCCFBF1),
+            pastelBorder = Color(0xFF99F6E4),
+            iconBackground = Color(0xFF99F6E4),
+            iconBorder = Color(0xFF0D9488).copy(alpha = 0.35f),
+            iconTint = Color(0xFF0D9488),
+            titleColor = Color(0xFF115E59),
+            descColor = Color(0xFF134E4A).copy(alpha = 0.88f),
         )
         score >= 25 -> AffinityTierInfo(
-            Icons.Rounded.GraphicEq,
-            stringResource(R.string.details_tier_background_status),
-            stringResource(R.string.details_tier_background_name),
-            stringResource(R.string.details_tier_background_desc),
+            icon = Icons.Rounded.GraphicEq,
+            status = stringResource(R.string.details_tier_background_status),
+            name = stringResource(R.string.details_tier_background_name),
+            description = stringResource(R.string.details_tier_background_desc),
+            pastelBackground = Color(0xFFF1F5F9),
+            pastelBorder = Color(0xFFE2E8F0),
+            iconBackground = Color(0xFFE2E8F0),
+            iconBorder = Color(0xFF94A3B8).copy(alpha = 0.35f),
+            iconTint = Color(0xFF475569),
+            titleColor = Color(0xFF334155),
+            descColor = Color(0xFF475569).copy(alpha = 0.88f),
         )
         else -> AffinityTierInfo(
-            Icons.Rounded.Timeline,
-            stringResource(R.string.details_tier_rare_status),
-            stringResource(R.string.details_tier_rare_name),
-            stringResource(R.string.details_tier_rare_desc),
+            icon = Icons.Rounded.Timeline,
+            status = stringResource(R.string.details_tier_rare_status),
+            name = stringResource(R.string.details_tier_rare_name),
+            description = stringResource(R.string.details_tier_rare_desc),
+            pastelBackground = Color(0xFFF1F5F9),
+            pastelBorder = Color(0xFFE2E8F0),
+            iconBackground = Color(0xFFE2E8F0),
+            iconBorder = Color(0xFF94A3B8).copy(alpha = 0.35f),
+            iconTint = Color(0xFF475569),
+            titleColor = Color(0xFF334155),
+            descColor = Color(0xFF475569).copy(alpha = 0.88f),
         )
     }
 
-    // Affinity tier badge and engagement score
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(TempoSurfaceWhiteGray)
-            .border(0.8.dp, GlassBorderMedium, RoundedCornerShape(16.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    // Intentional pastel contrast card paired with Artist's FanStandingCard
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = tier.pastelBackground,
+        border = BorderStroke(1.dp, tier.pastelBorder),
     ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(TempoSurfaceWhiteGrayChip),
-            contentAlignment = Alignment.Center,
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Icon(
-                imageVector = tier.icon,
-                contentDescription = null,
-                tint = TextSecondary,
-                modifier = Modifier.size(16.dp),
-            )
-        }
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(tier.iconBackground)
+                    .border(0.8.dp, tier.iconBorder, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = tier.icon,
+                    contentDescription = null,
+                    tint = tier.iconTint,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
 
-        Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = tier.name,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = DisplayFontFamily,
+                    ),
+                    fontWeight = FontWeight.Bold,
+                    color = tier.titleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = tier.status.uppercase(Locale.getDefault()),
+                    style = KickerSmall,
+                    color = tier.descColor,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
 
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = tier.name,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontFamily = DisplayFontFamily,
-                ),
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary,
-            )
-            Text(
-                text = tier.status.uppercase(Locale.getDefault()),
-                style = KickerSmall,
-                color = TextSecondary,
-            )
-        }
-
-        Column(horizontalAlignment = Alignment.End) {
-            Text(
-                text = "$score",
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontFamily = DisplayFontFamily,
-                ),
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary,
-            )
-            Text(
-                text = stringResource(R.string.details_engagement_score).uppercase(Locale.getDefault()),
-                style = KickerSmall,
-                color = TextSecondary,
-            )
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = "$score / 100",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = DisplayFontFamily,
+                    ),
+                    fontWeight = FontWeight.Bold,
+                    color = tier.titleColor,
+                    maxLines = 1,
+                )
+                Text(
+                    text = stringResource(R.string.details_engagement_score).uppercase(Locale.getDefault()),
+                    style = KickerSmall,
+                    color = tier.descColor,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -2103,35 +2056,18 @@ private data class AffinityTierInfo(
     val status: String,
     val name: String,
     val description: String,
+    val pastelBackground: Color,
+    val pastelBorder: Color,
+    val iconBackground: Color,
+    val iconBorder: Color,
+    val iconTint: Color,
+    val titleColor: Color,
+    val descColor: Color,
 )
 
 // ──────────────────────────────────────────────────────────────
 // 6. Listening Timeline & Milestones
 // ──────────────────────────────────────────────────────────────
-
-/**
- * Palette for flat timeline markers and labels, adjusted for contrast against cover art.
- */
-internal data class FlatTimelineInk(
-    val title: Color,
-    val value: Color,
-    val icon: Color,
-    val divider: Color,
-)
-
-internal val DarkRoomInk = FlatTimelineInk(
-    title = TextTertiary,
-    value = TextPrimary,
-    icon = TextSecondary,
-    divider = GlassBorderSoft,
-)
-
-internal val BrightRoomInk = FlatTimelineInk(
-    title = TextOnAccent.copy(alpha = 0.55f),
-    value = TextOnAccent,
-    icon = TextOnAccent.copy(alpha = 0.78f),
-    divider = TextOnAccent.copy(alpha = 0.14f),
-)
 
 @Composable
 fun ListeningOdysseySection(
@@ -2139,7 +2075,6 @@ fun ListeningOdysseySection(
     engagement: TrackEngagement?,
     habitualHour: String?,
     habitualHourOfDay: Int? = null,
-    tint: Color = TempoPrimary,
     sectionNumber: String = "01",
 ) {
     val firstListen = trackDetails.firstPlayed ?: engagement?.firstPlayedTimestamp
@@ -2151,7 +2086,7 @@ fun ListeningOdysseySection(
             OdysseyMilestone(
                 icon = Icons.Rounded.AutoAwesome,
                 title = stringResource(R.string.details_stat_first_played),
-                value = formatFlowDate(it),
+                value = formatDetailMediumDate(it),
             )
         },
         habitualHour?.let {
@@ -2165,17 +2100,11 @@ fun ListeningOdysseySection(
             OdysseyMilestone(
                 icon = Icons.Rounded.Headphones,
                 title = stringResource(R.string.details_timeline_latest),
-                value = formatFlowDate(it),
+                value = formatDetailMediumDate(it),
             )
         },
     )
     if (milestones.isEmpty()) return
-
-    // Pick high-contrast text color based on background luminance
-    val ink = remember(tint) {
-        val backdrop = lerp(tint, TempoDarkBackground, 0.65f)
-        if (backdrop.luminance() > 0.25f) BrightRoomInk else DarkRoomInk
-    }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         SectionCatalogKicker(
@@ -2185,101 +2114,9 @@ fun ListeningOdysseySection(
 
         Spacer(modifier = Modifier.height(18.dp))
 
-        // Horizontal connecting milestone line
-        TimeFlowRibbon(
-            stationCount = milestones.size,
-            ink = ink,
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Row(modifier = Modifier.fillMaxWidth()) {
-            milestones.forEach { milestone ->
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp),
-                ) {
-                    FlatMilestoneRow(milestone = milestone, ink = ink)
-                }
-            }
-        }
+        DetailMilestoneGrid(milestones = milestones)
     }
 }
-
-/**
- * Horizontal connecting line with milestone markers and end chevron.
- */
-@Composable
-internal fun TimeFlowRibbon(
-    stationCount: Int,
-    ink: FlatTimelineInk,
-) {
-    Canvas(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(10.dp),
-    ) {
-        val cy = size.height / 2f
-        val arrowLen = 5.dp.toPx()
-        val endX = size.width - arrowLen
-        val step = if (stationCount > 0) size.width / stationCount else size.width
-
-        // Horizontal connecting line
-        drawLine(
-            brush = Brush.horizontalGradient(
-                colors = listOf(ink.divider, ink.icon.copy(alpha = 0.55f)),
-                startX = 0f,
-                endX = endX,
-            ),
-            start = Offset(0f, cy),
-            end = Offset(endX, cy),
-            strokeWidth = 1.2.dp.toPx(),
-            cap = StrokeCap.Round,
-        )
-
-        // End chevron
-        val chevronBase = endX + 1.2.dp.toPx()
-        drawLine(
-            color = ink.icon,
-            start = Offset(chevronBase - 2.6.dp.toPx(), cy - 3.dp.toPx()),
-            end = Offset(chevronBase, cy),
-            strokeWidth = 1.2.dp.toPx(),
-            cap = StrokeCap.Round,
-        )
-        drawLine(
-            color = ink.icon,
-            start = Offset(chevronBase - 2.6.dp.toPx(), cy + 3.dp.toPx()),
-            end = Offset(chevronBase, cy),
-            strokeWidth = 1.2.dp.toPx(),
-            cap = StrokeCap.Round,
-        )
-
-        // Milestone dots
-        repeat(stationCount) { index ->
-            drawCircle(
-                color = if (index == stationCount - 1) ink.value else ink.icon,
-                radius = 2.8.dp.toPx(),
-                center = Offset(index * step, cy),
-            )
-            if (index == 0 && stationCount > 1) {
-                // Outer ring for first milestone
-                drawCircle(
-                    color = ink.icon.copy(alpha = 0.45f),
-                    radius = 5.2.dp.toPx(),
-                    center = Offset(0f, cy),
-                    style = Stroke(width = 1.dp.toPx()),
-                )
-            }
-        }
-    }
-}
-
-internal data class OdysseyMilestone(
-    val icon: ImageVector,
-    val title: String,
-    val value: String,
-)
 
 /**
  * Returns an icon representing the time of day for the given hour (0..23).
@@ -2291,45 +2128,6 @@ private fun habitualHourIcon(hourOfDay: Int?): ImageVector = when (hourOfDay) {
     in 17..21 -> Icons.Rounded.WbTwilight     // Evening (5-9 PM)
     in 22..23, in 0..4 -> Icons.Rounded.DarkMode // Night (10 PM - 4 AM)
     else -> Icons.Rounded.DarkMode
-}
-
-/**
- * Milestone column displaying an icon, label, and formatted date or hour.
- */
-@Composable
-internal fun FlatMilestoneRow(
-    milestone: OdysseyMilestone,
-    ink: FlatTimelineInk,
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Icon(
-                imageVector = milestone.icon,
-                contentDescription = null,
-                tint = ink.icon,
-                modifier = Modifier.size(11.dp),
-            )
-            Text(
-                text = milestone.title.uppercase(Locale.getDefault()),
-                style = KickerSmall,
-                color = ink.title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(modifier = Modifier.height(5.dp))
-        Text(
-            text = milestone.value,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = ink.value,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
 }
 
 // ──────────────────────────────────────────────────────────────
@@ -2346,6 +2144,12 @@ fun PlaybackFidelitySection(
     val fullPlaysRatio = (engagement.fullPlaysCount.toFloat() / total).coerceIn(0f, 1f)
     val partialPlaysRatio = (engagement.partialPlaysCount.toFloat() / total).coerceIn(0f, 1f)
     val skipsRatio = (engagement.skipsCount.toFloat() / total).coerceIn(0f, 1f)
+    val playbackSummary = stringResource(
+        R.string.details_playback_a11y_summary,
+        engagement.fullPlaysCount,
+        engagement.partialPlaysCount,
+        engagement.skipsCount,
+    )
 
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
@@ -2362,60 +2166,80 @@ fun PlaybackFidelitySection(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Segmented bar: one clipped rounded track with plain segment
-            // rects inside — no per-segment corner seams between neighbors.
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(7.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(GlassBorderSoft)
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = playbackSummary
+                    }
             ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val w = size.width
-                    if (fullPlaysRatio > 0f) {
-                        drawRect(
-                            color = TempoSuccess,
-                            topLeft = Offset(0f, 0f),
-                            size = Size(w * fullPlaysRatio, size.height),
-                        )
-                    }
-                    if (partialPlaysRatio > 0f) {
-                        drawRect(
-                            color = TempoWarning,
-                            topLeft = Offset(w * fullPlaysRatio, 0f),
-                            size = Size(w * partialPlaysRatio, size.height),
-                        )
-                    }
-                    if (skipsRatio > 0f) {
-                        drawRect(
-                            color = TempoError,
-                            topLeft = Offset(w * (fullPlaysRatio + partialPlaysRatio), 0f),
-                            size = Size(w * skipsRatio, size.height),
-                        )
+                // Segmented bar: one clipped rounded track with plain segment
+                // rects inside — no per-segment corner seams between neighbors.
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(7.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(GlassBorderSoft)
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val w = size.width
+                        if (fullPlaysRatio > 0f) {
+                            drawRect(
+                                color = TempoSuccess,
+                                topLeft = Offset(0f, 0f),
+                                size = Size(w * fullPlaysRatio, size.height),
+                            )
+                        }
+                        if (partialPlaysRatio > 0f) {
+                            drawRect(
+                                color = TempoWarning,
+                                topLeft = Offset(w * fullPlaysRatio, 0f),
+                                size = Size(w * partialPlaysRatio, size.height),
+                            )
+                        }
+                        if (skipsRatio > 0f) {
+                            drawRect(
+                                color = TempoError,
+                                topLeft = Offset(w * (fullPlaysRatio + partialPlaysRatio), 0f),
+                                size = Size(w * skipsRatio, size.height),
+                            )
+                        }
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-            // Legend with Typographical Ranges
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                FidelityLegendItem(
-                    color = TempoSuccess,
-                    label = stringResource(R.string.details_playback_full_label),
-                )
-                FidelityLegendItem(
-                    color = TempoWarning,
-                    label = stringResource(R.string.details_playback_partial_label),
-                )
-                FidelityLegendItem(
-                    color = TempoError,
-                    label = stringResource(R.string.details_playback_skipped_label),
-                )
+                // Legend with concrete counts
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    FidelityLegendItem(
+                        color = TempoSuccess,
+                        label = stringResource(
+                            R.string.details_playback_legend_fmt,
+                            stringResource(R.string.details_playback_full_label),
+                            engagement.fullPlaysCount,
+                        ),
+                    )
+                    FidelityLegendItem(
+                        color = TempoWarning,
+                        label = stringResource(
+                            R.string.details_playback_legend_fmt,
+                            stringResource(R.string.details_playback_partial_label),
+                            engagement.partialPlaysCount,
+                        ),
+                    )
+                    FidelityLegendItem(
+                        color = TempoError,
+                        label = stringResource(
+                            R.string.details_playback_legend_fmt,
+                            stringResource(R.string.details_playback_skipped_label),
+                            engagement.skipsCount,
+                        ),
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -2485,107 +2309,107 @@ private fun FidelityLegendItem(
     }
 }
 
-@Composable
-private fun TelemetryMiniCell(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier.padding(horizontal = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            text = label.uppercase(Locale.getDefault()),
-            style = KickerSmall,
-            color = TextTertiary,
-        )
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontFamily = DisplayFontFamily,
-                fontWeight = FontWeight.Bold,
-            ),
-            color = TextPrimary,
-        )
-    }
-}
-
 // ──────────────────────────────────────────────────────────────
 // 8. Streaming & Actions
 // ──────────────────────────────────────────────────────────────
 
 @Composable
 fun StreamingHubSection(
-    onShare: () -> Unit,
+    spotifyUrl: String?,
+    appleMusicUrl: String?,
+    onError: (String) -> Unit,
 ) {
-    // Share card button
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(PillSurface)
-            .premiumClickable(onClick = onShare, pressedScale = 0.98f)
-            .padding(vertical = 14.dp),
-        contentAlignment = Alignment.Center
+    val context = LocalContext.current
+    val spotifyMissingMsg = stringResource(R.string.details_spotify_not_found)
+    val appleMissingMsg = stringResource(R.string.details_apple_not_found)
+    val hasSpotify = !spotifyUrl.isNullOrBlank()
+    val hasApple = !appleMusicUrl.isNullOrBlank()
+    val bothPresent = hasSpotify && hasApple
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Share,
-                    contentDescription = null,
-                    tint = PillTextPrimary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    text = stringResource(R.string.details_action_share_card),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = PillTextPrimary,
-                    letterSpacing = 0.3.sp,
-                )
-            }
+        if (hasSpotify) {
+            val openSpotifyCd = stringResource(R.string.details_open_spotify)
+            ExternalStreamActionCard(
+                label = stringResource(
+                    if (bothPresent) R.string.details_label_spotify else R.string.details_open_spotify
+                ),
+                contentDescription = openSpotifyCd,
+                accent = SpotifyGreen,
+                modifier = Modifier.weight(1f),
+                onClick = {
+                    val opened = runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(spotifyUrl)))
+                        true
+                    }.getOrDefault(false)
+                    if (!opened) onError(spotifyMissingMsg)
+                },
+            )
         }
+        if (hasApple) {
+            val openAppleCd = stringResource(R.string.details_open_apple_music)
+            ExternalStreamActionCard(
+                label = stringResource(
+                    if (bothPresent) R.string.details_label_apple_music else R.string.details_open_apple_music
+                ),
+                contentDescription = openAppleCd,
+                accent = TempoPop,
+                modifier = Modifier.weight(1f),
+                onClick = {
+                    val opened = runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(appleMusicUrl)))
+                        true
+                    }.getOrDefault(false)
+                    if (!opened) onError(appleMissingMsg)
+                },
+            )
+        }
+    }
 }
 
-// ──────────────────────────────────────────────────────────────
-// Section Headers
-// ──────────────────────────────────────────────────────────────
-
 @Composable
-internal fun SectionCatalogKicker(
-    number: String,
+private fun ExternalStreamActionCard(
     label: String,
+    contentDescription: String,
+    accent: Color,
     modifier: Modifier = Modifier,
+    onClick: () -> Unit,
 ) {
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    val cardShape = RoundedCornerShape(16.dp)
+    GlassCard(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(cardShape)
+            .semantics { this.contentDescription = contentDescription }
+            .premiumClickable(role = Role.Button, onClick = onClick),
+        shape = cardShape,
+        variant = GlassCardVariant.QuietGlass,
+        accentColor = accent,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
     ) {
-        Text(
-            text = number,
-            style = KickerSmall,
-            fontWeight = FontWeight.Bold,
-            color = TextPrimary,
-        )
-        Box(
-            modifier = Modifier
-                .width(10.dp)
-                .height(0.8.dp)
-                .background(GlassBorderMedium),
-        )
-        Text(
-            text = label.uppercase(Locale.getDefault()),
-            style = KickerSmall,
-            color = TextTertiary,
-            letterSpacing = 1.2.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -2617,7 +2441,7 @@ private fun EditTitleDialog(
             Spacer(modifier = Modifier.height(16.dp))
             TempoDialogTitle(text = stringResource(R.string.details_edit_title_dialog_title))
             Spacer(modifier = Modifier.height(6.dp))
-            TempoDialogBody(text = "Adjust the track title to fix scrobble typos or match your library.")
+            TempoDialogBody(text = stringResource(R.string.details_edit_title_body))
             Spacer(modifier = Modifier.height(20.dp))
 
             TempoDialogTextField(
@@ -2801,55 +2625,8 @@ private fun DeleteSongConfirmDialog(
 }
 
 // ──────────────────────────────────────────────────────────────
-// Footer
-// ──────────────────────────────────────────────────────────────
-
-@Composable
-private fun SongDetailsFooter() {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            modifier = Modifier
-                .width(36.dp)
-                .height(1.dp)
-                .background(GlassBorderSoft),
-        )
-        Spacer(modifier = Modifier.height(14.dp))
-        Text(
-            text = stringResource(R.string.details_footer).uppercase(Locale.getDefault()),
-            style = KickerSmall,
-            color = TextTertiary,
-            letterSpacing = 2.sp,
-        )
-    }
-}
-
-// ──────────────────────────────────────────────────────────────
 // Helpers & Motion Primitives
 // ──────────────────────────────────────────────────────────────
-
-private fun formatSongDate(timestamp: Long): String {
-    val sdf = SimpleDateFormat("MMMM d, yyyy", Locale.getDefault())
-    return sdf.format(Date(timestamp))
-}
-
-/** Formats timestamp as "MMM d, yyyy" (e.g., "Jun 12, 2023"). */
-private fun formatFlowDate(timestamp: Long): String {
-    val sdf = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
-    return sdf.format(Date(timestamp))
-}
-
-private fun formatChartDate(isoDate: String): String {
-    if (isoDate.isBlank()) return ""
-    return try {
-        java.time.LocalDate.parse(isoDate.take(10))
-            .format(java.time.format.DateTimeFormatter.ofPattern("MMM d"))
-    } catch (_: Exception) {
-        isoDate
-    }
-}
 
 private fun parseIsoToTimestamp(isoDate: String): Long {
     return try {

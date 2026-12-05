@@ -3,341 +3,202 @@ package me.avinas.tempo.ui.spotify
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.FileOpen
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.res.vectorResource
-import me.avinas.tempo.R
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
+import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import me.avinas.tempo.R
 import me.avinas.tempo.data.spotify.SpotifyJsonImportService
-import me.avinas.tempo.ui.components.DeepOceanBackground
-import me.avinas.tempo.ui.components.GlassCard
-import me.avinas.tempo.ui.theme.*
+import me.avinas.tempo.ui.components.importflow.ImportCompletedCard
+import me.avinas.tempo.ui.components.importflow.ImportErrorCard
+import me.avinas.tempo.ui.components.importflow.ImportFileHeroCard
+import me.avinas.tempo.ui.components.importflow.ImportHowToCard
+import me.avinas.tempo.ui.components.importflow.ImportProgressCard
+import me.avinas.tempo.ui.components.importflow.ImportScreenScaffold
+import me.avinas.tempo.ui.components.importflow.UriListSaver
+import me.avinas.tempo.ui.components.importflow.formatImportCount
+import me.avinas.tempo.ui.components.importflow.rememberImportSelectionLabel
+import me.avinas.tempo.ui.theme.SpotifyGreen
+import me.avinas.tempo.ui.theme.TempoPrimary
+import me.avinas.tempo.ui.theme.TextSecondary
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val SPOTIFY_IMPORT_MIME_TYPES =
+    arrayOf("application/zip", "application/json", "text/plain", "*/*")
+
 @Composable
 fun SpotifyJsonImportScreen(
     onNavigateBack: () -> Unit,
-    viewModel: SpotifyJsonImportViewModel = hiltViewModel()
+    viewModel: SpotifyJsonImportViewModel = hiltViewModel(),
 ) {
-    val uiState by viewModel.uiState.collectAsState()
-    val importState by viewModel.importState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val importState by viewModel.importState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    var selectedUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var selectedUris by rememberSaveable(stateSaver = UriListSaver) { mutableStateOf<List<Uri>>(emptyList()) }
 
-    val filePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenMultipleDocuments()
-    ) { uris ->
-        selectedUris = uris
-    }
+    val filePickerLauncher =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenMultipleDocuments(),
+        ) { uris ->
+            if (uris.isNotEmpty()) {
+                selectedUris = uris
+            }
+        }
 
-    DeepOceanBackground {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = ImageVector.vectorResource(id = R.drawable.ic_spotify_mark),
-                                contentDescription = null,
-                                tint = SpotifyGreen,
-                                modifier = Modifier.size(24.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.settings_import_spotify_json),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = TextPrimary
-                            )
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onNavigateBack) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.settings_back),
-                                tint = TextPrimary
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.Transparent
-                    )
-                )
+    val isTerminalState =
+        uiState is SpotifyJsonImportUiState.Completed || uiState is SpotifyJsonImportUiState.Error
+
+    val spotifyIcon = ImageVector.vectorResource(id = R.drawable.ic_spotify_mark)
+
+    ImportScreenScaffold(
+        title = stringResource(R.string.settings_import_spotify_json),
+        serviceIcon = spotifyIcon,
+        serviceAccent = SpotifyGreen,
+        onNavigateBack = onNavigateBack,
+        onBackOverride =
+            if (isTerminalState) {
+                {
+                    viewModel.resetState()
+                    onNavigateBack()
+                }
+            } else {
+                null
             },
-            containerColor = Color.Transparent
-        ) { padding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .padding(horizontal = 16.dp)
-                    .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Spacer(modifier = Modifier.height(16.dp))
-
-                when (uiState) {
-                    is SpotifyJsonImportUiState.Idle -> {
-                        IdleContent(
-                            selectedUris = selectedUris,
-                            onSelectFiles = {
-                                filePickerLauncher.launch(arrayOf("application/zip", "application/json", "text/plain", "*/*"))
-                            },
-                            onImport = {
-                                if (selectedUris.isNotEmpty()) {
-                                    viewModel.importFiles(context, selectedUris)
-                                }
-                            },
-                            onClearSelection = { selectedUris = emptyList() }
-                        )
-                    }
-
-                    is SpotifyJsonImportUiState.Importing -> {
-                        ImportingContent(
-                            importState = importState,
-                            onCancel = { viewModel.cancelImport(context) }
-                        )
-                    }
-
-                    is SpotifyJsonImportUiState.Completed -> {
-                        CompletedContent(
-                            result = (uiState as SpotifyJsonImportUiState.Completed).result,
-                            onDone = {
-                                viewModel.resetState()
-                                selectedUris = emptyList()
-                            },
-                            onNavigateBack = onNavigateBack
-                        )
-                    }
-
-                    is SpotifyJsonImportUiState.Error -> {
-                        ErrorContent(
-                            message = (uiState as SpotifyJsonImportUiState.Error).message,
-                            onRetry = {
-                                viewModel.resetState()
-                            },
-                            onNavigateBack = onNavigateBack
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(32.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun IdleContent(
-    selectedUris: List<Uri>,
-    onSelectFiles: () -> Unit,
-    onImport: () -> Unit,
-    onClearSelection: () -> Unit
-) {
-    GlassCard(
-        contentPadding = PaddingValues(20.dp)
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(
-                imageVector = Icons.Default.FileOpen,
-                contentDescription = null,
-                tint = SpotifyGreen,
-                modifier = Modifier.size(48.dp)
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                text = "Import from Spotify Data Export",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary,
-                textAlign = TextAlign.Center
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = buildAnnotatedString {
-                    append("Get your data from ")
-                    withLink(
-                        LinkAnnotation.Url(
-                            url = "https://spotify.com/account/privacy",
-                            styles = TextLinkStyles(style = SpanStyle(color = SpotifyGreen, textDecoration = TextDecoration.Underline))
-                        )
-                    ) {
-                        append("spotify.com/account/privacy")
+        when (val state = uiState) {
+            is SpotifyJsonImportUiState.Idle -> {
+                val selectionLabel = rememberImportSelectionLabel(context = context, uris = selectedUris)
+                val introPrefix = stringResource(R.string.spotify_json_import_intro_prefix)
+                val introLink = stringResource(R.string.spotify_json_import_intro_link)
+                val introSuffix = stringResource(R.string.spotify_json_import_intro_suffix)
+                val description =
+                    buildAnnotatedString {
+                        append(introPrefix)
+                        withLink(
+                            LinkAnnotation.Url(
+                                url = "https://www.spotify.com/account/privacy",
+                                styles =
+                                    TextLinkStyles(
+                                        style =
+                                            SpanStyle(
+                                                color = TempoPrimary,
+                                                textDecoration = TextDecoration.Underline,
+                                            ),
+                                    ),
+                            ),
+                        ) {
+                            append(introLink)
+                        }
+                        append(introSuffix)
                     }
-                    append(", then select the ZIP archive or Streaming_History / endsong JSON files here.")
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary,
-                textAlign = TextAlign.Center
-            )
 
-            Spacer(modifier = Modifier.height(20.dp))
+                ImportFileHeroCard(
+                    serviceIcon = spotifyIcon,
+                    serviceAccent = SpotifyGreen,
+                    title = stringResource(R.string.spotify_json_import_intro_title),
+                    description = description,
+                    selectLabel = stringResource(R.string.spotify_json_import_select_files),
+                    startImportLabel = stringResource(R.string.import_common_start),
+                    selectedLabel = selectionLabel,
+                    onSelect = { filePickerLauncher.launch(SPOTIFY_IMPORT_MIME_TYPES) },
+                    onClear = { selectedUris = emptyList() },
+                    onImport = {
+                        if (selectedUris.isNotEmpty()) {
+                            viewModel.importFiles(context, selectedUris)
+                        }
+                    },
+                )
 
-            Button(
-                onClick = onSelectFiles,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = SpotifyGreen
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Default.FileOpen, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Select ZIP or JSON Files")
+                Spacer(modifier = Modifier.height(14.dp))
+
+                SpotifyHowToCard()
             }
 
-            if (selectedUris.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(16.dp))
+            is SpotifyJsonImportUiState.Importing -> {
+                val (message, progress) =
+                    when (val current = importState) {
+                        is SpotifyJsonImportService.ImportState.Parsing -> {
+                            val label =
+                                current.detail
+                                    ?: stringResource(R.string.spotify_json_import_parsing, current.fileName)
+                            val fraction =
+                                current.progressFraction
+                                    ?: (current.filesProcessed.toFloat() / current.totalFiles.coerceAtLeast(1))
+                            label to fraction
+                        }
 
-                GlassCard(
-                    contentPadding = PaddingValues(12.dp)
-                ) {
-                    Column {
-                        Text(
-                            text = "${selectedUris.size} file(s) selected",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = TextPrimary
-                        )
+                        is SpotifyJsonImportService.ImportState.Importing -> {
+                            val label =
+                                stringResource(
+                                    R.string.spotify_json_import_progress,
+                                    formatImportCount(current.current),
+                                    formatImportCount(current.tracksImported),
+                                    formatImportCount(current.eventsCreated),
+                                )
+                            val fraction =
+                                current.progressFraction
+                                    ?: (current.current.toFloat() / current.total.coerceAtLeast(1))
+                            label to fraction
+                        }
 
-                        Spacer(modifier = Modifier.height(4.dp))
-
-                        Text(
-                            text = "Ready to import",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = SpotifyGreen
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = onClearSelection,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Clear")
+                        else -> stringResource(R.string.spotify_json_import_preparing) to 0f
                     }
 
-                    Button(
-                        onClick = onImport,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = SpotifyGreen
-                        ),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Start Import")
-                    }
-                }
+                ImportProgressCard(
+                    serviceIcon = spotifyIcon,
+                    serviceAccent = SpotifyGreen,
+                    title = stringResource(R.string.spotify_json_import_importing),
+                    message = message,
+                    progress = progress,
+                    hint = stringResource(R.string.spotify_json_import_background_hint),
+                    onCancel = { viewModel.cancelImport(context) },
+                )
             }
-        }
-    }
 
-    Spacer(modifier = Modifier.height(16.dp))
+            is SpotifyJsonImportUiState.Completed -> {
+                CompletedContent(
+                    result = state.result,
+                    onDone = {
+                        selectedUris = emptyList()
+                        viewModel.resetState()
+                        onNavigateBack()
+                    },
+                    onImportAnother = {
+                        selectedUris = emptyList()
+                        viewModel.resetState()
+                    },
+                )
+            }
 
-    GlassCard(
-        contentPadding = PaddingValues(16.dp)
-    ) {
-        Column {
-            Text(
-                text = "How to get your Spotify data",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            val steps = listOf(
-                buildAnnotatedString {
-                    append("1. Go to ")
-                    withLink(
-                        LinkAnnotation.Url(
-                            url = "https://spotify.com/account/privacy",
-                            styles = TextLinkStyles(style = SpanStyle(color = SpotifyGreen, textDecoration = TextDecoration.Underline))
-                        )
-                    ) {
-                        append("spotify.com/account/privacy")
-                    }
-                },
-                buildAnnotatedString { append("2. Tap \"Download your data\"") },
-                buildAnnotatedString { append("3. Wait for the email (usually 24-48 hours)") },
-                buildAnnotatedString { append("4. Download the ZIP file from Spotify's email") },
-                buildAnnotatedString { append("5. Select the ZIP directly, or extracted Streaming_History / StreamingHistory / endsong JSON files") }
-            )
-
-            steps.forEach { step ->
-                Text(
-                    text = step,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
-                    modifier = Modifier.padding(vertical = 2.dp)
+            is SpotifyJsonImportUiState.Error -> {
+                ImportErrorCard(
+                    title = stringResource(R.string.spotify_json_import_failed),
+                    message = state.message,
+                    onRetry = { viewModel.resetState() },
+                    onBack = {
+                        viewModel.resetState()
+                        onNavigateBack()
+                    },
                 )
             }
         }
@@ -345,72 +206,48 @@ private fun IdleContent(
 }
 
 @Composable
-private fun ImportingContent(
-    importState: SpotifyJsonImportService.ImportState,
-    onCancel: () -> Unit,
-) {
-    GlassCard(
-        contentPadding = PaddingValues(24.dp)
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            CircularProgressIndicator(
-                color = SpotifyGreen,
-                modifier = Modifier.size(48.dp)
-            )
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            Text(
-                text = "Importing...",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            val (message, progress) = when (importState) {
-                is SpotifyJsonImportService.ImportState.Parsing -> {
-                    (importState.detail ?: "Parsing ${importState.fileName}...") to
-                        (importState.progressFraction
-                            ?: (importState.filesProcessed.toFloat() / importState.totalFiles.coerceAtLeast(1)))
-                }
-                is SpotifyJsonImportService.ImportState.Importing -> {
-                    "Importing ${importState.current} plays\n" +
-                        "${importState.tracksImported} tracks, ${importState.eventsCreated} events" to
-                        (importState.progressFraction
-                            ?: (importState.current.toFloat() / importState.total.coerceAtLeast(1)))
-                }
-                else -> "Preparing..." to 0f
-            }
-
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary,
-                textAlign = TextAlign.Center
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            LinearProgressIndicator(
-                progress = { progress.coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth(),
-                color = SpotifyGreen,
-                trackColor = GlassFrostSoft
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            OutlinedButton(
-                onClick = onCancel,
-                modifier = Modifier.fillMaxWidth()
+private fun SpotifyHowToCard() {
+    val step1Prefix = stringResource(R.string.spotify_json_import_step_1_prefix)
+    val linkText = stringResource(R.string.spotify_json_import_intro_link)
+    val step1 =
+        buildAnnotatedString {
+            append(step1Prefix)
+            withLink(
+                LinkAnnotation.Url(
+                    url = "https://www.spotify.com/account/privacy",
+                    styles =
+                        TextLinkStyles(
+                            style =
+                                SpanStyle(
+                                    color = TempoPrimary,
+                                    textDecoration = TextDecoration.Underline,
+                                ),
+                        ),
+                ),
             ) {
-                Text("Cancel")
+                append(linkText)
             }
+        }
+
+    ImportHowToCard(title = stringResource(R.string.spotify_json_import_how_to_title)) {
+        Text(
+            text = step1,
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary,
+            modifier = Modifier.padding(vertical = 2.dp),
+        )
+        listOf(
+            stringResource(R.string.spotify_json_import_step_2),
+            stringResource(R.string.spotify_json_import_step_3),
+            stringResource(R.string.spotify_json_import_step_4),
+            stringResource(R.string.spotify_json_import_step_5),
+        ).forEach { step ->
+            Text(
+                text = step,
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary,
+                modifier = Modifier.padding(vertical = 2.dp),
+            )
         }
     }
 }
@@ -419,177 +256,49 @@ private fun ImportingContent(
 private fun CompletedContent(
     result: SpotifyJsonImportService.ImportResult,
     onDone: () -> Unit,
-    onNavigateBack: () -> Unit
+    onImportAnother: () -> Unit,
 ) {
-    GlassCard(
-        contentPadding = PaddingValues(24.dp)
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(
-                imageVector = Icons.Default.CheckCircle,
-                contentDescription = null,
-                tint = SpotifyGreen,
-                modifier = Modifier.size(56.dp)
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                text = "Import Complete!",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            StatRow("Tracks imported", result.tracksImported)
-            StatRow("Listening events", result.eventsCreated)
-            StatRow("Duplicates skipped", result.duplicatesSkipped)
+    val stats =
+        buildList {
+            add(stringResource(R.string.spotify_json_import_stat_tracks) to formatImportCount(result.tracksImported))
+            add(stringResource(R.string.spotify_json_import_stat_events) to formatImportCount(result.eventsCreated))
+            add(stringResource(R.string.spotify_json_import_stat_duplicates) to formatImportCount(result.duplicatesSkipped))
             if (result.podcastsSkipped > 0) {
-                StatRow("Podcasts skipped", result.podcastsSkipped)
+                add(stringResource(R.string.spotify_json_import_stat_podcasts) to formatImportCount(result.podcastsSkipped))
             }
             if (result.nonMusicSkipped > 0) {
-                StatRow("Audiobooks / non-music skipped", result.nonMusicSkipped)
+                add(stringResource(R.string.spotify_json_import_stat_non_music) to formatImportCount(result.nonMusicSkipped))
             }
             if (result.lowQualitySkipped > 0) {
-                StatRow("Short plays skipped", result.lowQualitySkipped)
+                add(stringResource(R.string.spotify_json_import_stat_short) to formatImportCount(result.lowQualitySkipped))
             }
-            StatRow("Files processed", result.filesProcessed)
+            add(stringResource(R.string.spotify_json_import_stat_files) to formatImportCount(result.filesProcessed))
+        }
 
+    val warnings =
+        if (result.errors.isEmpty()) {
+            emptyList()
+        } else {
+            val top = result.errors.take(5)
+            if (result.errors.size > 5) {
+                top + stringResource(R.string.import_common_and_more_warnings, result.errors.size - 5)
+            } else {
+                top
+            }
+        }
+
+    ImportCompletedCard(
+        title = stringResource(R.string.spotify_json_import_complete),
+        stats = stats,
+        warningsTitle =
             if (result.errors.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = "${result.errors.size} warning(s)",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TempoWarningBright
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    result.errors.take(5).forEach { warning ->
-                        Text(
-                            text = "• $warning",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary,
-                            modifier = Modifier.padding(vertical = 2.dp)
-                        )
-                    }
-                    if (result.errors.size > 5) {
-                        Text(
-                            text = "...and ${result.errors.size - 5} more",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextTertiary,
-                            modifier = Modifier.padding(vertical = 2.dp)
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            Button(
-                onClick = {
-                    onDone()
-                    onNavigateBack()
-                },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = SpotifyGreen
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Done")
-            }
-        }
-    }
-}
-
-@Composable
-private fun StatRow(label: String, value: Int) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = TextSecondary
-        )
-        Text(
-            text = value.toString(),
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Bold,
-            color = TextPrimary
-        )
-    }
-}
-
-@Composable
-private fun ErrorContent(
-    message: String,
-    onRetry: () -> Unit,
-    onNavigateBack: () -> Unit
-) {
-    GlassCard(
-        contentPadding = PaddingValues(24.dp)
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(
-                imageVector = Icons.Default.Error,
-                contentDescription = null,
-                tint = TempoError,
-                modifier = Modifier.size(56.dp)
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                text = "Import Failed",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary,
-                textAlign = TextAlign.Center
-            )
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = onNavigateBack,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Cancel")
-                }
-
-                Button(
-                    onClick = onRetry,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = SpotifyGreen
-                    ),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Retry")
-                }
-            }
-        }
-    }
+                stringResource(R.string.spotify_json_import_warnings, result.errors.size)
+            } else {
+                null
+            },
+        warnings = warnings,
+        onDone = onDone,
+        importAnotherLabel = stringResource(R.string.import_common_import_another),
+        onImportAnother = onImportAnother,
+    )
 }

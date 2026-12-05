@@ -478,7 +478,7 @@
     <string name="settings_manage_permissions_desc">Tempo utilise l\'accès aux notifications pour détecter ce que vous écoutez</string>
     <string name="settings_manage_apps">Gérer les applis prises en charge</string>
     <string name="settings_manage_apps_desc">Choisissez quelles applis Tempo doit suivre</string>
-    <string name="settings_configure_required">⚠️ Configuration requise</string>
+    <string name="settings_configure_required">Configuration requise</string>
     <string name="settings_xiaomi_settings">Réglages pour appareils Xiaomi</string>
     <string name="settings_prevent_killed">Empêcher la fermeture de Tempo en arrière-plan</string>
     <string name="settings_filter_podcasts">Filtrer les podcasts</string>

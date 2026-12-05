@@ -10,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -26,6 +27,7 @@ import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.test.FakeImageLoaderEngine
 import me.avinas.tempo.data.stats.TimeRange
+import me.avinas.tempo.ui.theme.LevelTier
 import me.avinas.tempo.ui.theme.TempoTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -442,7 +444,7 @@ class SpotlightStoryBehaviorTest {
     }
 
     @Test
-    fun `player chrome displays pause control and slide counter on long decks`() {
+    fun `player chrome displays pause control without slide counter on long decks`() {
         val sample = SpotlightStoryPage.ListeningMinutes(
             conversationalText = "Steady.",
             totalMinutes = 1_200,
@@ -483,7 +485,7 @@ class SpotlightStoryBehaviorTest {
         }
         compose.waitForIdle()
 
-        compose.onNodeWithText("1/7").assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithText("1/7").fetchSemanticsNodes().isEmpty())
         compose.onNodeWithContentDescription("Pause story").performClick()
         assertEquals(1, toggleCount)
     }
@@ -520,6 +522,71 @@ class SpotlightStoryBehaviorTest {
         compose.onNodeWithContentDescription("Grand Maestro. Master 1,000 tracks").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Master 1,000 tracks").assertIsDisplayed()
+    }
+
+    @Test
+    fun `dark StoryInk adaptiveAccent maintains WCAG AA contrast over dark glass`() {
+        val darkGlassRef = lerp(StoryInk.Dark.backdropReference, Color.White, 0.14f)
+        val deepAccents = listOf(
+            LevelTier.ELECTRIC.accent,
+            Color(0xFFDC2626),
+            Color(0xFF4338CA),
+            Color(0xFFEC4899),
+            Color(0xFFBE123C),
+            Color(0xFF059669),
+        )
+        deepAccents.forEach { accent ->
+            val adapted = StoryInk.Dark.adaptiveAccent(accent)
+            val ratio = contrastRatio(adapted, darkGlassRef)
+            assertTrue("Expected >= 4.5 contrast for $accent -> $adapted on $darkGlassRef, was $ratio", ratio >= 4.5)
+        }
+    }
+
+    @Test
+    fun `solidBadgeColors guarantees WCAG AA contrast on both dark and light themes`() {
+        val lightInk = StoryInk(
+            ink = Color(0xFF1C1917),
+            surface = Color.White.copy(alpha = 0.72f),
+            border = Color(0xFF1C1917).copy(alpha = 0.12f),
+            isDark = false,
+            overScene = true,
+        )
+        val accents = listOf(
+            Color(0xFFFBBF24),
+            Color(0xFFF97316),
+            Color(0xFFEC4899),
+            Color(0xFF34D399),
+            Color(0xFF22D3EE),
+            Color(0xFF3B82F6),
+            Color(0xFF4338CA),
+            Color(0xFFDC2626),
+        )
+        listOf(StoryInk.Dark, lightInk).forEach { themeInk ->
+            accents.forEach { accent ->
+                val (bg, fg) = themeInk.solidBadgeColors(accent)
+                val ratio = contrastRatio(fg, bg)
+                assertTrue("Expected >= 4.5 badge contrast for $accent (isDark=${themeInk.isDark}), was $ratio", ratio >= 4.5)
+            }
+        }
+    }
+
+    @Test
+    fun `inkWithAlpha enforces theme and scene readability floors for text`() {
+        val calmLight = StoryInk(
+            ink = Color(0xFF1C1917),
+            surface = Color.White.copy(alpha = 0.72f),
+            border = Color(0xFF1C1917).copy(alpha = 0.12f),
+            isDark = false,
+            overScene = false,
+        )
+        val busyLight = calmLight.copy(overScene = true)
+        val busyDark = StoryInk.Dark.copy(overScene = true)
+
+        assertTrue(calmLight.inkWithAlpha(0.62f).alpha >= 0.76f)
+        assertTrue(busyLight.inkWithAlpha(0.62f).alpha >= 0.86f)
+        assertTrue(busyDark.inkWithAlpha(0.62f).alpha >= 0.78f)
+        // Decorative alphas below 0.45f remain translucent
+        assertEquals(0.18f, busyDark.inkWithAlpha(0.18f).alpha, 0.01f)
     }
 }
 

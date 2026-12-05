@@ -56,14 +56,14 @@ class ImportHistorySettingsScreenshotTest {
             }
         }
 
-        compose.onNodeWithText("Import from Last.fm").assertExists()
-        compose.onNodeWithText("Import from ListenBrainz").assertExists()
-        compose.onNodeWithText("Import Spotify Data Export").assertExists()
-        compose.onNodeWithText("Import Apple Music Data Export").assertExists()
-        compose.onNodeWithText("Import YouTube Music Data").assertExists()
-        compose.onNodeWithText("Import Deezer Data Export").assertExists()
-        compose.onNodeWithText("Import Musicolet Data").assertExists()
-        compose.onNodeWithText("Import Browser Extension Plays").assertExists()
+        compose.onNodeWithText("Last.fm").assertExists()
+        compose.onNodeWithText("ListenBrainz").assertExists()
+        compose.onNodeWithText("Spotify").assertExists()
+        compose.onNodeWithText("Apple Music").assertExists()
+        compose.onNodeWithText("YouTube Music").assertExists()
+        compose.onNodeWithText("Deezer").assertExists()
+        compose.onNodeWithText("Musicolet").assertExists()
+        compose.onNodeWithText("Browser extension").assertExists()
         compose.onNodeWithTag(tag).captureRoboImage("build/outputs/roborazzi/import_history_settings_icons.png")
     }
 }
