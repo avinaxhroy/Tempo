@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Story player controls & metadata -->
+    <string name="story_replay">重播</string>
+    <string name="story_audio_preview_cd">正在播放试听：%1$s</string>
+    <string name="story_segment_cd">跳转到第 %1$d 页（共 %2$d 页）</string>
+    <string name="story_close_cd">关闭故事</string>
+    <string name="story_play_cd">播放故事</string>
+    <string name="story_pause_cd">暂停故事</string>
+    <string name="story_mute_toggle_cd">音频试听%1$s。点按静音或取消静音</string>
+    <string name="story_paused_pill">已暂停</string>
+    <string name="story_percent_format">%1$d%%</string>
+    <string name="story_rank_hash">#%1$d</string>
+    <string name="story_error_title">暂时无法生成这段故事</string>
+    <string name="story_error_subtitle">目前无法整理这一时段的听歌亮点。</string>
+    <string name="story_retry">重试</string>
+    <string name="story_badges_tap_hint">点按徽章查看获取方式</string>
+    <string name="story_badge_rarity_stars">%1$s • %2$d ★</string>
+    <string name="story_conclusion_toggle_cd">在 3、5 和 10 项精选间切换</string>
+    <string name="story_new_artists_all_time">迄今为止</string>
+    <string name="personality_melophile_title">纯粹乐迷</string>
+    <string name="personality_melophile_desc">你单纯热爱各种形式的音乐。</string>
+    <string name="personality_melophile_text">好音乐就是好音乐，仅此而已。</string>
+
+    <!-- Listening Minutes equivalences -->
+    <plurals name="story_hours_of_music">
+        <item quantity="other">相当于 %1$d 小时的音乐</item>
+    </plurals>
+    <plurals name="story_days_nonstop">
+        <item quantity="other">相当于连续播放超过 %1$d 天</item>
+    </plurals>
+    <string name="story_approx_hours">≈ %1$s 小时</string>
+
+    <!-- Top Artists & Songs -->
+    <string name="story_top_artist_share">占你总听歌时长的 %1$d%%</string>
+    <string name="story_hours_short">%1$d 小时</string>
+    <string name="spotlight_story_artist_week">他们定义了你这一周的声音。</string>
+    <plurals name="story_plays_count">
+        <item quantity="other">%1$d 次播放</item>
+    </plurals>
+
+    <!-- Listening Streak -->
+    <plurals name="story_streak_days_unit">
+        <item quantity="other">天连续听歌</item>
+    </plurals>
+    <string name="story_streak_new_record">刷新个人纪录</string>
+    <string name="story_streak_text_30">势不可挡，音乐已融入你的日常。</string>
+    <string name="story_streak_text_14">连续两周不断——习惯已经养成。</string>
+    <string name="story_streak_text_7">整整一周，节奏稳稳在线。</string>
+    <string name="story_streak_text_3">连续三天，势头正旺，继续保持。</string>
+    <string name="story_streak_text_default">每一天都作数，继续听下去吧。</string>
+
+    <!-- Binge Session -->
+    <string name="story_binge_text_30">这是执着，还是偏爱？大概两者都是。</string>
+    <string name="story_binge_text_15">找到了对味的旋律，便一直停留在那里。</string>
+    <string name="story_binge_text_default">遇到喜爱的艺人，你总是全情投入。</string>
+
+    <!-- Listening Clock -->
+    <string name="story_clock_night_owl">夜猫子</string>
+    <string name="story_clock_early_bird">早起鸟</string>
+    <string name="story_clock_morning_listener">晨间听众</string>
+    <string name="story_clock_afternoon_groover">午后律动</string>
+    <string name="story_clock_evening_vibes">暮色氛围</string>
+    <string name="story_clock_text_night">当世界沉睡，你的耳机才真正苏醒。</string>
+    <string name="story_clock_text_early">清晨的时光属于你和你的音乐。</string>
+    <string name="story_clock_text_morning">有对的歌单相伴，早晨也变得不一样。</string>
+    <string name="story_clock_text_afternoon">用节拍为午后注入能量。</string>
+    <string name="story_clock_text_evening">傍晚时分是你最惬意的听歌时刻。</string>
+
+    <!-- Weekday vs Weekend -->
+    <string name="story_weekday_grinder">日常劳模</string>
+    <string name="story_weekday_soundtrack">工作配乐师</string>
+    <string name="story_weekday_casual">工作日随性听</string>
+    <string name="story_weekend_binger">周末沉浸派</string>
+    <string name="story_weekend_relaxed">周末慢享家</string>
+    <string name="story_weekend_balanced">均衡聆听者</string>
+    <string name="story_balanced_schedule">步调均衡</string>
+    <string name="story_weekday_text_weekend">周末才是你真正沉浸听歌的专场。</string>
+    <string name="story_weekday_text_weekday">哪怕在忙碌的工作日，音乐也没有停下。</string>
+    <string name="story_weekday_text_balanced">整整一周，你的音乐节奏都稳稳在线。</string>
+
+    <!-- Top Album -->
+    <string name="story_album_text_50">你几乎住进了这张专辑里。</string>
+    <string name="story_album_text_20">这是你反复点开的常驻唱片。</string>
+    <string name="story_album_text_default">这张专辑与你产生了深深共鸣。</string>
+
+    <!-- Discovery Count -->
+    <plurals name="story_new_artists_chip">
+        <item quantity="other">+%1$d 位新艺人 · %2$s</item>
+    </plurals>
+    <string name="story_discovery_text_200">你的音乐版图几乎没有边界。</string>
+    <string name="story_discovery_text_100">你已经筑起了一座庞大的音乐宇宙。</string>
+    <string name="story_discovery_text_50">丰富而多元的私人收藏。</string>
+    <string name="story_discovery_text_default">在你的世界里，每位艺人都举足轻重。</string>
+
+    <!-- Time of Day Vibes -->
+    <string name="story_period_listener_format">%1$s听歌派</string>
+    <string name="story_vibe_text_morning">用一段旋律开启全新的一天。</string>
+    <string name="story_vibe_text_afternoon">午后困倦完全不是你的对手。</string>
+    <string name="story_vibe_text_evening">当夕阳西下，你最动人的音乐时刻也随之到来。</string>
+    <string name="story_vibe_text_night">夜色属于你，音乐也是。</string>
+
+    <!-- Audio Mood -->
+    <string name="story_mood_euphoric">欢欣雀跃</string>
+    <string name="story_mood_joyful">明快愉悦</string>
+    <string name="story_mood_intense">炽烈浓烈</string>
+    <string name="story_mood_melancholic">幽微忧郁</string>
+    <string name="story_mood_acoustic_soul">原声灵魂</string>
+    <string name="story_mood_rhythm_driven">节拍驱动</string>
+    <string name="story_mood_high_energy">高能澎湃</string>
+    <string name="story_mood_positive_vibes">阳光氛围</string>
+    <string name="story_mood_deeply_emotive">深沉动情</string>
+    <string name="story_mood_text_euphoric">你的歌单简直就是快乐多巴胺。</string>
+    <string name="story_mood_text_joyful">好音乐与好心情总是相伴而行。</string>
+    <string name="story_mood_text_intense">你借由声浪释放最真挚的情绪。</string>
+    <string name="story_mood_text_melancholic">在言语无法企及之处，音乐替你诉说。</string>
+    <string name="story_mood_text_acoustic_soul">返璞归真的原声最能打动你。</string>
+    <string name="story_mood_text_rhythm_driven">身体甚至比意识更快跟着律动起来。</string>
+    <string name="story_mood_text_high_energy">你总是把音量拉满，全速前进。</string>
+    <string name="story_mood_text_default">你的声音里藏着真实深厚的情感。</string>
+
+    <!-- Gamification: Badges, Level Up, Titles -->
+    <string name="story_new_badge">新获得</string>
+    <string name="story_badges_text_all">你已集齐全套徽章，名副其实的传奇。</string>
+    <string name="story_badges_text_10">你的奖杯陈列架越来越耀眼了。</string>
+    <string name="story_badges_text_5">一枚枚勋章记录着你的每一步成长。</string>
+    <string name="story_badges_text_default">每枚徽章背后，都有一段属于你的听歌故事。</string>
+
+    <string name="story_xp_progress_format">%1$s / %2$s XP</string>
+    <string name="story_level_text_50">你已跻身顶尖玩家行列。</string>
+    <string name="story_level_text_25">迈过四分之一百关，这份热爱令人敬佩。</string>
+    <string name="story_level_text_10">突破两位数，你早已不是普通听众。</string>
+    <string name="story_level_text_5">等级 %1$d，音乐之旅才刚刚启程。</string>
+    <string name="story_level_text_default">等级 %1$d —— 继续听歌，继续成长。</string>
+
+    <string name="story_title_sound_god">声之神明</string>
+    <string name="story_title_audiophile">发烧友</string>
+    <string name="story_title_music_legend">音乐传奇</string>
+    <string name="story_title_music_connoisseur">音乐鉴赏家</string>
+    <string name="story_title_dedicated_listener">忠实听众</string>
+    <string name="story_title_music_enthusiast">音乐发烧迷</string>
+    <string name="story_title_music_fan">音乐爱好者</string>
+    <string name="story_title_casual_listener">随性听众</string>
+    <string name="story_title_newcomer">初来乍到</string>
+    <string name="story_title_text_sound_god">你已超越寻常，这便是你的传奇印记。</string>
+    <string name="story_title_text_audiophile">唯有最执着的听者才能抵达这里，欢迎登顶。</string>
+    <string name="story_title_text_music_legend">传奇并非天生，而是一首首曲目积累而成。</string>
+    <string name="story_title_text_music_connoisseur">你的双耳已练就少有人能及的独到品味。</string>
+    <string name="story_title_text_dedicated_listener">对你而言，音乐不只是消遣，更是一种仪式。</string>
+    <string name="story_title_text_music_enthusiast">你不仅是粉丝，音乐已是生活方式的一部分。</string>
+    <string name="story_title_text_music_fan">你的曲库就是最好的名片。</string>
+    <string name="story_title_text_default">你已在听众殿堂中赢得了属于自己的席位。</string>
+</resources>

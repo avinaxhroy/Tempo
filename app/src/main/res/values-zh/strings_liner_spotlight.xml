@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sp_p_story">你的故事</string>
+    <string name="ln_spotlight_play">播放故事</string>
+    <plurals name="ln_spotlight_days_to_go">
+        <item quantity="other">还有 %d 天解锁</item>
+    </plurals>
+    <string name="ln_spotlight_findings">亮眼发现</string>
+    <string name="ln_spotlight_findings_empty">这一时段暂无特别发现。继续听歌，或切换其他时段看看。</string>
+    <string name="ln_spotlight_share_cd">分享此卡片</string>
+    <string name="ln_spotlight_footer">这就是你的亮眼瞬间。</string>
+
+    <string name="sp_p_hours">你的时段</string>
+    <string name="sp_p_week">你的一周</string>
+    <string name="sp_p_weekdays">工作日</string>
+    <string name="sp_p_weekends">周末</string>
+    <string name="sp_p_lost">遗忘的心头好</string>
+    <string name="sp_p_session">最长连听</string>
+    <string name="sp_p_session_phrase">一口气沉浸其中</string>
+    <string name="sp_p_new">新晋挚爱</string>
+    <string name="sp_p_first">初次相遇</string>
+    <string name="sp_p_depth">深度探索</string>
+    <string name="sp_p_horizon">新声与经典</string>
+    <string name="sp_p_peak">高峰时段</string>
+    <string name="sp_s_hours_night">%1$s · 其中 %2$d%% 在入夜之后</string>
+    <string name="sp_s_hours_day">%1$s · 其中 %2$d%% 在白昼时分</string>
+    <string name="sp_s_week_weekend">周末日均播放 · %1$s</string>
+    <string name="sp_s_week_weekday">工作日日均播放 · %1$s</string>
+    <string name="sp_s_lost">距离你上次播放 %1$s</string>
+    <string name="sp_s_new">相识以来的播放 · 占你总听歌的 %1$d%%</string>
+    <string name="sp_s_first">首次播放 %1$s</string>
+    <string name="sp_s_depth">首曲目深入 %1$s 的世界</string>
+    <string name="sp_s_horizon">新近发现 · %1$s</string>
+    <string name="sp_s_peak">这一时段累计听歌 %1$s</string>
+</resources>

@@ -28,10 +28,18 @@ export interface RawMediaState {
   tabId: number;
   /** Timestamp when this sample was taken (Date.now()). */
   timestamp: number;
+  /** Opaque per-item media identifier (e.g. YouTube/YTMusic videoId), session-only. */
+  mediaId?: string;
+  /** True when content script re-polls because delayed plain-YouTube tag metadata resolved. */
+  isMetadataRefinement?: boolean;
   /** Extracted structured YouTube description metadata (optional). */
   ytDescriptionMetadata?: { title?: string; artist?: string; album?: string; label?: string };
   /** Extracted official YouTube Music tag metadata (optional). */
   ytMusicTagMetadata?: { title?: string; artist?: string; album?: string; label?: string };
+  /** True when content script detects active ad playback. */
+  isAd?: boolean;
+  /** True when active media element is stalled/waiting for data. */
+  isBuffering?: boolean;
 }
 
 /** Classified now-playing info after normalization. */
@@ -197,6 +205,8 @@ export enum TrackEventType {
 export interface TrackEventReadyToLog {
   type: TrackEventType.ReadyToLog;
   nowPlaying: NowPlaying;
+  /** Actual playback-end epoch ms when finalized via stale sweep (defaults to Date.now() when omitted). */
+  endedAtMs?: number;
 }
 
 export interface TrackEventEnded {
@@ -253,6 +263,8 @@ export enum MessageType {
   AddYoutubeChannel = 'ADD_YOUTUBE_CHANNEL',
   /** Content script / Popup → Background: permanently reject a YouTube channel. */
   BlockYoutubeChannel = 'BLOCK_YOUTUBE_CHANNEL',
+  /** Content script / Popup → Background: snooze a YouTube channel prompt ("Not now", 24h). */
+  DismissYoutubeChannel = 'DISMISS_YOUTUBE_CHANNEL',
   /** Popup → Background: get stats. */
   GetStats = 'GET_STATS',
   /** Popup → Background: clear queue. */
@@ -283,6 +295,109 @@ export enum MessageType {
   SocketStateChanged = 'SOCKET_STATE_CHANGED',
   /** Popup → Background: get current WebSocket state. */
   GetSocketState = 'GET_SOCKET_STATE',
+  /** Popup → Background: start background pairing discovery. */
+  StartPairingDiscovery = 'START_PAIRING_DISCOVERY',
+  /** Popup → Background: stop active pairing or rebuild discovery. */
+  StopPairingDiscovery = 'STOP_PAIRING_DISCOVERY',
+  /** Popup → Background: start background connection rebuild. */
+  StartRebuildConnection = 'START_REBUILD_CONNECTION',
+  /** Popup → Background: get current discovery state + pending QR session. */
+  GetDiscoveryState = 'GET_DISCOVERY_STATE',
+  /** Background → Popup: discovery state changed. */
+  DiscoveryStateChanged = 'DISCOVERY_STATE_CHANGED',
+  /** Popup → Background: probe and switch active pairing to a saved endpoint. */
+  SwitchEndpoint = 'SWITCH_ENDPOINT',
+  /** Popup → Background: fetch current phone battery info. */
+  GetPhoneBattery = 'GET_PHONE_BATTERY',
+  /** Popup → Background: pair/connect using a multi-IP Quick Connect code. */
+  ConnectQuickCode = 'CONNECT_QUICK_CODE',
+  /** Popup → Background: silently heal paired endpoint using fresh local subnet hints. */
+  AutoHealEndpoint = 'AUTO_HEAL_ENDPOINT',
+}
+
+export type QuickConnectPayload =
+  | { v: 3; ips: string[]; port: number; pub: string; name?: string }
+  | { v: 2; ips: string[]; port: number; token: string; name?: string };
+
+export type ProbeOutcome =
+  | 'ok'
+  | 'auth_mismatch'
+  | 'battery_critical'
+  | 'rate_limited'
+  | 'server_error'
+  | 'permission_denied'
+  | 'timeout'
+  | 'unreachable';
+
+export interface ProbeResult {
+  outcome: ProbeOutcome;
+  notPaired?: boolean;
+  ip: string;
+  port: number;
+  deviceName?: string;
+  latencyMs: number;
+  httpStatus?: number;
+  retryAfterMs?: number;
+  serverTimeSec?: number;
+  clockSkewSec?: number;
+  addresses?: string[];
+  wsSupported?: boolean;
+  protocolVersion?: number;
+  batteryLevel?: number;
+  batteryCritical?: boolean;
+  errorDetail?: string;
+}
+
+export interface PhoneBatteryInfo {
+  level: number;
+  critical: boolean;
+  low: boolean;
+}
+
+export type DiscoveryMode = 'idle' | 'pairing' | 'rebuild';
+
+export type DiscoveryPhase =
+  | 'idle'
+  | 'probing_fast'
+  | 'scanning_subnet'
+  | 'waiting_next_pass'
+  | 'found'
+  | 'auth_mismatch'
+  | 'battery_critical'
+  | 'failed'
+  | 'cancelled';
+
+export interface DiscoveryStep {
+  id: string;
+  label: string;
+  state: 'pending' | 'active' | 'success' | 'warning' | 'failed';
+}
+
+export interface PendingQrSession {
+  token: string;
+  expiresAt: number;
+  createdAt: number;
+}
+
+export interface DiscoverySessionState {
+  mode: DiscoveryMode;
+  phase: DiscoveryPhase;
+  startedAt: number;
+  updatedAt: number;
+  pass: number;
+  checkedCount: number;
+  totalCandidates: number;
+  statusText: string;
+  detailText?: string;
+  foundIp?: string;
+  foundPort?: number;
+  foundDevice?: string;
+  foundLatencyMs?: number;
+  diagnosticKind?: 'auth_mismatch' | 'not_paired' | 'battery_critical' | 'clock_skew' | 'permission_needed' | 'not_found';
+  diagnosticIp?: string;
+  steps: DiscoveryStep[];
+  tokenExpiresAt?: number;
+  boosted?: boolean;
 }
 
 /** Connection history entry — remembers successful IPs across networks. */
@@ -331,7 +446,7 @@ export type PhoneSocketMessage =
   | { type: 'ping'; ts: number }
   | { type: 'pong'; ts: number }
   | { type: 'sync_now' }
-  | { type: 'ip_changed'; newIp: string }
+  | { type: 'ip_changed'; newIp: string; addresses?: string[] }
   | { type: 'now_playing'; data: NowPlaying }
   | { type: 'token_refresh'; next_token: string }
   | { type: 'pairing_invalidated' };
@@ -391,4 +506,18 @@ export interface TabTrackState {
   lastStateChangeTime: number;
   /** Whether the track has accumulated enough listen time to be eligible for logging. */
   eligible: boolean;
+  /** Opaque per-item media identifier (e.g. YouTube/YTMusic videoId). */
+  mediaId?: string;
+  /** True while waiting for <video> position to reset after an early metadata switch. */
+  awaitingMediaReset?: boolean;
+  /** Timestamp when awaitingMediaReset started. */
+  awaitingMediaResetSince?: number;
+  /** Canonical sanitized URL (backward-compatible with legacy sourceApp storing URL). */
+  url?: string;
+  /** Epoch ms when current pause started, 0 when not paused. */
+  pausedSince?: number;
+  /** True once advancing playback position (posDelta > 0) has been observed in this session. */
+  hasAdvancingPosition?: boolean;
+  /** Epoch ms when this tracking session started. */
+  startedAt?: number;
 }

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sp_p_story">Ta story</string>
+    <string name="ln_spotlight_play">Lire la story</string>
+    <plurals name="ln_spotlight_days_to_go">
+        <item quantity="one">Encore %d jour</item>
+        <item quantity="many">Encore %d de jours</item>
+        <item quantity="other">Encore %d jours</item>
+    </plurals>
+    <string name="ln_spotlight_findings">Ce qui ressort</string>
+    <string name="ln_spotlight_findings_empty">Rien ne ressort encore pour cette période. Continue d\'écouter ou choisis une autre période.</string>
+    <string name="ln_spotlight_share_cd">Partager cette carte</string>
+    <string name="ln_spotlight_footer">Voilà ce qui ressort.</string>
+
+    <string name="sp_p_hours">Tes heures</string>
+    <string name="sp_p_week">Ta semaine</string>
+    <string name="sp_p_weekdays">Semaine</string>
+    <string name="sp_p_weekends">Week-end</string>
+    <string name="sp_p_lost">Favori oublié</string>
+    <string name="sp_p_session">Plus longue session</string>
+    <string name="sp_p_session_phrase">d\'une traite</string>
+    <string name="sp_p_new">Nouvelle obsession</string>
+    <string name="sp_p_first">Première découverte</string>
+    <string name="sp_p_depth">Au-delà des tubes</string>
+    <string name="sp_p_horizon">Nouveau et familier</string>
+    <string name="sp_p_peak">Heures de pointe</string>
+    <string name="sp_s_hours_night">%1$s · %2$d %% à la nuit tombée</string>
+    <string name="sp_s_hours_day">%1$s · %2$d %% en journée</string>
+    <string name="sp_s_week_weekend">écoutes par jour le week-end · %1$s</string>
+    <string name="sp_s_week_weekday">écoutes par jour en semaine · %1$s</string>
+    <string name="sp_s_lost">depuis ta dernière écoute de %1$s</string>
+    <string name="sp_s_new">écoutes depuis votre rencontre · %1$d %% de ton écoute</string>
+    <string name="sp_s_first">ta première écoute de %1$s</string>
+    <string name="sp_s_depth">titres plongés dans %1$s</string>
+    <string name="sp_s_horizon">nouveau pour toi · %1$s</string>
+    <string name="sp_s_peak">%1$s d\'écoute sur ce créneau</string>
+</resources>

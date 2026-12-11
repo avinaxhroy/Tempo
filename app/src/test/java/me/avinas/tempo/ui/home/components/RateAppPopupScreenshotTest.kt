@@ -9,8 +9,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import me.avinas.tempo.ui.theme.TempoTheme
@@ -62,9 +65,8 @@ class RateAppPopupScreenshotTest {
                         .testTag(caseTag),
                     contentAlignment = Alignment.Center,
                 ) {
-                    // The dialog's own horizontal inset, so the capture shows the
-                    // card at the width a phone actually gives it.
-                    Box(Modifier.width(if (compact.value) 320.dp else 360.dp)) {
+                    // Matches the dialog's 18dp horizontal inset on 360dp (324dp) and 320dp (284dp) phones.
+                    Box(Modifier.width(if (compact.value) 284.dp else 324.dp)) {
                         ReviewCard(
                             compact = compact.value,
                             maxHeight = if (compact.value) 620.dp else 720.dp,
@@ -78,10 +80,19 @@ class RateAppPopupScreenshotTest {
             }
         }
         compose.waitForIdle()
+        compose.onNodeWithText("TEMPO · GOOGLE PLAY").assertIsDisplayed()
+        compose.onNodeWithText("Enjoying Tempo?").assertIsDisplayed()
+        compose.onNodeWithText("Leave a quick note on Google Play.").assertIsDisplayed()
+        compose.onNodeWithText("Leave a review").assertIsDisplayed()
+        compose.onNodeWithText("Maybe later").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Close").assertIsDisplayed()
+        compose.onNodeWithText("On Google Play").assertDoesNotExist()
         compose.onNodeWithTag(caseTag).captureRoboImage("build/outputs/roborazzi/rate_popup_regular.png")
 
         compose.runOnIdle { compact.value = true }
         compose.waitForIdle()
+        compose.onNodeWithText("Enjoying Tempo?").assertIsDisplayed()
+        compose.onNodeWithText("Leave a review").assertIsDisplayed()
         compose.onNodeWithTag(caseTag).captureRoboImage("build/outputs/roborazzi/rate_popup_small.png")
     }
 }

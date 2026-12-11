@@ -6,12 +6,12 @@ import qrcodegen from 'qrcode-generator';
  */
 export function generateQrDataUrl(text: string, size = 200): string {
   const svg = buildSvg(text, size);
-  return 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svg)));
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
 
 function buildSvg(text: string, size: number): string {
-  // typeNumber 0 = auto-pick smallest version; ECC M
-  const qr = qrcodegen(0, 'M');
+  // typeNumber 0 = auto-pick smallest version; ECC L keeps modules larger for faster camera lock
+  const qr = qrcodegen(0, 'L');
   qr.addData(text);
   qr.make();
 
@@ -21,14 +21,23 @@ function buildSvg(text: string, size: number): string {
   const cellPx = Math.max(1, Math.floor(size / total));
   const dim    = total * cellPx;
 
-  let rects = '';
+  // Merge contiguous dark horizontal runs per row into one <path> instead of ~600 <rect>s.
+  const pathParts: string[] = [];
   for (let r = 0; r < count; r++) {
-    for (let c = 0; c < count; c++) {
-      if (qr.isDark(r, c)) {
-        const x = (c + margin) * cellPx;
-        const y = (r + margin) * cellPx;
-        rects += `<rect x="${x}" y="${y}" width="${cellPx}" height="${cellPx}"/>`;
+    const y = (r + margin) * cellPx;
+    let c = 0;
+    while (c < count) {
+      if (!qr.isDark(r, c)) {
+        c++;
+        continue;
       }
+      const start = c;
+      while (c < count && qr.isDark(r, c)) {
+        c++;
+      }
+      const x = (start + margin) * cellPx;
+      const runW = (c - start) * cellPx;
+      pathParts.push(`M${x} ${y}h${runW}v${cellPx}h-${runW}z`);
     }
   }
 
@@ -37,7 +46,7 @@ function buildSvg(text: string, size: number): string {
     `viewBox="0 0 ${dim} ${dim}" width="${dim}" height="${dim}" ` +
     `shape-rendering="crispEdges">` +
     `<rect width="100%" height="100%" fill="#FFFFFF"/>` +
-    `<g fill="#000000">${rects}</g>` +
+    `<path fill="#000000" d="${pathParts.join('')}"/>` +
     `</svg>`
   );
 }

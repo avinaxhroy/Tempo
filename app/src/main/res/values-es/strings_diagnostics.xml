@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <string name="diagnostics_title">Informe de diagnóstico</string>
+    <string name="diagnostics_intro">Crea un resumen local del estado de Tempo en este dispositivo: versiones de la app, totales de la biblioteca, estado de detección de música y tareas en segundo plano. No se sube nada a menos que pulses Compartir informe.</string>
+    <string name="diagnostics_share">Compartir informe</string>
+    <string name="diagnostics_refresh">Actualizar</string>
+    <string name="diagnostics_failed">No se pudo crear el informe.</string>
+    <string name="diagnostics_share_subject">Informe de diagnóstico de Tempo</string>
+
+</resources>

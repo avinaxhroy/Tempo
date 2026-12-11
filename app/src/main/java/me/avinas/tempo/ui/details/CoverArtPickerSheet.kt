@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.rememberScrollState
@@ -59,6 +60,7 @@ import me.avinas.tempo.data.enrichment.CoverArtLookupStatus
 import me.avinas.tempo.data.enrichment.CoverArtPickerService
 import me.avinas.tempo.data.enrichment.CoverArtProvider
 import me.avinas.tempo.ui.components.AlbumArtImage
+import me.avinas.tempo.ui.components.FrostedActionPill
 import me.avinas.tempo.ui.theme.GlassBorderMedium
 import me.avinas.tempo.ui.theme.GlassBorderSoft
 import me.avinas.tempo.ui.theme.GlassFrostSoft
@@ -183,24 +185,18 @@ internal fun CoverArtPickerSheet(
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
-                OutlinedButton(
+                FrostedActionPill(
+                    label = stringResource(R.string.details_cover_from_gallery),
                     onClick = {
                         galleryLauncher.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                         )
                     },
+                    icon = Icons.Rounded.PhotoLibrary,
                     enabled = coverChangeEnabled,
                     modifier = Modifier.fillMaxWidth(),
-                    border = BorderStroke(1.dp, GlassBorderMedium),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PhotoLibrary,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.size(8.dp))
-                    Text(stringResource(R.string.details_cover_from_gallery))
-                }
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp),
+                )
                 Text(
                     text = stringResource(R.string.details_cover_from_gallery_hint),
                     style = MaterialTheme.typography.labelSmall,
@@ -360,21 +356,14 @@ internal fun CoverArtPickerSheet(
                 Spacer(modifier = Modifier.height(12.dp))
                 HorizontalDivider(color = GlassBorderSoft)
                 Spacer(modifier = Modifier.height(8.dp))
-                OutlinedButton(
+                FrostedActionPill(
+                    label = stringResource(R.string.details_cover_restore_auto),
                     onClick = onResetAutomatic,
+                    icon = Icons.Rounded.Refresh,
                     enabled = coverChangeEnabled,
                     modifier = Modifier.fillMaxWidth(),
-                    border = BorderStroke(1.dp, GlassBorderMedium),
-                ) {
-                    if (state.isResetting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                        )
-                    } else {
-                        Text(stringResource(R.string.details_cover_restore_auto))
-                    }
-                }
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp),
+                )
                 Text(
                     text = stringResource(R.string.details_cover_restore_auto_hint),
                     style = MaterialTheme.typography.labelSmall,

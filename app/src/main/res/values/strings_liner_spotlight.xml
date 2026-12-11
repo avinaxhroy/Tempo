@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Spotlight screen (DESIGN.md §0): the story cover and the two-ink prints. Kept apart from strings_liner_notes.xml. -->
+<resources>
+    <string name="sp_p_story">Your story</string>
+    <string name="ln_spotlight_play">Play story</string>
+    <plurals name="ln_spotlight_days_to_go">
+        <item quantity="one">%d day to go</item>
+        <item quantity="other">%d days to go</item>
+    </plurals>
+    <string name="ln_spotlight_findings">What stood out</string>
+    <string name="ln_spotlight_findings_empty">Nothing stands out for this period yet. Keep listening, or try another period.</string>
+    <string name="ln_spotlight_share_cd">Share this card</string>
+    <string name="ln_spotlight_footer">That\'s what stood out.</string>
+
+    <string name="sp_p_hours">Your hours</string>
+    <string name="sp_p_week">Your week</string>
+    <string name="sp_p_weekdays">Weekdays</string>
+    <string name="sp_p_weekends">Weekends</string>
+    <string name="sp_p_lost">Forgotten favorite</string>
+    <string name="sp_p_session">Longest session</string>
+    <string name="sp_p_session_phrase">in one sitting</string>
+    <string name="sp_p_new">New obsession</string>
+    <string name="sp_p_first">First find</string>
+    <string name="sp_p_depth">Deep cuts</string>
+    <string name="sp_p_horizon">New and familiar</string>
+    <string name="sp_p_peak">Peak hours</string>
+    <string name="sp_s_hours_night">%1$s · %2$d%% of it after dark</string>
+    <string name="sp_s_hours_day">%1$s · %2$d%% of it in daylight</string>
+    <string name="sp_s_week_weekend">plays a day on weekends · %1$s</string>
+    <string name="sp_s_week_weekday">plays a day on weekdays · %1$s</string>
+    <string name="sp_s_lost">since you last played %1$s</string>
+    <string name="sp_s_new">plays since you met · %1$d%% of your listening</string>
+    <string name="sp_s_first">your first play of %1$s</string>
+    <string name="sp_s_depth">songs deep into %1$s</string>
+    <string name="sp_s_horizon">new to you · %1$s</string>
+    <string name="sp_s_peak">%1$s of listening in this window</string>
+</resources>

@@ -53,10 +53,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -77,10 +83,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import me.avinas.tempo.R
 import me.avinas.tempo.ui.components.CaptureWrapper
+import me.avinas.tempo.ui.components.FrostedCompactIconButton
+import me.avinas.tempo.ui.components.LocalFrostedBackdrop
 import me.avinas.tempo.ui.components.VideoCaptureWrapper
 import me.avinas.tempo.ui.components.clearShareBackdropCache
+import me.avinas.tempo.ui.components.drawG1BlurredBackdrop
+import me.avinas.tempo.ui.components.drawG1MachinedSurface
 import me.avinas.tempo.ui.components.rememberCaptureController
 import me.avinas.tempo.ui.components.rememberVideoCaptureController
+import me.avinas.tempo.ui.theme.LocalFrostedGlassPalette
 import me.avinas.tempo.ui.theme.TempoPrimary
 import me.avinas.tempo.utils.ShareUtils
 import me.avinas.tempo.utils.ShareVideoEncoder
@@ -514,16 +525,14 @@ fun ShareSheetDialog(
                             onClick = { if (!isSharing) tour.start() },
                             enabled = !isSharing && !tour.isActive,
                         )
-                        IconButton(
+                        FrostedCompactIconButton(
+                            icon = Icons.Default.Close,
+                            contentDescription = stringResource(R.string.stats_share_close),
+                            buttonSize = 36.dp,
+                            touchTargetSize = 48.dp,
+                            iconSize = 18.dp,
                             onClick = onDismiss,
-                            modifier = Modifier.background(Color.White.copy(alpha = 0.1f), CircleShape),
-                        ) {
-                            Icon(
-                                Icons.Default.Close,
-                                contentDescription = stringResource(R.string.stats_share_close),
-                                tint = Color.White,
-                            )
-                        }
+                        )
                     }
                 }
 
@@ -726,39 +735,65 @@ private fun SaveButton(
     onClick: () -> Unit,
 ) {
     val label = stringResource(R.string.stats_share_save)
+    val palette = LocalFrostedGlassPalette.current
+    val backdropState = LocalFrostedBackdrop.current
+    val blurLayer = rememberGraphicsLayer()
+    var originInRoot by remember { mutableStateOf(Offset.Unspecified) }
+    val resolvedIconTint = if (enabled) palette.ink else palette.ink.copy(alpha = 0.42f)
+
     Box(
         modifier =
             Modifier
                 .size(54.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = if (enabled || isBusy) 0.12f else 0.05f))
-                .border(
-                    width = 1.dp,
-                    color = Color.White.copy(alpha = if (enabled) 0.16f else 0.06f),
+                .shadow(
+                    elevation = 4.dp,
                     shape = CircleShape,
+                    ambientColor = Color.Black.copy(alpha = 0.20f),
+                    spotColor = Color.Black.copy(alpha = 0.30f),
                 )
+                .clip(CircleShape)
+                .onGloballyPositioned { coords ->
+                    originInRoot = coords.positionInRoot()
+                }
+                .drawBehind {
+                    val hasLiveBlur = drawG1BlurredBackdrop(
+                        state = backdropState,
+                        blurLayer = blurLayer,
+                        surfaceOriginInRoot = originInRoot,
+                        blurRadius = palette.compactBlurRadius,
+                        saturation = palette.saturation,
+                        brightness = palette.brightness,
+                    )
+                    drawG1MachinedSurface(
+                        topColor = if (hasLiveBlur) palette.discTop else palette.fallbackDiscTop,
+                        midColor = if (hasLiveBlur) palette.bodyMid else palette.fallbackBodyMid,
+                        bottomColor = if (hasLiveBlur) palette.discBottom else palette.fallbackDiscBottom,
+                        cornerRadiusPx = size.height / 2f,
+                        sheenColor = palette.sheenColor,
+                        sheenAlpha = palette.sheenAlpha,
+                        topRimColor = palette.topRimColor,
+                        softBevelColor = palette.softBevelColor,
+                        bottomRimShadow = palette.bottomRimShadow,
+                        rimWidth = 0.9.dp,
+                    )
+                }
                 .clickable(enabled = enabled, onClick = onClick)
                 .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
         if (isBusy) {
-            // The same ring as the pill, in the accent this surface already uses:
-            // the two buttons are one job with two destinations, and the user can
-            // see which one they started.
             ShareProgressRing(
                 recording = recording,
                 progressFlow = progressFlow,
                 size = 20.dp,
-                color = TempoPrimary,
-                trackColor = Color.White.copy(alpha = 0.12f),
+                color = palette.accentInk,
+                trackColor = palette.track,
             )
         } else {
             Icon(
                 imageVector = Icons.Default.FileDownload,
-                // The Box above carries the label; a second one here would be
-                // read twice.
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.9f),
+                tint = resolvedIconTint,
                 modifier = Modifier.size(22.dp),
             )
         }

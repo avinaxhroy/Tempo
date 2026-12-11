@@ -2,7 +2,6 @@ package me.avinas.tempo.ui.home
 
 import android.content.Context
 import androidx.compose.runtime.Immutable
-import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -43,6 +42,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import me.avinas.tempo.utils.RateAppCoordinator
+import me.avinas.tempo.utils.RateAppPreferences
 import javax.inject.Inject
 
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
@@ -55,7 +56,8 @@ class HomeViewModel @Inject constructor(
     private val listeningEventDao: ListeningEventDao,
     private val profileIdentityManager: ProfileIdentityManager,
     val gamificationRepository: me.avinas.tempo.data.repository.GamificationRepository,
-    private val refreshCoordinator: me.avinas.tempo.data.repository.RefreshCoordinator
+    private val refreshCoordinator: me.avinas.tempo.data.repository.RefreshCoordinator,
+    private val periodStore: me.avinas.tempo.ui.navigation.SelectedPeriodStore,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -86,14 +88,25 @@ class HomeViewModel @Inject constructor(
     // Coalesced reactive reload signal (see observeDataChanges).
     private val reactiveReload = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-    // Rate-app prompt is evaluated at most once per app session.
-    private var rateAppChecked = false
+    // Rate-app prompt gating & dispatch lifecycle coordinator (evaluated once per session).
+    private val rateAppCoordinator = RateAppCoordinator(
+        context = context,
+        getRealListeningTimeMs = listeningEventDao::getRealListeningTimeMs,
+        getRealPlayCount = listeningEventDao::getRealPlayCount,
+    )
     private var lastLoadedDate: java.time.LocalDate = java.time.LocalDate.now()
 
     init {
+        _uiState.update { it.copy(selectedTimeRange = periodStore.period.value) }
         loadData()
         observeDataChanges()
         checkSpotlightReminder()
+        viewModelScope.launch {
+            // Stats changed the shared period: follow it.
+            periodStore.period.collect { range ->
+                if (range != _uiState.value.selectedTimeRange) applyTimeRange(range)
+            }
+        }
     }
     
     private fun observeDataChanges() {
@@ -160,12 +173,20 @@ class HomeViewModel @Inject constructor(
     }
 
     fun onTimeRangeSelected(timeRange: TimeRange) {
+        periodStore.select(timeRange)
+        applyTimeRange(timeRange)
+    }
+
+    private fun applyTimeRange(timeRange: TimeRange) {
         _uiState.update { it.copy(selectedTimeRange = timeRange) }
         _flagsState.update { it.copy(isLoading = true) }
         loadData()
     }
 
     fun onResume() {
+        if (rateAppCoordinator.consumeDispatchedOnResume()) {
+            _flagsState.update { it.copy(showRateAppPopup = false) }
+        }
         val today = java.time.LocalDate.now()
         if (today != lastLoadedDate) {
             lastLoadedDate = today
@@ -221,7 +242,7 @@ class HomeViewModel @Inject constructor(
                 val rawDailyListeningDeferred = async { dbSemaphore.withPermit { statsRepository.getDailyListening(timeRange, dataLimit, withLeeway = false) } }
                 val activeDaysDeferred = async { dbSemaphore.withPermit { statsRepository.getActiveDaysCount(timeRange, withLeeway = false) } }
                 val peakDayMsDeferred = async { dbSemaphore.withPermit { statsRepository.getPeakDayListeningMs(timeRange, withLeeway = false) } }
-                val topTracksDeferred = async { dbSemaphore.withPermit { statsRepository.getTopTracks(timeRange, sortBy = me.avinas.tempo.data.repository.SortBy.COMBINED_SCORE, pageSize = 1, withLeeway = false) } }
+                val topTracksDeferred = async { dbSemaphore.withPermit { statsRepository.getTopTracks(timeRange, sortBy = me.avinas.tempo.data.repository.SortBy.COMBINED_SCORE, pageSize = 5, withLeeway = false) } }
                 val topArtistsDeferred = async { dbSemaphore.withPermit { statsRepository.getTopArtists(timeRange, sortBy = me.avinas.tempo.data.repository.SortBy.COMBINED_SCORE, pageSize = 1, withLeeway = false) } }
                 val discoveryStatsDeferred = async { dbSemaphore.withPermit { statsRepository.getDiscoveryStats(timeRange, withLeeway = false) } }
                 val mostActiveHourDeferred = async { dbSemaphore.withPermit { statsRepository.getMostActiveHour(timeRange, withLeeway = false) } }
@@ -309,6 +330,11 @@ class HomeViewModel @Inject constructor(
                     }
                 }
 
+                val earliestDate = earliestTimestamp?.let {
+                    java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                }
+                val bars = PeriodBuckets.build(timeRange, rawDailyListening, today, earliestDate)
+
                 val totalListeningMinutes = overview.totalListeningTimeMs / 1000 / 60
                 val dailyAvgMinutes = if (activeDaysCount > 0) totalListeningMinutes / activeDaysCount else 0L
 
@@ -331,6 +357,8 @@ class HomeViewModel @Inject constructor(
                         totalDaysCount = totalDaysCount,
                         peakDayMinutes = peakDayMinutes,
                         topTrack = topTracks.items.firstOrNull(),
+                        topTracks = topTracks.items.take(5),
+                        bars = bars,
                         topArtist = topArtists.items.firstOrNull(),
                         spotlightTopTrack = spotlightTopTrack,
                         discoveryStats = discoveryStats,
@@ -369,52 +397,7 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    private suspend fun shouldShowRateApp(): Boolean {
-        // Evaluated at most once per app session: the engagement gates are two full-table
-        // DAO scans (getRealListeningTimeMs/getRealPlayCount) and must not run on every
-        // data reload. If engagement is below threshold now, the prompt simply waits for
-        // the next launch rather than re-scanning on every track change.
-        if (rateAppChecked) return false
-        rateAppChecked = true
-        // Check cheapest gates first to short-circuit before hitting the DB.
-        val preferences = context.dataStore.data.first()
-
-        // 1. Already handled — permanent suppression.
-        val hasRated = preferences[booleanPreferencesKey("rate_app_rated")] ?: false
-        if (hasRated) return false
-
-        // 2. Dismissed too many times.
-        val dismissCount = preferences[intPreferencesKey("rate_app_dismiss_count")] ?: 0
-        if (dismissCount >= 2) return false
-
-        // 3. Cooldown: don't re-prompt within 3 days of the last showing.
-        val lastShown = preferences[longPreferencesKey("rate_app_last_shown")] ?: 0L
-        val threeDaysMs = 3 * 24 * 60 * 60 * 1000L
-        if (System.currentTimeMillis() - lastShown <= threeDaysMs) return false
-
-        // 4. Install age: only prompt users who have had the app for at least 7 days.
-        //    firstInstallTime survives app updates but not reinstalls.
-        val sevenDaysMs = 7 * 24 * 60 * 60 * 1000L
-        val firstInstallTime = try {
-            context.packageManager
-                .getPackageInfo(context.packageName, 0)
-                .firstInstallTime
-        } catch (_: Exception) {
-            System.currentTimeMillis() // fail-open: don't block the prompt if we can't read
-        }
-        if (System.currentTimeMillis() - firstInstallTime < sevenDaysMs) return false
-
-        // 5. Engagement: > 2 hours REAL listening AND > 50 REAL plays
-        //    (excludes imported Spotify history — source NOT LIKE '%import%')
-        val realListeningTimeMs = listeningEventDao.getRealListeningTimeMs()
-        val realPlayCount = listeningEventDao.getRealPlayCount()
-        if (realListeningTimeMs < 2 * 60 * 60 * 1000 || realPlayCount < 50) return false
-
-        context.dataStore.edit { prefs ->
-            prefs[longPreferencesKey("rate_app_last_shown")] = System.currentTimeMillis()
-        }
-        return true
-    }
+    private suspend fun shouldShowRateApp(): Boolean = rateAppCoordinator.shouldShow()
     
     /**
      * Returns chronologically sorted data (oldest to newest) with matching labels,
@@ -613,26 +596,47 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    fun onRateAppPopupDisplayed() {
+        if (!rateAppCoordinator.claimShownSync()) return
+        viewModelScope.launch {
+            rateAppCoordinator.recordDisplayed()
+        }
+    }
+
+    fun onRateAppFlowDispatched() {
+        rateAppCoordinator.markFlowDispatchedSync()
+        viewModelScope.launch {
+            RateAppPreferences.setRated(context, true)
+        }
+    }
+
     fun onRateAppFlowHandled() {
+        rateAppCoordinator.clearDispatchedSync()
         // Dismiss immediately so the user sees instant feedback.
         _flagsState.update { it.copy(showRateAppPopup = false) }
         viewModelScope.launch {
-            context.dataStore.edit { prefs ->
-                // The Play Review API does not tell us whether the user submitted a rating.
-                // We use this flag only to suppress re-prompting after handling the CTA.
-                prefs[booleanPreferencesKey("rate_app_rated")] = true
+            // The Play Review API does not tell us whether the user submitted a rating.
+            // We use this flag only to suppress re-prompting after handling the CTA.
+            RateAppPreferences.setRated(context, true)
+        }
+    }
+
+    fun onRateAppUnavailable() {
+        val wasDispatched = rateAppCoordinator.clearDispatchedSync()
+        _flagsState.update { it.copy(showRateAppPopup = false) }
+        if (wasDispatched) {
+            viewModelScope.launch {
+                RateAppPreferences.setRated(context, false)
             }
         }
     }
-    
+
     fun onRateAppDismissed() {
+        rateAppCoordinator.clearDispatchedSync()
         // Dismiss immediately so the user sees instant feedback.
         _flagsState.update { it.copy(showRateAppPopup = false) }
         viewModelScope.launch {
-            context.dataStore.edit { prefs ->
-                val current = prefs[intPreferencesKey("rate_app_dismiss_count")] ?: 0
-                prefs[intPreferencesKey("rate_app_dismiss_count")] = current + 1
-            }
+            RateAppPreferences.incrementDismissCount(context)
         }
     }
     
@@ -862,31 +866,57 @@ class HomeViewModel @Inject constructor(
      * Dismiss the Spotlight reminder and save state to prevent showing again.
      */
     fun dismissSpotlightReminder() {
+        persistSpotlightReminderDismissal(markStoryViewed = false)
+    }
+
+    /**
+     * Opens the story from the reminder popup: clears the popup synchronously and
+     * persists both the reminder dismissal date and the viewed story period key in
+     * a single preferences write so neither column overwrites the other.
+     */
+    fun onSpotlightReminderViewed() {
+        persistSpotlightReminderDismissal(markStoryViewed = true)
+    }
+
+    private fun persistSpotlightReminderDismissal(markStoryViewed: Boolean) {
+        val reminderType = _flagsState.value.reminderType
+        val reminderTimeRange = _flagsState.value.reminderTimeRange
+
+        _flagsState.update {
+            it.copy(
+                showSpotlightReminder = false,
+                reminderTimeRange = null,
+                reminderType = null,
+                reminderPreview = null,
+                spotlightStoryViewed = if (markStoryViewed) true else it.spotlightStoryViewed
+            )
+        }
+
         viewModelScope.launch {
             val today = java.time.LocalDate.now().toString()
             val preferences = preferencesRepository.preferences().first()
                 ?: me.avinas.tempo.data.local.entities.UserPreferences()
-            
-            val updatedPrefs = when (_flagsState.value.reminderType) {
-                me.avinas.tempo.ui.components.SpotlightReminderType.WEEKLY -> 
+
+            var updatedPrefs = when (reminderType) {
+                me.avinas.tempo.ui.components.SpotlightReminderType.WEEKLY ->
                     preferences.copy(lastWeeklyReminderShown = today)
-                me.avinas.tempo.ui.components.SpotlightReminderType.MONTHLY -> 
+                me.avinas.tempo.ui.components.SpotlightReminderType.MONTHLY ->
                     preferences.copy(lastMonthlyReminderShown = today)
-                me.avinas.tempo.ui.components.SpotlightReminderType.YEARLY -> 
+                me.avinas.tempo.ui.components.SpotlightReminderType.YEARLY ->
                     preferences.copy(lastYearlyReminderShown = today)
                 null -> preferences
             }
-            
-            preferencesRepository.upsert(updatedPrefs)
-            
-            _flagsState.update {
-                it.copy(
-                    showSpotlightReminder = false,
-                    reminderTimeRange = null,
-                    reminderType = null,
-                    reminderPreview = null
-                )
+
+            if (markStoryViewed) {
+                val storyTimeRange = reminderTimeRange
+                    ?: me.avinas.tempo.ui.spotlight.SpotlightPeriodFormatter.getDirectStoryTimeRange()
+                if (storyTimeRange != null) {
+                    val key = me.avinas.tempo.ui.spotlight.SpotlightPeriodFormatter.storyPeriodKey(storyTimeRange)
+                    updatedPrefs = updatedPrefs.copy(lastSpotlightStoryViewed = key)
+                }
             }
+
+            preferencesRepository.upsert(updatedPrefs)
         }
     }
 
@@ -922,6 +952,8 @@ data class HomeUiState(
     val totalDaysCount: Int = 0,
     val peakDayMinutes: Long = 0L,
     val topTrack: me.avinas.tempo.data.stats.TopTrack? = null,
+    val topTracks: List<me.avinas.tempo.data.stats.TopTrack> = emptyList(),
+    val bars: List<me.avinas.tempo.ui.design.BarDatum> = emptyList(),
     val topArtist: me.avinas.tempo.data.stats.TopArtist? = null,
     val discoveryStats: me.avinas.tempo.data.stats.DiscoveryStats? = null,
     val mostActiveHour: me.avinas.tempo.data.stats.HourlyDistribution? = null,

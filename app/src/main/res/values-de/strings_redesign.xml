@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_you">Du</string>
+    <string name="home_greeting_morning">Guten Morgen</string>
+    <string name="home_greeting_afternoon">Guten Tag</string>
+    <string name="home_greeting_evening">Guten Abend</string>
+    <string name="home_greeting_night">Späte Nacht</string>
+    <string name="home_open_profile">Dein Profil öffnen</string>
+    <string name="stats_hero_top_track">Top-Titel</string>
+    <string name="stats_hero_top_artist">Top-Künstler</string>
+    <string name="stats_hero_top_album">Top-Album</string>
+    <string name="profile_quest_completed">Erledigt</string>
+    <string name="settings_appearance_title">Darstellung</string>
+    <string name="settings_group_appearance">Darstellung</string>
+    <string name="appearance_style_frosted">Milchglas</string>
+    <string name="appearance_frosted_hint">Milchglas-Designs haben einen eigenen Rosé-Akzent und Glasleisten.</string>
+    <string name="appearance_base_ink">Tinte</string>
+    <string name="appearance_base_midnight">Mitternacht</string>
+    <string name="appearance_base_graphite">Graphit</string>
+    <string name="appearance_base_obsidian">Obsidian</string>
+    <string name="appearance_base_nebula">Nebel</string>
+    <string name="appearance_accent">Akzent</string>
+    <string name="appearance_accent_brass">Messing</string>
+    <string name="appearance_accent_ice">Eis</string>
+    <string name="appearance_accent_lilac">Flieder</string>
+    <string name="appearance_accent_coral">Koralle</string>
+    <string name="appearance_accent_sage">Salbei</string>
+    <string name="appearance_accent_silver">Silber</string>
+    <string name="appearance_accent_from_music">Aus meiner Musik</string>
+    <string name="appearance_surfaces">Flächen</string>
+    <string name="appearance_surfaces_hint">Deckend ist leichter zu lesen und schont ältere Handys.</string>
+    <string name="appearance_surfaces_glass">Glas</string>
+    <string name="appearance_surfaces_solid">Deckend</string>
+    <string name="appearance_background">Hintergrund</string>
+    <string name="appearance_background_aurora">Aurora</string>
+    <string name="appearance_background_gradient">Verlauf</string>
+    <string name="appearance_background_solid">Einfarbig</string>
+    <string name="appearance_background_photo">Mein Foto</string>
+    <string name="appearance_background_change_photo">Foto ändern</string>
+    <string name="appearance_motion">Bewegung</string>
+    <string name="appearance_motion_hint">Schaltet sich ab, wenn dein Handy Animationen entfernt.</string>
+    <string name="appearance_motion_on">An</string>
+    <string name="appearance_motion_subtle">Dezent</string>
+    <string name="appearance_motion_off">Aus</string>
+    <string name="appearance_theme">Design</string>
+    <string name="appearance_preview_description">Vorschau des aktuellen Aussehens</string>
+    <string name="appearance_reset">Auf Standard zurücksetzen</string>
+    <plurals name="redesign_plays">
+        <item quantity="one">%d Wiedergabe</item>
+        <item quantity="other">%d Wiedergaben</item>
+    </plurals>
+</resources>

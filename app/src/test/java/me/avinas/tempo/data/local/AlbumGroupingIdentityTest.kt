@@ -1,5 +1,6 @@
 package me.avinas.tempo.data.local
 
+import me.avinas.tempo.data.local.dao.ALBUM_RELEASE_TYPE_ELIGIBILITY
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -39,7 +40,7 @@ class AlbumGroupingIdentityTest {
                     "primary_artist_id INTEGER, content_type TEXT)",
             )
             stmt.execute(
-                "CREATE TABLE enriched_metadata (track_id INTEGER PRIMARY KEY, album_art_url TEXT, release_type TEXT)",
+                "CREATE TABLE enriched_metadata (track_id INTEGER PRIMARY KEY, album_art_url TEXT, release_type TEXT, album_title TEXT)",
             )
             stmt.execute(
                 "CREATE TABLE listening_events (id INTEGER PRIMARY KEY, track_id INTEGER, playDuration INTEGER, timestamp INTEGER)",
@@ -129,6 +130,74 @@ class AlbumGroupingIdentityTest {
     }
 
     @Test
+    fun `album chart totals match album detail totals when some tracks are enriched as singles`() {
+        artist(20, "Poppy")
+        track(20, "One", "Poppy", "Empty Hands", 20)
+        track(21, "Two", "Poppy", "Empty Hands", 20)
+        track(22, "Three", "Poppy", "Empty Hands", 20)
+        track(23, "Four", "Poppy", "Empty Hands", 20)
+        enrichedReleaseType(20, "Album", "Empty Hands")
+        enrichedReleaseType(21, "Album", "Empty Hands")
+        enrichedReleaseType(22, "Single", "Three - Single")
+        event(20, 20, 1000)
+        event(21, 21, 2000)
+        event(22, 22, 3000)
+        event(23, 23, 4000)
+
+        val row = albumsByTime().first { it.album == "Empty Hands" }
+        val detailPlays = scalarLong(bindAlbumDetail(daoQuery("getAlbumPlayCount"), "Empty Hands", "Poppy", 20))
+        val detailTime = scalarLong(bindAlbumDetail(daoQuery("getAlbumTotalTime"), "Empty Hands", "Poppy", 20))
+
+        assertEquals(detailPlays.toInt(), row.playCount)
+        assertEquals(detailTime, row.totalTimeMs)
+        assertEquals(4, row.uniqueTracks)
+    }
+
+    @Test
+    fun `single metadata for a different release does not exclude the album`() {
+        artist(40, "Album Artist")
+        track(40, "Lead", "Album Artist", "Real Album", 40)
+        track(41, "Closer", "Album Artist", "Real Album", 40)
+        enrichedReleaseType(40, "Single", "Lead - Single")
+        enrichedReleaseType(41, "single", "Closer - Single")
+        event(40, 40, 1000)
+        event(41, 41, 2000)
+
+        val row = albumsByTime().first { it.album == "Real Album" }
+        assertEquals(2, row.playCount)
+        assertEquals(3000L, row.totalTimeMs)
+    }
+
+    @Test
+    fun `a release whose only enriched evidence is single stays out of album charts`() {
+        artist(30, "Single Artist")
+        track(30, "A-side", "Single Artist", "Two Track Single", 30)
+        track(31, "B-side", "Single Artist", "Two Track Single", 30)
+        enrichedReleaseType(30, "Single", "Two Track Single")
+        enrichedReleaseType(31, "single", "Two Track Single")
+        event(30, 30, 1000)
+        event(31, 31, 1000)
+
+        assertTrue(albumsByTime().none { it.album == "Two Track Single" })
+    }
+
+    @Test
+    fun `album queries never filter release type before aggregation`() {
+        val source = File("src/main/java/me/avinas/tempo/data/local/dao/StatsDao.kt")
+        val albumQueries =
+            Regex("@Query\\(\\s*\"\"\"(.*?)\"\"\"", RegexOption.DOT_MATCHES_ALL)
+                .findAll(source.readText())
+                .map { it.groupValues[1].replace(Regex("\\s+"), " ") }
+                .filter { Regex("GROUP BY t\\.album", RegexOption.IGNORE_CASE).containsMatchIn(it) }
+                .toList()
+        val rowLevelFilterOffenders = albumQueries.filter { it.contains("em.release_type IS NULL OR") }
+        val missingEligibilityOffenders = albumQueries.filterNot { it.contains("\$ALBUM_RELEASE_TYPE_ELIGIBILITY") }
+
+        assertEquals(emptyList<String>(), rowLevelFilterOffenders)
+        assertEquals(emptyList<String>(), missingEligibilityOffenders)
+    }
+
+    @Test
     fun `every album chart groups by canonical artist identity`() {
         val source = File("src/main/java/me/avinas/tempo/data/local/dao/StatsDao.kt")
         check(source.isFile) { "StatsDao.kt not found at ${source.absolutePath} (unit tests run from the app module dir)" }
@@ -182,6 +251,23 @@ class AlbumGroupingIdentityTest {
             .replace(Regex(":limit\\b"), "50")
             .replace(Regex(":offset\\b"), "0")
 
+    private fun bindAlbumDetail(
+        sql: String,
+        albumName: String,
+        artistName: String,
+        artistId: Int,
+    ): String =
+        bind(sql)
+            .replace(Regex(":albumName\\b"), "'$albumName'")
+            .replace(Regex(":artistName\\b"), "'$artistName'")
+            .replace(Regex(":artistId\\b"), artistId.toString())
+
+    private fun scalarLong(sql: String): Long =
+        connection.createStatement().executeQuery(sql).use { rs ->
+            check(rs.next()) { "scalar query returned no row" }
+            rs.getLong(1)
+        }
+
     /** Parses the real @Query SQL out of StatsDao.kt, keyed by function name. */
     private fun daoQuery(funName: String): String {
         val source = File("src/main/java/me/avinas/tempo/data/local/dao/StatsDao.kt")
@@ -195,7 +281,9 @@ class AlbumGroupingIdentityTest {
             regex
                 .findAll(source.readText())
                 .associate { it.groupValues[2] to it.groupValues[1].replace(Regex("\\s+"), " ").trim() }
-        return queries[funName] ?: error("No @Query found for $funName; parsed: ${queries.keys}")
+        return queries[funName]
+            ?.replace("\$ALBUM_RELEASE_TYPE_ELIGIBILITY", ALBUM_RELEASE_TYPE_ELIGIBILITY)
+            ?: error("No @Query found for $funName; parsed: ${queries.keys}")
     }
 
     private fun artist(
@@ -223,6 +311,19 @@ class AlbumGroupingIdentityTest {
             ps.setString(3, artist)
             ps.setString(4, album)
             if (primaryArtistId == null) ps.setNull(5, java.sql.Types.INTEGER) else ps.setInt(5, primaryArtistId)
+            ps.executeUpdate()
+        }
+    }
+
+    private fun enrichedReleaseType(
+        trackId: Int,
+        releaseType: String,
+        albumTitle: String,
+    ) {
+        connection.prepareStatement("INSERT INTO enriched_metadata (track_id, album_art_url, release_type, album_title) VALUES (?,NULL,?,?)").use { ps ->
+            ps.setInt(1, trackId)
+            ps.setString(2, releaseType)
+            ps.setString(3, albumTitle)
             ps.executeUpdate()
         }
     }

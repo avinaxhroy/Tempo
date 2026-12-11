@@ -1,7 +1,8 @@
 package me.avinas.tempo.ui.stats
 
+import me.avinas.tempo.ui.design.groupedRow
+
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -15,14 +16,21 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,6 +41,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -62,14 +71,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.ripple
@@ -82,18 +89,24 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.blur
+import me.avinas.tempo.ui.theme.Tempo
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
@@ -118,14 +131,21 @@ import me.avinas.tempo.data.stats.TimeRange
 import me.avinas.tempo.data.stats.TopAlbum
 import me.avinas.tempo.data.stats.TopArtist
 import me.avinas.tempo.data.stats.TopTrack
+import me.avinas.tempo.ui.components.AmbientStudioAtmosphere
 import me.avinas.tempo.ui.components.CachedAsyncImage
 import me.avinas.tempo.ui.components.DeepOceanBackground
 import me.avinas.tempo.ui.components.EmptyState
+import me.avinas.tempo.ui.components.FloatingTopEdgeScrim
 import me.avinas.tempo.ui.components.FrostedIconButton
+import me.avinas.tempo.ui.components.FrostedSegmentedRail
 import me.avinas.tempo.ui.components.GlassCard
 import me.avinas.tempo.ui.components.GlassCardVariant
+import me.avinas.tempo.ui.components.LocalFrostedBackdrop
 import me.avinas.tempo.ui.components.LocalWalkthroughController
-import me.avinas.tempo.ui.components.NeoSearchBar
+import me.avinas.tempo.ui.components.MachinedSmokeMicroChip
+import me.avinas.tempo.ui.components.MachinedSmokePill
+import me.avinas.tempo.ui.components.frostedBackdropSource
+import me.avinas.tempo.ui.components.rememberFrostedBackdropState
 import me.avinas.tempo.ui.components.NeoSearchEmptyState
 import me.avinas.tempo.ui.components.TempoDropdownMenu
 import me.avinas.tempo.ui.components.TempoDropdownMenuItem
@@ -144,7 +164,6 @@ import me.avinas.tempo.ui.theme.GoldLight
 import me.avinas.tempo.ui.theme.HomeAccentMuted
 import me.avinas.tempo.ui.theme.SilverLight
 import me.avinas.tempo.ui.theme.TempoAccentBright
-import me.avinas.tempo.ui.theme.TempoDarkBackground
 import me.avinas.tempo.ui.theme.TempoDarkSurfaceElevated
 import me.avinas.tempo.ui.theme.TempoDarkSurfaceSunken
 import me.avinas.tempo.ui.theme.TempoPrimary
@@ -155,7 +174,7 @@ import me.avinas.tempo.ui.theme.TextTertiary
 import me.avinas.tempo.ui.theme.premiumClickable
 import me.avinas.tempo.ui.theme.rememberReducedMotion
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun StatsScreen(
     viewModel: StatsViewModel = hiltViewModel(),
@@ -186,26 +205,84 @@ fun StatsScreen(
     val reducedMotion = rememberReducedMotion()
     var showShareDialog by remember { mutableStateOf(false) }
 
-    // Search drawer state: closed = header title + frosted buttons; open = NeoSearchBar inline.
+    val walkthroughController = LocalWalkthroughController.current
+
+    // Multi-select: long-press rows to merge duplicates or fix songs right from the charts.
+    var selecting by remember { mutableStateOf(false) }
+    var selectedItems by remember { mutableStateOf<Map<String, StatItem>>(emptyMap()) }
+    var pendingEdit by remember { mutableStateOf<StatsEdit?>(null) }
+    val clearSelection = {
+        selecting = false
+        selectedItems = emptyMap()
+    }
+    LaunchedEffect(uiState.selectedTab, uiState.selectedTimeRange, uiState.selectedSortBy, uiState.searchQuery) {
+        clearSelection()
+    }
+    BackHandler(enabled = selecting) { clearSelection() }
+    val toggleSelection: (StatItem) -> Unit = { item ->
+        // Artists only seen by name have no row to merge.
+        if (item !is TopArtist || (item.artistId ?: 0L) > 0L) {
+            val key = itemKey(item)
+            selectedItems = if (key in selectedItems) selectedItems - key else selectedItems + (key to item)
+        }
+    }
+    val startSelection: (StatItem) -> Unit = { item ->
+        walkthroughController.dismiss()
+        selecting = true
+        toggleSelection(item)
+    }
+    val resources = androidx.compose.ui.platform.LocalContext.current.resources
+    val finishEdit: (String) -> Unit = { message ->
+        pendingEdit = null
+        clearSelection()
+        scope.launch {
+            viewModel.refresh()
+            snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Short)
+        }
+    }
+
+    // Search pill state: normal header at top; MachinedSmokePill floats in on scroll or slides in horizontally on search tap.
     var searchOpen by remember { mutableStateOf(false) }
+    var pillSearchFocused by remember { mutableStateOf(false) }
+    var lastOpenWasDrawer by remember { mutableStateOf(false) }
+    // Track whether focus was actually acquired after opening so the initial
+    // unfocused callback emitted on composition does not immediately close the drawer.
+    var pillHadFocusWhileOpen by remember(searchOpen) { mutableStateOf(false) }
     val searchFocusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val closeSearchDrawer: () -> Unit = {
+        keyboard?.hide()
+        focusManager.clearFocus()
+        searchOpen = false
+    }
+    val imeVisible = WindowInsets.isImeVisible
+    var imeWasVisibleWhileOpen by remember(searchOpen) { mutableStateOf(false) }
+    LaunchedEffect(imeVisible, searchOpen) {
+        if (searchOpen) {
+            if (imeVisible) {
+                imeWasVisibleWhileOpen = true
+            } else if (imeWasVisibleWhileOpen) {
+                // On Android, pressing system Back while the IME is visible dismisses the
+                // keyboard without clearing focus or firing BackHandler; close the drawer too.
+                closeSearchDrawer()
+            }
+        }
+    }
     LaunchedEffect(searchOpen) {
         if (searchOpen) {
-            if (!reducedMotion) {
-                // Reveal first, focus after header crossfade settles to avoid IME jolt.
-                delay(220)
+            if (reducedMotion) {
+                withFrameNanos { }
+            } else {
+                delay(120)
             }
             searchFocusRequester.requestFocus()
             keyboard?.show()
         }
     }
-    BackHandler(enabled = searchOpen) {
-        keyboard?.hide()
-        searchOpen = false
+    BackHandler(enabled = searchOpen || pillSearchFocused) {
+        closeSearchDrawer()
     }
-
-    val walkthroughController = LocalWalkthroughController.current
 
     // Keyed on `listState` so pagination continues observing the active list after filter switches.
     val isAtBottom by remember(listState) {
@@ -226,11 +303,17 @@ fun StatsScreen(
         }
     }
 
-    val isScrolled by remember(listState) {
+    val isScrolledPastHeader by remember(listState) {
         derivedStateOf {
-            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 72
         }
     }
+    LaunchedEffect(isScrolledPastHeader, searchOpen) {
+        if (isScrolledPastHeader && !searchOpen) {
+            lastOpenWasDrawer = false
+        }
+    }
+    val showFloatingPill = isScrolledPastHeader || searchOpen || pillSearchFocused
 
     val contentLoadingAlpha by animateFloatAsState(
         targetValue = if (uiState.isLoading && uiState.items.isNotEmpty()) 0.65f else 1f,
@@ -274,61 +357,103 @@ fun StatsScreen(
         }
     }
 
-    DeepOceanBackground {
+    Box(modifier = Modifier.fillMaxSize()) {
+        val bgBackdropState = rememberFrostedBackdropState(isPreBlurred = true, isStatic = true)
+        val overlayBackdropState = rememberFrostedBackdropState()
         Box(modifier = Modifier.fillMaxSize()) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                StatsTopChrome(
-                    isScrolled = isScrolled,
-                    selectedTab = uiState.selectedTab,
-                    hasItems = uiState.items.isNotEmpty(),
-                    searchQuery = uiState.searchQuery,
-                    searchOpen = searchOpen,
-                    isUpdating = uiState.isLoading && uiState.items.isNotEmpty(),
-                    searchFocusRequester = searchFocusRequester,
-                    onOpenSearch = { searchOpen = true },
-                    onCloseSearch = {
-                        keyboard?.hide()
-                        searchOpen = false
-                    },
-                    onSearchQueryChange = viewModel::onSearchQueryChanged,
-                    onClearSearch = { viewModel.onSearchQueryChanged("") },
-                    onOpenShare = { showShareDialog = true },
-                )
-
-                PullToRefreshBox(
-                    isRefreshing = uiState.isRefreshing,
-                    onRefresh = {
-                        scope.launch {
-                            viewModel.refresh()
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .frostedBackdropSource(overlayBackdropState)
+                    .pointerInput(searchOpen, pillSearchFocused) {
+                        if (searchOpen || pillSearchFocused) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(
+                                    requireUnconsumed = false,
+                                    pass = PointerEventPass.Final,
+                                )
+                                val up = waitForUpOrCancellation(pass = PointerEventPass.Final)
+                                if (up != null && !down.isConsumed && !up.isConsumed) {
+                                    closeSearchDrawer()
+                                }
+                            }
                         }
                     },
+            ) {
+                Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
+                        .fillMaxSize()
+                        .frostedBackdropSource(bgBackdropState),
                 ) {
-                    Box(
+                    DeepOceanBackground { }
+                    AmbientStudioAtmosphere()
+                }
+                androidx.compose.runtime.CompositionLocalProvider(LocalFrostedBackdrop provides bgBackdropState) {
+                    PullToRefreshBox(
+                        isRefreshing = uiState.isRefreshing,
+                        onRefresh = {
+                            scope.launch {
+                                viewModel.refresh()
+                            }
+                        },
                         modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.TopCenter,
                     ) {
-                        LazyColumn(
-                            state = listState,
-                            contentPadding = PaddingValues(top = 4.dp, bottom = 152.dp),
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .widthIn(max = 640.dp)
-                                .fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            item(key = "stats_tab_selector") {
-                                StatsTabSelector(
-                                    selectedTab = uiState.selectedTab,
-                                    onTabSelected = { tab ->
-                                        walkthroughController.dismiss()
-                                        viewModel.onTabSelected(tab)
-                                    },
-                                    modifier = Modifier.padding(horizontal = 16.dp),
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(top = 0.dp, bottom = me.avinas.tempo.ui.design.rememberContentBottomPadding() + me.avinas.tempo.ui.design.FloatingPillClearance),
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .widthIn(max = 640.dp)
+                            .fillMaxWidth(),
+                    ) {
+                        item(key = "stats_header") {
+                            StatsInlineHeader(
+                                hidden = showFloatingPill,
+                                hasItems = uiState.items.isNotEmpty(),
+                                searchQuery = uiState.searchQuery,
+                                onOpenSearch = {
+                                    lastOpenWasDrawer = true
+                                    searchOpen = true
+                                },
+                                onClearSearch = { viewModel.onSearchQueryChanged("") },
+                                onOpenShare = { showShareDialog = true },
+                            )
+                        }
+
+                        if (uiState.isLoading && uiState.items.isNotEmpty()) {
+                            item(key = "stats_updating") {
+                                LinearProgressIndicator(
+                                    Modifier.fillMaxWidth().padding(horizontal = me.avinas.tempo.ui.design.TempoSpace.screenMargin()).height(2.dp),
+                                    color = Tempo.colors.accent,
+                                    trackColor = Tempo.colors.hairline,
                                 )
                             }
+                        }
+
+                        item(key = "stats_axis") {
+                            me.avinas.tempo.ui.design.SegmentedToggle(
+                                options = StatsTab.entries,
+                                selected = uiState.selectedTab,
+                                label = {
+                                    stringResource(
+                                        when (it) {
+                                            StatsTab.TOP_SONGS -> R.string.stats_tab_songs
+                                            StatsTab.TOP_ARTISTS -> R.string.stats_tab_artists
+                                            StatsTab.TOP_ALBUMS -> R.string.stats_tab_albums
+                                        },
+                                    )
+                                },
+                                onSelect = { tab ->
+                                    walkthroughController.dismiss()
+                                    viewModel.onTabSelected(tab)
+                                },
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = me.avinas.tempo.ui.design.TempoSpace.screenMargin()).padding(top = 16.dp),
+                            )
+                        }
 
                             if (uiState.isLoading && uiState.items.isEmpty()) {
                                 item(key = "loading_skeleton") {
@@ -404,10 +529,12 @@ fun StatsScreen(
                                             HeroStatItem(
                                                 item = firstItem,
                                                 sortBy = uiState.selectedSortBy,
-                                                onClick = { onStatItemClick(firstItem) },
+                                                onClick = { if (selecting) toggleSelection(firstItem) else onStatItemClick(firstItem) },
+                                                onLongClick = { startSelection(firstItem) },
+                                                selected = if (selecting) itemKey(firstItem) in selectedItems else null,
                                             )
                                         }
-                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Spacer(modifier = Modifier.height(12.dp))
                                     }
                                 }
 
@@ -427,7 +554,11 @@ fun StatsScreen(
                                         rank = rank,
                                         item = item,
                                         sortBy = uiState.selectedSortBy,
-                                        onClick = onStatItemClick,
+                                        onClick = { if (selecting) toggleSelection(it) else onStatItemClick(it) },
+                                        onLongClick = startSelection,
+                                        selected = if (selecting) itemKey(item) in selectedItems else null,
+                                        isFirst = index == 0,
+                                        isLast = index == remainingItems.lastIndex && !uiState.isLoadingMore,
                                         modifier = Modifier.graphicsLayer { alpha = contentLoadingAlpha },
                                     )
                                 }
@@ -449,44 +580,134 @@ fun StatsScreen(
                                     }
                                 }
                             }
-                        }
                     }
                 }
             }
+                }
+            }
+
+            FloatingTopEdgeScrim(visible = showFloatingPill)
+
+            androidx.compose.runtime.CompositionLocalProvider(LocalFrostedBackdrop provides overlayBackdropState) {
+                AnimatedVisibility(
+                    visible = showFloatingPill,
+                    enter = if (searchOpen) {
+                        fadeIn(tween(if (reducedMotion) 0 else 180)) +
+                            slideInHorizontally(
+                                animationSpec = tween(
+                                    durationMillis = if (reducedMotion) 0 else 240,
+                                    easing = FastOutSlowInEasing,
+                                ),
+                                initialOffsetX = { it },
+                            )
+                    } else {
+                        fadeIn(tween(if (reducedMotion) 0 else 180)) +
+                            slideInVertically(tween(if (reducedMotion) 0 else 180)) { -it / 2 }
+                    },
+                    exit = if (lastOpenWasDrawer && !isScrolledPastHeader) {
+                        fadeOut(tween(if (reducedMotion) 0 else 160)) +
+                            slideOutHorizontally(
+                                animationSpec = tween(
+                                    durationMillis = if (reducedMotion) 0 else 220,
+                                    easing = FastOutSlowInEasing,
+                                ),
+                                targetOffsetX = { it },
+                            )
+                    } else {
+                        fadeOut(tween(if (reducedMotion) 0 else 140)) +
+                            slideOutVertically(tween(if (reducedMotion) 0 else 140)) { -it / 2 }
+                    },
+                    modifier = Modifier.align(Alignment.TopCenter),
+                ) {
+                    val searchPlaceholder = stringResource(
+                        when (uiState.selectedTab) {
+                            StatsTab.TOP_SONGS -> R.string.stats_search_hint_songs
+                            StatsTab.TOP_ARTISTS -> R.string.stats_search_hint_artists
+                            StatsTab.TOP_ALBUMS -> R.string.stats_search_hint_albums
+                        },
+                    )
+                    val canShare = uiState.items.isNotEmpty()
+                    Box(
+                        modifier = Modifier
+                            .widthIn(max = 640.dp)
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        MachinedSmokePill(
+                            query = uiState.searchQuery,
+                            onQueryChange = viewModel::onSearchQueryChanged,
+                            placeholder = searchPlaceholder,
+                            focusRequester = searchFocusRequester,
+                            onFocusChanged = { focused ->
+                                pillSearchFocused = focused
+                                if (focused) {
+                                    if (searchOpen) {
+                                        pillHadFocusWhileOpen = true
+                                    }
+                                } else if (searchOpen && pillHadFocusWhileOpen) {
+                                    searchOpen = false
+                                }
+                            },
+                            onBack = if (searchOpen || pillSearchFocused) closeSearchDrawer else null,
+                            backContentDescription = stringResource(R.string.stats_search_close),
+                            clearContentDescription = stringResource(R.string.stats_search_clear),
+                            trailingActionIcon = if (canShare) Icons.Rounded.Share else null,
+                            trailingActionContentDescription = if (canShare) stringResource(R.string.stats_share) else null,
+                            onTrailingActionClick = if (canShare) ({ showShareDialog = true }) else null,
+                        )
+                    }
+                }
+            }
+
+            val pillRanges = if (uiState.selectedTimeRange == TimeRange.TODAY) StatsAvailableRanges else StatsAvailableRanges - TimeRange.TODAY
+            val pillBottom = me.avinas.tempo.ui.design.rememberContentBottomPadding() - 12.dp
 
             // Soft bottom scrim so scrolling rows fade cleanly beneath the floating range pill and nav bar
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(136.dp)
+                    .height(120.dp)
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                Color(0xFF080A0A).copy(alpha = 0.90f),
-                                Color(0xFF080A0A),
+                                Tempo.colors.bg.copy(alpha = 0.56f),
+                                Tempo.colors.bg.copy(alpha = 0.85f),
                             ),
                         ),
                     ),
             )
 
-            // Floating Time Period Filter tucked cleanly above the bottom bar
-            Box(
+            if (selecting) {
+                StatsSelectionBar(
+                    tab = uiState.selectedTab,
+                    count = selectedItems.size,
+                    onDone = clearSelection,
+                    onAction = { action ->
+                        val picked = selectedItems.values.toList()
+                        pendingEdit = when (uiState.selectedTab) {
+                            StatsTab.TOP_SONGS -> StatsEdit.Songs(action, picked.filterIsInstance<TopTrack>())
+                            StatsTab.TOP_ARTISTS -> StatsEdit.Artists(picked.filterIsInstance<TopArtist>())
+                            StatsTab.TOP_ALBUMS -> StatsEdit.Albums(picked.filterIsInstance<TopAlbum>())
+                        }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = me.avinas.tempo.ui.design.TempoSpace.screenMargin())
+                        .padding(bottom = pillBottom),
+                )
+            } else me.avinas.tempo.ui.design.FloatingPeriodPill(
+                options = pillRanges,
+                selected = uiState.selectedTimeRange,
+                label = { me.avinas.tempo.ui.home.periodTabLabel(it) },
+                onSelect = viewModel::onTimeRangeSelected,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .widthIn(max = 560.dp)
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(bottom = 72.dp)
-                    .padding(horizontal = 16.dp),
-            ) {
-                TimePeriodSelector(
-                    selectedRange = uiState.selectedTimeRange,
-                    onRangeSelected = viewModel::onTimeRangeSelected,
-                    availableRanges = StatsAvailableRanges,
-                    itemHeight = 48.dp,
-                )
-            }
+                    .padding(horizontal = me.avinas.tempo.ui.design.TempoSpace.screenMargin())
+                    .padding(bottom = pillBottom),
+            )
 
             SnackbarHost(
                 hostState = snackbarHostState,
@@ -494,11 +715,40 @@ fun StatsScreen(
                     .align(Alignment.BottomCenter)
                     .widthIn(max = 560.dp)
                     .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(bottom = 128.dp),
+                    .padding(bottom = me.avinas.tempo.ui.design.NavBarHeight + 12.dp),
                 snackbar = { snackbarData ->
                     TempoSnackbar(snackbarData)
                 },
             )
+        }
+
+        when (val edit = pendingEdit) {
+            is StatsEdit.Songs -> me.avinas.tempo.ui.details.SongEditSheet(
+                action = edit.action,
+                songs = edit.tracks,
+                artist = null,
+                onDismiss = { pendingEdit = null },
+                onFinished = { finishEdit(me.avinas.tempo.ui.details.describeLibraryEdit(resources, it)) },
+            )
+            is StatsEdit.Artists -> {
+                val group = edit.artists.map {
+                    me.avinas.tempo.data.local.entities.Artist(id = it.artistId ?: 0L, name = it.artist, imageUrl = it.imageUrl)
+                }
+                me.avinas.tempo.ui.details.ArtistMergeSearchDialog(
+                    source = group.first(),
+                    preselected = group,
+                    onDismiss = { pendingEdit = null },
+                    onMergeComplete = { _, _ ->
+                        finishEdit(resources.getQuantityString(R.plurals.le_merged_artists, group.size, group.size))
+                    },
+                )
+            }
+            is StatsEdit.Albums -> me.avinas.tempo.ui.details.MergeAlbumsSheet(
+                albums = edit.albums,
+                onDismiss = { pendingEdit = null },
+                onFinished = { finishEdit(me.avinas.tempo.ui.details.describeLibraryEdit(resources, it)) },
+            )
+            null -> Unit
         }
 
         if (showShareDialog) {
@@ -514,157 +764,49 @@ fun StatsScreen(
 }
 
 @Composable
-private fun StatsTopChrome(
-    isScrolled: Boolean,
-    selectedTab: StatsTab,
+private fun StatsInlineHeader(
+    hidden: Boolean,
     hasItems: Boolean,
     searchQuery: String,
-    searchOpen: Boolean,
-    isUpdating: Boolean,
-    searchFocusRequester: FocusRequester,
     onOpenSearch: () -> Unit,
-    onCloseSearch: () -> Unit,
-    onSearchQueryChange: (String) -> Unit,
     onClearSearch: () -> Unit,
     onOpenShare: () -> Unit,
 ) {
     val reducedMotion = rememberReducedMotion()
-    val headerAlpha by animateFloatAsState(
-        targetValue = if (isScrolled) 1f else 0f,
-        animationSpec = tween(if (reducedMotion) 0 else 180),
-        label = "statsHeaderAlpha",
+    val alpha by animateFloatAsState(
+        targetValue = if (hidden) 0f else 1f,
+        animationSpec = tween(if (reducedMotion) 0 else 160),
+        label = "statsInlineHeaderAlpha",
     )
     val isSearchActive = searchQuery.isNotBlank()
-    val searchPlaceholder = stringResource(
-        when (selectedTab) {
-            StatsTab.TOP_SONGS -> R.string.stats_search_hint_songs
-            StatsTab.TOP_ARTISTS -> R.string.stats_search_hint_artists
-            StatsTab.TOP_ALBUMS -> R.string.stats_search_hint_albums
-        },
-    )
 
-    Surface(
-        color = TempoDarkBackground.copy(alpha = 0.94f * headerAlpha),
-        modifier = Modifier.fillMaxWidth(),
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer { this.alpha = alpha }
+            .statusBarsPadding()
+            .padding(horizontal = me.avinas.tempo.ui.design.TempoSpace.screenMargin())
+            .padding(top = 8.dp, bottom = 0.dp),
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp)
-                    .padding(top = 10.dp, bottom = 10.dp),
-            ) {
-                AnimatedContent(
-                    targetState = searchOpen,
-                    transitionSpec = {
-                        val dur = if (reducedMotion) 0 else 200
-                        fadeIn(tween(dur)) togetherWith fadeOut(tween(dur))
-                    },
-                    label = "stats_header_search_swap",
-                ) { isSearchVisible ->
-                    if (isSearchVisible) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            NeoSearchBar(
-                                query = searchQuery,
-                                onQueryChange = onSearchQueryChange,
-                                placeholder = searchPlaceholder,
-                                modifier = Modifier.fillMaxWidth(),
-                                focusRequester = searchFocusRequester,
-                                onBack = onCloseSearch,
-                                backContentDescription = stringResource(R.string.stats_search_close),
-                                clearContentDescription = stringResource(R.string.stats_search_clear),
-                            )
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.stats_screen_title),
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontFamily = AppFontFamily,
-                                    fontSize = 24.sp,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                color = TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+        val full = stringResource(R.string.ln_stats_headline_charts)
+        val serif = stringResource(R.string.ln_stats_headline_charts_serif)
+        me.avinas.tempo.ui.design.Masthead(headline = me.avinas.tempo.ui.design.serifHeadline(full, serif)) {
+            me.avinas.tempo.ui.design.MastheadAction(Icons.Rounded.Search, stringResource(R.string.stats_search_open), onOpenSearch)
+            if (hasItems) me.avinas.tempo.ui.design.MastheadAction(Icons.Rounded.Share, stringResource(R.string.stats_share), onOpenShare)
+        }
 
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                FrostedIconButton(
-                                    icon = Icons.Rounded.Search,
-                                    contentDescription = stringResource(R.string.stats_search_open),
-                                    onClick = onOpenSearch,
-                                    iconTint = if (isSearchActive) TempoPrimary else TextPrimary,
-                                    containerColor = if (isSearchActive) {
-                                        TempoPrimary.copy(alpha = 0.14f)
-                                    } else {
-                                        GlassFrostSoft
-                                    },
-                                    borderColor = if (isSearchActive) {
-                                        TempoPrimary.copy(alpha = 0.35f)
-                                    } else {
-                                        GlassBorderSoft
-                                    },
-                                )
-
-                                if (hasItems) {
-                                    FrostedIconButton(
-                                        icon = Icons.Rounded.Share,
-                                        contentDescription = stringResource(R.string.stats_share),
-                                        onClick = onOpenShare,
-                                        containerColor = GlassFrostSoft,
-                                        borderColor = GlassBorderSoft,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                AnimatedVisibility(
-                    visible = !searchOpen && isSearchActive,
-                    enter = fadeIn(tween(if (reducedMotion) 0 else 160)) +
-                        expandVertically(tween(if (reducedMotion) 0 else 180)),
-                    exit = fadeOut(tween(if (reducedMotion) 0 else 120)) +
-                        shrinkVertically(tween(if (reducedMotion) 0 else 160)),
-                ) {
-                    ActiveSearchChipRow(
-                        query = searchQuery,
-                        onClear = onClearSearch,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                }
-            }
-
-            if (isUpdating) {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.dp),
-                    color = HomeAccentMuted,
-                    trackColor = GlassBorderSoft,
-                )
-            } else {
-                HorizontalDivider(
-                    thickness = 0.8.dp,
-                    color = GlassBorderSoft.copy(alpha = 0.7f * headerAlpha),
-                )
-            }
+        AnimatedVisibility(
+            visible = !hidden && isSearchActive,
+            enter = fadeIn(tween(if (reducedMotion) 0 else 160)) +
+                expandVertically(tween(if (reducedMotion) 0 else 180)),
+            exit = fadeOut(tween(if (reducedMotion) 0 else 120)) +
+                shrinkVertically(tween(if (reducedMotion) 0 else 160)),
+        ) {
+            ActiveSearchChipRow(
+                query = searchQuery,
+                onClear = onClearSearch,
+                modifier = Modifier.padding(top = 6.dp),
+            )
         }
     }
 }
@@ -676,6 +818,10 @@ private fun ActiveSearchChipRow(
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
+    val clearAction = {
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onClear()
+    }
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -683,38 +829,16 @@ private fun ActiveSearchChipRow(
         Box(
             modifier = Modifier
                 .defaultMinSize(minHeight = 48.dp)
-                .clickable(role = Role.Button) {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onClear()
-                },
+                .clickable(role = Role.Button, onClick = clearAction),
             contentAlignment = Alignment.CenterStart,
         ) {
-            Row(
-                modifier = Modifier
-                    .heightIn(min = 34.dp)
-                    .clip(RoundedCornerShape(17.dp))
-                    .background(TempoPrimary.copy(alpha = 0.12f))
-                    .border(0.8.dp, TempoPrimary.copy(alpha = 0.30f), RoundedCornerShape(17.dp))
-                    .padding(start = 12.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.stats_search_active_chip, query),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TempoAccentBright,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 260.dp),
-                )
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = stringResource(R.string.stats_search_clear),
-                    tint = TempoAccentBright,
-                    modifier = Modifier.size(14.dp),
-                )
-            }
+            MachinedSmokeMicroChip(
+                label = stringResource(R.string.stats_search_active_chip, query),
+                isAccent = true,
+                onDismiss = clearAction,
+                dismissContentDescription = stringResource(R.string.stats_search_clear),
+                modifier = Modifier.widthIn(max = 280.dp),
+            )
         }
     }
 }
@@ -725,85 +849,22 @@ fun StatsTabSelector(
     onTabSelected: (StatsTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val haptics = LocalHapticFeedback.current
-    val reducedMotion = rememberReducedMotion()
-    val railShape = RoundedCornerShape(25.dp)
-    val pillShape = RoundedCornerShape(22.dp)
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(50.dp)
-            .clip(railShape)
-            .background(TempoDarkSurfaceSunken)
-            .border(1.dp, GlassBorderSoft, railShape)
-            .padding(3.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            StatsTab.entries.forEach { tab ->
-                val isSelected = tab == selectedTab
-                val contentColor by animateColorAsState(
-                    targetValue = if (isSelected) TextOnAccent else TextSecondary,
-                    animationSpec = tween(if (reducedMotion) 0 else 180),
-                    label = "statsTabContentColor",
-                )
-
-                val activeModifier =
-                    if (isSelected) {
-                        Modifier
-                            .shadow(
-                                elevation = 4.dp,
-                                shape = pillShape,
-                                ambientColor = Color.Black.copy(alpha = 0.25f),
-                                spotColor = Color.Black.copy(alpha = 0.35f),
-                            )
-                            .clip(pillShape)
-                            .background(TempoPrimary)
-                            .border(0.5.dp, Color.White.copy(alpha = 0.12f), pillShape)
-                    } else {
-                        Modifier.clip(pillShape)
-                    }
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .then(activeModifier)
-                        .semantics {
-                            role = Role.Tab
-                            selected = isSelected
-                        }
-                        .premiumClickable(
-                            onClick = {
-                                if (!isSelected) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onTabSelected(tab)
-                                }
-                            },
-                            pressedScale = 0.97f,
-                            role = Role.Tab,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = when (tab) {
-                            StatsTab.TOP_SONGS -> stringResource(R.string.stats_tab_songs)
-                            StatsTab.TOP_ARTISTS -> stringResource(R.string.stats_tab_artists)
-                            StatsTab.TOP_ALBUMS -> stringResource(R.string.stats_tab_albums)
-                        },
-                        color = contentColor,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+    val songsLabel = stringResource(R.string.stats_tab_songs)
+    val artistsLabel = stringResource(R.string.stats_tab_artists)
+    val albumsLabel = stringResource(R.string.stats_tab_albums)
+    me.avinas.tempo.ui.design.TempoTabs(
+        tabs = StatsTab.entries,
+        selected = selectedTab,
+        onSelect = onTabSelected,
+        label = { tab ->
+            when (tab) {
+                StatsTab.TOP_SONGS -> songsLabel
+                StatsTab.TOP_ARTISTS -> artistsLabel
+                StatsTab.TOP_ALBUMS -> albumsLabel
             }
-        }
-    }
+        },
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -987,9 +1048,12 @@ fun HeroStatItem(
     item: StatItem,
     sortBy: SortBy = SortBy.COMBINED_SCORE,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    selected: Boolean? = null,
 ) {
+    val c = Tempo.colors
     val display = rememberStatRowDisplay(item, sortBy)
-    val artShape: Shape = if (display.isArtist) CircleShape else RoundedCornerShape(12.dp)
+    val artShape: Shape = if (display.isArtist) CircleShape else RoundedCornerShape(16.dp)
     val metricSummary = "${display.primaryMetric}, ${display.secondaryMetric}"
     val spoken = stringResource(
         R.string.stats_row_spoken,
@@ -998,102 +1062,32 @@ fun HeroStatItem(
         display.subtitle.orEmpty(),
         metricSummary,
     )
-
-    GlassCard(
+    val overline = stringResource(
+        when {
+            display.isArtist -> R.string.stats_hero_top_artist
+            display.isAlbum -> R.string.stats_hero_top_album
+            else -> R.string.stats_hero_top_track
+        }
+    )
+    val margin = me.avinas.tempo.ui.design.TempoSpace.screenMargin()
+    me.avinas.tempo.ui.design.LeadTile(
+        rankLabel = "01 · $overline",
+        title = display.title,
+        subtitle = display.subtitle,
+        value = display.primaryMetric,
+        valueCaption = display.secondaryMetric,
+        imageUrl = display.imageUrl,
+        circle = display.isArtist,
+        onClick = onClick,
+        onLongClick = onLongClick,
+        selected = selected,
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = margin, vertical = 4.dp)
             .semantics(mergeDescendants = true) {
                 role = Role.Button
                 contentDescription = spoken
-            }
-            .premiumClickable(
-                onClick = onClick,
-                role = Role.Button,
-                indication = ripple(color = TextPrimary.copy(alpha = 0.08f)),
-            ),
-        variant = GlassCardVariant.TintedSolid,
-        accentColor = GoldDark,
-        shape = RoundedCornerShape(22.dp),
-        contentPadding = PaddingValues(16.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "#1",
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontFeatureSettings = "tnum",
-                ),
-                fontWeight = FontWeight.Bold,
-                color = GoldLight,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.widthIn(min = 34.dp),
-            )
-
-            Spacer(modifier = Modifier.width(6.dp))
-
-            StatArtwork(
-                imageUrl = display.imageUrl,
-                isArtist = display.isArtist,
-                isAlbum = display.isAlbum,
-                shape = artShape,
-                sizeDp = 64,
-                borderColor = GoldDark.copy(alpha = 0.35f),
-            )
-
-            Spacer(modifier = Modifier.width(14.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = display.title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary,
-                    maxLines = 1,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 15.sp, maxFontSize = 22.sp),
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (!display.subtitle.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = display.subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = display.primaryMetric,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontFeatureSettings = "tnum",
-                    ),
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = display.secondaryMetric,
-                    style = CaptionSmall.copy(
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = TextTertiary,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-        }
-    }
+            },
+    )
 }
 
 @Composable
@@ -1103,9 +1097,13 @@ fun RankedStatItem(
     sortBy: SortBy = SortBy.COMBINED_SCORE,
     onClick: (StatItem) -> Unit,
     modifier: Modifier = Modifier,
+    isFirst: Boolean = false,
+    isLast: Boolean = false,
+    onLongClick: ((StatItem) -> Unit)? = null,
+    selected: Boolean? = null,
 ) {
+    val c = Tempo.colors
     val display = rememberStatRowDisplay(item, sortBy)
-    val artShape: Shape = if (display.isArtist) CircleShape else RoundedCornerShape(10.dp)
     val metricSummary = "${display.primaryMetric}, ${display.secondaryMetric}"
     val spoken = stringResource(
         R.string.stats_row_spoken,
@@ -1114,123 +1112,37 @@ fun RankedStatItem(
         display.subtitle.orEmpty(),
         metricSummary,
     )
-
-    val rankColor = when (rank) {
-        1 -> GoldLight
-        2 -> SilverLight
-        3 -> BronzeLight
-        else -> TextTertiary
-    }
-    val variant = when (rank) {
-        1 -> GlassCardVariant.TintedSolid
-        2, 3 -> GlassCardVariant.QuietGlass
-        else -> GlassCardVariant.Obsidian
-    }
-    val accentColor = when (rank) {
-        1 -> GoldDark
-        2 -> SilverLight
-        3 -> BronzeLight
-        else -> null
-    }
-    val borderColor = when (rank) {
-        1 -> GoldDark.copy(alpha = 0.28f)
-        2 -> SilverLight.copy(alpha = 0.22f)
-        3 -> BronzeLight.copy(alpha = 0.22f)
-        else -> GlassBorderSoft
-    }
-
-    GlassCard(
+    val margin = me.avinas.tempo.ui.design.TempoSpace.screenMargin()
+    // Ranks 2…n read as one card: the first and last rows carry its corners.
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .semantics(mergeDescendants = true) {
+            .padding(horizontal = margin)
+            .padding(top = if (isFirst) 4.dp else 0.dp)
+            .groupedRow(isFirst, isLast, c.surface1),
+    ) {
+        me.avinas.tempo.ui.design.ChartRow(
+            title = display.title,
+            rank = rank,
+            subtitle = display.subtitle,
+            value = display.primaryMetric,
+            valueCaption = display.secondaryMetric,
+            imageUrl = display.imageUrl,
+            circle = display.isArtist,
+            onClick = { onClick(item) },
+            onLongClick = onLongClick?.let { { it(item) } },
+            selected = selected,
+            horizontalPadding = 14.dp,
+            modifier = Modifier.semantics(mergeDescendants = true) {
                 role = Role.Button
                 contentDescription = spoken
-            }
-            .premiumClickable(
-                onClick = { onClick(item) },
-                role = Role.Button,
-                indication = ripple(color = TextPrimary.copy(alpha = 0.08f)),
-            ),
-        variant = variant,
-        accentColor = accentColor,
-        borderColor = borderColor,
-        borderWidth = 0.8.dp,
-        shape = RoundedCornerShape(18.dp),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "#$rank",
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontFeatureSettings = "tnum",
-                ),
-                fontWeight = if (rank <= 3) FontWeight.Bold else FontWeight.SemiBold,
-                color = rankColor,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.widthIn(min = 38.dp),
+            },
+        )
+        if (!isLast) {
+            me.avinas.tempo.ui.design.HairlineDivider(
+                modifier = Modifier.padding(end = 14.dp),
+                startIndent = 14.dp + 36.dp + 48.dp + 14.dp,
             )
-
-            Spacer(modifier = Modifier.width(4.dp))
-
-            StatArtwork(
-                imageUrl = display.imageUrl,
-                isArtist = display.isArtist,
-                isAlbum = display.isAlbum,
-                shape = artShape,
-                sizeDp = 48,
-                borderColor = GlassBorderSoft,
-            )
-
-            Spacer(modifier = Modifier.width(14.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = display.title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (!display.subtitle.isNullOrBlank()) {
-                    Text(
-                        text = display.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = display.primaryMetric,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontFeatureSettings = "tnum",
-                    ),
-                    fontWeight = FontWeight.SemiBold,
-                    color = TextPrimary,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-                Text(
-                    text = display.secondaryMetric,
-                    style = CaptionSmall.copy(
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = TextTertiary,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
         }
     }
 }
@@ -1463,3 +1375,83 @@ private val StatsAvailableRanges = listOf(
     TimeRange.THIS_YEAR,
     TimeRange.ALL_TIME,
 )
+
+/** A bulk edit started from a Stats selection. */
+private sealed interface StatsEdit {
+    data class Songs(val action: me.avinas.tempo.ui.details.SongEditAction, val tracks: List<TopTrack>) : StatsEdit
+    data class Artists(val artists: List<TopArtist>) : StatsEdit
+    data class Albums(val albums: List<TopAlbum>) : StatsEdit
+}
+
+/**
+ * Takes the period pill's place while rows are selected: the count, Done, and what can be done
+ * with the selection on this tab (songs: artist, album, merge; artists and albums: merge).
+ */
+@Composable
+internal fun StatsSelectionBar(
+    tab: StatsTab,
+    count: Int,
+    onDone: () -> Unit,
+    onAction: (me.avinas.tempo.ui.details.SongEditAction) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val c = Tempo.colors
+    Column(
+        modifier
+            .widthIn(max = 560.dp)
+            .fillMaxWidth()
+            .clip(me.avinas.tempo.ui.design.TempoShapes.lg)
+            .background(c.surface2)
+            .border(1.dp, c.hairline, me.avinas.tempo.ui.design.TempoShapes.lg)
+            .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = pluralStringResource(R.plurals.le_n_selected, count, count),
+                style = me.avinas.tempo.ui.design.TempoType.bodyStrong,
+                color = c.textPrimary,
+                modifier = Modifier.weight(1f),
+            )
+            me.avinas.tempo.ui.design.GhostButton(stringResource(R.string.le_done), onClick = onDone)
+        }
+        if (count == 0) {
+            Text(
+                text = stringResource(R.string.le_stats_select_hint),
+                style = me.avinas.tempo.ui.design.TempoType.caption,
+                color = c.textTertiary,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+            return@Column
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (tab == StatsTab.TOP_SONGS) {
+                me.avinas.tempo.ui.design.RowButton(
+                    text = stringResource(R.string.le_action_move),
+                    icon = Icons.Rounded.Person,
+                    onClick = { onAction(me.avinas.tempo.ui.details.SongEditAction.MOVE_TO_ARTIST) },
+                    modifier = Modifier.weight(1f),
+                )
+                me.avinas.tempo.ui.design.RowButton(
+                    text = stringResource(R.string.le_action_album),
+                    icon = Icons.Rounded.Album,
+                    onClick = { onAction(me.avinas.tempo.ui.details.SongEditAction.ADD_TO_ALBUM) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            me.avinas.tempo.ui.design.RowButton(
+                text = stringResource(
+                    when (tab) {
+                        StatsTab.TOP_SONGS -> R.string.le_action_merge
+                        StatsTab.TOP_ARTISTS -> R.string.le_action_merge_artists
+                        StatsTab.TOP_ALBUMS -> R.string.le_action_merge_albums
+                    },
+                ),
+                icon = me.avinas.tempo.ui.components.TempoIcons.MergeStreams,
+                onClick = { onAction(me.avinas.tempo.ui.details.SongEditAction.MERGE) },
+                enabled = count > 1,
+                modifier = Modifier.weight(1f),
+                tone = if (tab == StatsTab.TOP_SONGS) me.avinas.tempo.ui.design.ButtonTone.Tonal else me.avinas.tempo.ui.design.ButtonTone.Primary,
+            )
+        }
+    }
+}

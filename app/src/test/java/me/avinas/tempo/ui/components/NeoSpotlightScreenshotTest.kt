@@ -18,7 +18,6 @@ import coil3.SingletonImageLoader
 import coil3.test.FakeImageLoaderEngine
 import com.github.takahirom.roborazzi.captureRoboImage
 import me.avinas.tempo.ui.home.components.SpotlightStoryCard
-import me.avinas.tempo.ui.spotlight.SpotlightStoryHeroCard
 import me.avinas.tempo.ui.theme.TempoTheme
 import org.junit.Before
 import org.junit.Rule
@@ -90,48 +89,6 @@ class NeoSpotlightScreenshotTest {
         }
     }
 
-    @Test
-    fun heroUnlockedNarrow() {
-        capture("neo_hero_unlocked") {
-            SpotlightStoryHeroCard(
-                onClick = {},
-                buttonText = "View the story for Nov 9 — 15",
-                isLocked = false,
-                lockMessage = "",
-                leadArtUrl = "file:///qa/lead.jpg",
-                storyLoading = false
-            )
-        }
-    }
-
-    @Test
-    fun heroUnlockedLongLabel() {
-        capture("neo_hero_unlocked_long") {
-            SpotlightStoryHeroCard(
-                onClick = {},
-                buttonText = "View the story for September 2026",
-                isLocked = false,
-                lockMessage = "",
-                leadArtUrl = "file:///qa/lead.jpg",
-                storyLoading = false
-            )
-        }
-    }
-
-    @Test
-    fun heroLocked() {
-        capture("neo_hero_locked") {
-            SpotlightStoryHeroCard(
-                onClick = {},
-                buttonText = "View the story for Nov 9 — 15",
-                isLocked = true,
-                lockMessage = "Your Weekly Wrapped arrives on Sunday",
-                leadArtUrl = null,
-                storyLoading = false
-            )
-        }
-    }
-
     /** 360dp phone minus the screen's 16dp side padding — the width the card really gets. */
     @Test
     fun homeSpotlightCardOnDevice() {
@@ -142,20 +99,6 @@ class NeoSpotlightScreenshotTest {
                 albumArtUrl = "file:///qa/story.jpg",
                 storyAvailable = true,
                 storyViewed = false
-            )
-        }
-    }
-
-    @Test
-    fun heroUnlockedOnDevice() {
-        capture("neo_hero_unlocked_device", width = 328.dp) {
-            SpotlightStoryHeroCard(
-                onClick = {},
-                buttonText = "View the story for Nov 9 — 15",
-                isLocked = false,
-                lockMessage = "",
-                leadArtUrl = "file:///qa/lead.jpg",
-                storyLoading = false
             )
         }
     }

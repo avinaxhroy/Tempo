@@ -38,6 +38,17 @@ object EcdhKeyExchange {
     private val HKDF_SALT = "tempo-ecdh-salt-v1".toByteArray(Charsets.UTF_8)
     private const val TOKEN_LENGTH = 32
     private const val SEC1_UNCOMPRESSED_PREFIX: Byte = 0x04
+    private val HEX_CHARS = "0123456789abcdef".toCharArray()
+
+    private fun bytesToHex(bytes: ByteArray): String {
+        val chars = CharArray(bytes.size * 2)
+        for (i in bytes.indices) {
+            val v = bytes[i].toInt() and 0xff
+            chars[i * 2] = HEX_CHARS[v ushr 4]
+            chars[i * 2 + 1] = HEX_CHARS[v and 0x0f]
+        }
+        return String(chars)
+    }
 
     fun generateKeyPair(): KeyPair {
         val generator = KeyPairGenerator.getInstance(CURVE)
@@ -120,7 +131,7 @@ object EcdhKeyExchange {
     fun deriveAuthToken(sharedSecret: ByteArray): String {
         val prk = hkdfExtract(sharedSecret)
         val okm = hkdfExpand(prk, HKDF_INFO, TOKEN_LENGTH)
-        return okm.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        return bytesToHex(okm)
     }
 
     private fun hkdfExtract(ikm: ByteArray): ByteArray {
@@ -154,13 +165,13 @@ object EcdhKeyExchange {
         mac.init(SecretKeySpec(currentToken.toByteArray(Charsets.UTF_8), "HmacSHA256"))
         mac.update("tempo-token-rotation-v1".toByteArray(Charsets.UTF_8))
         val rotated = mac.doFinal()
-        return rotated.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        return bytesToHex(rotated)
     }
 
     /** Accepts URL-safe or standard base64, padded or not. */
     private fun decodeBase64Flexible(base64: String): ByteArray {
         val noPad = base64.trimEnd('=')
-            .replace('+', '-')
+            .replace('-', '+')
             .replace('_', '/')
         val paddingNeeded = (4 - noPad.length % 4) % 4
         val padded = noPad + "=".repeat(paddingNeeded)

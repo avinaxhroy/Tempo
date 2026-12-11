@@ -2,15 +2,22 @@ package me.avinas.tempo.desktop
 
 import android.content.Context
 import android.net.wifi.WifiManager
+import android.os.Build
+import android.util.Base64
 import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import me.avinas.tempo.data.local.dao.DesktopPairingDao
 import me.avinas.tempo.data.local.entities.DesktopPairingSession
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.security.KeyPair
 import java.security.MessageDigest
-import java.security.PrivateKey
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -38,7 +45,8 @@ data class DesktopQrData(
 @Singleton
 class DesktopPairingManager @Inject constructor(
     @param:ApplicationContext private val context: Context,
-    private val desktopPairingDao: DesktopPairingDao
+    private val desktopPairingDao: DesktopPairingDao,
+    private val localNetworkResolver: LocalNetworkResolver,
 ) {
     companion object {
         private const val TAG = "DesktopPairingManager"
@@ -46,9 +54,28 @@ class DesktopPairingManager @Inject constructor(
         private const val MIN_TOKEN_LENGTH = 16
         private const val MAX_TOKEN_LENGTH = 128
         private const val MAX_BACKWARD_ROTATION_STEPS = 5
+        private const val PENDING_ECDH_TTL_MS = 10 * 60 * 1000L
     }
 
+    data class PendingPhoneEcdh(
+        val keyPair: KeyPair,
+        val publicKeyB64: String,
+        val expiresAtMs: Long,
+    )
+
     private var phoneKeyPair: KeyPair? = null
+    @Volatile
+    private var pendingPhoneEcdh: PendingPhoneEcdh? = null
+    private val ecdhPairMutex = Mutex()
+    private var lastCompletedEcdhPubKey: String? = null
+    private var lastCompletedEcdhResult: Pair<DesktopPairingSession, String>? = null
+    private var lastCompletedEcdhAtMs: Long = 0L
+
+    private val _pairingCompleted = MutableSharedFlow<DesktopPairingSession>(extraBufferCapacity = 4)
+    val pairingCompleted: SharedFlow<DesktopPairingSession> = _pairingCompleted.asSharedFlow()
+
+    private val _tokenRotated = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val tokenRotated: SharedFlow<String> = _tokenRotated.asSharedFlow()
 
     fun parseDesktopQrPayload(json: String): DesktopQrData? {
         return try {
@@ -146,6 +173,150 @@ class DesktopPairingManager @Inject constructor(
         return session
     }
 
+    suspend fun getActiveDecryptedToken(): String? =
+        desktopPairingDao.getActiveSession()?.let { getDecryptedAuthToken(it) }
+
+    fun getDecryptedAuthToken(session: DesktopPairingSession): String =
+        TokenEncryptor.decrypt(session.authToken) ?: session.authToken
+
+    @Synchronized
+    fun getOrCreatePendingPhoneEcdh(forceNew: Boolean = false): PendingPhoneEcdh {
+        val current = pendingPhoneEcdh
+        if (!forceNew && current != null && System.currentTimeMillis() < current.expiresAtMs) {
+            return current
+        }
+        val kp = EcdhKeyExchange.generateKeyPair()
+        val pubB64 = EcdhKeyExchange.publicKeyToBase64(kp.public)
+        val created = PendingPhoneEcdh(
+            keyPair = kp,
+            publicKeyB64 = pubB64,
+            expiresAtMs = System.currentTimeMillis() + PENDING_ECDH_TTL_MS,
+        )
+        pendingPhoneEcdh = created
+        return created
+    }
+
+    fun derivePendingEcdhToken(clientPubKeyB64: String): String? {
+        val pending = pendingPhoneEcdh ?: return null
+        if (System.currentTimeMillis() >= pending.expiresAtMs) {
+            pendingPhoneEcdh = null
+            return null
+        }
+        val clientPub = EcdhKeyExchange.base64ToPublicKey(clientPubKeyB64) ?: return null
+        val shared = EcdhKeyExchange.deriveSharedSecret(pending.keyPair.private, clientPub)
+        return EcdhKeyExchange.deriveAuthToken(shared)
+    }
+
+    fun derivePendingOrRecentEcdhToken(clientPubKeyB64: String): String? {
+        derivePendingEcdhToken(clientPubKeyB64)?.let { return it }
+        val cachedPub = lastCompletedEcdhPubKey
+        val cachedResult = lastCompletedEcdhResult
+        if (cachedPub != null && cachedResult != null &&
+            cachedPub == clientPubKeyB64 &&
+            System.currentTimeMillis() - lastCompletedEcdhAtMs < 30_000L
+        ) {
+            return cachedResult.second
+        }
+        return null
+    }
+
+    suspend fun completePhoneInitiatedEcdhPairing(
+        clientPubKeyB64: String,
+        deviceName: String,
+        clientIp: String? = null,
+    ): Pair<DesktopPairingSession, String>? = ecdhPairMutex.withLock {
+        val pending = pendingPhoneEcdh
+        if (pending == null) {
+            val cachedPub = lastCompletedEcdhPubKey
+            val cachedResult = lastCompletedEcdhResult
+            if (cachedPub != null && cachedResult != null &&
+                cachedPub == clientPubKeyB64 &&
+                System.currentTimeMillis() - lastCompletedEcdhAtMs < 30_000L
+            ) {
+                return@withLock cachedResult
+            }
+            return@withLock null
+        }
+        if (System.currentTimeMillis() >= pending.expiresAtMs) {
+            pendingPhoneEcdh = null
+            return@withLock null
+        }
+        val clientPub = EcdhKeyExchange.base64ToPublicKey(clientPubKeyB64) ?: return@withLock null
+        val shared = EcdhKeyExchange.deriveSharedSecret(pending.keyPair.private, clientPub)
+        val authToken = EcdhKeyExchange.deriveAuthToken(shared)
+        val encrypted = TokenEncryptor.encrypt(authToken)
+
+        val session = DesktopPairingSession(
+            id = UUID.randomUUID().toString(),
+            authToken = encrypted ?: authToken,
+            deviceName = deviceName.ifBlank { "Browser Extension" },
+            desktopIp = clientIp,
+            desktopPort = null,
+            pairedAtMs = System.currentTimeMillis(),
+            isActive = true,
+            phonePublicKey = pending.publicKeyB64,
+            desktopPublicKey = clientPubKeyB64,
+            tokenVersion = 0,
+        )
+        desktopPairingDao.deactivateAndInsert(session)
+        phoneKeyPair = pending.keyPair
+        pendingPhoneEcdh = null
+        val completed = session to authToken
+        lastCompletedEcdhPubKey = clientPubKeyB64
+        lastCompletedEcdhResult = completed
+        lastCompletedEcdhAtMs = System.currentTimeMillis()
+        _pairingCompleted.tryEmit(session)
+        Log.i(TAG, "Completed phone-initiated ECDH v3 pairing with ${session.deviceName}")
+        completed
+    }
+
+    fun buildQuickConnectCodeV3(
+        port: Int = SERVER_PORT,
+        forceNewKey: Boolean = false,
+        endpointsOverride: List<LocalEndpoint>? = null,
+    ): String {
+        val pending = getOrCreatePendingPhoneEcdh(forceNew = forceNewKey)
+        val resolved = endpointsOverride ?: getAllLocalEndpoints()
+        val ips = resolved.map { it.ip }.ifEmpty {
+            listOfNotNull(getLocalIpAddress().takeIf { it != "0.0.0.0" })
+        }
+        val json = JSONObject().apply {
+            put("v", 3)
+            put("ips", JSONArray(ips))
+            put("port", port)
+            put("pub", pending.publicKeyB64)
+            put("name", Build.MODEL)
+        }.toString()
+        val encoded = Base64.encodeToString(
+            json.toByteArray(Charsets.UTF_8),
+            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+        )
+        return "tempo-v3:$encoded"
+    }
+
+    fun buildReconnectCodeV2(
+        session: DesktopPairingSession,
+        port: Int = SERVER_PORT,
+        endpointsOverride: List<LocalEndpoint>? = null,
+    ): String {
+        val resolved = endpointsOverride ?: getAllLocalEndpoints()
+        val ips = resolved.map { it.ip }.ifEmpty {
+            listOfNotNull(getLocalIpAddress().takeIf { it != "0.0.0.0" })
+        }
+        val json = JSONObject().apply {
+            put("v", 2)
+            put("ips", JSONArray(ips))
+            put("port", port)
+            put("token", getDecryptedAuthToken(session))
+            put("name", Build.MODEL)
+        }.toString()
+        val encoded = Base64.encodeToString(
+            json.toByteArray(Charsets.UTF_8),
+            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+        )
+        return "tempo-v2:$encoded"
+    }
+
     suspend fun getActiveSession(): DesktopPairingSession? =
         desktopPairingDao.getActiveSession()
 
@@ -179,8 +350,9 @@ class DesktopPairingManager @Inject constructor(
 
         if (constantTimeEquals(storedToken, clientToken)) {
             val newToken = EcdhKeyExchange.rotateAuthToken(clientToken)
-            val encryptedNew = TokenEncryptor.encrypt(newToken) ?: return null
+            val encryptedNew = TokenEncryptor.encrypt(newToken) ?: newToken
             desktopPairingDao.updateToken(session.id, encryptedNew)
+            _tokenRotated.tryEmit(newToken)
             return newToken
         }
 
@@ -190,29 +362,20 @@ class DesktopPairingManager @Inject constructor(
     suspend fun deactivate() {
         desktopPairingDao.deactivateAll()
         phoneKeyPair = null
+        pendingPhoneEcdh = null
+        lastCompletedEcdhPubKey = null
+        lastCompletedEcdhResult = null
         Log.i(TAG, "Desktop pairing session deactivated")
     }
 
+    fun getAllLocalEndpoints(): List<LocalEndpoint> = localNetworkResolver.refreshNow()
+
     fun getLocalIpAddress(): String {
+        val resolved = localNetworkResolver.refreshNow().firstOrNull()?.ip
+        if (resolved != null) return resolved
+
         val wifiIp = getWifiIpAddress()
         if (wifiIp != null) return wifiIp
-
-        try {
-            val interfaces = java.net.NetworkInterface.getNetworkInterfaces()
-            while (interfaces.hasMoreElements()) {
-                val iface = interfaces.nextElement()
-                if (iface.isLoopback || !iface.isUp) continue
-                val addresses = iface.inetAddresses
-                while (addresses.hasMoreElements()) {
-                    val addr = addresses.nextElement()
-                    if (addr is java.net.Inet4Address && !addr.isLoopbackAddress) {
-                        return addr.hostAddress ?: continue
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Could not enumerate network interfaces", e)
-        }
 
         return "0.0.0.0"
     }

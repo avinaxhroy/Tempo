@@ -17,6 +17,8 @@ interface ListeningRepository {
     suspend fun deleteByArtist(artistName: String): Int
     suspend fun getEventsForTrack(trackId: Long): List<ListeningEvent>
     suspend fun getEventsInRange(startTime: Long, endTime: Long): List<ListeningEvent>
+    suspend fun hasEventForTrackInRange(trackId: Long, startTime: Long, endTime: Long): Boolean =
+        getEventsInRange(startTime, endTime).any { it.track_id == trackId }
 
     /**
      * Final persistence guard for live-tracking events that may sit in an asynchronous

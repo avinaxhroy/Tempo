@@ -3,6 +3,7 @@ package me.avinas.tempo.ui.spotlight
 import android.content.Context
 import me.avinas.tempo.R
 import me.avinas.tempo.data.stats.TimeRange
+import me.avinas.tempo.ui.design.localizedDateFormatter
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -36,11 +37,11 @@ object SpotlightPeriodFormatter {
         val start = effectivePeriodStart(timeRange, now)
 
         return when (timeRange) {
-            TimeRange.THIS_MONTH -> start.format(DateTimeFormatter.ofPattern("MMMM", locale))
+            TimeRange.THIS_MONTH -> start.format(localizedDateFormatter("MMMM", locale))
             TimeRange.THIS_WEEK -> formatWeekLabel(start, locale)
             TimeRange.THIS_YEAR -> start.year.toString()
             TimeRange.ALL_TIME -> "All Time"
-            TimeRange.TODAY -> start.format(DateTimeFormatter.ofPattern("MMM d", locale))
+            TimeRange.TODAY -> start.format(localizedDateFormatter("MMM d", locale))
         }
     }
 
@@ -111,6 +112,16 @@ object SpotlightPeriodFormatter {
 
     private fun formatWeekLabel(start: LocalDate, locale: Locale): String {
         val end = start.plusDays(6)
+        if (locale.language == "zh") {
+            return when {
+                start.year != end.year ->
+                    "${start.year}年${start.monthValue}月${start.dayOfMonth}日 - ${end.year}年${end.monthValue}月${end.dayOfMonth}日"
+                start.month == end.month ->
+                    "${start.monthValue}月${start.dayOfMonth}日-${end.dayOfMonth}日"
+                else ->
+                    "${start.monthValue}月${start.dayOfMonth}日 - ${end.monthValue}月${end.dayOfMonth}日"
+            }
+        }
         val shortMonth = DateTimeFormatter.ofPattern("MMM", locale)
 
         return when {

@@ -6,4 +6,6 @@
     <locale android:name="hu" />
     <locale android:name="pt" />
     <locale android:name="ru" />
+    <locale android:name="es" />
+    <locale android:name="zh" />
 </locale-config>

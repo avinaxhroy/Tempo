@@ -1,0 +1,2650 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Tempo</string>
+
+    <!-- Service notification -->
+    <string name="tracking_notification_title">Tempo 正在记录你的音乐</string>
+    <string name="tracking_notification_idle">正在等待音乐播放…</string>
+    <string name="tracking_notification_active">正在记录：%1$s - %2$s</string>
+
+    <!-- Permission screen -->
+    <string name="permission_setup_title">设置 Tempo</string>
+    <string name="permission_setup_subtitle">Tempo 需要几项权限，以便在后台准确记录你的听歌情况。</string>
+    <string name="permission_notification_title">通知使用权</string>
+    <string name="permission_notification_desc">Tempo 通过读取媒体通知来识别你正在播放的歌曲，支持 YouTube Music、Spotify 及其他音乐应用。\n\n我们仅读取与音乐播放相关的通知，绝不会访问你的私人消息或其他通知。</string>
+    <string name="permission_notification_button">授予权限</string>
+    <string name="permission_notification_granted">已授权 ✓</string>
+    <string name="permission_battery_title">电池优化</string>
+    <string name="permission_battery_desc">为了在后台稳定记录你的听歌情况，请将 Tempo 移出电池优化名单。\n\n这可以防止系统在你听歌时意外终止 Tempo。Tempo 本身经过优化，耗电极低。</string>
+    <string name="permission_battery_button">关闭优化</string>
+    <string name="permission_battery_disabled">已关闭 ✓</string>
+    <string name="permission_continue">开始记录</string>
+    <string name="permission_pending">请先完成上方设置</string>
+    <string name="permission_privacy_note">🔒 所有数据仅保存在你的设备上。Tempo 绝不会上传你的听歌历史。</string>
+
+    <!-- Home screen -->
+    <string name="home_tracking_active">✅ 音乐记录已开启</string>
+    <string name="home_tracking_hint">在 YouTube Music、Spotify 或任意音乐应用中播放音乐，Tempo 将自动为你记录。</string>
+    <string name="home_title">主页</string>
+    <string name="home_your_signal">洞察</string>
+    <string name="home_settings">设置</string>
+
+    <!-- Widget descriptions -->
+    <string name="widget_stats_desc">今日听歌统计一览</string>
+    <string name="widget_artist_desc">展示你最常听艺人的统计数据</string>
+    <string name="widget_dashboard_desc">你的音乐收听数据概览</string>
+    <string name="widget_discovery_desc">根据你的品味发现新音乐</string>
+    <string name="widget_heatmap_desc">可视化呈现你的长期听歌规律</string>
+    <string name="widget_milestone_desc">追踪你的听歌里程碑</string>
+    <string name="widget_mix_desc">为你定制的音乐精选</string>
+    <string name="widget_today_total_desc">今日听歌时长、播放次数及较昨日变化</string>
+    <string name="widget_rhythm_desc">你全天的听歌节奏分布</string>
+
+    <!-- Home components -->
+    <string name="home_spotlight_title">Tempo Spotlight</string>
+    <string name="home_spotlight_subtitle">让你的音乐清晰可见。</string>
+    <string name="home_week_review">本周回顾</string>
+    <string name="home_listen_time">听歌时长</string>
+    <string name="home_new_finds">新发现</string>
+    <string name="home_top_artist">最爱艺人</string>
+    <string name="home_on_repeat">单曲循环</string>
+    <string name="home_ready_discover">准备好去发现了吗？</string>
+    <string name="home_found_artists">发现了 %1$d 位新艺人</string>
+    <string name="home_expand_horizon">拓展你的音乐视野</string>
+    <string name="home_discovered_tracks">发现了 %1$d 首新曲目</string>
+    <string name="home_fresh_beats">为歌单注入新鲜旋律</string>
+    <string name="home_variety_score">多样度评分：%1$d/10</string>
+    <string name="home_how_unique">你的音乐品味有多独特？</string>
+    <string name="home_habits_title">听歌习惯一览</string>
+    <string name="home_lvl">LV</string>
+
+    <!-- Rate App -->
+    <string name="rate_enjoying">喜欢 Tempo 吗？</string>
+    <string name="rate_message">在 Google Play 上留下一句简短评价吧。</string>
+    <string name="rate_cta_review">撰写评价</string>
+    <string name="rate_submitting">正在打开评价页面…</string>
+    <string name="rate_maybe_later">以后再说</string>
+    <string name="rate_close">关闭</string>
+
+    <!-- Gamification / Level -->
+    <string name="level_label">等级 %1$d</string>
+    <string name="level_xp">%1$d XP</string>
+    <string name="level_next_xp">下一级：%1$d XP</string>
+    <string name="level_up_title">等级提升！</string>
+    <string name="level_up_new_level">等级 %1$d</string>
+    <string name="level_up_awesome">太棒了！</string>
+    <string name="level_reached">你已升至等级 %1$d</string>
+
+    <!-- Level tier names -->
+    <string name="level_tier_studio">录音室</string>
+    <string name="level_tier_emerald">翡翠</string>
+    <string name="level_tier_cyan">青蓝</string>
+    <string name="level_tier_electric">电光</string>
+    <string name="level_tier_purple">紫晶</string>
+    <string name="level_tier_gold">曜金</string>
+    <string name="level_tier_rose">玫瑰</string>
+    <string name="level_tier_mythic">神话</string>
+    <string name="level_tier_pill">%1$s段位</string>
+
+    <!-- Onboarding: Shared Chrome & Mockups -->
+    <string name="onboarding_back">返回</string>
+    <string name="onboarding_step_progress">第 %1$d / %2$d 步</string>
+    <string name="onboarding_brand_name">Tempo</string>
+
+    <string name="mockup_search_settings">搜索设置</string>
+    <string name="mockup_notif_access">通知使用权</string>
+    <string name="mockup_allowed">已允许</string>
+    <string name="mockup_tap_to_allow">点按以允许</string>
+    <string name="mockup_not_allowed">未允许</string>
+    <string name="mockup_notif_caption">找到 Tempo → 打开开关 → 点按允许</string>
+    <string name="mockup_notif_a11y">Android 通知使用权设置预览，展示如何开启 Tempo</string>
+    <string name="mockup_battery_prompt_title">允许 Tempo 始终在后台运行吗？</string>
+    <string name="mockup_battery_prompt_body" formatted="false">Tempo 在熄屏状态下也会记录音乐，每日耗电低于 1%。</string>
+    <string name="mockup_dont_allow">不允许</string>
+    <string name="mockup_allow">允许</string>
+    <string name="mockup_battery_caption">在弹窗中点按「允许」</string>
+    <string name="mockup_battery_a11y">Android 后台运行弹窗预览，高亮显示「允许」按钮</string>
+
+    <!-- Onboarding: Welcome screen -->
+    <string name="welcome_headline_1">每一次聆听，</string>
+    <string name="welcome_headline_2">都更懂你</string>
+    <string name="welcome_description" formatted="false">为 Spotify、YouTube Music 及 20 多款应用提供自动听歌统计 —— 100% 运行在本地设备。</string>
+    <string name="welcome_get_started">开始使用</string>
+    <string name="welcome_skip">跳过</string>
+
+    <!-- Onboarding: How It Works -->
+    <string name="how_it_works_title">工作原理</string>
+    <string name="how_it_works_subtitle">无需登录，无需账号，只关乎音乐。</string>
+    <string name="how_it_works_step1_title">播放你喜欢的音乐</string>
+    <string name="how_it_works_step1_subtitle">Spotify、YouTube Music 或任意播放器</string>
+    <string name="how_it_works_step2_title">系统显示播放通知</string>
+    <string name="how_it_works_step2_subtitle">Tempo 仅读取曲目播放信息</string>
+    <string name="how_it_works_step3_title">统计保存在本地</string>
+    <string name="how_it_works_step3_subtitle">你的听歌记录始终留在这里</string>
+    <string name="how_it_works_badge_apps">20+ 应用</string>
+    <string name="how_it_works_badge_local">本地优先</string>
+    <string name="how_it_works_badge_auto">自动记录</string>
+    <string name="how_it_works_next">下一步</string>
+
+    <!-- Onboarding: Privacy -->
+    <string name="privacy_title">你的数据留在这里</string>
+    <string name="privacy_subtitle">隐私不是附加功能，而是立身之本。</string>
+    <string name="privacy_local_title">100% 本地存储</string>
+    <string name="privacy_local_desc">所有数据永远保存在你的手机上。</string>
+    <string name="privacy_no_cloud_title">无 Tempo 服务器</string>
+    <string name="privacy_no_cloud_desc">我们不设后端服务器，也不为你建立账号。唯一会离开手机的只有匿名应用健康统计，且你随时可在设置中关闭。</string>
+    <string name="privacy_notif_title">仅限音乐通知</string>
+    <string name="privacy_notif_desc">我们读取 Spotify、YouTube Music 等播放器通知，绝不读取聊天消息。</string>
+    <string name="privacy_open_source_title">开源透明</string>
+    <string name="privacy_open_source_desc">随时在 GitHub 上查阅我们的源码。</string>
+    <string name="privacy_quote">"我们看不到你的数据，也不想看到。"</string>
+    <string name="privacy_got_it">知道了</string>
+
+    <!-- Onboarding: Battery Optimization -->
+    <string name="battery_title">最后一步，让记录更精准</string>
+    <string name="battery_description">允许 Tempo 在后台持续运行，确保息屏听歌时也不会漏记任何一首歌。</string>
+    <string name="battery_optimize">允许后台运行</string>
+    <string name="battery_skip">暂时跳过</string>
+    <string name="battery_not_granted_title">尚未允许后台运行</string>
+    <string name="battery_not_granted_body">请在系统提示中允许 Tempo，或将电池策略设为「无限制」，避免 Android 在息屏后停止记录。</string>
+    <string name="battery_open_settings">打开电池设置</string>
+    <string name="battery_open_settings_failed">无法自动打开电池设置，请在手机系统「设置」中允许 Tempo 后台运行。</string>
+
+    <!-- Onboarding: Advanced Settings -->
+    <string name="advanced_data_prefs">数据偏好</string>
+    <string name="advanced_choose_data">选择 Tempo 用于音频分析的数据流量方式</string>
+    <string name="advanced_basic_title">基础分析</string>
+    <string name="advanced_basic_desc">通过数据库查询流派与情绪标签</string>
+    <string name="advanced_basic_detail">快速 • 无需下载音频</string>
+    <string name="advanced_extended_title">扩展音频分析 [实验性]</string>
+    <string name="advanced_extended_desc">通过 30 秒音频试听分析详细情绪与能量值</string>
+    <string name="advanced_extended_detail">每首歌约 500KB • 更精准</string>
+    <string name="advanced_merge_title">智能合并版本</string>
+    <string name="advanced_merge_desc">将 Live / Remix 等版本视为同一首歌，让历史记录更整洁</string>
+    <string name="advanced_merge_detail">推荐开启以获得更干净的统计</string>
+    <string name="advanced_change_settings">你随时可以在设置中更改</string>
+    <string name="advanced_continue">继续</string>
+
+    <!-- Permission screen (standalone) -->
+    <string name="perm_one_needed">允许识别音乐</string>
+    <string name="perm_how_tempo_sees">Tempo 是这样了解你在听什么的</string>
+    <string name="perm_music_only">仅限音乐</string>
+    <string name="perm_music_apps">Spotify、YouTube\n以及几乎所有\n音乐播放器</string>
+    <string name="perm_private_data">私人数据</string>
+    <string name="perm_we_ignore">我们会忽略聊天、\n验证码、邮件及\n其他一切通知</string>
+    <string name="perm_enable_access">开启通知使用权</string>
+    <string name="perm_do_later">稍后再设置</string>
+    <string name="perm_runs_efficient" formatted="false">后台静默运行 • 每日耗电 &lt;1%</string>
+    <string name="perm_not_granted_title">通知使用权仍处于关闭状态</string>
+    <string name="perm_not_granted_body">在列表中找到 Tempo 并开启。若在 Android 13 及以上系统看到开关呈灰色，请前往「应用信息 → ⋮ → 允许受限设置」。</string>
+    <string name="perm_open_app_info">打开应用信息</string>
+
+    <!-- Spotify connection bottom sheet -->
+    <string name="spotify_works_any_app">✓ Tempo 适用于任意音乐应用！</string>
+    <string name="spotify_get_art">获取高清封面</string>
+    <string name="spotify_connect_metadata">连接 Spotify 以使用其可靠的曲库元数据：</string>
+    <string name="spotify_reliable_art">可靠的专辑封面图</string>
+    <string name="spotify_accurate_genre">精准的流派信息</string>
+    <string name="spotify_mood_energy">情绪与能量统计</string>
+    <string name="spotify_optional">此为可选项。我们绝不访问你的歌单或个人数据。</string>
+    <string name="spotify_connect">连接 Spotify</string>
+    <string name="spotify_skip">暂时跳过</string>
+
+    <!-- Restore / Import screen -->
+    <string name="restore_import_title">导入与恢复</string>
+    <string name="restore_import_subtitle">从其他服务导入听歌记录，或恢复你的备份。</string>
+    <string name="restore_import">导入</string>
+    <string name="restore_section">恢复</string>
+    <string name="restore_google_drive">Google Drive</string>
+    <string name="restore_connect_google">连接 Google 账号</string>
+    <string name="restore_no_backups">未找到备份</string>
+    <string name="restore_from_file">从文件恢复</string>
+    <string name="restore_select_zip">选择 .zip 备份文件</string>
+    <string name="restore_start_fresh">全新开始</string>
+    <string name="restore_back">返回</string>
+    <string name="restore_restoring">正在恢复…</string>
+    <string name="restore_processing">正在处理…</string>
+    <string name="restore_from_cloud">正在从云端恢复…</string>
+    <string name="restore_options">恢复选项</string>
+    <string name="restore_handle_conflicts">如何处理数据冲突？</string>
+    <string name="restore_replace_all">全部替换</string>
+    <string name="restore_skip_dupes">跳过重复项</string>
+    <string name="restore_cancel">取消</string>
+    <string name="restore_this_backup">要恢复此备份吗？</string>
+    <string name="restore_restore">恢复</string>
+    <string name="restore_importing_spotify">正在从 Spotify 导入…</string>
+    <string name="restore_fetching_plays">正在获取最近播放</string>
+    <string name="restore_import_complete">导入完成！</string>
+    <string name="restore_import_failed">导入失败</string>
+    <string name="restore_ok">确定</string>
+    <string name="restore_analyzing_liked">🕐 正在分析你喜欢的歌曲…</string>
+    <string name="restore_finding_playlists">📅 正在查找年度歌单…</string>
+    <string name="restore_collecting_top">🎵 正在收集热门曲目…</string>
+    <string name="restore_creating_history">✨ 正在生成你的历史记录…</string>
+    <string name="restore_using_dates">使用你收藏歌曲的精确日期</string>
+    <string name="restore_finding_top">正在查找你的年度热门歌单</string>
+    <string name="restore_building_top">正在根据热门曲目构建</string>
+    <string name="restore_creating_patterns">正在生成真实的听歌规律</string>
+    <string name="restore_building_history">正在构建你的音乐历史</string>
+    <string name="restore_completing_auth">正在完成身份验证</string>
+    <string name="restore_getting_started">正在准备你的统计数据</string>
+    <string name="restore_ready_title">已准备好开始记录</string>
+    <string name="restore_ready_subtitle">在 Spotify、YouTube Music 或任意播放器听歌 —— Tempo 会自动把每次播放记录在你的设备上。</string>
+    <string name="restore_have_history_title">已有过往听歌记录？</string>
+    <string name="restore_have_history_subtitle">可从 Last.fm、Spotify、YouTube Music、Apple Music 导入，或恢复 Tempo 备份。</string>
+    <string name="restore_hide_options">返回摘要</string>
+    <string name="restore_bring_history_title">迁入你的听歌历史</string>
+    <string name="restore_bring_history_subtitle">从其他服务导入或恢复 Tempo 备份。之后也随时可以在设置中操作。</string>
+    <string name="restore_section_services">从其他服务导入</string>
+    <string name="restore_section_backups">恢复 Tempo 备份</string>
+    <string name="restore_start_tracking">开始记录</string>
+    <string name="restore_more_importers">更多导入工具（ListenBrainz、Deezer、Musicolet）可在设置中使用。</string>
+    <string name="restore_drive_choose">点按以选择云端备份</string>
+    <string name="restore_drive_subtitle">从云端备份恢复</string>
+    <string name="restore_drive_found">找到 %1$d 个</string>
+    <string name="restore_drive_signin_desc">登录以列出你的 Google Drive 中的备份。</string>
+    <string name="restore_drive_checking">正在检查 Drive 备份…</string>
+    <string name="restore_file_subtitle">选择 Tempo .zip 备份</string>
+    <string name="restore_file_desc">选择此前从 Tempo 导出的 .zip 备份文件。</string>
+    <string name="restore_file_select_btn">选择备份文件</string>
+    <string name="restore_conflict_body">此设备上已有播放记录。你可以跳过重复项以保留现有记录，或用此备份替换全部数据。</string>
+    <string name="restore_see_how">查看操作步骤</string>
+    <string name="restore_select_files">选择文件</string>
+    <string name="restore_select_file">选择文件</string>
+    <string name="restore_select_zip_json">选择 ZIP 或 JSON 文件</string>
+    <string name="restore_files_ready">已就绪 %1$d 个文件</string>
+    <string name="restore_ready_badge">已就绪 %1$d 项</string>
+    <string name="restore_change">更换</string>
+    <string name="restore_start_import">开始导入</string>
+    <string name="restore_continue">继续</string>
+    <string name="restore_retry">重试</string>
+    <string name="restore_done_badge">完成</string>
+    <string name="restore_importing_badge">导入中</string>
+    <string name="restore_expand">展开</string>
+    <string name="restore_collapse">收起</string>
+    <string name="restore_preparing">准备中…</string>
+    <string name="restore_applying_backup">正在将备份应用到 Tempo…</string>
+    <string name="restore_downloading_backup">正在下载备份（%1$d%%）</string>
+    <string name="restore_error_signin">无法启动 Google 登录，请重试。</string>
+    <string name="restore_error_consent">无法打开 Google Drive 授权，请重试。</string>
+    <string name="restore_error_drive_generic">暂时无法连接 Google Drive，请检查网络后重试。</string>
+    <string name="restore_error_local_generic">无法恢复该备份文件，请确认它是有效的 Tempo .zip 备份。</string>
+    <string name="restore_lastfm_title">Last.fm</string>
+    <string name="restore_lastfm_subtitle">导入多年的听歌历史</string>
+    <string name="restore_lastfm_api_notice_prefix">Last.fm 需要你自己的 Last.fm Pro API 密钥。</string>
+    <string name="restore_lastfm_api_get_key">获取 API 密钥</string>
+    <string name="restore_lastfm_api_notice_suffix">（设置中也支持直接导入 CSV/JSON。）</string>
+    <string name="restore_lastfm_username_label">Last.fm 用户名</string>
+    <string name="restore_lastfm_username_placeholder">输入你的用户名</string>
+    <string name="restore_lastfm_apikey_saved_label">Last.fm API 密钥（已保存）</string>
+    <string name="restore_lastfm_apikey_label">Last.fm API 密钥</string>
+    <string name="restore_lastfm_apikey_saved_placeholder">正在使用已保存的 API 密钥</string>
+    <string name="restore_lastfm_apikey_placeholder">粘贴你的 Last.fm Pro API 密钥</string>
+    <string name="restore_lastfm_hide_key">隐藏 API 密钥</string>
+    <string name="restore_lastfm_show_key">显示 API 密钥</string>
+    <string name="restore_lastfm_connect">连接</string>
+    <string name="restore_lastfm_choose_tracks">选择用于生成榜单的曲目范围：</string>
+    <string name="restore_lastfm_tier_quick">快速</string>
+    <string name="restore_lastfm_tier_quick_desc">榜单计入最近 3 个月</string>
+    <string name="restore_lastfm_tier_standard">标准</string>
+    <string name="restore_lastfm_tier_standard_desc">榜单计入最近 1 年 + 热门曲目</string>
+    <string name="restore_lastfm_tier_deep">深度</string>
+    <string name="restore_lastfm_tier_deep_desc">榜单计入最近 2 年 + 更多热门曲目</string>
+    <string name="restore_lastfm_all_saved_note">所有曲目都会保存下来，此选项仅影响生成榜单的速度。</string>
+    <string name="restore_lastfm_different_account">换用其他账号</string>
+    <string name="restore_spotify_title">Spotify</string>
+    <string name="restore_spotify_subtitle">扩展流媒体历史（ZIP / JSON）</string>
+    <string name="restore_spotify_hint_prefix">前往 </string>
+    <string name="restore_spotify_hint_suffix"> 获取你的数据，然后在此选择 ZIP 或 JSON 文件。</string>
+    <string name="restore_youtube_title">YouTube Music</string>
+    <string name="restore_youtube_subtitle">Google Takeout 导出（ZIP / JSON）</string>
+    <string name="restore_youtube_hint_prefix">前往 </string>
+    <string name="restore_youtube_hint_suffix"> 获取数据：先取消全选 → 仅勾选「YouTube 和 YouTube Music」→ 仅勾选「历史记录」→ 选择 JSON 格式。下载 ZIP 后直接在此选择（若 Takeout 拆分成了多个 ZIP，请全部选中）。</string>
+    <string name="restore_apple_title">Apple Music</string>
+    <string name="restore_apple_subtitle">Apple 隐私档案（ZIP）</string>
+    <string name="restore_apple_hint_prefix">前往 </string>
+    <string name="apple_music_import_intro_link">privacy.apple.com</string>
+    <string name="restore_apple_hint_suffix"> 申请数据副本，仅勾选「Apple 媒体服务信息」，待 Apple 发来邮件（最长约 7 天）后下载 ZIP。请直接在此选择该 ZIP 文件，无需解压。</string>
+    <string name="spotify_guide_title">如何从 Spotify 导出</string>
+    <string name="spotify_guide_close">知道了</string>
+    <string name="restore_please_wait">正在准备你的数据，请稍候</string>
+
+    <!-- Import: Last.fm -->
+    <string name="lastfm_import_title">从 Last.fm 导入</string>
+    <string name="lastfm_import_desc">导入你的听歌记录（Scrobble），解锁更丰富的音乐洞察</string>
+    <string name="lastfm_import_years">导入多年的听歌历史</string>
+    <string name="lastfm_connect">连接 Last.fm</string>
+    <string name="lastfm_discovering">正在读取你的 Last.fm 账号…</string>
+    <string name="lastfm_discovering_short">正在识别你的账号…</string>
+    <string name="lastfm_welcome">欢迎，%1$s！</string>
+    <string name="lastfm_total_scrobbles">共 %1$s 条播放记录</string>
+    <string name="lastfm_choose_level">选择导入深度</string>
+    <string name="lastfm_recommended">推荐</string>
+    <string name="lastfm_recommended_tier">推荐：%1$s</string>
+    <string name="lastfm_cancel_import">取消导入</string>
+    <string name="lastfm_progress">已完成 %1$s / %2$s 条</string>
+    <string name="lastfm_progress_percent">%1$s%%</string>
+    <string name="lastfm_import_complete">导入完成！</string>
+    <string name="lastfm_history_imported">Last.fm 历史已导入</string>
+    <string name="lastfm_complete_history">你的完整历史已成功导入。</string>
+    <string name="lastfm_history_connected">你的 Last.fm 历史现已连接</string>
+    <string name="lastfm_done">完成</string>
+    <string name="lastfm_this_may_take">这可能需要几分钟时间</string>
+    <string name="lastfm_we_analyze">我们将分析你的听歌历史并导入最近记录，所有数据仅保存在本地。</string>
+
+    <!-- Import: Spotify -->
+    <string name="spotify_import_title">从 Spotify 导入</string>
+    <string name="spotify_import_desc">连接 Spotify</string>
+    <string name="spotify_connect_for_stats">连接 Spotify 以获取\n高阶统计分析</string>
+    <string name="spotify_connect_unlock">连接后解锁：</string>
+    <string name="spotify_data_stays">你的数据始终保留在设备上。我们只会为已听过的歌曲获取音频特征。</string>
+    <string name="spotify_note_50">"提示：Spotify API 仅返回最近约 50 条播放记录。"</string>
+
+    <!-- Empty state -->
+    <string name="empty_tracking_active">音乐记录已开启</string>
+    <string name="empty_quiet_week">本周暂无动静</string>
+    <string name="empty_quiet_week_msg">Tempo 正在待命中，但本周尚未记录到播放。开始听歌，看看本周的音乐脉搏。</string>
+    <string name="empty_fresh_month">崭新月份，全新起点</string>
+    <string name="empty_fresh_month_msg">你过往的历史安全保存在这里，播放一首歌即可点亮本月统计。</string>
+    <string name="empty_new_year">%1$d 年已启程</string>
+    <string name="empty_new_year_msg">你的年度音乐回顾从此刻开始，继续聆听以书写你的故事。</string>
+    <string name="empty_no_data">暂无数据</string>
+    <string name="empty_no_data_msg">开始听歌后，你的统计数据就会出现在这里。</string>
+    <string name="empty_getting_started">开始建立你的听歌统计</string>
+    <string name="empty_stats_flowing">让你的数据流动起来</string>
+    <string name="empty_no_account">无需绑定任何账号</string>
+    <string name="empty_open_apps">打开 Spotify、YouTube Music 等音乐应用</string>
+    <string name="empty_play_songs">播放几首歌 —— 统计很快就会显示</string>
+    <string name="empty_return_insights">回到这里查看你的专属洞察</string>
+    <string name="empty_check_apps">查看支持的应用</string>
+    <string name="empty_play_to_see">播放几首歌后即可在这里查看。</string>
+
+    <!-- Details screens -->
+    <string name="details_song">歌曲详情</string>
+    <string name="details_artist">艺人详情</string>
+    <string name="details_album">专辑详情</string>
+    <string name="details_plays">播放次数</string>
+    <string name="details_total_plays">总播放数</string>
+    <string name="details_total_time">总时长</string>
+    <string name="details_total_listening">累计收听</string>
+    <string name="details_listening_time">收听时长</string>
+    <string name="details_times_played">播放次数</string>
+    <string name="details_peak_position">最高排名</string>
+    <string name="details_release_date">发行日期</string>
+    <string name="details_top_albums">热门专辑</string>
+    <string name="details_top_songs">热门歌曲</string>
+    <string name="details_genre">流派</string>
+    <string name="details_listen_on">去收听</string>
+    <string name="details_tracks">曲目</string>
+    <string name="details_listening_activity">收听动态</string>
+    <string name="details_listening_trends">收听趋势</string>
+    <string name="details_audio_analysis">音频分析</string>
+    <string name="details_average_tempo">平均节拍</string>
+    <string name="details_based_on_tracks">基于 %1$d 首已完成音频分析的曲目</string>
+    <string name="details_estimated_energy">预估能量值</string>
+    <string name="details_tracks_with_audio">含音频特征的曲目</string>
+    <string name="details_pending_enrichment">等待补充元数据</string>
+    <string name="details_share_preview">分享预览</string>
+    <string name="details_merge_artist">合并艺人</string>
+    <string name="details_merge_with">合并到…</string>
+    <string name="details_merge_album">合并专辑</string>
+    <string name="album_details_merge">合并专辑</string>
+    <string name="details_block_artist">屏蔽该艺人</string>
+    <string name="details_block_track">屏蔽这首歌</string>
+    <string name="details_unique_tracks">不同歌曲数</string>
+    <string name="details_unique_albums">不同专辑数</string>
+    <string name="details_peak_hour">收听高峰时段</string>
+    <string name="details_most_active">最活跃时段</string>
+    <string name="details_first_listen">初次收听</string>
+    <string name="details_last_listen">最近收听</string>
+
+    <!-- Album editor -->
+    <string name="album_edit_title">编辑专辑</string>
+    <string name="album_add_song">添加歌曲</string>
+    <string name="album_add_song_title">将歌曲添加到专辑</string>
+    <string name="album_add_song_desc">%1$s 尚未归入此专辑的歌曲</string>
+    <string name="album_add_song_search">搜索歌曲…</string>
+    <string name="album_no_candidates">这位艺人没有更多可添加的歌曲了</string>
+    <string name="album_remove_title">从专辑中移除？</string>
+    <string name="album_remove_msg">“%1$s”将不再关联到此专辑。</string>
+    <string name="album_remove_note">你的听歌历史仍会保留。</string>
+    <string name="album_remove_track_cd">从专辑移除</string>
+    <string name="album_close_cd">关闭</string>
+    <string name="album_not_found">未找到专辑</string>
+    <string name="album_action_edit_cd">编辑专辑</string>
+    <string name="album_action_done_cd">完成编辑</string>
+    <string name="album_no_tracks">暂无曲目</string>
+    <string name="album_no_tracks_hint">点按「添加歌曲」向此专辑添加曲目</string>
+    <string name="album_one_song">1 首歌</string>
+    <string name="album_songs_count">%1$d 首歌</string>
+    <string name="album_track_one_play">1 次播放</string>
+    <string name="album_track_plays">%1$d 次播放</string>
+    <string name="album_footer">Tempo</string>
+
+    <!-- Merge dialogs -->
+    <string name="merge_confirm">确认合并</string>
+    <string name="merge_artist_confirm">⚠️ 确认合并</string>
+    <string name="merge_artist_into">将“%1$s”合并到“%2$s”？</string>
+    <string name="merge_track_into">合并到 %2$s 的“%1$s”？</string>
+    <string name="merge_cannot_undo">此操作无法撤销，所有听歌历史将被合并。</string>
+    <string name="merge_merging_artists">正在合并艺人…</string>
+    <string name="merge_artist_search">搜索要合并进入的正确艺人。所有听歌历史将会合并。</string>
+    <string name="merge_track_search">搜索要合并进入的正确曲目。所有听歌历史将会合并。</string>
+    <string name="merge_search_artists">输入以搜索艺人</string>
+    <string name="merge_search_tracks">输入以搜索曲目</string>
+    <string name="merge_merging">正在合并：%1$s</string>
+    <string name="merge_album_into">将“%1$s”合并到“%2$s”？</string>
+    <string name="merge_merging_albums">正在合并专辑…</string>
+    <string name="merge_album_search">搜索要合并进入的正确专辑。所有听歌历史将会合并。</string>
+    <string name="merge_search_albums">输入以搜索专辑</string>
+    <string name="merge_album_other_by_artist">%1$s 的专辑</string>
+    <string name="merge_album_search_placeholder">搜索目标专辑…</string>
+    <string name="merge_album_no_results">未找到专辑</string>
+
+    <!-- Engagement -->
+    <string name="engagement_score">投入度评分</string>
+    <string name="engagement_your_engagement">你的投入度</string>
+
+    <!-- Profile screen -->
+    <string name="profile_badges">徽章</string>
+    <string name="profile_no_badges">暂无可显示的徽章</string>
+    <string name="profile_collected">已收集 %1$d / %2$d</string>
+    <string name="profile_maxed">已满级</string>
+    <string name="profile_unlocked">已解锁</string>
+    <string name="profile_level_progress">等级进度</string>
+    <string name="profile_listening_personality">你的听歌人格</string>
+    <string name="profile_top_genres">你的最爱流派</string>
+
+    <!-- History screen -->
+    <string name="history_title">筛选历史</string>
+    <string name="history_empty">历史记录为空</string>
+    <string name="history_search">搜索歌曲…</string>
+    <string name="history_sort_by">"排序方式："</string>
+    <string name="history_recent_activity">最近动态</string>
+
+    <!-- Spotlight -->
+    <string name="spotlight_title">Spotlight</string>
+    <string name="spotlight_share_story">分享故事</string>
+    <string name="spotlight_loading">正在加载卡片…</string>
+    <string name="spotlight_no_cards">暂无可用卡片</string>
+    <string name="spotlight_preparing">正在准备你的故事…</string>
+    <string name="spotlight_paused">已暂停</string>
+    <string name="spotlight_view_story">查看故事</string>
+    <string name="spotlight_view_story_for">查看 %1$s 的故事</string>
+    <string name="spotlight_your_music">你的音乐 · %1$s</string>
+    <string name="spotlight_story_locked">故事尚未解锁</string>
+    <string name="spotlight_unlocks_end_of_period">将在本时段结束时解锁</string>
+    <string name="spotlight_composing_story">正在编排你的故事…</string>
+    <string name="spotlight_tap_to_play_story">点按播放交互式音乐故事</string>
+    <string name="spotlight_story_preview_cd">故事预览</string>
+    <string name="spotlight_analyzing_period">正在分析 %1$s…</string>
+    <string name="spotlight_building_cards_subtitle">正在生成你的个性化音乐卡片与故事</string>
+    <string name="spotlight_no_insights_for">%1$s 暂无洞察</string>
+    <string name="spotlight_no_insights_subtitle">继续听你喜欢的歌，或在下方切换时间段，以生成你的音乐可视化故事。</string>
+    <string name="spotlight_lock_monthly">你的 %1$s 年度风向将在 %2$s %3$d 日揭晓</string>
+    <string name="spotlight_lock_yearly">你的 %1$d 年度回顾将在 12 月 1 日揭晓</string>
+    <string name="spotlight_lock_all_time_unlocks">需要 6 个月的数据，将在 %1$s 解锁</string>
+    <string name="spotlight_lock_all_time_empty">开始听歌即可解锁你的全部时段故事</string>
+    <string name="spotlight_lock_weekly">你的每周回顾将在周日揭晓</string>
+    <string name="spotlight_story_mute">静音</string>
+    <string name="spotlight_story_unmute">取消静音</string>
+    <string name="spotlight_story_slide_progress">第 %1$d / %2$d 页</string>
+    <string name="spotlight_story_action_next">下一页</string>
+    <string name="spotlight_story_action_previous">上一页</string>
+    <string name="spotlight_story_action_pause">暂停故事</string>
+    <string name="spotlight_story_action_resume">继续故事</string>
+
+    <!-- Spotlight recap prompt -->
+    <string name="spotlight_recap_headline_weekly">你的一周，循环上演。</string>
+    <string name="spotlight_recap_headline_monthly">你的一个月，逐帧回放。</string>
+    <string name="spotlight_recap_headline_yearly">你的一年，音符为证。</string>
+    <string name="spotlight_recap_subtitle">你的最爱曲目、热门艺人和听歌高光时刻已准备就绪。</string>
+    <string name="spotlight_recap_cta_weekly">探索本周回顾</string>
+    <string name="spotlight_recap_cta_monthly">探索本月回顾</string>
+    <string name="spotlight_recap_cta_yearly">探索年度回顾</string>
+    <string name="spotlight_recap_maybe_later">以后再看</string>
+    <string name="spotlight_recap_close">关闭</string>
+
+    <!-- Spotlight story pages -->
+    <string name="spotlight_top_songs">热门歌曲</string>
+    <string name="spotlight_daily_rotation">每日单曲循环</string>
+    <string name="spotlight_your_top_artist">你的最爱艺人</string>
+    <string name="spotlight_your_top_song">你的最爱歌曲</string>
+    <string name="spotlight_your_all_time">你的历史最爱</string>
+    <string name="spotlight_favorite_msg">这是你播放次数最多的一首歌。</string>
+    <string name="spotlight_top1_fan">TOP 1%% 粉丝</string>
+    <string name="spotlight_breaking">★ 快讯：发现全新单曲挚爱 ★</string>
+    <string name="spotlight_deep_cut">宝藏私藏</string>
+    <string name="spotlight_horizon">音乐地平线</string>
+    <string name="spotlight_weekly_pulse">每周脉搏</string>
+    <string name="spotlight_listened_for">你一共听了</string>
+    <string name="spotlight_back_to_back">连续不间断</string>
+    <string name="spotlight_days_thats_over">相当于连续播放超过 %1$d 天！</string>
+    <string name="spotlight_new_discoveries">最新发现</string>
+    <string name="spotlight_mood_genre">情绪与流派</string>
+    <string name="spotlight_circadian">昼夜节律</string>
+    <string name="spotlight_streak_risk">连续天数告急！</string>
+    <string name="spotlight_days_lost">天记录将中断</string>
+    <string name="spotlight_ends_in">距结束还剩 %1$s</string>
+
+    <!-- Spotlight Canvas -->
+    <string name="canvas_add_cards">点按 + 添加卡片或文字</string>
+    <string name="canvas_choose_bg">选择背景</string>
+    <string name="canvas_add_card">添加卡片</string>
+    <string name="canvas_gradients">渐变</string>
+    <string name="canvas_solid_colors">纯色</string>
+    <string name="canvas_intensity">强度</string>
+    <string name="canvas_tempo_label">TEMPO</string>
+
+    <!-- Share Cards -->
+    <string name="share_your_data">你的数据</string>
+    <string name="share_plays_label">播放次数</string>
+    <string name="share_minutes">分钟</string>
+    <string name="share_unique_tracks">不同曲目</string>
+    <string name="share_weekday">工作日</string>
+    <string name="share_weekend">周末</string>
+    <string name="share_time">时长</string>
+    <string name="share_page_a1">A1 版 • 音乐专栏</string>
+    <string name="share_tempo_vanguard">TEMPO 先锋</string>
+    <string name="share_early_adopter">早期探索者（创始）</string>
+    <string name="share_access_pass">通行证</string>
+    <string name="share_scan_access">扫码通行</string>
+    <string name="share_tempo_stats">Tempo 统计</string>
+    <string name="share_photo_archive">照片：档案</string>
+    <string name="share_from_archive">来自档案库</string>
+    <string name="share_restored">从记忆修复</string>
+
+    <!-- Share Preview Dialog & Share Cards -->
+    <string name="share_chooser_title">分享 Tempo</string>
+    <string name="share_content_description">分享</string>
+    <string name="share_brand">TEMPO</string>
+    <string name="share_nudge_caption_weekly">你的音乐一周</string>
+    <string name="share_nudge_caption_monthly">你的音乐一月</string>
+    <string name="share_total_time">总时长</string>
+    <string name="share_unique_songs">不同歌曲</string>
+    <string name="share_top_songs">热门歌曲</string>
+    <string name="share_top_fan">🔥 TOP 1%</string>
+    <string name="share_country_format">📍 %1$s</string>
+    <string name="share_plays_format">%1$d 次播放</string>
+    <string name="share_min_format">%1$d 分钟</string>
+
+    <!-- Rasterized share cards -->
+    <string name="share_songs_label">歌曲</string>
+    <string name="share_fan_status_number_one">#1 艺人</string>
+    <string name="share_duration_hours_format">%1$.1f 小时</string>
+    <string name="share_duration_minutes_format">%1$d 分钟</string>
+    <string name="share_time_hours_format">%1$d 小时</string>
+    <string name="share_album_year_format">%1$s • %2$d</string>
+    <string name="share_released_year">%1$d 年发行</string>
+    <string name="share_tracks_label">曲目</string>
+    <string name="share_top_tracks">热门曲目</string>
+    <string name="share_highlight_album_completion">✨ 整张专辑已完整收听 %1$d%%</string>
+
+    <!-- Standing kickers: album card -->
+    <string name="share_kicker_album_complete">💿 整专听完</string>
+    <string name="share_kicker_album_century">⚡ 百次殿堂 • 播放 100+</string>
+    <string name="share_kicker_album_rotation">🎧 循环中的专辑</string>
+
+    <!-- Standing kickers: song card -->
+    <string name="share_kicker_all_time_track">👑 历史总榜第一单曲</string>
+    <string name="share_kicker_top_track_library">🌟 曲库前 %1$d 名</string>
+    <string name="share_kicker_top_track_rotation">🔥 热播前 %1$d</string>
+    <string name="share_kicker_century_club_track">⚡ 百次殿堂 • 播放 100+</string>
+    <string name="share_kicker_heavy_rotation">⚡ 高频循环</string>
+    <string name="share_kicker_zero_skips">🎧 零跳过 • 深度循环</string>
+
+    <!-- Standing kickers: artist card -->
+    <string name="share_kicker_all_time_artist">👑 历史总榜第一艺人</string>
+    <string name="share_kicker_top_1_percent" formatted="false">👑 曲库 TOP 1%</string>
+    <string name="share_kicker_top_5_percent" formatted="false">🌟 曲库 TOP 5%</string>
+    <string name="share_kicker_top_10_percent" formatted="false">🔥 曲库 TOP 10%</string>
+    <string name="share_kicker_century_club_artist">⚡ 百次殿堂 • 播放 500+</string>
+    <string name="share_kicker_heavy_rotation_artist">⚡ 高频循环 • 播放 200+</string>
+    <string name="share_kicker_rotation_regular">🎧 常驻循环艺人</string>
+
+    <!-- Flex stat: label, value, and editorial highlight -->
+    <string name="share_since_label">始于</string>
+    <string name="share_peak_label">峰值</string>
+    <string name="share_finish_label">完播率</string>
+    <string name="share_status_label">状态</string>
+    <string name="share_status_favorite">挚爱</string>
+    <string name="share_status_spun">常听</string>
+    <string name="share_peak_rank_format">#%1$d</string>
+    <string name="share_percent_format">%1$d%%</string>
+    <string name="share_highlight_binge">🔥 单日连听纪录：单日 %1$d 次播放</string>
+    <string name="share_highlight_habit">🌙 你的%1$s专属配乐</string>
+    <string name="share_highlight_loyalty">✨ 100% 忠诚 • 从未跳过</string>
+    <string name="share_highlight_vibe">✨ 氛围：%1$s</string>
+    <string name="share_highlight_genre">🎧 %1$s</string>
+    <string name="share_artist_streak_days">🔥 已连续收听 %1$d 天</string>
+    <string name="share_artist_listening_since">🎧 始于 %1$s</string>
+    <string name="share_artist_discovered_in">🎧 发现于 %1$s</string>
+    <string name="share_artist_top_genre">🎵 %1$s</string>
+
+    <!-- Badge card -->
+    <string name="share_recent">最近获得</string>
+    <string name="share_trophy_mastered">奖杯已精通</string>
+    <string name="share_trophy_unlocked">奖杯已解锁</string>
+    <string name="share_badge_discipline">✦ %1$s 系列</string>
+    <string name="share_tier_progress">阶级进度</string>
+    <string name="share_progress_format">%1$d / %2$d</string>
+    <string name="share_rank_tier">当前阶级</string>
+    <string name="share_tier_master">大师</string>
+    <string name="share_tier_number">第 %1$d 阶</string>
+    <string name="share_stars_of_five">%1$d / 5 星</string>
+    <string name="share_xp_value">经验值</string>
+    <string name="share_xp_amount">+%1$d XP</string>
+    <string name="share_rarity_tier">%1$s级</string>
+    <string name="share_achieved">达成日期</string>
+    <string name="share_archive_record">档案记录</string>
+
+    <!-- Badge categories -->
+    <string name="share_category_milestones">里程碑</string>
+    <string name="share_category_time">时长</string>
+    <string name="share_category_streaks">连续打卡</string>
+    <string name="share_category_discovery">探索发现</string>
+    <string name="share_category_engagement">投入度</string>
+    <string name="share_category_levels">等级</string>
+
+    <!-- Badge rarity -->
+    <string name="share_rarity_common">普通</string>
+    <string name="share_rarity_rare">稀有</string>
+    <string name="share_rarity_epic">史诗</string>
+    <string name="share_rarity_legendary">传说</string>
+    <string name="share_rarity_mythic">神话</string>
+
+    <!-- Milestone card -->
+    <string name="share_level_promotion">等级晋升</string>
+    <string name="share_level_label">等级</string>
+    <string name="share_milestone_default_title">忠实听众</string>
+    <string name="share_milestone_subtitle">在听歌的律动中抵达的新里程碑。</string>
+    <string name="share_total_xp">总经验值</string>
+    <string name="share_streak_label">连续打卡</string>
+    <string name="share_streak_days">%1$d 天</string>
+    <string name="share_streak_active">保持中</string>
+
+    <!-- Spotlight Reminder -->
+    <string name="spotlight_reminder_view">查看故事</string>
+
+    <!-- Backup/Restore screen -->
+    <string name="backup_title">备份与恢复</string>
+    <string name="backup_google_drive">GOOGLE DRIVE</string>
+    <string name="backup_local">本地备份</string>
+    <string name="backup_connect_google">连接 Google 账号</string>
+    <string name="backup_to_drive">备份到 Drive</string>
+    <string name="backup_auto">自动备份</string>
+    <string name="backup_wifi_only">仅限 Wi-Fi</string>
+    <string name="backup_wifi_desc">仅在连接 Wi-Fi 时自动备份</string>
+    <string name="backup_include_images">包含本地图片</string>
+    <string name="backup_history">备份历史（%1$d）</string>
+    <string name="backup_no_backups">未找到备份</string>
+    <string name="backup_estimated">预计大小：%1$s</string>
+    <string name="backup_export">导出到本地设备</string>
+    <string name="backup_import">从本地设备导入</string>
+    <string name="backup_tips">💡 备份小贴士</string>
+    <string name="backup_drive_auto">• Google Drive 备份支持自动且加密保存\n</string>
+    <string name="backup_use_different">换用其他账号</string>
+    <string name="backup_last_backup">上次备份：%1$s</string>
+
+    <!-- Supported Apps screen -->
+    <string name="supported_apps_title">已检测到的应用</string>
+    <string name="supported_apps_desc">开启应用以记录其播放的音乐，屏蔽应用可将其彻底排除。点按 + 可添加自定义应用。</string>
+    <string name="supported_apps_installed">已安装 • 开始听歌即可记录</string>
+    <string name="supported_apps_no_apps">未找到应用</string>
+    <string name="supported_apps_add">添加应用</string>
+
+    <!-- Background Protection (Xiaomi) -->
+    <string name="bg_protection_title">配置后台保护</string>
+    <string name="bg_protection_xiaomi_desc">小米设备会激进地清理后台应用。请完成以下设置，确保 Tempo 稳定运行。</string>
+    <string name="bg_protection_autostart_disabled">自启动尚未开启，Tempo 在后台可能会被停止。</string>
+    <string name="bg_protection_enable_autostart">开启自启动</string>
+    <string name="bg_protection_battery_saver">省电策略 → 无限制</string>
+    <string name="bg_protection_lock_app">在最近任务中锁定应用</string>
+    <string name="bg_protection_lock_boost">在加速白名单中锁定</string>
+    <string name="bg_protection_disable_miui">关闭 MIUI 优化</string>
+
+    <!-- Xiaomi First-Time Guidance Popup -->
+    <string name="xiaomi_guidance_title">需要额外后台设置</string>
+    <string name="xiaomi_guidance_desc">小米设备会积极限制后台应用。如果不进行额外配置，Tempo 可能会停止记录你的音乐。</string>
+    <string name="xiaomi_guidance_configure">立即配置</string>
+    <string name="xiaomi_guidance_later">以后再说</string>
+
+    <!-- Spotify Settings Section -->
+    <string name="spotify_integration">Spotify 集成</string>
+    <string name="spotify_disconnect_title">断开 Spotify 连接？</string>
+    <string name="spotify_disconnect_msg">这将清除所有音频特征数据。你的听歌历史仍会保留，但情绪和能量分析等进阶统计将不再可用。</string>
+    <string name="spotify_disconnect">断开连接</string>
+    <string name="spotify_connect_for">连接 Spotify</string>
+    <string name="spotify_unlock_analysis">为你的音乐解锁详细音频分析</string>
+    <string name="spotify_maybe_later">以后再说</string>
+    <string name="spotify_connect_button">连接</string>
+
+    <!-- Audio features -->
+    <string name="audio_mood_analysis">情绪分析</string>
+    <string name="audio_energy_insights">能量洞察</string>
+    <string name="audio_danceability">舞曲律动评分</string>
+    <string name="audio_acousticness">原声 vs 电子</string>
+    <string name="audio_harmonic">和声共鸣</string>
+    <string name="audio_sonic">声音沉浸度</string>
+    <string name="audio_from_spotify">来自 Spotify 与媒体通知</string>
+    <string name="audio_spotify_requires">%1$s 需要连接 Spotify</string>
+
+    <!-- Stats screen -->
+    <string name="stats_not_enough">数据还不够多，继续听歌吧！</string>
+    <string name="stats_forgetten_fav">遗忘的心头好</string>
+
+    <!-- Coach Mark / Walkthrough -->
+    <string name="coach_tip">提示</string>
+
+    <!-- Music Links -->
+    <string name="music_links_listen_on">去收听</string>
+
+    <!-- Common/Shared -->
+    <string name="common_cancel">取消</string>
+    <string name="common_save">保存</string>
+    <string name="common_back">返回</string>
+    <string name="common_ok">确定</string>
+    <string name="common_done">完成</string>
+    <string name="common_continue">继续</string>
+    <string name="common_skip">跳过</string>
+    <string name="common_connect">连接</string>
+    <string name="common_remove">移除</string>
+    <string name="common_undo">撤销</string>
+
+    <!-- Settings screen: section headers -->
+    <string name="settings_title">设置</string>
+    <string name="settings_profile">个人资料</string>
+    <string name="settings_language">语言</string>
+    <string name="settings_notifications">通知</string>
+    <string name="settings_music_tracking">音乐记录</string>
+    <string name="settings_background_protection">后台保护</string>
+    <string name="settings_content_filtering">内容过滤</string>
+    <string name="settings_advanced_stats">高级统计</string>
+    <string name="settings_import_history">导入历史</string>
+    <string name="settings_your_data">你的数据</string>
+    <string name="settings_community">社区</string>
+    <string name="settings_about">关于</string>
+    <string name="settings_tap_to_edit">点按编辑昵称</string>
+    <string name="settings_tap_photo_to_change">点按头像进行更换</string>
+    <string name="settings_update_name">修改昵称</string>
+    <string name="settings_change_photo">更换头像</string>
+    <string name="settings_remove_photo">移除头像</string>
+    <string name="settings_profile_photo">个人头像</string>
+    <string name="settings_display_name">显示名称</string>
+    <string name="settings_save">保存</string>
+    <string name="settings_cancel">取消</string>
+    <string name="settings_back">返回</string>
+    <string name="settings_language_title">应用语言</string>
+    <string name="settings_language_subtitle">选择你偏好的语言</string>
+    <string name="settings_language_english">English</string>
+    <string name="settings_language_french">Français</string>
+    <string name="settings_language_german">Deutsch</string>
+    <string name="settings_language_hungarian">Magyar</string>
+    <string name="settings_language_russian">Русский</string>
+    <string name="settings_language_portuguese">Português</string>
+    <string name="settings_language_spanish">Español</string>
+    <string name="settings_language_chinese">中文</string>
+    <string name="settings_select_language">选择语言</string>
+    <string name="settings_daily_summary">每日总结</string>
+    <string name="settings_daily_summary_desc">每天晚上 8 点推送当日听歌总结</string>
+    <string name="settings_weekly_recap">每周回顾</string>
+    <string name="settings_weekly_recap_desc">每周日傍晚查看你的本周热门统计</string>
+    <string name="settings_achievements">成就提醒</string>
+    <string name="settings_achievements_desc">达成听歌里程碑时接收通知</string>
+    <string name="settings_daily_challenges">每日挑战提醒</string>
+    <string name="settings_daily_challenges_desc">每日新目标就绪时通知你</string>
+    <string name="settings_manage_permissions">管理权限</string>
+    <string name="settings_manage_permissions_desc">Tempo 使用通知使用权来检测你正在听的音乐</string>
+    <string name="settings_manage_apps">管理支持的应用</string>
+    <string name="settings_manage_apps_desc">选择 Tempo 需要记录哪些应用</string>
+    <string name="settings_configure_required">配置必需设置</string>
+    <string name="settings_xiaomi_settings">小米设备设置</string>
+    <string name="settings_prevent_killed">防止 Tempo 在后台被系统终止</string>
+    <string name="settings_filter_podcasts">过滤播客</string>
+    <string name="settings_filter_podcasts_desc">将播客应用与播客内容排除在记录之外</string>
+    <string name="settings_filter_audiobooks">过滤有声书</string>
+    <string name="settings_filter_audiobooks_desc">将有声书应用与内容排除在记录之外</string>
+    <string name="settings_connected_as">已连接：%1$s</string>
+    <string name="settings_tap_to_disconnect">点按断开连接</string>
+    <string name="settings_connect_spotify">连接 Spotify</string>
+    <string name="settings_connect_spotify_desc">解锁情绪追踪与音频特征分析</string>
+    <string name="settings_spotify_api_mode">仅 Spotify API 模式</string>
+    <string name="settings_spotify_api_on">开启：通过 Spotify 服务器定期同步记录</string>
+    <string name="settings_spotify_api_off">关闭：通过手机通知实时记录</string>
+    <string name="settings_extended_audio">扩展音频分析（实验性）</string>
+    <string name="settings_extended_audio_desc">下载 30 秒试听片段以进行精细情绪分析（消耗流量）</string>
+    <string name="settings_lastfm_connected">Last.fm：%1$s</string>
+    <string name="settings_lastfm_sync_daily">每日同步</string>
+    <string name="settings_lastfm_sync_weekly">每周同步</string>
+    <string name="settings_lastfm_import_complete">导入完成 • 点按管理</string>
+    <string name="settings_import_lastfm">从 Last.fm 导入</string>
+    <string name="settings_import_lastfm_desc">导入 Scrobble 历史以获得更深入的洞察</string>
+
+    <!-- Desktop Sync -->
+    <string name="desktop_link_section_header">桌面端同步</string>
+    <string name="desktop_link_settings_title">与桌面端同步</string>
+    <string name="desktop_link_settings_subtitle">通过局域网 Wi-Fi 记录并同步来自 Mac 或 PC 的听歌</string>
+    <string name="desktop_link_title">与桌面端同步</string>
+    <string name="desktop_link_description">连接 Tempo 桌面端应用，通过本地 Wi-Fi 将 Mac 或 PC 上的听歌历史同步到此手机。打开桌面端后扫码即可开始。</string>
+    <string name="desktop_receiver_running">已在端口 %1$d 准备好同步</string>
+    <string name="desktop_receiver_stopped">同步接收器已关闭</string>
+    <string name="desktop_scan_qr_title">扫描桌面端或浏览器二维码</string>
+    <string name="desktop_scan_qr_subtitle">打开 Tempo 桌面端（Mac/PC）或 Tempo Stats 浏览器扩展，扫描页面上显示的二维码</string>
+    <string name="desktop_scan_button">扫描二维码</string>
+    <string name="desktop_scan_instruction">将相机对准 Tempo 桌面端或浏览器扩展中的二维码</string>
+    <string name="desktop_cancel_scan">取消</string>
+    <string name="desktop_connected_to">已配对桌面端</string>
+    <string name="desktop_phone_address">手机同步地址</string>
+    <string name="desktop_device_name">设备</string>
+    <string name="desktop_disconnect">断开连接</string>
+    <string name="desktop_manual_entry">手动输入信息</string>
+    <string name="desktop_ip_hint">桌面端 IP 地址（如 192.168.1.10）</string>
+    <string name="desktop_port_hint">端口（默认：8765）</string>
+    <string name="desktop_token_hint">连接令牌（来自桌面端应用）</string>
+    <string name="desktop_connect">连接</string>
+    <string name="desktop_auth_token">令牌</string>
+    <string name="desktop_copy_code">复制令牌</string>
+    <string name="desktop_quick_connect_title">快速连接码</string>
+    <string name="desktop_quick_connect_subtitle">支持 Wi-Fi、个人热点、USB 网络共享及有线局域网</string>
+    <string name="desktop_quick_connect_button">生成并复制连接码</string>
+    <string name="desktop_quick_connect_copy_paired">复制快速连接码</string>
+    <string name="desktop_quick_connect_copied">快速连接码已复制，请粘贴到 Tempo 浏览器扩展中。</string>
+    <string name="desktop_short_pair_code_title">配对码</string>
+    <string name="desktop_short_pair_code_hint">浏览器扩展仍在连接？在扩展中输入此配对码即可立即配对。</string>
+    <string name="desktop_short_pair_code_copied">配对码已复制</string>
+    <string name="desktop_token_copied">令牌已复制到剪贴板</string>
+    <string name="desktop_live_browser_playing">浏览器正在播放</string>
+    <string name="desktop_active_interfaces">可用的本地地址</string>
+    <string name="desktop_last_sync">上次同步</string>
+    <string name="desktop_stats_title">桌面端同步统计</string>
+    <string name="desktop_stats_total_scrobbles">总播放数</string>
+    <string name="desktop_stats_listening_time">听歌时长</string>
+    <string name="desktop_stats_7day_scrobbles">最近 7 天</string>
+    <string name="desktop_stats_7day_time">7 日时长</string>
+    <string name="desktop_stats_top_listened">桌面端最常听</string>
+    <string name="settings_desktop_battery_critical">电量过低（%1$d%%）—— 为节省电量已暂停桌面同步，请充电后再继续。</string>
+    <string name="settings_desktop_battery_low">电量较低（%1$d%%）—— 建议先充电再进行桌面同步。</string>
+    <string name="settings_desktop_battery_healthy">电量充足（%1$d%%）—— 桌面同步可用。</string>
+    <string name="desktop_stats_top_artist">最爱艺人</string>
+    <string name="desktop_stats_top_track">最爱曲目</string>
+    <string name="desktop_stats_sources">来源应用</string>
+    <string name="desktop_download_app">下载桌面端应用</string>
+    <string name="desktop_download_app_desc">获取适用于 Mac 与 PC 的 Tempo</string>
+    <string name="settings_smart_merge">智能合并版本</string>
+    <string name="settings_smart_merge_desc">将 Live / Remix 版本视为同一首歌，让历史记录更整洁</string>
+    <string name="settings_backup_restore">备份与恢复</string>
+    <string name="settings_backup_restore_desc">导出或导入你的数据</string>
+    <string name="enrichment_report_settings_option">元数据完善报告</string>
+    <string name="enrichment_report_settings_option_desc">查看曲库中封面与详情的完善比例，并一键补全全部信息</string>
+    <string name="enrichment_report_title">元数据完善报告</string>
+    <string name="enrichment_report_description">Tempo 会自动从 MusicBrainz、Spotify 等在线来源获取专辑封面、流派和歌曲详情。下方显示当前曲库的完善进度。打开缺少封面的歌曲时会自动补全；你也可以一次性完善全部曲库。</string>
+    <string name="enrichment_report_total_tracks">歌曲总数</string>
+    <string name="enrichment_report_enriched">已完善</string>
+    <string name="enrichment_report_with_art">已有封面</string>
+    <string name="enrichment_report_without_art">缺少封面</string>
+    <string name="enrichment_report_pending">等待完善</string>
+    <string name="enrichment_report_failed">失败</string>
+    <string name="enrichment_report_skipped">已延后（播放次数较少）</string>
+    <string name="enrichment_report_not_found">在线未找到</string>
+    <string name="enrichment_report_not_queued">尚未排队</string>
+    <string name="enrichment_report_coverage">元数据覆盖率</string>
+    <string name="enrichment_report_art_coverage">封面覆盖率</string>
+    <string name="enrichment_report_enrich_all">完善全部歌曲</string>
+    <string name="enrichment_report_enrich_all_desc">在后台遵循服务速率限制为每首歌曲获取缺失详情。你可以离开此页面，任务将继续运行。</string>
+    <string name="enrichment_report_enrich_all_button">完善 %1$d 首歌曲</string>
+    <string name="enrichment_report_cancel">取消</string>
+    <string name="enrichment_report_progress">正在完善… %1$d / %2$d</string>
+    <string name="enrichment_report_waiting">正在等待网络与电量条件就绪…</string>
+    <string name="enrichment_report_starting">正在开始完善…</string>
+    <string name="enrichment_report_complete">曲库完善扫描完成。</string>
+    <string name="enrichment_report_nothing_to_do">全部歌曲均已完善。\u2713</string>
+    <string name="enrichment_report_blocked">有 %1$d 首歌曲近期在所有在线来源均未找到，将在 7 天后重试。</string>
+    <string name="settings_clear_all">清除所有数据</string>
+    <string name="settings_reddit">Reddit 社区</string>
+    <string name="settings_reddit_sub">r/TempoStats</string>
+    <string name="settings_telegram">Telegram 频道</string>
+    <string name="settings_telegram_name">Confused Coconut</string>
+    <string name="settings_github">GitHub 项目</string>
+    <string name="settings_github_desc">源代码与问题追踪</string>
+    <string name="settings_contribute">参与贡献</string>
+    <string name="settings_contribute_desc">帮助改进 Tempo</string>
+    <string name="settings_rate_play_store">在 Play 商店评分</string>
+    <string name="settings_privacy_policy">隐私政策</string>
+    <string name="settings_version">版本</string>
+    <string name="settings_processing">处理中…</string>
+    <string name="settings_import_options">导入选项</string>
+    <string name="settings_import_conflict_msg">导入的数据若在应用中已存在，应如何处理？</string>
+    <string name="settings_replace_existing">替换现有数据</string>
+    <string name="settings_skip_duplicates">跳过重复项</string>
+    <string name="settings_clear_data_title">清除所有数据？</string>
+    <string name="settings_clear_data_msg">此操作无法撤销。你所有的听歌历史和偏好设置都将被永久删除。</string>
+    <string name="settings_clear_everything">清除全部</string>
+    <string name="settings_disconnect_spotify_title">断开 Spotify？</string>
+    <string name="settings_disconnect_spotify_msg">这将移除你的 Spotify 连接，音频特征与情绪追踪将不再可用。</string>
+    <string name="settings_disconnect">断开连接</string>
+    <string name="settings_import_success">成功处理了 %1$d 条记录与 %2$d 张图片</string>
+    <string name="settings_notification_settings_error">无法打开通知设置</string>
+    <string name="settings_pause_tracking_low_battery">低电量时暂停记录</string>
+    <string name="settings_pause_tracking_on_desc">电量低于 20%% 时暂停记录以省电（当前 %1$d%%）</string>
+    <string name="settings_pause_tracking_off_desc">在所有电量下均持续记录 —— 不自动暂停</string>
+    <string name="settings_enable_gamification">启用游戏化体验</string>
+    <string name="settings_enable_gamification_desc">关闭后将隐藏经验值、等级和徽章</string>
+    <string name="settings_hide_streaks">隐藏连续打卡</string>
+    <string name="settings_hide_streaks_desc">隐藏连续打卡计数、相关洞察及分享卡片上的连续天数，听歌仍会正常记录。</string>
+    <string name="settings_import_spotify_json">导入 Spotify 数据导出</string>
+    <string name="settings_import_spotify_json_desc">从 Spotify JSON 导出文件中导入听歌历史</string>
+    <string name="settings_import_deezer">导入 Deezer 数据导出</string>
+    <string name="settings_import_deezer_desc">从你的 Deezer 个人数据 XLSX 文件中导入听歌历史</string>
+    <string name="deezer_import_intro_title">从 Deezer 数据导出导入</string>
+    <string name="deezer_import_intro_desc">选择 Deezer 个人数据 XLSX 文件。Tempo 仅读取听歌历史工作表；账号、IP 和设备数据将被忽略。</string>
+    <string name="deezer_import_select_file">选择 Deezer XLSX 或 ZIP</string>
+    <string name="deezer_import_file_selected">已选择 Deezer 导出文件</string>
+    <string name="deezer_import_files_selected">已选择 %1$d 个 Deezer 导出文件</string>
+    <string name="deezer_import_clear">清除</string>
+    <string name="deezer_import_start">开始导入</string>
+    <string name="deezer_import_how_to_title">如何获取你的 Deezer 数据</string>
+    <string name="deezer_import_step_1">1. 在电脑浏览器中打开 Deezer</string>
+    <string name="deezer_import_step_2">2. 打开「设置 → 我的数据 / 个人数据」</string>
+    <string name="deezer_import_step_3">3. 选择「申请我的数据」</string>
+    <string name="deezer_import_step_4">4. 收到 Deezer 邮件后下载个人数据导出文件</string>
+    <string name="deezer_import_step_5">5. 在此处选择 deezer-data_*.xlsx 文件（或 ZIP）</string>
+    <string name="deezer_import_short_plays_note">导入会遵循 Tempo 的最短播放时长规则：达到最短时长但不足 30 秒的播放会按「跳过」导入，可在历史记录的「已跳过」筛选中查看。</string>
+    <string name="deezer_import_importing">正在导入 Deezer 历史…</string>
+    <string name="deezer_import_reading">正在读取 %1$s…</string>
+    <string name="deezer_import_progress">正在导入 %1$d/%2$d 条记录\n%3$d 首歌曲，%4$d 次播放</string>
+    <string name="deezer_import_progress_streaming">正在导入 %1$d 条记录\n%2$d 首歌曲，%3$d 次播放</string>
+    <string name="deezer_import_preparing">准备中…</string>
+    <string name="deezer_import_staging_hint">正在准备你的 Deezer 导出文件… 请稍候并保持此页面开启。</string>
+    <string name="deezer_import_complete">Deezer 导入完成</string>
+    <string name="deezer_import_events_imported">已导入 %1$d 条播放记录</string>
+    <string name="deezer_import_new_tracks">新增 %1$d 首歌曲</string>
+    <string name="deezer_import_duplicates_skipped">已跳过 %1$d 条重复记录</string>
+    <string name="deezer_import_short_skipped">已忽略 %1$d 条低于最短时长的播放</string>
+    <string name="deezer_import_malformed_skipped">已跳过 %1$d 行格式异常记录</string>
+    <string name="deezer_import_warnings">导入过程中出现 %1$d 条警告</string>
+    <string name="deezer_import_warning_metadata">有一首 Deezer 曲目的元数据未能保存。</string>
+    <string name="deezer_import_warning_artist_credit">有一条额外艺人署名未能保存。</string>
+    <string name="deezer_import_warning_event">有一条播放记录未能导入。</string>
+    <string name="deezer_import_warning_row">有一行听歌历史记录未能导入。</string>
+    <string name="deezer_import_warning_more">其余警告已省略。</string>
+    <string name="deezer_import_warning_unknown">导入过程中发生了一个非致命问题。</string>
+    <string name="deezer_import_done">完成</string>
+    <string name="deezer_import_another">导入其他文件</string>
+    <string name="deezer_import_failed">Deezer 导入失败</string>
+    <string name="deezer_import_try_again">重试</string>
+    <string name="deezer_import_cancel">取消导入</string>
+    <string name="deezer_import_error_missing_history">此文件不包含 Deezer 听歌历史。</string>
+    <string name="deezer_import_error_unsupported_columns">找到了听歌历史工作表，但其列格式不受当前版本 Tempo 支持。</string>
+    <string name="deezer_import_error_no_entries">此导出文件中未找到 Deezer 听歌历史条目。</string>
+    <string name="deezer_import_error_too_large">此 Deezer 导出文件过大，无法在当前设备上安全导入。</string>
+    <string name="deezer_import_error_invalid_xlsx">所选文件不是有效的 Deezer XLSX 导出文件。</string>
+    <string name="deezer_import_error_generic">Deezer 导入失败。</string>
+    <string name="deezer_import_error_out_of_memory">内存不足，无法导入此 Deezer 导出文件。</string>
+    <string name="deezer_import_error_no_file">未选择任何 Deezer 导出文件。</string>
+    <string name="deezer_import_error_invalid_uri">所选 Deezer 文件已无法访问。</string>
+    <string name="deezer_import_error_cancelled">已取消 Deezer 导入。</string>
+    <string name="deezer_import_background_hint">你可以离开此页面 —— 导入将在后台继续进行。</string>
+    <string name="deezer_import_notification_channel_name">Deezer 数据导入</string>
+    <string name="deezer_import_notification_channel_desc">Deezer 导出数据导入进度通知</string>
+    <string name="deezer_import_notification_title">正在导入 Deezer 数据</string>
+    <string name="deezer_import_notification_progress">正在导入 %1$d/%2$d 条记录</string>
+    <string name="deezer_import_notification_progress_streaming">正在导入 %1$d 条记录</string>
+    <string name="settings_import_youtube_music">导入 YouTube Music 数据</string>
+    <string name="settings_import_youtube_music_desc">从 YouTube Takeout ZIP（JSON 或 HTML）导入听歌历史</string>
+    <string name="settings_import_musicolet">导入 Musicolet 数据</string>
+    <string name="settings_import_musicolet_desc">从 Musicolet 备份 ZIP 导入播放次数和上次播放时间</string>
+
+    <!-- Browser extension plays -->
+    <string name="settings_import_extension">导入浏览器扩展播放记录</string>
+    <string name="settings_import_extension_desc">将 Tempo Stats 浏览器扩展导出的播放记录添加到历史中</string>
+    <string name="extension_import_title">导入扩展播放记录</string>
+    <string name="extension_import_headline">把浏览器听歌记录带入 Tempo</string>
+    <string name="extension_import_how_to">1. 打开 Tempo Stats 浏览器扩展\n2. 前往「Settings」标签页并点击 Export Plays\n3. 在下方选择下载的 tempo-plays 文件</string>
+    <string name="extension_import_choose_file">选择导出文件</string>
+    <string name="extension_import_selected_files">已选择 %1$d 个文件</string>
+    <string name="extension_import_button">导入播放记录</string>
+    <string name="extension_import_running">导入中…</string>
+    <string name="extension_import_parsing">正在读取 %1$s…</string>
+    <string name="extension_import_file_counter">第 %1$d / %2$d 个文件</string>
+    <string name="extension_import_progress">已处理 %1$d 条播放</string>
+    <string name="extension_import_progress_added">已新增 %1$d 条</string>
+    <string name="extension_import_result_title">导入完成</string>
+    <string name="extension_import_stat_imported">新增播放</string>
+    <string name="extension_import_stat_duplicates">历史中已存在</string>
+    <string name="extension_import_stat_tracks">新增歌曲</string>
+    <string name="extension_import_stat_too_short">时长过短未计入</string>
+    <string name="extension_import_stat_unreadable">无法读取的行</string>
+    <string name="extension_import_stat_files">已读取文件</string>
+    <string name="extension_import_truncated">此文件包含的播放数超出单次导入上限。请再次导入以从上次停止处继续。</string>
+    <string name="extension_import_done">完成</string>
+    <string name="extension_import_failed_title">导入失败</string>
+    <string name="extension_import_retry">重试</string>
+    <string name="settings_name_dialog_body">设置显示在你的个人主页与音乐故事中的名称。</string>
+    <string name="settings_no_browser">未找到浏览器</string>
+    <string name="settings_play_store_unavailable">未找到 Google Play 或浏览器</string>
+
+    <!-- Spotlight story slide labels -->
+    <string name="spotlight_this_year_title">你的 %1$d Spotlight</string>
+    <string name="spotlight_this_month_title">本月</string>
+    <string name="spotlight_all_time_title">全部时段统计</string>
+    <string name="spotlight_period_all_time">全部时间</string>
+    <string name="spotlight_default_title">你的 Spotlight</string>
+    <string name="spotlight_listened_minutes">分钟</string>
+    <string name="spotlight_days_nonstop">相当于连续播放超过 %1$d 天！</string>
+    <string name="spotlight_top_artist_label">你的最爱艺人</string>
+    <string name="spotlight_top_song_label">你的最爱歌曲</string>
+    <string name="spotlight_top_genres_label">你的最爱流派</string>
+    <string name="spotlight_listening_personality">你的听歌人格</string>
+    <string name="spotlight_personality_tag">人格</string>
+    <string name="spotlight_conclusion_listening_time">收听时长</string>
+    <string name="spotlight_conclusion_min">分钟</string>
+    <string name="spotlight_conclusion_top_artists">热门艺人</string>
+    <string name="spotlight_conclusion_top_songs">热门歌曲</string>
+    <string name="spotlight_conclusion_top_genres">热门流派</string>
+    <string name="spotlight_conclusion_closing">这就是你的音乐一年。</string>
+    <string name="spotlight_conclusion_closing_week">这就是你的音乐一周。</string>
+    <string name="spotlight_conclusion_closing_month">这就是你的音乐一月。</string>
+    <string name="spotlight_conclusion_closing_all_time">这就是你的音乐旅程。</string>
+
+    <!-- Comparative callouts -->
+    <string name="spotlight_compare_top_percent">超越了 %1$d%% 的听众</string>
+    <string name="spotlight_compare_streak_percent">连续天数超过 %1$d%% 的用户</string>
+    <string name="spotlight_compare_discovery_percent">曲风探索丰富度超过 %1$d%% 的听众</string>
+    <string name="spotlight_minutes_up_vs_prev">较上一时段 +%1$d%%</string>
+    <string name="spotlight_minutes_steady_vs_prev">与上一时段节奏持平</string>
+    <string name="spotlight_minutes_daily_pace">活跃日均约 %1$d 分钟</string>
+    <string name="spotlight_streak_of_best">达到你 %2$d 天最高纪录的 %1$d%%</string>
+    <string name="spotlight_streak_active_rate">共 %1$d 个活跃听歌日</string>
+    <string name="spotlight_discovery_new_share">其中 %1$d%% 为新发现的艺人</string>
+    <string name="spotlight_discovery_tracks_per_artist">平均每位艺人约 %1$d 首曲目</string>
+    <string name="spotlight_listening_streak_label">你的连续听歌</string>
+    <string name="spotlight_day_in_a_row">天连续</string>
+    <string name="spotlight_days_in_a_row">天连续</string>
+    <string name="spotlight_best_streak">最高连续天数</string>
+    <string name="spotlight_active_days">活跃天数</string>
+    <string name="spotlight_listening_clock_label">你的听歌时钟</string>
+    <string name="spotlight_peak">峰值</string>
+    <string name="spotlight_clock_12am">0:00</string>
+    <string name="spotlight_clock_6am">6:00</string>
+    <string name="spotlight_clock_12pm">12:00</string>
+    <string name="spotlight_clock_6pm">18:00</string>
+    <string name="spotlight_top_album_label">你的最爱专辑</string>
+    <string name="spotlight_plays">播放次数</string>
+    <string name="spotlight_time_spent">收听时长</string>
+    <string name="spotlight_tracks">曲目</string>
+    <string name="spotlight_music_universe">你的音乐宇宙</string>
+    <string name="spotlight_artists">艺人</string>
+    <string name="spotlight_unique_songs">不同歌曲</string>
+    <string name="spotlight_new_artists_chip">+%1$d 位新艺人 · %2$s</string>
+    <string name="spotlight_week_vs_weekend">工作日 vs 周末</string>
+    <string name="spotlight_min_per_day">分钟/天</string>
+    <string name="spotlight_weekdays">工作日</string>
+    <string name="spotlight_weekends">周末</string>
+    <string name="spotlight_day_mon">周一</string>
+    <string name="spotlight_day_tue">周二</string>
+    <string name="spotlight_day_wed">周三</string>
+    <string name="spotlight_day_thu">周四</string>
+    <string name="spotlight_day_fri">周五</string>
+    <string name="spotlight_day_sat">周六</string>
+    <string name="spotlight_day_sun">周日</string>
+    <string name="spotlight_longest_binge">你的最长连听</string>
+    <string name="spotlight_marathon_session">马拉松连播</string>
+    <string name="spotlight_tracks_in_a_row">首连听</string>
+    <string name="spotlight_straight">不间断</string>
+    <string name="spotlight_when_you_listen">你的听歌时段</string>
+    <string name="spotlight_listener">听众</string>
+    <string name="spotlight_period_morning">早晨</string>
+    <string name="spotlight_period_afternoon">下午</string>
+    <string name="spotlight_period_evening">傍晚</string>
+    <string name="spotlight_period_night">深夜</string>
+    <string name="spotlight_sound_profile">你的声音画像</string>
+    <string name="spotlight_mood_energy">能量</string>
+    <string name="spotlight_mood_positivity">明快度</string>
+    <string name="spotlight_mood_danceability">律动感</string>
+    <string name="spotlight_mood_acoustic">原声度</string>
+    <string name="spotlight_badges_earned">已获徽章</string>
+    <string name="spotlight_badges_count">%1$d / %2$d 枚徽章</string>
+    <string name="spotlight_level_up">等级提升</string>
+    <string name="spotlight_level_label">等级</string>
+    <string name="spotlight_earned_this_period">本时段获得</string>
+    <string name="spotlight_lv_format">Lv %1$d</string>
+    <string name="spotlight_xp_format_k">+%.1fK XP</string>
+    <string name="spotlight_xp_format">+%1$d XP</string>
+    <string name="spotlight_xp_remaining_k">距 Lv %2$d 还差 %1$.1fK XP</string>
+    <string name="spotlight_xp_remaining">距 Lv %2$d 还差 %1$d XP</string>
+    <string name="spotlight_total_xp_format">总计 %1$s XP</string>
+    <string name="spotlight_new_title">新头衔</string>
+    <string name="spotlight_level">等级</string>
+    <string name="spotlight_milestone_tier">里程碑已达成</string>
+    <string name="spotlight_artists_discovered">已发现艺人</string>
+    <string name="spotlight_playtime_hours">总播放时长 %1$d 小时 %2$d 分钟</string>
+    <string name="spotlight_playtime_minutes">总播放时长 %1$d 分钟</string>
+    <string name="spotlight_time_hours">%1$d 小时 %2$d 分钟</string>
+    <string name="spotlight_time_minutes">%1$d 分钟</string>
+    <string name="share_time_less_than_minute">&lt;1 分钟</string>
+    <string name="spotlight_share_your_story">分享你的故事</string>
+    <string name="spotlight_story_watermark">Tempo Spotlight</string>
+    <string name="share_theme_story">故事原景</string>
+    <string name="share_theme_story_caption">保留故事本身的动态背景画面</string>
+    <string name="spotlight_conclusion_items_label">精选数</string>
+    <string name="spotlight_conclusion_items_spoken">精选数：%1$d</string>
+    <string name="spotlight_share_title">分享故事</string>
+    <string name="spotlight_top_track_setup_label">你的最爱曲目</string>
+    <string name="spotlight_setup_badge">第 1 名</string>
+
+    <!-- Stats Screen -->
+    <string name="stats_screen_title">统计</string>
+    <string name="stats_no_stats_yet">暂无统计</string>
+    <string name="stats_start_listening">开始听歌即可查看你的热门榜单！</string>
+    <string name="stats_tab_songs">歌曲</string>
+    <string name="stats_tab_artists">艺人</string>
+    <string name="stats_tab_albums">专辑</string>
+    <string name="stats_sort_by">"排序："</string>
+    <string name="stats_sort_combined">综合评分</string>
+    <string name="stats_sort_play_count">播放次数</string>
+    <string name="stats_sort_total_time">收听时长</string>
+    <string name="stats_sort_combined_desc">综合平衡播放次数与收听时长</string>
+    <string name="stats_sort_play_count_desc">播放次数最多的曲目、艺人或专辑</string>
+    <string name="stats_sort_total_time_desc">累计收听时长最长</string>
+    <string name="stats_sort_menu_cd">排序方式：%1$s</string>
+    <plurals name="stats_play_count">
+        <item quantity="other">%d 次播放</item>
+    </plurals>
+    <plurals name="stats_track_count">
+        <item quantity="other">%d 首曲目</item>
+    </plurals>
+    <string name="stats_rank_1_track">#1 歌曲</string>
+    <string name="stats_rank_1_artist">#1 艺人</string>
+    <string name="stats_rank_1_album">#1 专辑</string>
+    <string name="stats_search_hint_songs">搜索歌曲、艺人、专辑…</string>
+    <string name="stats_search_hint_artists">搜索艺人…</string>
+    <string name="stats_search_hint_albums">搜索专辑、艺人…</string>
+    <string name="stats_search_clear">清除搜索</string>
+    <string name="stats_search_active_chip">搜索：%1$s</string>
+    <string name="stats_range_today">今日</string>
+    <string name="stats_range_week">本周</string>
+    <string name="stats_range_month">本月</string>
+    <string name="stats_range_year">今年</string>
+    <string name="stats_range_all_time">全部</string>
+    <string name="stats_error_title">出错了</string>
+    <string name="stats_error_message">无法加载你的听歌榜单。请检查曲库后重试。</string>
+    <string name="stats_error_retry">重试</string>
+    <string name="stats_album_not_found">无法打开该条目的专辑详情。</string>
+    <string name="stats_row_spoken">第 %1$d 名，%2$s，%3$s，%4$s</string>
+    <string name="nav_home">主页</string>
+    <string name="nav_stats">统计</string>
+    <string name="nav_history">历史</string>
+    <string name="stats_search_open">搜索</string>
+    <string name="stats_search_close">关闭搜索</string>
+    <string name="stats_search_no_results">此榜单中没有与“%1$s”匹配的结果</string>
+
+    <!-- Stats Share -->
+    <string name="stats_share">分享</string>
+    <string name="stats_share_title">分享统计</string>
+    <string name="stats_share_close">关闭</string>
+    <string name="stats_share_button">分享</string>
+    <string name="stats_share_count_label">数量</string>
+    <string name="share_theme_midnight">午夜</string>
+    <string name="share_theme_glass">玻璃</string>
+    <string name="share_theme_ascii">ASCII</string>
+    <string name="share_theme_minimum">极简</string>
+    <string name="share_theme_daylight">日光</string>
+    <string name="share_theme_dither">抖动点阵</string>
+    <string name="stats_share_layout_label">版式</string>
+    <string name="stats_share_layout_list">列表</string>
+    <string name="stats_share_layout_podium">领奖台</string>
+    <string name="stats_share_layout_grid">网格</string>
+    <string name="stats_share_summary">摘要</string>
+    <string name="stats_share_on">开启</string>
+    <string name="stats_share_off">关闭</string>
+    <string name="stats_share_layout_spoken">版式：%1$s</string>
+    <string name="stats_share_count_spoken">数量：%1$d</string>
+    <string name="stats_share_summary_spoken_on">摘要：开启</string>
+    <string name="stats_share_summary_spoken_off">摘要：关闭</string>
+    <string name="stats_share_rank_1">#1</string>
+    <string name="stats_share_stat_time">时长</string>
+    <string name="stats_share_stat_plays">播放</string>
+    <string name="stats_share_stat_unique">曲目数</string>
+    <string name="stats_share_top_songs">热门歌曲</string>
+    <string name="stats_share_top_artists">热门艺人</string>
+    <string name="stats_share_top_albums">热门专辑</string>
+    <string name="stats_share_period_today">今日</string>
+    <string name="stats_share_period_this_week">本周</string>
+    <string name="stats_share_period_this_month">本月</string>
+    <string name="stats_share_period_this_year">今年</string>
+    <string name="stats_share_period_all_time">全部时间</string>
+    <string name="stats_share_motion_waves">波浪</string>
+    <string name="stats_share_motion_shapes">几何</string>
+    <string name="stats_share_motion_glyphs">字符</string>
+    <string name="stats_share_motion_ether">以太</string>
+    <string name="stats_share_motion_pixels">像素</string>
+    <string name="stats_share_motion_bars">柱状条</string>
+    <string name="stats_share_motion_halftone">网点</string>
+    <string name="stats_share_video_preparing">正在渲染视频…</string>
+    <string name="stats_share_video_failed">无法渲染视频，请尝试静态主题。</string>
+    <string name="stats_share_share_failed">无法打开分享面板，请尝试保存到相册。</string>
+    <string name="stats_share_motion_caption_waves">低垂地平线下的起伏山峦</string>
+    <string name="stats_share_motion_caption_shapes">随缓波轻轻摇曳的网格</string>
+    <string name="stats_share_motion_caption_glyphs">明暗错落的等宽字符矩阵</string>
+    <string name="stats_share_motion_caption_ether">如水下漂浮般流动的墨韵</string>
+    <string name="stats_share_motion_caption_pixels">柔和散落的像素方格</string>
+    <string name="stats_share_motion_caption_bars">细线镌刻而成的电平表</string>
+    <string name="stats_share_motion_caption_halftone">细腻颗粒组成的网点质感</string>
+    <string name="stats_share_motion_unavailable">仅支持以静态图片分享，不支持视频</string>
+    <string name="stats_share_tour_carousel_title">滑动切换卡片</string>
+    <string name="stats_share_tour_carousel_body">每种主题都是一张成品卡片，左右滑动即可挑选并分享。</string>
+    <string name="stats_share_tour_deck_title">调整卡片样式</string>
+    <string name="stats_share_tour_deck_body">下方提供卡片控制项，每次点按都会实时重绘上方卡片。</string>
+    <string name="stats_share_tour_share_title">分享或保存</string>
+    <string name="stats_share_tour_share_body">动态主题将导出为 15 秒视频，静态主题为高清图片，均可保存至相册。</string>
+    <string name="stats_share_tour_next">下一步</string>
+    <string name="stats_share_tour_done">知道了</string>
+    <string name="stats_share_tour_skip">跳过</string>
+    <string name="stats_share_tour_replay">再次查看提示</string>
+    <string name="stats_share_save">保存到相册</string>
+    <string name="stats_share_saved">已保存到你的相册</string>
+    <string name="stats_share_save_failed">无法保存到相册，请检查存储空间。</string>
+    <string name="stats_share_save_denied">保存需要存储权限，你可在设置中开启。</string>
+    <string name="share_photo_label">你的照片</string>
+    <string name="share_photo_caption">相册中的任意图片</string>
+    <string name="share_background_add">添加你的照片</string>
+    <string name="share_background_change">更换照片</string>
+    <string name="share_background_remove">移除照片</string>
+    <string name="share_background_failed">无法打开该图片，请换一张重试。</string>
+    <string name="stats_share_capture_failed">无法绘制卡片，请尝试其他主题。</string>
+
+    <!-- History Screen -->
+    <string name="history_filter_title">筛选历史</string>
+    <string name="history_time_range">时间范围</string>
+    <string name="history_all_time">全部时间</string>
+    <string name="history_7_days_abbr">7 天</string>
+    <string name="history_30_days_abbr">30 天</string>
+    <string name="history_last_7_days">最近 7 天</string>
+    <string name="history_last_30_days">最近 30 天</string>
+    <string name="history_playback">播放状态</string>
+    <string name="history_show_skipped">显示已跳过的歌曲</string>
+    <string name="history_reset">重置</string>
+    <string name="history_apply_filters">应用筛选</string>
+    <string name="history_delete_dialog_title">从历史中删除？</string>
+    <string name="history_delete_dialog_message">这将从你的听歌历史中永久移除“%s”。</string>
+    <string name="history_delete_button">删除</string>
+    <string name="history_empty_title">历史记录为空</string>
+    <string name="history_empty_message">播放几首歌后即可在这里查看。</string>
+
+    <string name="history_recent_activity_subtitle">来自 Spotify 与媒体通知</string>
+    <string name="history_lastfm_history">Last.fm 历史</string>
+    <string name="history_lastfm_subtitle">已导入的听歌历史</string>
+    <string name="history_search_hint">搜索歌曲…</string>
+    <string name="history_view_mode_unified">时间线</string>
+    <string name="history_view_mode_separated">分组</string>
+    <string name="history_filter_skipped_desc">包含提前跳过的曲目</string>
+    <string name="history_filter_completed_only">仅完整播放</string>
+    <string name="history_reset_filters">重置筛选</string>
+    <string name="history_more_options">更多选项</string>
+    <string name="history_tag_podcast">播客</string>
+    <string name="history_tag_audiobook">有声书</string>
+    <string name="history_tag_desktop">桌面端</string>
+    <string name="history_tag_skipped">已跳过</string>
+    <string name="history_archive_showing_count">%1$d / %2$d 首曲目</string>
+    <string name="history_archive_summary">%1$s 次播放 · %2$d 首归档曲目</string>
+    <string name="history_load_more_lastfm">加载更多已导入播放</string>
+    <string name="history_search_empty_title">未找到播放记录</string>
+    <string name="history_search_empty_subtitle">没有与“%s”匹配的记录</string>
+    <string name="history_filter_empty_title">没有符合当前筛选条件的记录</string>
+    <string name="history_filter_empty_subtitle">请尝试扩大时间范围或勾选显示已跳过的歌曲。</string>
+    <string name="history_error_title">无法加载历史记录</string>
+    <string name="history_day_today">今天</string>
+    <string name="history_day_yesterday">昨天</string>
+    <string name="history_time_just_now">刚刚</string>
+    <string name="history_time_minutes_ago">%1$d 分钟前</string>
+    <string name="history_time_hours_ago">%1$d 小时前</string>
+    <string name="history_filter_remove_chip_cd">移除 %1$s 筛选</string>
+    <string name="history_menu_fix_content">修正内容类型…</string>
+    <string name="history_menu_always_music">始终视为音乐</string>
+    <string name="history_menu_delete_play">删除记录</string>
+    <string name="history_classify_title">修正内容类型</string>
+    <string name="history_classify_what">分类</string>
+    <string name="history_classify_scope">应用范围</string>
+    <string name="history_classify_scope_track">仅此曲目</string>
+    <string name="history_classify_scope_artist">%1$s 的全部内容</string>
+    <string name="history_classify_scope_artist_unknown">此记录暂无艺人信息</string>
+    <string name="history_classify_podcast_desc">移除记录并忽略后续剧集</string>
+    <string name="history_classify_audiobook_desc">移除记录并忽略后续章节</string>
+    <string name="history_classify_non_music_desc">移除记录并屏蔽后续匹配项</string>
+    <string name="history_classify_always_music_desc">即使时长较长或被标记，也保留在历史中</string>
+    <string name="history_classify_artist_warning">将从你的历史和统计中移除 %1$s 的所有匹配播放，并屏蔽其后续播放。</string>
+    <string name="history_classify_apply_save">保存分类</string>
+    <string name="history_classify_apply_block_track">屏蔽曲目</string>
+    <string name="history_classify_apply_block_artist">屏蔽艺人</string>
+    <string name="history_confirm_block_artist_title">屏蔽 %1$s？</string>
+    <string name="history_confirm_block_artist_body">这将从你的历史和统计中移除 %1$s 的所有匹配播放，并屏蔽其后续播放。操作后可立即撤销。</string>
+    <string name="history_confirm_block_artist_button">屏蔽并移除</string>
+    <string name="history_load_more_archive">加载更多归档曲目</string>
+    <string name="history_archive_readonly_note">导入的汇总计数 · 只读</string>
+    <string name="history_error_load_failed">加载听歌历史时出错。</string>
+    <string name="history_error_delete_failed">无法删除该播放记录，请重试。</string>
+    <string name="history_error_classify_failed">无法更新该规则，请重试。</string>
+    <string name="history_error_undo_failed">无法撤销上一步操作。</string>
+    <plurals name="history_day_plays">
+        <item quantity="other">%d 次播放</item>
+    </plurals>
+    <plurals name="history_archive_track_plays">
+        <item quantity="other">%d 次播放</item>
+    </plurals>
+
+    <!-- Song Details Screen -->
+    <string name="song_details_title">歌曲详情</string>
+    <string name="song_details_merge">合并重复项…</string>
+    <string name="song_details_delete">删除歌曲</string>
+    <string name="song_details_delete_dialog_title">删除歌曲？</string>
+    <string name="song_details_delete_dialog_message">确定要删除这首歌吗？</string>
+    <string name="song_details_delete_warning">这将永久删除：</string>
+    <string name="song_details_delete_bullet_1">• 曲库中的这首歌曲</string>
+    <string name="song_details_delete_bullet_2">• 所有听歌历史（%d 次播放）</string>
+    <string name="song_details_delete_bullet_3">• 所有已完善的元数据</string>
+    <string name="song_details_delete_bullet_4">• 艺人关联关系</string>
+    <string name="song_details_delete_undone">此操作无法撤销。</string>
+    <string name="song_details_delete_confirm">删除</string>
+    <string name="song_details_all_time_fav">你的历史最爱</string>
+    <string name="song_details_most_played">这是你迄今播放次数最多的歌。</string>
+    <string name="song_details_times_played">播放次数</string>
+    <string name="song_details_total_listening">累计收听</string>
+    <string name="song_details_peak_position">最高排名</string>
+    <string name="song_details_release_date">发行日期</string>
+    <string name="song_details_genre">流派</string>
+    <string name="song_details_listening_trends">收听趋势</string>
+    <string name="song_details_no_data">暂无数据</string>
+    <string name="song_details_mood_genre">情绪与流派</string>
+    <string name="song_details_mood">情绪</string>
+    <string name="song_details_energy">能量</string>
+    <string name="song_details_estimated_energy">预估能量值</string>
+
+    <!-- Artist Details Screen -->
+    <string name="artist_details_not_found">未找到艺人</string>
+    <string name="artist_details_retry">重试</string>
+    <string name="artist_details_title">艺人详情</string>
+    <string name="artist_details_merge">合并到…</string>
+    <string name="artist_details_total_plays">总播放数</string>
+    <string name="artist_details_discovery_insight">发现洞察</string>
+    <string name="artist_details_discovered_part1">"你第一次听 "</string>
+    <string name="artist_details_discovered_part2">" 是在 "</string>
+    <string name="artist_details_discovered_part3">"。自那以后，你已累计收听 "</string>
+    <string name="artist_details_discovered_part4">"，共听了 "</string>
+    <string name="artist_details_discovered_part5">" 首歌曲。"</string>
+    <string name="artist_details_top_songs">热门歌曲</string>
+    <string name="artist_details_unknown_album">未知专辑</string>
+    <string name="artist_details_plays">次播放</string>
+    <string name="artist_details_top_albums">热门专辑</string>
+
+    <!-- Song Details Delete Dialog -->
+    <string name="details_delete_song_title">删除歌曲？</string>
+    <string name="details_delete_song_confirmation">确定要删除这首歌吗？</string>
+    <string name="details_delete_song_warning">这将永久删除：</string>
+    <string name="details_delete_song_bullet_library">• 曲库中的这首歌曲</string>
+    <string name="details_delete_song_bullet_history">• 所有听歌历史（%d 次播放）</string>
+    <string name="details_delete_song_bullet_metadata">• 所有已完善的元数据</string>
+    <string name="details_delete_song_bullet_artist">• 艺人关联关系</string>
+    <string name="details_delete_song_undone">此操作无法撤销。</string>
+    <string name="details_mood_genre">情绪与流派</string>
+    <string name="details_mood_label">情绪</string>
+    <string name="details_energy_label">能量</string>
+    <string name="details_genre_label">流派</string>
+
+    <string name="details_your_engagement">你的投入度</string>
+    <string name="details_engagement_score">投入度评分</string>
+    <string name="details_stat_full_plays">完整播放</string>
+    <string name="details_stat_of_plays">共 %d 次</string>
+    <string name="details_stat_avg_completion">平均完播率</string>
+    <string name="details_stat_replays">连续重播</string>
+    <string name="details_stat_back_to_back">连续播放</string>
+    <string name="details_completion_rate">完播率</string>
+    <string name="details_skip_rate">跳过率</string>
+    <string name="details_engagement_skipped">⏭️ 听完前跳过 %1$d 次</string>
+    <string name="details_engagement_paused_freq">⏸️ 经常暂停（平均每次播放暂停 %1$.1f 次）</string>
+    <string name="details_engagement_paused_occas">⏸️ 偶尔暂停</string>
+    <string name="details_engagement_paused_rare">⏸️ 极少暂停</string>
+    <string name="details_engagement_sessions">📅 在 %1$d 个不同时段播放过</string>
+
+    <!-- Artist Details -->
+    <string name="details_artist_not_found">未找到艺人</string>
+    <string name="common_retry">重试</string>
+    <string name="details_artist_details_title">艺人详情</string>
+
+    <string name="details_refresh_artist_image">刷新艺人头像</string>
+    <string name="details_rename_artist">重命名艺人</string>
+    <string name="details_change_artist_photo">更换图片</string>
+    <string name="details_change_artist_photo_title">选择图片</string>
+    <string name="details_change_artist_photo_body">可对比来自多个服务的照片，或从相册自选一张。你的选择将保持锁定，直到你手动更换或恢复自动匹配。</string>
+
+    <string name="details_discovery_insight">发现洞察</string>
+    <string name="details_discovery_part1">"你第一次听 "</string>
+    <string name="details_discovery_part2">" 是在 "</string>
+    <string name="details_discovery_part3">"。自那以后，你已累计收听 "</string>
+    <string name="details_discovery_part4">"，共听了 "</string>
+    <string name="details_discovery_part5">" 首歌曲。"</string>
+    <string name="details_unknown_album">未知专辑</string>
+
+    <!-- Fan Status Percentiles -->
+    <string name="fan_status_top_1" formatted="false">TOP 1% 艺人</string>
+    <string name="fan_status_top_1_desc">这位绝对是你的挚爱之一！</string>
+    <string name="fan_status_top_5" formatted="false">TOP 5% 艺人</string>
+    <string name="fan_status_top_5_desc">你听他们的次数比绝大多数人都多。</string>
+    <string name="fan_status_top_10" formatted="false">TOP 10% 艺人</string>
+    <string name="fan_status_top_10_desc">毫无疑问是你的心头好之一。</string>
+    <string name="fan_status_top_25" formatted="false">TOP 25% 艺人</string>
+    <string name="fan_status_top_25_desc">你日常播放列表中的常驻实力派。</string>
+    <string name="fan_status_top_50" formatted="false">TOP 50% 艺人</string>
+    <string name="fan_status_top_50_desc">你时不时会听听他们的歌。</string>
+
+    <!-- Fan Status Counts -->
+    <string name="fan_status_ultimate">铁杆死忠粉</string>
+    <string name="fan_status_ultimate_desc">你站在了最顶层的听众行列！</string>
+    <string name="fan_status_super">超级粉丝</string>
+    <string name="fan_status_super_desc">你真的很喜欢这位艺人。</string>
+    <string name="fan_status_big">忠实听众</string>
+    <string name="fan_status_big_desc">你的最爱之一。</string>
+    <string name="fan_status_regular">常驻听众</string>
+    <string name="fan_status_regular_desc">你经常听这位艺人的歌。</string>
+    <string name="fan_status_listener">听众</string>
+    <string name="fan_status_listener_desc">继续收听即可提升粉丝等级！</string>
+    <string name="home_user_default">用户</string>
+
+    <!-- Spotlight Poetry -->
+    <string name="poetry_this_week">流动的七日旋律</string>
+    <string name="poetry_year_unfolds">%1$d 在声音里缓缓展开</string>
+    <string name="poetry_all_time">历久弥新的声音</string>
+    <string name="poetry_time_forward">时光悄然流转</string>
+
+    <string name="poetry_nh_1">一月悄然而至</string>
+    <string name="poetry_nh_2">二月保持着清冽的距离</string>
+    <string name="poetry_nh_3">三月开始松开冬日的弦</string>
+    <string name="poetry_nh_4">四月将新年的画卷进一步展开</string>
+    <string name="poetry_nh_5">五月落入轻快的节拍</string>
+    <string name="poetry_nh_6">六月把白昼悄悄拉长</string>
+    <string name="poetry_nh_7">七月将一切炽热揽入怀中</string>
+    <string name="poetry_nh_8">八月意犹未尽地多留片刻</string>
+    <string name="poetry_nh_9">九月让轮廓重新变得明晰</string>
+    <string name="poetry_nh_10">十月让画面愈发锐利清晰</string>
+    <string name="poetry_nh_11">十一月转向内心的沉淀</string>
+    <string name="poetry_nh_12">十二月为这一年画下句点</string>
+
+    <string name="poetry_sh_1">一月敞开盛夏的怀抱</string>
+    <string name="poetry_sh_2">二月依然明亮炽热</string>
+    <string name="poetry_sh_3">三月开始放缓脚步</string>
+    <string name="poetry_sh_4">四月吹凉了空气的棱角</string>
+    <string name="poetry_sh_5">五月将万事拉得更近</string>
+    <string name="poetry_sh_6">六月渐渐安静下来</string>
+    <string name="poetry_sh_7">七月沉稳而坚定</string>
+    <string name="poetry_sh_8">八月耐心守候</string>
+    <string name="poetry_sh_9">九月重新舒展苏醒</string>
+    <string name="poetry_sh_10">十月积蓄起前行的势能</string>
+    <string name="poetry_sh_11">十一月向外蓬勃生长</string>
+    <string name="poetry_sh_12">十二月热烈收官</string>
+
+    <string name="poetry_tr_1">一月标记着全新的序章</string>
+    <string name="poetry_tr_2">二月让一切继续前行</string>
+    <string name="poetry_tr_3">三月找到了稳健的立足点</string>
+    <string name="poetry_tr_4">四月步履不停</string>
+    <string name="poetry_tr_5">五月稳住了生活的节拍</string>
+    <string name="poetry_tr_6">六月行至年中</string>
+    <string name="poetry_tr_7">七月越过年中中线</string>
+    <string name="poetry_tr_8">八月继续奔流</string>
+    <string name="poetry_tr_9">九月眺望前方</string>
+    <string name="poetry_tr_10">十月愈发明朗清晰</string>
+    <string name="poetry_tr_11">十一月准备迎接尾声</string>
+    <string name="poetry_tr_12">十二月携着一年收获归来</string>
+
+    <!-- InsightCardGenerator Strings -->
+    <string name="insight_sun_chaser">追光听众</string>
+    <string name="insight_moon_owl">月下夜枭</string>
+    <string name="insight_pure_weekend_warrior">纯粹周末派</string>
+    <string name="insight_weekday_only">仅限工作日</string>
+    <string name="insight_weekend_warrior">周末狂热派</string>
+    <string name="insight_daily_grinder">每日不间断</string>
+    <string name="insight_consistent_vibez">稳定频率派</string>
+    <string name="insight_last_month">上个月</string>
+    <string name="insight_couple_months_ago">几个月前</string>
+    <string name="insight_few_months_ago">数月前</string>
+    <string name="insight_earlier_year">今年早些时候</string>
+    <string name="insight_last_year">去年</string>
+    <string name="insight_while_ago">不久前</string>
+    <string name="insight_recently">近期</string>
+    <string name="insight_the_zone">黄金时段</string>
+    <string name="insight_explorer">音乐探索家</string>
+    <string name="insight_time_traveler">时光旅人</string>
+    <string name="insight_orbiter">轨道漫游者</string>
+
+    <string name="insight_desc_explorer_with_artist">你大胆踏入未知领域，新音乐占比高达 %1$d%%。最亮眼的发现便是像 %2$s 这样的新声。</string>
+    <string name="insight_desc_explorer_no_artist">你大胆踏入未知领域，新音乐占比高达 %1$d%%，不断发掘新鲜的声音。</string>
+    <string name="insight_desc_time_traveler_with_artist">你 %1$d%% 的时间都在重温熟悉的心头好，但仍抽空发现了 %2$s。</string>
+    <string name="insight_desc_time_traveler_no_artist">你 %1$d%% 的时间都在重温熟悉的心头好，但也不忘抽空去发现新声。</string>
+    <string name="insight_desc_orbiter_with_artist">恰到好处的平衡：在探索像 %1$s 这样新鲜声音的同时，仍有 %2$d%% 的听歌留给了挚爱经典。</string>
+    <string name="insight_desc_orbiter_no_artist">恰到好处的平衡：在探索新声音的同时，仍有 %1$d%% 的听歌留给了熟悉的心头好。</string>
+
+    <string name="spotlight_story_minutes_1">音乐对你而言不只是爱好，而是氧气。</string>
+    <string name="spotlight_story_minutes_2">这已经超过了许多人一生的听歌量。</string>
+    <string name="spotlight_story_minutes_3">稳稳的节拍，绝非敷衍的背景音。</string>
+    <string name="spotlight_story_minutes_4">你让这份氛围一直热烈延续。</string>
+    <string name="spotlight_story_minutes_5">永远追求质感，而非盲目堆量。</string>
+
+    <string name="spotlight_story_artist_month">他们定义了你本月的声音。</string>
+    <string name="spotlight_story_artist_year">他们定义了你今年的声音。</string>
+    <string name="spotlight_story_artist_all_time">他们定义了你一直以来的声音。</string>
+
+    <string name="spotlight_story_track_setup">但有一首歌，定下了全部基调。</string>
+    <string name="spotlight_story_track_obsessed">显而易见，你对这首歌百听不厌。</string>
+    <string name="spotlight_story_track_stuck">一直萦绕在你耳畔的那首歌。</string>
+    <string name="spotlight_story_genre_base">这种氛围是你的音乐大本营。</string>
+    <string name="spotlight_story_conclusion">下次见。</string>
+
+    <!-- Personalities -->
+    <string name="personality_hip_hop_head_name">嘻哈玩家</string>
+    <string name="personality_pop_icon_name">流行风向标</string>
+    <string name="personality_rock_star_name">摇滚之星</string>
+    <string name="personality_metalhead_name">金属硬核</string>
+    <string name="personality_rb_soul_name">R&amp;B 灵魂乐迷</string>
+    <string name="personality_electronic_voyager_name">电子漫游者</string>
+    <string name="personality_jazz_cat_name">爵士雅客</string>
+    <string name="personality_maestro_name">古典大师</string>
+    <string name="personality_indie_spirit_name">独立精神</string>
+    <string name="personality_party_starter_name">派对发起人</string>
+    <string name="personality_intense_soul_name">炽烈灵魂</string>
+    <string name="personality_peaceful_optimist_name">宁静乐观派</string>
+    <string name="personality_deep_thinker_name">深度思考者</string>
+    <string name="personality_dance_floor_regular_name">舞池常客</string>
+    <string name="personality_balanced_enthusiast_name">均衡乐迷</string>
+    <string name="personality_the_explorer_name">探索者</string>
+    <string name="personality_the_melophile_name">纯粹乐迷</string>
+
+    <!-- Personality Traits -->
+    <string name="pers_desc_hip_hop">你为韵脚、节拍与歌词里的故事而生。</string>
+    <string name="pers_tag_hip_hop">节奏不只响在耳机里，更融在你的步伐中。</string>
+
+    <string name="pers_desc_pop">你总能敏锐捕捉当下最流行、最抓耳的旋律脉搏。</string>
+    <string name="pers_tag_pop">只要成了热单，你多半是最早听见的那批人。</string>
+
+    <string name="pers_desc_rock">你渴望原始的能量与真挚的声响。</string>
+    <string name="pers_tag_rock">轰鸣的吉他与真实的鼓点就是你的情书。</string>
+
+    <string name="pers_desc_metal">你在重型音乐的喧嚣与力量中寻得内心平静。</string>
+    <string name="pers_tag_metal">强烈不是缺点，而是刚需。</string>
+
+    <string name="pers_desc_rb">你欣赏丝滑的人声与深沉动人的律动。</string>
+    <string name="pers_tag_rb">你不仅用耳朵听，更用心去感受音乐。</string>
+
+    <string name="pers_desc_electronic">你沉浸于合成器音景与不断推进的节拍之中。</string>
+    <string name="pers_tag_electronic">副歌爆发（Drop）是你最期待的终点。</string>
+
+    <string name="pers_desc_jazz">你拥有欣赏即兴演奏与复杂编曲的敏锐双耳。</string>
+    <string name="pers_tag_jazz">你甚至能听出那些刻意留白的音符。</string>
+
+    <string name="pers_desc_maestro">你珍视跨越时光的古典之美与宏大构思。</string>
+    <string name="pers_tag_maestro">你的歌单本身就是一件杰作。</string>
+
+    <string name="pers_desc_indie">你按自己的鼓点前行，偏爱独树一帜的声音。</string>
+    <string name="pers_tag_indie">主流太过千篇一律；你要的是真实。</string>
+
+    <string name="pers_desc_party">你钟情于高能量、能瞬间点燃全场的欢快氛围！</string>
+    <string name="pers_tag_party">每一次出场，你都能带动全场热度。</string>
+
+    <string name="pers_desc_intense">你总是被充满力量与浓烈情感的音乐所吸引。</string>
+    <string name="pers_tag_intense">每一个鼓点，你都从心底深切感受。</string>
+
+    <string name="pers_desc_peaceful">你偏爱舒缓明朗、能温柔抚慰心情的音乐。</string>
+    <string name="pers_tag_peaceful">你的歌单就像一次灵魂的深呼吸。</string>
+
+    <string name="pers_desc_deep_thinker">你偏爱内省、富有氛围感的声音画面。</string>
+    <string name="pers_tag_deep_thinker">你听歌是为了理解，而不只是听个响。</string>
+
+    <string name="pers_desc_dance">律动就是你的语言 —— 你热爱让人不由自主摇摆的音乐！</string>
+    <string name="pers_tag_dance">站在原地不动，对你来说根本不可能。</string>
+
+    <string name="pers_desc_balanced">你享受在动感欢快与轻松惬意之间游刃有余的搭配。</string>
+    <string name="pers_tag_balanced">你总能把一切调校得恰到好处。</string>
+
+    <string name="pers_desc_explorer">你总在不断搜寻新鲜声音与宝藏新艺人。</string>
+    <string name="pers_tag_explorer">你不愿只循环舒适区，而是永远在狩猎新声音。</string>
+
+    <string name="pers_desc_melophile">你单纯地热爱一切形式的音乐，不设边界。</string>
+    <string name="pers_tag_melophile">好音乐就是好音乐，仅此而已。</string>
+
+    <string name="pers_desc_default">你热爱音乐。</string>
+    <string name="pers_tag_default">音乐就是你的生活。</string>
+
+    <!-- Backup and Restore additional strings -->
+    <string name="backup_restore_export_device">导出到本地设备</string>
+    <string name="backup_restore_estimated_size">预计大小：%s</string>
+    <string name="backup_restore_export_button">导出备份</string>
+    <string name="backup_restore_import_device">从本地设备导入</string>
+    <string name="backup_restore_import_file_desc">选择 .tempo 或 .json 备份文件</string>
+    <string name="backup_restore_import_button">选择文件</string>
+    <string name="backup_restore_last_backup">上次备份时间</string>
+    <string name="backup_restore_tracks_label">歌曲</string>
+    <string name="backup_restore_artists_label">艺人</string>
+    <string name="backup_restore_plays_label">播放</string>
+    <string name="backup_restore_images_label">图片</string>
+    <string name="backup_restore_local_backup_header">本地备份选项</string>
+    <string name="backup_restore_include_local_images">包含艺人图片</string>
+    <string name="backup_restore_local_images_desc">导出时包含已缓存的本地图片</string>
+    <string name="backup_restore_no_local_images">暂无已缓存的本地图片</string>
+
+    <!-- History and Backup additional strings -->
+    <string name="history_its_a_podcast">这是播客</string>
+    <string name="history_its_an_audiobook">这是有声书</string>
+    <string name="history_remove_and_block">移除并屏蔽</string>
+    <string name="history_block_entire_artist">屏蔽整个艺人</string>
+    <string name="history_artist_is_podcast">将 %1$s 视为播客</string>
+    <string name="history_artist_is_audiobook">将 %1$s 视为有声书</string>
+    <string name="history_remove_all_from_source">移除该来源的全部记录</string>
+    <string name="backup_restore_data_header">数据概览</string>
+
+    <!-- More History and Details strings -->
+    <string name="details_stat_plays_this_month">本月</string>
+    <string name="details_stat_plays_this_year">今年</string>
+    <string name="details_stat_first_played">首次播放</string>
+    <string name="details_stat_last_played">上次播放</string>
+    <string name="details_stat_popularity">流行度</string>
+    <string name="details_stat_genre">流派</string>
+    <string name="details_no_data_available">暂无数据</string>
+    <string name="history_lastfm_imported">来自 Last.fm 导入</string>
+    <string name="history_archive_plays">归档播放</string>
+    <string name="history_from_archive">来自归档</string>
+    <string name="history_archive_showing_tracks">正在显示归档曲目</string>
+    <string name="history_archive_plays_item">%d 次归档播放</string>
+    <string name="history_block_track">屏蔽这首歌</string>
+
+    <!-- More Details strings -->
+    <string name="details_merge_duplicate">合并重复项</string>
+    <string name="details_delete_song">删除歌曲</string>
+    <string name="details_edit_title">编辑歌名</string>
+    <string name="details_edit_title_dialog_title">编辑歌曲名称</string>
+    <string name="details_edit_title_label">歌曲名称</string>
+    <string name="details_edit_title_empty">歌名不能为空</string>
+    <string name="details_edit_title_unchanged">歌名未更改</string>
+    <string name="details_edit_title_merge_title">合并重复歌曲？</string>
+    <string name="details_edit_title_merge_message">这首歌与 %2$s 的“%1$s”匹配。要直接合并它们的听歌历史吗？</string>
+    <string name="details_edit_title_merge_button">合并</string>
+    <string name="details_favorite_title">挚爱曲目</string>
+    <string name="details_favorite_subtitle">这首歌你循环了很多次！</string>
+    <string name="details_stat_times_played">播放次数</string>
+    <string name="details_stat_total_listening">累计收听</string>
+    <string name="details_stat_peak_position">最高排名</string>
+    <string name="details_stat_release_date">发行日期</string>
+    <string name="details_plays_count">%d 次播放</string>
+    <string name="details_track_not_found">未找到歌曲</string>
+    <string name="details_song_details_title">歌曲详情</string>
+
+    <!-- Song details · editorial pass -->
+    <string name="details_action_back">返回</string>
+    <string name="details_action_share_card">分享歌曲卡片</string>
+    <string name="details_action_share_album_card">分享专辑卡片</string>
+    <string name="details_action_song_options">歌曲选项</string>
+    <string name="details_action_close">关闭</string>
+    <string name="details_cover_artwork_cd">%1$s 的封面</string>
+    <string name="details_featuring_label">feat.</string>
+    <string name="details_favorite_track_cd">挚爱曲目</string>
+    <string name="details_preview_play_cd">播放试听</string>
+    <string name="details_preview_pause_cd">暂停试听</string>
+    <string name="details_preview_label">试听 30 秒</string>
+    <string name="details_preview_timecode">0:%1$02d / 0:30</string>
+    <string name="details_spotify_not_found">未找到 Spotify 应用</string>
+    <string name="details_apple_not_found">未找到 Apple Music 应用</string>
+    <string name="details_stat_recorded_library">曲库记录</string>
+    <string name="details_together_suffix">共陪伴聆听 %1$s</string>
+    <string name="details_stat_total_recorded">累计记录时长</string>
+    <string name="details_rank_most_played">播放最多曲目</string>
+    <string name="details_rank_top_5">曲库前 5 名</string>
+    <string name="details_rank_top_20">曲库前 20 名</string>
+    <string name="details_rank_library">曲库排名</string>
+    <string name="details_awaiting_playback">等待播放数据</string>
+    <string name="details_completion_to_end">几乎完整听完</string>
+    <string name="details_completion_high">高完播率</string>
+    <string name="details_completion_moderate">偶有跳过</string>
+    <string name="details_completion_skipped">经常跳过</string>
+    <string name="details_trends_peak">峰值 %1$d · %2$s</string>
+    <string name="details_trends_empty">暂未记录到听歌活动</string>
+    <string name="details_trends_active_days">活跃天数</string>
+    <string name="details_trends_daily_avg">日均播放</string>
+    <string name="details_trends_peak_day">峰值日</string>
+    <string name="details_trends_days">%1$d 天</string>
+    <string name="details_trends_summary">%1$d 个活跃日 · 日均 %2$s · 峰值 %3$d 次播放</string>
+    <string name="details_trends_per_day">%1$s / 天</string>
+    <string name="details_trends_hud_one">%1$d 次播放（%2$s）</string>
+    <string name="details_trends_hud_many">%1$d 次播放（%2$s）</string>
+    <string name="details_trends_scrub_hint">拖动时间线即可查看</string>
+    <string name="details_trends_day_summary">%1$s：%2$d 次播放，%3$s</string>
+    <string name="details_audio_features_title">音频特征</string>
+    <string name="details_af_verified">已验证分析</string>
+    <string name="details_af_tag_estimate">根据标签估算</string>
+    <string name="details_af_awaiting">等待数据</string>
+    <string name="details_af_tempo">节拍速度</string>
+    <string name="details_af_key">调式</string>
+    <string name="details_af_pending_tempo">待分析速度</string>
+    <string name="details_af_fast">快节奏</string>
+    <string name="details_af_upbeat">轻快节奏</string>
+    <string name="details_af_moderate">中速节奏</string>
+    <string name="details_af_laidback">舒缓节奏</string>
+    <string name="details_af_awaiting_profile">等待画像生成</string>
+    <string name="details_danceability_label">律动感</string>
+    <string name="details_acoustic_label">原声度</string>
+    <string name="details_energy_high">高能量</string>
+    <string name="details_energy_mid">中等能量</string>
+    <string name="details_energy_low">低能量</string>
+    <string name="details_valence_high">欢快明亮</string>
+    <string name="details_valence_mid">情绪平和</string>
+    <string name="details_valence_low">忧郁深沉</string>
+    <string name="details_dance_high">强力节拍</string>
+    <string name="details_dance_mid">适中律动</string>
+    <string name="details_dance_low">氛围向</string>
+    <string name="details_acoustic_high">原声乐器为主</string>
+    <string name="details_acoustic_mid">混合编曲</string>
+    <string name="details_acoustic_low">电子 / 合成音色</string>
+    <string name="details_badge_intensity">高强度</string>
+    <string name="details_badge_club">舞曲律动</string>
+    <string name="details_badge_nocturnal">深夜氛围</string>
+    <string name="details_badge_organic">自然原声</string>
+    <string name="details_badge_fast">快节奏</string>
+    <string name="details_af_empty_title">音频特征待分析</string>
+    <string name="details_af_empty_body">当 Spotify / MusicBrainz 元数据补充完成后，此处将显示声音特征。</string>
+    <string name="details_standing_title">曲库地位</string>
+    <string name="details_standing_score">评分 %1$d / 100</string>
+    <string name="details_tier_top_status">核心循环</string>
+    <string name="details_tier_top_name">历史最爱</string>
+    <string name="details_tier_top_desc" formatted="false">你播放最多的曲目之一，完播率 90%+ 且零跳过。</string>
+    <string name="details_tier_heavy_status">高频循环</string>
+    <string name="details_tier_heavy_name">常听曲目</string>
+    <string name="details_tier_heavy_desc">在多个时段经常播放，且屡次连续重播。</string>
+    <string name="details_tier_regular_status">常规循环</string>
+    <string name="details_tier_regular_name">稳定偏爱</string>
+    <string name="details_tier_regular_desc">你听歌时光中的稳定常客。</string>
+    <string name="details_tier_moderate_status">适度循环</string>
+    <string name="details_tier_moderate_name">常规曲目</string>
+    <string name="details_tier_moderate_desc">作为曲库一员保持定期播放。</string>
+    <string name="details_tier_occasional_status">偶尔播放</string>
+    <string name="details_tier_occasional_name">随性收听</string>
+    <string name="details_tier_occasional_desc">偶尔在随机或混播时段中出现。</string>
+    <string name="details_tier_background_status">背景陪衬</string>
+    <string name="details_tier_background_name">较少收听</string>
+    <string name="details_tier_background_desc">仅在较长播放列表里偶尔响起。</string>
+    <string name="details_tier_rare_status">极少完整听完</string>
+    <string name="details_tier_rare_name">低完播率</string>
+    <string name="details_tier_rare_desc">播放时常常在早期被跳过。</string>
+    <string name="details_tier_played_prefix">累计出现于</string>
+    <string name="details_tier_sessions">%1$d 个时段</string>
+    <string name="details_tier_with">并有</string>
+    <string name="details_tier_replays">%1$d 次重播。</string>
+    <string name="details_timeline_title">收听时间线</string>
+    <string name="details_streak_days">连续收听</string>
+    <string name="details_streak_desc">连续天数</string>
+    <string name="details_streak_day_window">白天时段</string>
+    <string name="details_streak_night_window">夜间时段</string>
+    <string name="details_journey_discovered_prefix">你初次遇见</string>
+    <string name="details_journey_discovered_since">并在之后聆听了</string>
+    <string name="details_journey_across">共涵盖</string>
+    <string name="details_journey_songs">首不同歌曲</string>
+    <string name="artist_streak_short">连续</string>
+    <string name="artist_explored_sub">在你的历史中</string>
+    <string name="details_days_ago">%1$d 天前</string>
+    <string name="details_timeline_peak_day">单日播放最多</string>
+    <string name="details_timeline_peak_window">高峰收听时段</string>
+    <string name="details_timeline_recent">最近一次播放</string>
+    <string name="details_timeline_latest">最近收听</string>
+    <string name="details_playback_title">播放分布</string>
+    <string name="details_playback_full_pct">%1$d%% 完整播放</string>
+    <string name="details_playback_full_label" formatted="false">完整</string>
+    <string name="details_playback_partial_label" formatted="false">部分</string>
+    <string name="details_playback_skipped_label" formatted="false">跳过</string>
+    <string name="details_playback_legend_fmt">%1$s：%2$d</string>
+    <string name="details_playback_narrative_full" formatted="false">你几乎从不跳过这首歌，80%+ 的播放都完整听到了结尾。</string>
+    <string name="details_playback_narrative_mixed">经常完整播放，偶尔暂停或跳过。</string>
+    <string name="details_playback_narrative_skipped">在播放或随机播放时常常早早跳过。</string>
+    <string name="details_telemetry_pauses">暂停</string>
+    <string name="details_telemetry_sessions">时段</string>
+    <string name="details_telemetry_replays_sub">同时段重播</string>
+    <string name="details_telemetry_pauses_sub">每次播放均值</string>
+    <string name="details_telemetry_sessions_sub">收听时段数</string>
+    <string name="details_streaming_title">流媒体与操作</string>
+    <string name="details_footer">Tempo</string>
+
+    <!-- Welcome / Onboarding Final -->
+    <string name="welcome_ready">准备就绪！</string>
+    <string name="welcome_go">开始吧</string>
+
+    <!-- Errors and notifications -->
+    <string name="error_generic">出了点问题，请重试。</string>
+    <string name="error_network">没有网络连接。</string>
+    <string name="error_save">保存设置失败。</string>
+    <string name="success_save">设置已成功保存。</string>
+
+    <!-- App shortcuts -->
+    <string name="shortcut_search">搜索</string>
+    <string name="shortcut_play">播放</string>
+
+    <!-- About screen -->
+    <string name="about_app_name">Tempo</string>
+    <string name="about_version">版本 %1$s</string>
+    <string name="about_developer">由 Avinash 构建</string>
+    <string name="about_license">开源许可</string>
+    <string name="about_source_code">源代码</string>
+    <string name="about_privacy">隐私政策</string>
+    <string name="about_terms">使用条款</string>
+
+    <!-- Misc UI -->
+    <string name="ui_loading">加载中…</string>
+    <string name="ui_error">错误</string>
+    <string name="ui_retry">重试</string>
+    <string name="ui_empty">暂无可显示内容。</string>
+    <string name="ui_offline">当前处于离线状态。</string>
+    <string name="ui_search_hint">搜索…</string>
+    <string name="ui_no_results">没有结果。</string>
+
+    <!-- Insight cards -->
+    <string name="insight_mood_axis_energy">能量 %1$d%%</string>
+    <string name="insight_mood_axis_valence">明快度 %1$d%%</string>
+    <string name="insight_artist_plays">%1$d 次播放 · %2$s</string>
+    <string name="insight_binge_phrase">次连续播放</string>
+    <string name="insight_binge_sitting">累计聆听 %1$s</string>
+    <string name="insight_full_listens">从头听到尾</string>
+    <string name="insight_skips">被跳过</string>
+    <string name="insight_completion_share">你开始播放的歌曲中，%1$d%% 都听完了</string>
+    <string name="insight_streak_unit">天连续</string>
+    <string name="insight_streak_window">最近 14 天</string>
+    <string name="insight_streak_longest">最长连续：%1$d 天</string>
+    <string name="insight_peak_heading">你最常在 %1$s 左右听歌</string>
+    <string name="insight_sound_profile">你的声音画像</string>
+    <string name="insight_trait_energy">能量感</string>
+    <string name="insight_trait_danceability">律动感</string>
+    <string name="insight_trait_acousticness">原声度</string>
+    <string name="insight_trait_tempo">节拍速度</string>
+    <string name="insight_profile_estimated">基于流派均值估算</string>
+    <string name="insight_personality_anchor">%1$s · 占你播放量的 %2$d%%</string>
+    <string name="insight_node_mood">情绪</string>
+    <string name="insight_node_new">新增 %1$d</string>
+    <string name="insight_node_profile">画像</string>
+    <string name="constellation_hint">点按星点切换洞察</string>
+    <string name="period_today">今天</string>
+    <string name="period_this_week">本周</string>
+    <string name="period_this_month">本月</string>
+    <string name="period_this_year">今年</string>
+    <string name="period_all_time">全部时间</string>
+    <string name="quick_stats_artist_placeholder">艺人</string>
+    <string name="quick_stats_track_placeholder">曲目</string>
+    <string name="details_split_artist">拆分艺人…</string>
+    <string name="details_split_artist_title">拆分艺人</string>
+    <string name="details_split_grouped_under">拆分归在“%1$s”名下的歌曲</string>
+    <string name="details_no_tracks_found_artist">未找到该艺人的歌曲。</string>
+    <string name="details_split_group_info">歌曲按每首歌保存的艺人名称分组。所选歌曲将移至各组下方指定的艺人。</string>
+    <string name="details_splitting_artist">正在拆分艺人…</string>
+    <string name="details_split_button">拆分（%1$d）</string>
+    <string name="details_move_to_artist">移至艺人</string>
+
+    <!-- Configurable Android tracking rules -->
+    <string name="tracking_rules_section">记录规则</string>
+    <string name="tracking_rules_help">Tempo 仅记录被识别为音乐播放器的应用。搜索本机上的任意应用以允许记录，或使用计时器按钮为某个应用单独设置最长音乐时长。被屏蔽的应用将被完全排除。</string>
+    <string name="tracking_count_listen_after">计入一次播放的阈值</string>
+    <string name="tracking_default_max_duration">默认最长音乐时长</string>
+    <string name="tracking_no_limit">无限制</string>
+    <string name="tracking_content_exceptions">内容例外规则</string>
+    <string name="tracking_content_exception_types">始终视为音乐 / 视频与非音乐</string>
+    <plurals name="tracking_saved_rules">
+        <item quantity="other">已保存 %1$d 条规则</item>
+    </plurals>
+    <string name="tracking_duration_limit">时长限制</string>
+    <string name="tracking_minimum_listening_time">最短收听时长</string>
+    <string name="tracking_minimum_listening_description">实际收听达到此时长后才会保存为一次播放。</string>
+    <string name="tracking_seconds">秒</string>
+    <string name="tracking_minutes">分钟</string>
+    <string name="tracking_minimum_range">1 到 600 秒 • 默认：25</string>
+    <string name="tracking_save">保存</string>
+    <string name="tracking_cancel">取消</string>
+    <string name="tracking_default_max_description">超过此时长的媒体将被视为非音乐。可为单个应用单独覆盖。</string>
+    <string name="tracking_no_maximum_duration">不设时长上限</string>
+    <string name="tracking_default_twenty_minutes">默认：20 分 00 秒</string>
+    <string name="tracking_app_duration_limit">%1$s 时长限制</string>
+    <string name="tracking_use_global_limit">使用全局限制</string>
+    <string name="tracking_no_limit_app_description">绝不因时长过长而忽略来自此应用的媒体</string>
+    <string name="tracking_custom_limit">自定义限制</string>
+    <string name="tracking_custom_limit_description">为此应用设置精确的最大时长</string>
+    <string name="tracking_content_exceptions_description">强制匹配的媒体始终计为音乐，或始终作为视频/非音乐排除。将其中一个字段留空即可匹配所有歌名或所有艺人。</string>
+    <string name="tracking_title_optional">歌名（可选）</string>
+    <string name="tracking_artist_optional">艺人 / 频道（可选）</string>
+    <string name="tracking_always_music">始终视为音乐</string>
+    <string name="tracking_always_music_description">绕过最大时长和内容过滤；最短收听时长依然生效</string>
+    <string name="tracking_video_non_music">视频 / 非音乐</string>
+    <string name="tracking_video_non_music_description">移除已有匹配记录，并从历史和统计中排除后续播放</string>
+    <string name="tracking_add_rule">添加规则</string>
+    <string name="tracking_done">完成</string>
+    <string name="tracking_any_title">任意歌名</string>
+    <string name="tracking_any_artist">任意艺人</string>
+    <string name="tracking_delete_rule">删除规则</string>
+    <string name="tracking_music_limit_global">时长上限：全局（%1$s）</string>
+    <string name="tracking_music_limit_no_limit">时长上限：无限制</string>
+    <string name="tracking_music_limit_custom">时长上限：%1$s</string>
+    <string name="tracking_global">全局</string>
+    <string name="history_always_music_track">始终视为音乐 —— 此曲目</string>
+    <string name="history_always_music_artist">始终视为音乐 —— %1$s</string>
+    <string name="history_video_non_music_track">这是视频 / 非音乐</string>
+    <string name="history_video_non_music_track_description">移除已有播放记录并屏蔽后续匹配</string>
+    <string name="history_video_non_music_artist">将 %1$s 视为视频 / 非音乐</string>
+    <string name="history_video_non_music_artist_description">移除所有匹配历史并屏蔽后续播放</string>
+
+    <string name="details_change_cover">更换封面</string>
+    <string name="details_change_cover_title">选择封面</string>
+    <string name="details_change_cover_body">对比来自多个服务的封面图。你的选择将保持锁定，直到你再次更改或恢复自动选择。</string>
+    <string name="details_cover_current">当前</string>
+    <string name="details_cover_searching">正在搜索…</string>
+    <string name="details_cover_not_found">未找到封面</string>
+    <string name="details_cover_use">使用此封面</string>
+    <string name="details_cover_manual">手动指定封面</string>
+    <string name="details_cover_from_gallery">从相册选择</string>
+    <string name="details_cover_from_gallery_hint">使用本机上的图片。Tempo 仅保存在手机本地，不会上传任何内容。</string>
+    <string name="details_cover_gallery_error">无法读取该图片</string>
+    <string name="details_cover_restore_auto">恢复自动选择</string>
+    <string name="details_cover_restore_auto_hint">Tempo 将重新自动为你匹配封面。</string>
+    <string name="details_cover_try_again">重新搜索</string>
+
+    <string name="details_cover_preview_error">无法加载图片预览</string>
+    <string name="details_cover_current_hint">当前正在显示的封面</string>
+    <string name="details_cover_retry_source">重试此来源</string>
+    <string name="details_cover_unavailable">不可用</string>
+    <string name="details_cover_error">查询失败</string>
+    <string name="details_cover_load_error">加载封面失败</string>
+    <string name="details_cover_save_error">保存封面失败</string>
+    <string name="details_cover_restore_auto_error">恢复自动封面失败</string>
+
+    <!-- Apple Music data export import -->
+    <string name="settings_import_apple_music">导入 Apple Music 数据导出</string>
+    <string name="settings_import_apple_music_desc">从 Apple 隐私数据导出 ZIP 中导入听歌历史</string>
+    <string name="apple_music_import_intro_title">从 Apple 数据导出导入</string>
+    <string name="apple_music_import_intro_desc">Apple 从不通过 API 开放播放历史，因此 Tempo 会直接读取 Apple 从 privacy.apple.com 发送给你的导出文件。</string>
+    <string name="apple_music_import_select_file">选择导出文件</string>
+    <string name="apple_music_import_file_selected">已选择文件</string>
+    <string name="apple_music_import_clear">清除</string>
+    <string name="apple_music_import_start">开始导入</string>
+    <string name="apple_music_import_how_to_title">如何获取你的导出文件</string>
+    <string name="apple_music_import_multipart_note">Apple 可能会把大型导出拆分成多个 ZIP。请逐个导入包含音乐活动记录的 ZIP —— App Store 部分会自动跳过。</string>
+    <string name="apple_music_import_backup_notice">测试版导入器 —— 导入前请先在「设置 → 备份与恢复」中备份你的 Tempo 数据。</string>
+    <string name="apple_music_import_short_plays_note">Apple 不会在每次播放中记录艺人名，因此 Tempo 会结合你的曲库、播放历史文件和现有 Tempo 曲库进行匹配。低于最短播放时长的记录将被跳过。</string>
+    <string name="apple_music_import_importing">正在导入 Apple Music 历史</string>
+    <string name="apple_music_import_reading">正在读取 %1$s…</string>
+    <string name="apple_music_import_progress">正在导入 %1$d / %2$d 条播放 —— %3$d 首歌曲，%4$d 条事件</string>
+    <string name="apple_music_import_progress_streaming">正在导入 %1$d 条播放 —— %2$d 首歌曲，%3$d 条事件</string>
+    <string name="apple_music_import_preparing">正在准备导入…</string>
+    <string name="apple_music_import_background_hint">你可以离开此页面。导入会在后台继续运行，并在完成后通知你。</string>
+    <string name="apple_music_import_cancel">取消导入</string>
+    <string name="apple_music_import_complete">导入完成</string>
+    <string name="apple_music_import_events_imported">新增 %1$d 条播放记录</string>
+    <string name="apple_music_import_new_tracks">发现 %1$d 首新歌曲</string>
+    <string name="apple_music_import_duplicates_skipped">已有 %1$d 条记录在你的历史中</string>
+    <string name="apple_music_import_short_skipped">已跳过 %1$d 条短时播放</string>
+    <string name="apple_music_import_malformed_skipped">已跳过 %1$d 行无法读取的数据</string>
+    <string name="apple_music_import_artist_recovered">已为 %1$d 条播放匹配到艺人</string>
+    <string name="apple_music_import_warnings">%1$d 条警告</string>
+    <string name="apple_music_import_warning_artist">部分播放未能匹配到艺人。</string>
+    <string name="apple_music_import_warning_event">有一条播放记录未能保存。</string>
+    <string name="apple_music_import_warning_row">已跳过一行播放历史记录。</string>
+    <string name="apple_music_import_warning_more">…以及更多</string>
+    <string name="apple_music_import_warning_unknown">导入过程中发生了一个非致命问题。</string>
+    <string name="apple_music_import_failed">导入失败</string>
+    <string name="apple_music_import_error_missing_history">此文件不包含 Apple Music 播放活动。请在 privacy.apple.com 申请「Apple 媒体服务信息」并选择对应的 ZIP。</string>
+    <string name="apple_music_import_error_unsupported_columns">此导出使用了 Tempo 尚不识别的列布局，请向我们反馈。</string>
+    <string name="apple_music_import_error_too_large">此导出文件过大，无法导入。</string>
+    <string name="apple_music_import_error_invalid_zip">此文件不是可读的 ZIP 压缩包。</string>
+    <string name="apple_music_import_error_out_of_memory">内存不足，无法读取此导出文件。请尝试分批导入较小的压缩包。</string>
+    <string name="apple_music_import_error_no_file">未选择任何文件。</string>
+    <string name="apple_music_import_error_invalid_uri">无法打开所选文件，请重新选择。</string>
+    <string name="apple_music_import_error_generic">Apple Music 导入失败。</string>
+    <string name="apple_music_import_try_again">重试</string>
+    <string name="apple_music_import_done">完成</string>
+    <string name="apple_music_import_another">导入其他文件</string>
+    <string name="apple_music_import_error_no_entries">此导出文件中未找到任何 Apple Music 播放记录。</string>
+    <string name="apple_music_import_error_cancelled">已取消 Apple Music 导入。</string>
+    <string name="apple_music_import_notification_channel_name">Apple Music 数据导入</string>
+    <string name="apple_music_import_notification_channel_desc">Apple Music 导出数据导入进度通知</string>
+    <string name="apple_music_import_notification_title">正在导入 Apple Music 数据</string>
+    <string name="apple_music_import_notification_progress">正在导入 %1$d/%2$d 条播放</string>
+    <string name="apple_music_import_notification_progress_streaming">正在导入 %1$d 条播放</string>
+
+    <!-- Preferred album artwork source -->
+    <string name="settings_cover_source_title">首选封面来源</string>
+    <string name="settings_cover_source_description">选择获取专辑封面时优先尝试的服务。若未找到封面，Tempo 会自动回退到其他服务。</string>
+    <string name="settings_cover_source_automatic">自动（默认）</string>
+
+    <!-- Redesigned Settings hub & sub-pages -->
+    <string name="settings_search_placeholder">搜索设置…</string>
+    <string name="settings_search_clear">清除搜索</string>
+    <string name="settings_search_empty_title">没有匹配的设置项</string>
+    <string name="settings_search_empty_desc">尝试搜索通知、备份、Last.fm 或语言</string>
+    <string name="settings_profile_edit_subtitle">点按编辑昵称或头像</string>
+    <string name="settings_profile_dialog_title">编辑个人资料</string>
+    <string name="settings_profile_dialog_body">自定义你的名称与头像在 Tempo 中的显示方式。</string>
+
+    <string name="settings_group_core">核心体验</string>
+    <string name="settings_group_connections">连接与导入</string>
+    <string name="settings_group_data_privacy">数据与隐私</string>
+    <string name="settings_group_data_app">数据与应用</string>
+    <string name="settings_group_tempo">Tempo</string>
+
+    <string name="settings_hub_tracking_title">记录与播放</string>
+    <string name="settings_hub_tracking_active">运行中</string>
+    <string name="settings_hub_tracking_permission_needed">需要通知使用权</string>
+    <string name="settings_hub_tracking_xiaomi_needed">需要后台设置</string>
+    <string name="settings_hub_tracking_bg_needed">需要后台设置</string>
+    <string name="settings_hub_tracking_filters_on">过滤已开启</string>
+    <string name="settings_hub_tracking_filters_off">全部媒体</string>
+
+    <string name="settings_hub_notifications_summary">已开启 %1$d / %2$d 项</string>
+    <string name="settings_hub_notifications_all_off">全部通知已关闭</string>
+
+    <string name="settings_hub_experience_title">体验与语言</string>
+    <string name="settings_hub_experience_gamification_on">游戏化已开启</string>
+    <string name="settings_hub_experience_gamification_off">游戏化已关闭</string>
+
+    <string name="settings_hub_import_title">导入听歌历史</string>
+    <string name="settings_hub_import_connected">Last.fm (@%1$s) · 另有 %2$d 个来源</string>
+    <string name="settings_hub_import_listenbrainz_connected">ListenBrainz (@%1$s) · 另有 %2$d 个来源</string>
+    <string name="settings_hub_import_both_connected">Last.fm &amp; ListenBrainz · 另有 %1$d 个来源</string>
+    <string name="settings_hub_import_default">Last.fm、Spotify、Apple Music 等 %1$d 个</string>
+
+    <string name="settings_hub_backup_subtitle">Google Drive、本地导出与恢复</string>
+    <string name="settings_hub_backup_drive_scheduled">Google Drive · %1$s</string>
+    <string name="settings_hub_backup_drive_manual">Google Drive · 手动</string>
+    <string name="settings_hub_backup_auto_scheduled">自动备份 · %1$s</string>
+    <string name="settings_hub_backup_interval_daily">每天</string>
+    <string name="settings_hub_backup_interval_weekly">每周</string>
+    <string name="settings_hub_backup_interval_monthly">每月</string>
+
+    <string name="settings_hub_data_title">数据与隐私</string>
+    <string name="settings_hub_data_subtitle">封面、智能合并、诊断与重置</string>
+
+    <string name="settings_hub_about_title">关于与社区</string>
+    <string name="settings_hub_about_subtitle">社区、源代码与隐私政策</string>
+
+    <string name="settings_banner_permission_title">音乐记录已暂停</string>
+    <string name="settings_banner_permission_desc">请授予通知使用权，以便 Tempo 在你听歌时识别曲目。</string>
+    <string name="settings_banner_permission_action">去修复</string>
+    <string name="settings_banner_xiaomi_title">需要后台保护</string>
+    <string name="settings_banner_xiaomi_desc">允许自启动，防止 MIUI 在后台停止音乐记录。</string>
+    <string name="settings_banner_bg_title">需要后台保护</string>
+    <string name="settings_banner_bg_desc">允许无限制后台活动，防止手机暂停音乐记录。</string>
+    <string name="settings_banner_xiaomi_action">去配置</string>
+
+    <string name="settings_status_enabled">已启用</string>
+    <string name="settings_status_required">必需</string>
+    <string name="settings_status_action_needed">需要处理</string>
+    <string name="settings_status_protected">已受保护</string>
+    <string name="settings_status_connected">已连接</string>
+    <string name="settings_status_low_battery">低电量（%1$d%%）</string>
+    <string name="settings_status_critical_battery">已暂停（%1$d%%）</string>
+    <string name="settings_status_auto">自动</string>
+    <string name="settings_status_backup_failed">失败</string>
+
+    <string name="settings_section_status_access">状态与权限</string>
+    <string name="settings_section_artwork_power">封面与电量</string>
+    <string name="settings_section_recaps">听歌回顾</string>
+    <string name="settings_section_milestones">里程碑与挑战</string>
+    <string name="settings_section_insights_display">洞察与显示</string>
+    <string name="settings_section_live_sync">实时同步</string>
+    <string name="settings_section_platform_exports">平台导出导入</string>
+    <string name="settings_section_browser">浏览器</string>
+    <string name="settings_section_library_diagnostics">曲库与诊断</string>
+    <string name="settings_section_privacy_telemetry">隐私与应用健康</string>
+    <string name="settings_section_danger_zone">危险操作</string>
+    <string name="settings_section_app_info">应用信息</string>
+
+    <string name="settings_gamification_disabled_title">游戏化功能已关闭</string>
+    <string name="settings_gamification_disabled_desc">关闭游戏化后，每日挑战与成就提醒将保持隐藏。</string>
+    <string name="settings_gamification_disabled_action">打开体验设置</string>
+    <string name="settings_clear_all_desc">永久删除你的听歌历史与偏好设置</string>
+    <string name="settings_version_footer">Tempo v%1$s</string>
+    <string name="settings_edit">编辑</string>
+
+    <!-- Supported apps & tracking rules -->
+    <string name="tracking_track_unrecognized_apps">记录未识别的应用</string>
+    <string name="tracking_track_unrecognized_apps_desc">默认关闭。仅记录已识别的音乐播放器，其余应用将列出供你审核。</string>
+    <string name="supported_apps_search_placeholder">搜索本机上的应用…</string>
+    <string name="supported_apps_filter_all">全部</string>
+    <string name="supported_apps_filter_active">已启用</string>
+    <string name="supported_apps_filter_blocked">已屏蔽</string>
+    <string name="supported_apps_detected_header">已检测到 —— 暂未记录</string>
+    <string name="supported_apps_detected_desc">这些应用曾播放媒体，但 Tempo 未将其识别为音乐。允许后即可记录，屏蔽则不再提示。</string>
+    <string name="supported_apps_music_header">音乐应用</string>
+    <string name="supported_apps_your_header">你的应用</string>
+    <string name="supported_apps_other_header">其他已安装应用</string>
+    <string name="supported_apps_other_desc">暂未记录。允许某应用即可开始记录其播放，或将其屏蔽。</string>
+    <string name="supported_apps_blocked_header">已屏蔽的应用</string>
+    <string name="supported_apps_never_tracked_header">不支持</string>
+    <string name="supported_apps_never_tracked_desc">语音备忘录、通话和录音机绝非音乐，因此 Tempo 从不记录。</string>
+    <string name="supported_apps_never_tracked_badge">永不记录</string>
+    <string name="supported_apps_installed_badge">已安装</string>
+    <string name="supported_apps_allow">允许</string>
+    <string name="supported_apps_block">屏蔽</string>
+    <string name="supported_apps_unblock">取消屏蔽</string>
+    <string name="supported_apps_remove">移除</string>
+    <string name="supported_apps_add_title">添加应用</string>
+    <string name="supported_apps_add_desc">选择一个已安装的应用以允许记录音乐。</string>
+    <string name="supported_apps_add_search_placeholder">搜索已安装的应用…</string>
+    <string name="supported_apps_empty_title">未找到应用</string>
+    <string name="supported_apps_empty_desc">请尝试其他搜索关键词或切换筛选条件。</string>
+
+    <!-- ListenBrainz Import -->
+    <string name="settings_import_listenbrainz">从 ListenBrainz 导入</string>
+    <string name="settings_import_listenbrainz_desc">通过用户名同步或导入离线 ZIP/JSONL 导出文件</string>
+    <string name="settings_listenbrainz_connected">ListenBrainz：%1$s</string>
+    <string name="settings_listenbrainz_sync_daily">每日同步</string>
+    <string name="settings_listenbrainz_sync_weekly">每周同步</string>
+    <string name="settings_listenbrainz_import_complete">已连接 • 点按管理</string>
+    <string name="listenbrainz_title">ListenBrainz 导入</string>
+    <string name="listenbrainz_discovering">正在连接 ListenBrainz…</string>
+    <string name="listenbrainz_connect_title">连接 ListenBrainz 账号</string>
+    <string name="listenbrainz_connect_desc">输入你的 ListenBrainz 用户名以导入听歌历史，并开启自动追赶同步。</string>
+    <string name="listenbrainz_username_label">ListenBrainz 用户名</string>
+    <string name="listenbrainz_token_toggle">添加可选用户令牌</string>
+    <string name="listenbrainz_token_label">用户令牌（可选）</string>
+    <string name="listenbrainz_token_security_note">使用 Android Keystore 加密保存，公开主页无需填写。</string>
+    <string name="listenbrainz_continue">继续</string>
+    <string name="listenbrainz_export_title">导入导出文件（10 年以上历史推荐）</string>
+    <string name="listenbrainz_export_desc">本地流式读取完整 ListenBrainz 导出（.zip、.jsonl、.json），无任何 API 速率限制。</string>
+    <string name="listenbrainz_export_steps">1. 打开 listenbrainz.org/settings/export\n2. 申请并下载你的数据导出（.zip）\n3. 在下方选择下载好的文件</string>
+    <string name="listenbrainz_staging_file">正在准备导出文件…</string>
+    <string name="listenbrainz_select_export_file">选择 ListenBrainz 导出</string>
+    <string name="listenbrainz_start_file_import">开始导入导出文件</string>
+    <string name="listenbrainz_back_to_account">返回 ListenBrainz 账号</string>
+    <string name="listenbrainz_account_found">账号：%1$s</string>
+    <string name="listenbrainz_total_listens">共 %1$d 条听歌记录</string>
+    <string name="listenbrainz_token_verified">用户令牌已验证</string>
+    <string name="listenbrainz_large_history_tip">提示：大型历史记录（10 万+ 条）直接从 ListenBrainz 导出的 ZIP 导入速度要快得多，且不受 API 限流影响。</string>
+    <string name="listenbrainz_switch_to_file">改用导出文件导入</string>
+    <string name="listenbrainz_all_active_title">完整活跃历史</string>
+    <string name="listenbrainz_all_active_desc">你的全部历史将直接导入活跃曲库，立即用于统计展示。</string>
+    <string name="listenbrainz_start_import">开始导入</string>
+    <string name="listenbrainz_tier_archive_note">活跃统计覆盖约 %1$d%%；更早的长尾记录已压缩至归档。</string>
+    <string name="listenbrainz_rate_limited">受 ListenBrainz 速率限制，%1$d 秒后自动继续…</string>
+    <string name="listenbrainz_preparing">正在准备 ListenBrainz 导入…</string>
+    <string name="listenbrainz_already_imported_title">历史已是最新</string>
+    <string name="listenbrainz_skipped_pages_warning">有 %1$d 页未能获取；请重新运行导入以补齐缺失记录。</string>
+    <string name="listenbrainz_token_stored">已加密保存用户令牌</string>
+    <string name="listenbrainz_remove_token">移除</string>
+    <string name="listenbrainz_sync_now">立即同步新记录</string>
+    <string name="listenbrainz_sync_frequency">自动同步</string>
+    <string name="listenbrainz_reimport_api">通过 API 重新导入</string>
+    <string name="listenbrainz_import_export_file">导入导出文件（.zip / .jsonl）</string>
+    <string name="listenbrainz_disconnect_title">断开 ListenBrainz？</string>
+    <string name="listenbrainz_disconnect_desc">停止自动同步并移除已保存的令牌。你已导入的听歌历史仍会保留在设备上。</string>
+    <string name="listenbrainz_disconnect_confirm">断开连接</string>
+    <string name="listenbrainz_empty_account_title">未找到听歌记录</string>
+    <string name="listenbrainz_empty_account_desc">该 ListenBrainz 账号目前有 0 条记录。你仍可在下方导入离线导出文件。</string>
+    <string name="listenbrainz_resume_title">继续导入 %1$s</string>
+    <string name="listenbrainz_resume_desc">已在第 %1$d / %2$d 条记录处中断。可从断点处继续，无需重新下载前面页面。</string>
+    <string name="listenbrainz_resume_action">继续</string>
+    <string name="listenbrainz_discard_resume">放弃</string>
+
+    <!-- Home polish & empty states -->
+    <string name="home_daily_avg">日均</string>
+    <string name="home_active_days">活跃天数</string>
+    <string name="home_peak_day">峰值日</string>
+    <string name="home_vs_yesterday">较昨日</string>
+    <string name="home_vs_last_week">较上周</string>
+    <string name="home_vs_last_month">较上月</string>
+    <string name="home_vs_last_year">较去年</string>
+    <string name="home_trend_hint">拖动图表查看详情</string>
+    <string name="home_today_recap">回顾</string>
+    <string name="home_error_title">无法加载统计数据</string>
+    <string name="home_error_subtitle">读取你的听歌历史时出错。</string>
+    <string name="home_retry">重试</string>
+    <string name="home_share_nudge_cta">预览并分享</string>
+    <string name="home_share_nudge_dismiss">暂不</string>
+    <string name="empty_week_title">本周暂无动静</string>
+    <string name="empty_week_message">Tempo 正在待命中，但本周尚未记录到播放。开始听歌，看看本周的音乐脉搏。</string>
+    <string name="empty_month_title">崭新月份，全新起点</string>
+    <string name="empty_month_message">你的历史安全保存在这里，播放音乐即可点亮本月统计。</string>
+    <string name="empty_year_title">%1$d 年已启程</string>
+    <string name="empty_year_message">你的年度回顾从此刻开始，继续聆听以书写你的故事。</string>
+    <string name="empty_default_title">暂无数据</string>
+    <string name="empty_default_message">开始听歌后，你的统计数据就会出现在这里。</string>
+    <string name="empty_tracking_paused">记录已暂停 —— 请开启权限</string>
+    <string name="empty_view_all_time">查看全部时间</string>
+    <string name="home_refresh_error">无法刷新统计数据</string>
+    <string name="insight_mood_intense">炽烈</string>
+    <string name="insight_mood_upbeat">明快</string>
+    <string name="insight_mood_melancholic">忧郁</string>
+    <string name="insight_mood_chill">松弛</string>
+    <string name="walkthrough_spotlight_title">Tempo Spotlight</string>
+    <string name="walkthrough_spotlight_subtitle">点按这里探索你的每周与每月音乐故事。</string>
+    <string name="walkthrough_stats_sort_title">分析你的数据</string>
+    <string name="walkthrough_stats_sort_subtitle">切换统计排序方式，发现新的听歌规律。</string>
+    <string name="walkthrough_stats_item_title">深入探索</string>
+    <string name="walkthrough_stats_item_subtitle">点按任意条目查看详细数据分析与情绪画像。</string>
+    <string name="walkthrough_history_filter_title">修正非音乐条目</string>
+    <string name="walkthrough_history_filter_subtitle">点按 ⋮ 或长按任意记录，即可重新归类为播客、有声书或非音乐。</string>
+
+    <!-- Details screens hardening & accessibility -->
+    <string name="details_action_artist_options">艺人选项</string>
+    <string name="details_action_album_options">专辑选项</string>
+    <string name="details_edit_title_body">修正错别字，或使其与你曲库中的歌名保持一致。</string>
+    <string name="details_empty_range_title">这一时段暂无播放记录</string>
+    <string name="details_empty_range_action">显示全部时间</string>
+    <string name="details_trends_drag_hint">拖动图表查看详情</string>
+    <string name="details_album_coverage">已播曲目</string>
+    <string name="details_album_coverage_sub">已播 %1$d / %2$d 首</string>
+    <string name="details_album_most_played">最常听曲目</string>
+    <string name="details_album_edit_tracks">编辑</string>
+    <string name="details_album_done_editing">完成</string>
+    <string name="details_open_spotify">在 Spotify 中打开</string>
+    <string name="details_open_apple_music">在 Apple Music 中打开</string>
+    <string name="details_label_spotify">Spotify</string>
+    <string name="details_label_apple_music">Apple Music</string>
+    <string name="details_playback_a11y_summary">播放分布：%1$d 次完整播放，%2$d 次部分播放，%3$d 次跳过</string>
+    <string name="details_error_load_song">暂时无法加载这首歌，请重试。</string>
+    <string name="details_error_load_artist">暂时无法加载这位艺人，请重试。</string>
+    <string name="details_error_load_album">暂时无法加载这张专辑，请重试。</string>
+    <string name="details_error_range_load">无法更新时间范围，当前仍显示之前的统计。</string>
+    <string name="details_error_refresh_artist_image">无法刷新艺人头像，请稍后重试。</string>
+    <string name="details_error_album_add_track">无法将该曲目添加到专辑。</string>
+    <string name="details_error_album_remove_track">无法将该曲目从专辑中移除。</string>
+    <string name="details_edit_album_title">编辑专辑名称</string>
+    <string name="details_edit_album_dialog_title">编辑专辑名称</string>
+    <string name="details_edit_album_body">修正错别字，或使其与你曲库中的专辑名保持一致。</string>
+    <string name="details_edit_album_label">专辑名称</string>
+    <string name="details_edit_album_empty">专辑名称不能为空</string>
+    <string name="details_edit_album_unchanged">专辑名称未更改</string>
+    <string name="details_edit_album_merge_title">合并重复专辑？</string>
+    <string name="details_edit_album_merge_message">%2$s 名下已存在名为“%1$s”的专辑。要将它们的曲目与听歌历史合并吗？</string>
+    <string name="details_edit_album_error_save">无法保存专辑名称，请重试。</string>
+    <string name="details_edit_album_error_merge">无法合并这些专辑，未作任何更改。</string>
+    <string name="settings_section_artwork_metadata">封面与元数据</string>
+    <string name="settings_import_row_lastfm">Last.fm</string>
+    <string name="settings_import_row_lastfm_desc">同步你的 Scrobble 历史以获得更深入的洞察</string>
+    <string name="settings_import_row_listenbrainz">ListenBrainz</string>
+    <string name="settings_import_row_listenbrainz_desc">按用户名同步或导入离线 ZIP/JSONL 导出</string>
+    <string name="settings_import_row_spotify">Spotify</string>
+    <string name="settings_import_row_spotify_desc">从 Spotify JSON 导出文件中导入听歌历史</string>
+    <string name="settings_import_row_apple_music">Apple Music</string>
+    <string name="settings_import_row_apple_music_desc">从 Apple 隐私导出 ZIP 中导入听歌历史</string>
+    <string name="settings_import_row_youtube_music">YouTube Music</string>
+    <string name="settings_import_row_youtube_music_desc">从 Google Takeout ZIP（JSON 或 HTML）导入听歌历史</string>
+    <string name="settings_import_row_deezer">Deezer</string>
+    <string name="settings_import_row_deezer_desc">从 Deezer 个人数据 XLSX 或 ZIP 中导入听歌历史</string>
+    <string name="settings_import_row_musicolet">Musicolet</string>
+    <string name="settings_import_row_musicolet_desc">从 Musicolet 备份 ZIP 中导入播放次数与时间戳</string>
+    <string name="settings_import_row_extension">浏览器扩展</string>
+    <string name="settings_import_row_extension_desc">添加从 Tempo Stats 扩展导出的播放记录</string>
+    <string name="settings_lastfm_key_required_desc">同步需要个人 API 密钥 · 点按设置</string>
+    <string name="settings_status_key_needed">需要密钥</string>
+
+    <string name="settings_apply">应用</string>
+    <string name="settings_backup_first">先备份</string>
+    <string name="settings_clearing_data">正在清除数据…</string>
+    <string name="settings_analytics_reset_confirm_title">重置分析 ID？</string>
+    <string name="settings_analytics_reset_confirm_body">这将为匿名应用健康统计生成新的随机 ID，使过往报告无法与后续报告关联。</string>
+    <string name="settings_analytics_reset_confirm_action">重置 ID</string>
+    <string name="settings_cover_source_updated">已更新首选封面来源</string>
+    <string name="settings_cover_source_refreshing">封面来源已更新 · 正在后台刷新 %1$d 张封面</string>
+    <string name="settings_profile_photo_updated">头像已更新</string>
+    <string name="settings_profile_photo_removed">头像已移除</string>
+    <string name="settings_profile_photo_update_failed">无法更新头像</string>
+    <string name="settings_profile_photo_remove_failed">无法移除头像</string>
+    <string name="tracking_duration_invalid_error">请输入 1 秒到 24 小时之间的时长</string>
+    <string name="tracking_content_override_hint">请输入歌名、艺人或同时输入两者以添加规则。</string>
+    <string name="tracking_rule_removed">已移除例外规则</string>
+    <string name="tracking_undo">撤销</string>
+
+    <string name="settings_search_kw_profile">昵称 头像 个人资料 用户 显示名称</string>
+    <string name="settings_search_kw_permissions">通知权限 使用权 监听 记录</string>
+    <string name="settings_search_kw_apps">spotify youtube apple music 应用 播放器 白名单 屏蔽</string>
+    <string name="settings_search_kw_min_play">最短听歌时间 时长 秒 阈值</string>
+    <string name="settings_search_kw_max_duration">最大时长 限制 播客 长度</string>
+    <string name="settings_search_kw_exceptions">例外 覆盖 始终视为音乐 视频 非音乐 规则</string>
+    <string name="settings_search_kw_unrecognized">未识别应用 默认 拒绝 白名单</string>
+    <string name="settings_search_kw_bg_protection">后台 电池 清理 三星 小米 一加 oppo vivo 华为 自启动</string>
+    <string name="settings_search_kw_filter_podcasts">播客 过滤 排除</string>
+    <string name="settings_search_kw_filter_audiobooks">有声书 过滤 排除</string>
+    <string name="settings_search_kw_cover_source">专辑封面 封面来源 musicbrainz itunes deezer</string>
+    <string name="settings_search_kw_low_battery">省电 低电量 暂停</string>
+    <string name="settings_search_kw_daily_summary">通知 每日总结 晚上8点</string>
+    <string name="settings_search_kw_weekly_recap">通知 每周回顾 周日</string>
+    <string name="settings_search_kw_daily_challenges">通知 挑战 提醒</string>
+    <string name="settings_search_kw_achievements">通知 徽章 里程碑 成就</string>
+    <string name="settings_search_kw_language">语言 中文 简体中文 locale language chinese zh</string>
+    <string name="settings_search_kw_extended_audio">情绪 试听 音频分析 实验性</string>
+    <string name="settings_search_kw_gamification">经验 等级 徽章 挑战 游戏化</string>
+    <string name="settings_search_kw_hide_streaks">连续天数 隐藏 打卡 分享</string>
+    <string name="settings_search_kw_lastfm">lastfm scrobble 导入 同步</string>
+    <string name="settings_search_kw_listenbrainz">listenbrainz musicbrainz jsonl zip 导入 同步</string>
+    <string name="settings_search_kw_spotify">spotify json 导出 导入 历史</string>
+    <string name="settings_search_kw_apple_music">apple music zip 隐私导出 导入</string>
+    <string name="settings_search_kw_youtube_music">youtube takeout yt music 导入</string>
+    <string name="settings_search_kw_deezer">deezer xlsx 导入</string>
+    <string name="settings_search_kw_musicolet">musicolet 备份 zip 导入</string>
+    <string name="settings_search_kw_extension">浏览器扩展 chrome firefox 导入</string>
+    <string name="settings_search_kw_desktop">桌面端 mac pc wifi 同步 二维码 配对</string>
+    <string name="settings_search_kw_backup">备份 恢复 google drive 导出 zip</string>
+    <string name="settings_search_kw_smart_merge">合并 remix live 版本 重复</string>
+    <string name="settings_search_kw_enrichment">完善 封面 流派 元数据</string>
+    <string name="settings_search_kw_diagnostics">诊断 健康 状态 数据</string>
+    <string name="settings_search_kw_analytics">分析 遥测 隐私 崩溃报告</string>
+    <string name="settings_search_kw_analytics_reset">分析 重置 id 标识符</string>
+    <string name="settings_search_kw_clear_all">删除 重置 清空 清除历史 数据</string>
+    <string name="settings_search_kw_reddit">reddit 社区 支持</string>
+    <string name="settings_search_kw_github">github 源代码 开源 问题</string>
+    <string name="settings_search_kw_contribute">贡献 协助 翻译 开发</string>
+    <string name="settings_search_kw_rate">评分 评价 play 商店</string>
+    <string name="settings_search_kw_privacy_policy">隐私政策 法律</string>
+    <string name="settings_search_kw_version">版本 构建 关于</string>
+
+    <!-- Shared import screen UI -->
+    <string name="import_common_clear_selection">清除所选文件</string>
+    <string name="import_common_change_file">选择其他文件</string>
+    <string name="import_common_dismiss">关闭</string>
+    <string name="import_common_good_to_know">小贴士</string>
+    <string name="import_common_one_file_selected">已选择 1 个文件</string>
+    <string name="import_common_files_selected">已选择 %1$d 个文件</string>
+    <string name="import_common_files_selected_named">已选择 %1$d 个文件 —— %2$s（另有 %3$d 个）</string>
+    <string name="import_common_import_another">导入其他文件</string>
+    <string name="import_common_cancel">取消导入</string>
+    <string name="import_common_done">完成</string>
+    <string name="import_common_try_again">重试</string>
+    <string name="import_common_start">开始导入</string>
+    <string name="import_common_and_more_warnings">…以及另外 %1$d 条警告</string>
+    <string name="import_common_error_generic">导入过程中出错，请重试。</string>
+    <string name="import_common_error_busy">另一项导入或备份正在运行，请等待其完成后再试。</string>
+    <string name="import_common_error_no_file">未选择任何文件，请先选择一个导出文件。</string>
+    <string name="import_common_error_memory">此文件超出当前可用设备内存。请尝试分次导入较小的文件。</string>
+    <string name="import_common_error_too_large">此导出文件超出最大大小限制。请尝试拆分后或单个文件依次导入。</string>
+    <string name="import_common_error_unreadable_uri">Tempo 无法打开所选文件，请从文件管理器中重新选择。</string>
+    <string name="import_common_error_network">无法连接到服务，请检查网络连接后重试。</string>
+    <string name="import_common_error_rate_limit">服务暂时限制了请求速率，请稍候片刻再试。</string>
+
+    <!-- Structured stat labels for Apple Music & Deezer -->
+    <string name="apple_music_import_stat_events">播放事件</string>
+    <string name="apple_music_import_stat_tracks">新增曲目</string>
+    <string name="apple_music_import_stat_duplicates">历史中已存在</string>
+    <string name="apple_music_import_stat_short">已跳过短时播放</string>
+    <string name="apple_music_import_stat_malformed">已跳过异常行</string>
+    <string name="apple_music_import_stat_matched">已匹配到艺人</string>
+
+    <string name="deezer_import_stat_events">播放事件</string>
+    <string name="deezer_import_stat_tracks">新增曲目</string>
+    <string name="deezer_import_stat_duplicates">历史中已存在</string>
+    <string name="deezer_import_stat_short">低于最短播放时长</string>
+    <string name="deezer_import_stat_malformed">已跳过异常行</string>
+    <string name="deezer_import_step_1_prefix">1. 在电脑浏览器中打开 </string>
+    <string name="deezer_import_step_1_link">deezer.com</string>
+    <string name="deezer_import_step_1_suffix"></string>
+
+    <!-- Spotify JSON Import -->
+    <string name="spotify_json_import_intro_title">从 Spotify 数据导出导入</string>
+    <string name="spotify_json_import_intro_prefix">前往 </string>
+    <string name="spotify_json_import_intro_link">spotify.com/account/privacy</string>
+    <string name="spotify_json_import_intro_suffix"> 申请你的「扩展流媒体历史记录」，然后在此选择 ZIP 压缩包或 Streaming_History JSON 文件。</string>
+    <string name="spotify_json_import_select_files">选择 ZIP 或 JSON 文件</string>
+    <string name="spotify_json_import_how_to_title">如何获取你的 Spotify 数据</string>
+    <string name="spotify_json_import_step_1_prefix">1. 打开 </string>
+    <string name="spotify_json_import_step_2">2. 向下滚动到「下载你的数据」，并申请「Extended streaming history（扩展流媒体历史记录）」</string>
+    <string name="spotify_json_import_step_3">3. 等待 Spotify 发来邮件（通常需要几天）</string>
+    <string name="spotify_json_import_step_4">4. 从 Spotify 邮件中下载 ZIP 压缩包</string>
+    <string name="spotify_json_import_step_5">5. 直接选择该 ZIP，或选择解压后的 Streaming_History / endsong JSON 文件</string>
+    <string name="spotify_json_import_importing">正在导入 Spotify 历史…</string>
+    <string name="spotify_json_import_parsing">正在读取 %1$s…</string>
+    <string name="spotify_json_import_progress">正在导入 %1$s 条播放 —— %2$s 首歌曲，%3$s 条事件</string>
+    <string name="spotify_json_import_preparing">正在准备导入…</string>
+    <string name="spotify_json_import_background_hint">你可以离开此页面 —— 导入将在后台继续运行。</string>
+    <string name="spotify_json_import_complete">Spotify 导入完成</string>
+    <string name="spotify_json_import_stat_tracks">新增曲目</string>
+    <string name="spotify_json_import_stat_events">播放事件</string>
+    <string name="spotify_json_import_stat_duplicates">历史中已存在</string>
+    <string name="spotify_json_import_stat_podcasts">已跳过播客</string>
+    <string name="spotify_json_import_stat_non_music">已跳过有声书与非音乐</string>
+    <string name="spotify_json_import_stat_short">已跳过短时播放</string>
+    <string name="spotify_json_import_stat_files">已读取文件</string>
+    <string name="spotify_json_import_warnings">%1$d 条导入警告</string>
+    <string name="spotify_json_import_failed">Spotify 导入失败</string>
+
+    <!-- YouTube Music Takeout Import -->
+    <string name="youtube_import_intro_title">从 YouTube Takeout 导入</string>
+    <string name="youtube_import_intro_prefix">从 </string>
+    <string name="youtube_import_intro_link">takeout.google.com</string>
+    <string name="youtube_import_intro_suffix"> 导出你的 YouTube 历史 —— JSON 和 HTML 导出均无需解压 ZIP 即可直接导入。</string>
+    <string name="youtube_import_select_files">选择 Takeout ZIP 或文件</string>
+    <string name="youtube_import_how_to_title">如何从 Google Takeout 导出</string>
+    <string name="youtube_import_note_multipart">大型导出会拆分成多个 ZIP —— 请下载全部压缩包并一起选中。</string>
+    <string name="youtube_import_note_music_only">仅导入 YouTube Music 条目，普通 YouTube 视频会被自动过滤。</string>
+    <string name="youtube_import_note_watch_history">Takeout 仅包含开启「观看记录」期间的播放，且较早的历史可能被 Google 定期清理。</string>
+    <string name="youtube_import_note_enrichment">Takeout 文件不包含专辑、封面和流派信息，Tempo 会在后台自动为你补全。</string>
+    <string name="youtube_import_importing">正在导入 YouTube Music 历史…</string>
+    <string name="youtube_import_parsing">正在读取 %1$s…</string>
+    <string name="youtube_import_progress">正在导入 %1$s 条记录 —— %2$s 首歌曲，%3$s 条事件</string>
+    <string name="youtube_import_preparing">正在准备导入…</string>
+    <string name="youtube_import_background_hint">你可以离开此页面 —— 导入将在后台继续运行。</string>
+    <string name="youtube_import_complete">YouTube Music 导入完成</string>
+    <string name="youtube_import_stat_tracks">新增曲目</string>
+    <string name="youtube_import_stat_events">播放事件</string>
+    <string name="youtube_import_stat_duplicates">历史中已存在</string>
+    <string name="youtube_import_stat_repaired">已修复曲目</string>
+    <string name="youtube_import_stat_podcasts">已跳过播客</string>
+    <string name="youtube_import_stat_non_music">已跳过非音乐</string>
+    <string name="youtube_import_stat_files">已读取文件</string>
+    <string name="youtube_import_warnings">%1$d 条导入警告</string>
+    <string name="youtube_import_failed">YouTube Music 导入失败</string>
+
+    <!-- Musicolet Import -->
+    <string name="musicolet_import_intro_title">从 Musicolet 备份导入</string>
+    <string name="musicolet_import_intro_desc">在 Musicolet 中打开「设置 → 备份与恢复 → 立即备份」，然后在此选择保存的 ZIP 文件，无需解压。</string>
+    <string name="musicolet_import_select_file">选择备份 ZIP</string>
+    <string name="musicolet_import_undated_title">包含无日期的播放记录</string>
+    <string name="musicolet_import_undated_desc">将按月统计开始之前的播放置于每首歌历史记录的开头，使累计总次数与 Musicolet 一致。</string>
+    <string name="musicolet_import_how_to_title">Musicolet 实际存储的数据</string>
+    <string name="musicolet_import_how_to_body">Musicolet 会记录每首歌每月的播放次数以及精确的上次播放时间戳。Tempo 会将月度计数均匀分布到对应月份中，在保证月度和年度统计准确的同时保留精确的最后播放时间。</string>
+    <string name="musicolet_import_how_to_safe">重建的播放记录绝不会覆盖或隐藏 Tempo 实时记录的数据。重复导入同一份备份也不会产生重复项。</string>
+    <string name="musicolet_import_importing">正在导入 Musicolet 备份…</string>
+    <string name="musicolet_import_reading">正在读取 %1$s…</string>
+    <string name="musicolet_import_reading_fallback">正在读取备份…</string>
+    <string name="musicolet_import_progress">正在导入第 %1$s / %2$s 次播放 —— %3$s 首歌曲，%4$s 条事件</string>
+    <string name="musicolet_import_preparing">正在准备导入…</string>
+    <string name="musicolet_import_complete">Musicolet 导入完成</string>
+    <string name="musicolet_import_covers_period">涵盖 %1$s</string>
+    <string name="musicolet_import_stat_songs">有播放记录的歌曲</string>
+    <string name="musicolet_import_stat_events">播放事件</string>
+    <string name="musicolet_import_stat_tracks">新增曲目</string>
+    <string name="musicolet_import_stat_duplicates">Tempo 中已存在</string>
+    <string name="musicolet_import_stat_periods">已读取时段文件</string>
+    <string name="musicolet_import_stat_anchors">精确最后播放时间</string>
+    <string name="musicolet_import_undated_anchored">已将 %1$s 条无日期播放置于对应歌曲历史的开头。</string>
+    <string name="musicolet_import_undated_omitted">已略过 %1$s 条无日期播放。开启「包含无日期的播放记录」并重新导入即可计入。</string>
+    <string name="musicolet_import_unmatched_periods">有 %1$s 次播放属于已不在备份歌曲列表中的曲目，已跳过。</string>
+    <string name="musicolet_import_dropped_plays">有 %1$s 次播放无法分配独立时间戳，已跳过。</string>
+    <string name="musicolet_import_truncated">已达到单次导入的最大事件上限，之后的歌曲未纳入。</string>
+    <string name="musicolet_import_warnings_title">导入说明</string>
+    <string name="musicolet_import_another">继续导入</string>
+    <string name="musicolet_import_failed">Musicolet 导入失败</string>
+
+    <!-- Last.fm Import Screen -->
+    <string name="lastfm_screen_connect_title">连接 Last.fm 账号</string>
+    <string name="lastfm_screen_connect_desc">直接从 Last.fm 同步最近与历史 Scrobble，或免费导入离线导出文件（无需 API 密钥）。</string>
+    <string name="lastfm_screen_api_notice">通过 API 获取 Scrobble 历史需要 Last.fm 个人 API 密钥（Last.fm Pro）。</string>
+    <string name="lastfm_screen_get_api_key">在 Last.fm 上获取 API 密钥 →</string>
+    <string name="lastfm_screen_username_label">Last.fm 用户名</string>
+    <string name="lastfm_screen_username_hint">输入你的用户名</string>
+    <string name="lastfm_screen_api_key_label">Last.fm API 密钥</string>
+    <string name="lastfm_screen_api_key_saved_label">Last.fm API 密钥（已保存 —— 可选替换）</string>
+    <string name="lastfm_screen_api_key_hint">粘贴你的 Last.fm Pro API 密钥</string>
+    <string name="lastfm_screen_api_key_saved_hint">正在使用已保存的 API 密钥</string>
+    <string name="lastfm_screen_api_key_show">显示 API 密钥</string>
+    <string name="lastfm_screen_api_key_hide">隐藏 API 密钥</string>
+    <string name="lastfm_screen_keystore_note">使用 Android Keystore 加密保存在你的设备上。</string>
+    <string name="lastfm_screen_connect_cta">连接</string>
+    <string name="lastfm_screen_resume_title">%1$s 的导入已中断（%2$d%%）</string>
+    <string name="lastfm_screen_resume_connected_title">导入已中断（%1$d%%）</string>
+    <string name="lastfm_screen_resume_desc">从此前多年历史导入中断的地方继续。</string>
+    <string name="lastfm_screen_resume_need_key">请在上方添加你的 Last.fm Pro API 密钥以继续。</string>
+    <string name="lastfm_screen_resume_cta">继续导入</string>
+    <string name="lastfm_screen_offline_title">导入离线导出（免费）</string>
+    <string name="lastfm_screen_offline_desc">无需 Last.fm Pro 或 API 密钥 —— 即时导入零限流，非常适合 10 万+ 条 Scrobble。</string>
+    <string name="lastfm_screen_offline_steps">1. 将 Scrobble 导出为 CSV 或 JSON（可通过 lastfm.blek.si 或 Last.fm 隐私导出）\n2. 将 CSV、JSON 或 ZIP 文件保存到手机\n3. 在下方选择下载好的文件</string>
+    <string name="lastfm_screen_offline_cta">选择 CSV / JSON / ZIP</string>
+    <string name="lastfm_screen_staging_file">正在准备导出文件…</string>
+    <string name="lastfm_screen_offline_file_meta">离线 Last.fm 导出（%1$s）—— 零 API 速率限制</string>
+    <string name="lastfm_screen_choose_different_file">选择其他文件</string>
+    <string name="lastfm_screen_top_tracks">热门曲目</string>
+    <string name="lastfm_screen_total_scrobbles_label">Scrobble 总数</string>
+    <string name="lastfm_screen_tier_quick_title">快速</string>
+    <string name="lastfm_screen_tier_quick_desc">最近 %1$d 个月 + 喜欢的曲目。轻快省时，适合快速上手。</string>
+    <string name="lastfm_screen_tier_standard_title">标准</string>
+    <string name="lastfm_screen_tier_standard_desc">最近 %1$d 个月 + 热门 %2$s 首曲目 + 喜欢的曲目。捕捉你的听歌画像（覆盖约 %3$d%%）。</string>
+    <string name="lastfm_screen_tier_deep_title">深度</string>
+    <string name="lastfm_screen_tier_deep_desc">最近 %1$d 个月 + 热门 %2$s 首曲目 + 喜欢的曲目。用于深度历史分析（覆盖约 %3$d%%）。</string>
+    <string name="lastfm_screen_tier_hint">你的全部历史都会导入 —— 此选项仅决定保留多少数据用于即时图表。</string>
+    <string name="lastfm_screen_use_different_account">换用其他账号</string>
+    <string name="lastfm_screen_progress_count">正在处理 %1$s / %2$s</string>
+    <string name="lastfm_screen_rate_limited_title">因 Last.fm 速率限制暂停</string>
+    <string name="lastfm_screen_rate_limited_desc">%1$d 秒后自动继续…</string>
+    <string name="lastfm_screen_stat_events">事件</string>
+    <string name="lastfm_screen_stat_archived">已归档</string>
+    <string name="lastfm_screen_stat_total">总计</string>
+    <string name="lastfm_screen_stat_recent_plays">近期播放（活跃）</string>
+    <string name="lastfm_screen_stat_older_plays">早期播放（已归档）</string>
+    <string name="lastfm_screen_stat_duplicates">已跳过重复项</string>
+    <string name="lastfm_screen_stat_duration">耗时</string>
+    <string name="lastfm_screen_complete_incomplete">导入未完成</string>
+    <string name="lastfm_screen_complete_stopped">导入在完成前已停止</string>
+    <string name="lastfm_screen_complete_already">Last.fm 返回的所有记录均已在你的曲库中。</string>
+    <string name="lastfm_screen_skipped_pages">有 %1$d 页历史记录未能获取并已跳过。请重新运行导入以补齐缺失。</string>
+    <string name="lastfm_screen_already_note">未添加新的 Scrobble，因为返回的每一条记录都已在你的曲库中。</string>
+    <string name="lastfm_screen_connected_as">当前已连接</string>
+    <string name="lastfm_screen_key_card_saved">个人 Last.fm API 密钥</string>
+    <string name="lastfm_screen_key_card_missing">需要个人 API 密钥</string>
+    <string name="lastfm_screen_key_saved_desc">已在此设备上加密保存 API 密钥。</string>
+    <string name="lastfm_screen_key_replace">替换</string>
+    <string name="lastfm_screen_key_remove">移除</string>
+    <string name="lastfm_screen_key_verify_save">验证并保存 API 密钥</string>
+    <string name="lastfm_screen_key_verify_short">验证并保存</string>
+    <string name="lastfm_screen_sync_title">同步历史</string>
+    <string name="lastfm_screen_sync_desc">拉取自上次导入以来的最新 Scrobble。</string>
+    <string name="lastfm_screen_sync_need_key">请在上方添加你的 Last.fm Pro API 密钥以开启同步。</string>
+    <string name="lastfm_screen_sync_now">立即同步</string>
+    <string name="lastfm_screen_syncing">同步中…</string>
+    <string name="lastfm_screen_auto_sync_title">自动同步</string>
+    <string name="lastfm_screen_auto_sync_desc">在后台自动检查新的 Scrobble。</string>
+    <string name="lastfm_screen_disconnect">断开 Last.fm</string>
+    <string name="lastfm_screen_disconnect_title">断开 Last.fm？</string>
+    <string name="lastfm_screen_disconnect_desc">停止自动同步并移除已保存的 API 密钥。你已导入的听歌历史仍会保留在设备上。</string>
+    <string name="lastfm_screen_disconnect_confirm">断开连接</string>
+
+    <!-- ListenBrainz additions -->
+    <string name="listenbrainz_token_show">显示令牌</string>
+    <string name="listenbrainz_token_hide">隐藏令牌</string>
+    <string name="listenbrainz_tier_quick_label">快速</string>
+    <string name="listenbrainz_tier_standard_label">标准</string>
+    <string name="listenbrainz_tier_deep_label">深度</string>
+    <string name="listenbrainz_tier_quick_summary">最近 3 个月 + 热门 500 首曲目 —— 最快建立榜单。</string>
+    <string name="listenbrainz_tier_standard_summary">最近 12 个月 + 热门 2,500 首曲目 —— 适合大多数曲库的均衡覆盖。</string>
+    <string name="listenbrainz_tier_deep_summary">最近 24 个月 + 热门 10,000 首曲目 —— 最详尽的活跃记录，更早记录已归档。</string>
+    <string name="listenbrainz_tier_card_title">%1$s（%2$d 个月 + 前 %3$s）</string>
+    <string name="listenbrainz_stat_recent_plays">近期播放（活跃）</string>
+    <string name="listenbrainz_stat_older_plays">早期播放（已归档）</string>
+    <string name="listenbrainz_stat_duplicates">已跳过重复项</string>
+    <string name="listenbrainz_progress_counter">%1$s / %2$s</string>
+    <string name="listenbrainz_total_listens_formatted">共 %1$s 次聆听</string>
+
+    <!-- Today's Overview & Stats Today range -->
+    <string name="empty_today_title">今天还很安静</string>
+    <string name="empty_today_message">今天还没有记录到播放。放首歌，稍后再来看看吧。</string>
+    <string name="today_kicker_date">今天 · %1$s</string>
+    <string name="today_title">今日聆听</string>
+    <string name="today_total_listening_time">今日累计时长</string>
+    <string name="today_tracks_label">曲目</string>
+    <string name="today_artists_label">艺人</string>
+    <string name="today_artists_unique">位不同艺人</string>
+    <string name="today_avg_session_label">单次均值</string>
+    <string name="today_avg_session_sub">每次听歌</string>
+    <string name="today_vs_yesterday_up">较昨日 +%1$d%%</string>
+    <string name="today_vs_yesterday_down">较昨日 -%1$d%%</string>
+    <string name="today_vs_yesterday_even">与昨日持平</string>
+    <string name="today_vs_yesterday_none">昨日此时暂无记录</string>
+    <string name="today_bar_today">今天 · %1$s</string>
+    <string name="today_bar_yesterday">昨日此时 · %1$s</string>
+    <string name="today_section_rhythm">听歌节奏</string>
+    <string name="today_peak_badge">高峰 · %1$s · %2$s</string>
+    <string name="today_chart_now_label">当前：%1$s</string>
+    <string name="today_chart_peak_label">峰值：%1$s</string>
+    <string name="today_chart_hour_selected">%1$s · %2$s · %3$s</string>
+    <string name="today_chart_cd">24 小时听歌图表。高峰时段 %1$s，收听 %2$s。当前时段 %3$s。</string>
+    <string name="today_quadrant_night">深夜</string>
+    <string name="today_quadrant_morning">早晨</string>
+    <string name="today_quadrant_afternoon">下午</string>
+    <string name="today_quadrant_evening">夜晚</string>
+    <string name="today_quadrant_window_night">0–6点</string>
+    <string name="today_quadrant_window_morning">6–12点</string>
+    <string name="today_quadrant_window_afternoon">12–18点</string>
+    <string name="today_quadrant_window_evening">18–24点</string>
+    <string name="today_axis_12am">0:00</string>
+    <string name="today_axis_6am">6:00</string>
+    <string name="today_axis_12pm">12:00</string>
+    <string name="today_axis_6pm">18:00</string>
+    <string name="today_section_top_tracks">今日热曲</string>
+    <string name="today_section_top_artists">今日热听艺人</string>
+    <string name="today_anthem_badge">今日主打</string>
+    <string name="today_sort_plays">次数</string>
+    <string name="today_sort_time">时长</string>
+    <string name="today_top_slice_count">前 %1$d / %2$d</string>
+    <string name="today_show_all">显示全部（%1$d）</string>
+    <string name="today_show_top_five">只看前 5</string>
+    <string name="today_cta_explore_stats">在统计中查看今日</string>
+    <string name="today_cta_share">分享</string>
+    <string name="today_action_share_cd">分享今日听歌</string>
+    <string name="today_footer_brand">TEMPO · 今日概览</string>
+    <string name="today_empty_title">今天还没有播放记录</string>
+    <string name="today_empty_subtitle">开始听歌后，你的每日节奏、热门歌曲和艺人就会出现在这里。</string>
+    <string name="today_empty_cta">查看全部时段统计</string>
+    <string name="today_error_title">无法刷新今日统计</string>
+    <string name="today_retry">重试</string>
+    <string name="today_widget_no_prior">今日新上榜</string>
+    <string name="today_widget_most_played">播放最多</string>
+    <string name="today_widget_lead_track">领衔曲目</string>
+    <string name="today_widget_top_artist">最爱艺人</string>
+    <string name="today_widget_active_artists">今日共听 %1$d 位艺人</string>
+    <string name="today_widget_recap_fallback">今日回顾</string>
+    <string name="today_widget_open_cd">打开今日概览</string>
+    <string name="today_widget_view_track_cd">查看曲目详情</string>
+    <string name="today_widget_view_artist_cd">查看艺人详情</string>
+    <string name="today_widget_album_art_cd">%1$s 的专辑封面</string>
+    <string name="today_widget_artist_photo_cd">%1$s 的照片</string>
+    <string name="today_anthem_row_cd">%1$s：%2$s - %3$s，%4$s，%5$s</string>
+    <string name="today_track_row_cd">第 %1$d 名 %2$s - %3$s，%4$s，%5$s</string>
+    <string name="today_artist_row_cd">第 %1$d 名 %2$s，%3$s，%4$s，%5$s</string>
+    <string name="today_show_top_limit">只看前 %1$d</string>
+    <string name="today_chart_bar_cd">%1$s：%2$s</string>
+    <string name="today_chart_bar_peak_cd">峰值，%1$s：%2$s</string>
+    <string name="today_chart_bar_now_cd">当前时段，%1$s：%2$s</string>
+
+    <plurals name="today_plays_count">
+        <item quantity="other">%1$d 次播放</item>
+    </plurals>
+    <plurals name="today_plays_recorded">
+        <item quantity="other">今日已记录 %1$d 次播放</item>
+    </plurals>
+    <plurals name="today_tracks_count">
+        <item quantity="other">%1$d 首曲目</item>
+    </plurals>
+    <plurals name="today_artists_count">
+        <item quantity="other">%1$d 位艺人</item>
+    </plurals>
+    <plurals name="today_albums_count">
+        <item quantity="other">%1$d 张专辑</item>
+    </plurals>
+
+    <!-- Frosted glass appearance -->
+    <string name="settings_section_appearance">外观</string>
+    <string name="settings_frosted_glass_title">磨砂玻璃风格</string>
+    <string name="settings_frosted_glass_dialog_desc">选择悬浮栏位、控件与个人卡片所使用的磨砂玻璃色调。</string>
+    <string name="settings_frosted_glass_warm_blush_cream">暖绯奶油</string>
+    <string name="settings_frosted_glass_warm_blush_cream_desc">半透明玫瑰奶油丝绒玻璃，搭配深色文字与柔和防眩光</string>
+    <string name="settings_frosted_glass_dusty_rose_smoke">烟熏玫瑰</string>
+    <string name="settings_frosted_glass_dusty_rose_smoke_desc">暗调玫瑰烟熏玻璃与柔和浅色文字，暗光下更护眼</string>
+    <string name="settings_search_kw_frosted_glass">磨砂 玻璃 风格 主题 外观 奶油 玫瑰 浅色 深色</string>
+    <string name="details_cover_provider_apple_music">Apple Music</string>
+    <string name="details_cover_provider_deezer">Deezer</string>
+    <string name="details_cover_provider_lastfm">Last.fm</string>
+    <string name="details_cover_provider_musicbrainz">MusicBrainz</string>
+    <string name="rate_watermark">Tempo · Google Play</string>
+</resources>

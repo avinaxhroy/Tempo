@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Library editing: merge, move, albums, placeholder fix. Every entry has de/es/fr/hu/pt/ru versions. -->
+<resources>
+    <string name="le_select">Auswählen</string>
+    <string name="le_select_all">Alle</string>
+    <string name="le_clear_all">Leeren</string>
+    <string name="le_done">Fertig</string>
+    <string name="le_back">Zurück</string>
+    <string name="le_select_hint">Tippe Songs an, um sie hinzuzufügen</string>
+    <string name="le_action_move">Künstler</string>
+    <string name="le_action_album">Album</string>
+    <string name="le_action_merge">Vereinen</string>
+    <string name="le_clear_search">Suche leeren</string>
+    <string name="le_edit_failed">Das hat nicht geklappt. Es wurde nichts geändert, du kannst es noch einmal versuchen.</string>
+    <string name="le_merge_artists_title">Künstler zusammenführen</string>
+    <string name="le_merge_artists_body">Hake jeden Künstler an, der derselbe ist wie %1$s. Du kannst mehrere wählen.</string>
+    <string name="le_search_artists_hint">Deine Künstler durchsuchen</string>
+    <string name="le_merge_search_empty">Gib einen Namen ein. Akzente und Satzzeichen spielen keine Rolle.</string>
+    <string name="le_no_artists_found">Kein Künstler in deiner Bibliothek passt zu „%1$s“.</string>
+    <string name="le_merge_pick_hint">Duplikate anhaken</string>
+    <string name="le_merge_keep_title">Welcher Name bleibt?</string>
+    <string name="le_merge_keep_body">Alle Wiedergaben, Songs und Alben wandern zu diesem Künstler. Die anderen Namen werden Aliase, damit auch künftige Wiedergaben hier landen. Das lässt sich nicht rückgängig machen.</string>
+    <string name="le_merging_artists">Künstler werden zusammengeführt…</string>
+    <string name="le_merge_failed">Das Zusammenführen wurde unterbrochen. Die Liste ist aktualisiert; wähle die Künstler erneut aus.</string>
+    <string name="le_artist_not_saved">Dieser Künstler ist noch nicht in deiner Bibliothek gespeichert und kann nicht zusammengeführt werden. Öffne ihn über deine Charts.</string>
+    <string name="le_move_to_artist_title">Zu Künstler verschieben</string>
+    <string name="le_move_to_artist_body">Wähle, von wem diese Songs sind, oder gib einen neuen Namen ein. Gastkünstler bleiben erhalten.</string>
+    <string name="le_search_or_new_artist_hint">Suchen oder neuen Künstler eingeben</string>
+    <string name="le_move_search_empty">Fang an zu tippen. Ist der Künstler noch nicht in deiner Bibliothek, kannst du ihn hier anlegen.</string>
+    <string name="le_create_artist">„%1$s“ anlegen</string>
+    <string name="le_move_pick_hint">Künstler wählen</string>
+    <string name="le_add_to_album_title">Zu Album hinzufügen</string>
+    <string name="le_new_album_label">Neues Album</string>
+    <string name="le_new_album_placeholder">Live-Sessions, Cover…</string>
+    <string name="le_new_album_supporting">Von dir erstellt, %1$s zugeordnet. Player verschieben diese Songs nicht wieder heraus.</string>
+    <string name="le_existing_albums">Oder wähle ein Album von %1$s</string>
+    <string name="le_custom_album">Dein Album</string>
+    <string name="le_album_pick_hint">Neues Album benennen oder eines wählen</string>
+    <string name="le_merge_songs_title">Zu einem Song zusammenführen</string>
+    <string name="le_merge_songs_body">Wähle die Version, die bleibt. Die Wiedergaben der anderen wandern dorthin, ihre Titel werden Aliase. Das lässt sich nicht rückgängig machen.</string>
+    <string name="le_preview_unavailable">Die Hörprobe für diesen Song ist nicht mehr verfügbar.</string>
+    <string name="le_label_youtube_music">YouTube Music</string>
+    <string name="le_open_youtube_music">In YouTube Music öffnen</string>
+    <string name="le_youtube_not_found">Keine App und kein Browser konnte YouTube Music öffnen.</string>
+    <string name="le_split_single_group_info">Alle Songs hier tragen denselben Künstlernamen, es gibt also nichts nach Namen aufzuteilen. Um Songs verschiedenen Künstlern zuzuordnen, öffne Alle Songs, tippe auf Auswählen und nutze Künstler.</string>
+    <string name="le_fix_notice_title">Das ist kein echter Künstler</string>
+    <string name="le_fix_notice_body">„%1$s“ ist eine Bezeichnung aus deinem Import, kein Künstler. Tempo kann herausfinden, von wem jeder Song wirklich ist.</string>
+    <string name="le_fix_notice_action">Echte Künstler finden</string>
+    <string name="le_fix_title">Die echten Künstler finden</string>
+    <string name="le_fix_privacy">An YouTube wird nur die Video-ID jedes Songs gesendet. Sonst verlässt nichts dein Handy.</string>
+    <string name="le_fix_progress">%1$d von %2$d geprüft</string>
+    <string name="le_fix_apply_note">Nicht angehakte Songs bleiben, wo sie sind. Du kannst sie weiterhin von Hand verschieben.</string>
+    <string name="le_fix_no_videos">Keiner der Songs unter „%1$s“ hat ein gespeichertes YouTube-Video, es gibt also nichts nachzuschlagen. Öffne Alle Songs, tippe auf Auswählen und nutze Künstler.</string>
+    <string name="le_fix_suggestion">→ %1$s · %2$s</string>
+    <string name="le_fix_source_channel">Künstlerkanal</string>
+    <string name="le_fix_source_title">aus dem Videotitel</string>
+    <string name="le_fix_source_uploader">Uploader, bitte prüfen</string>
+    <string name="le_fix_looking">Wird gesucht…</string>
+    <string name="le_fix_not_found">Kein Treffer. Zum Anhören öffnen</string>
+    <string name="le_fix_no_video">Kein Video gespeichert. Zum Anhören suchen</string>
+    <string name="le_merge_albums_title">Welches Album bleibt?</string>
+    <string name="le_merge_albums_body">Songs der anderen Alben wandern in dieses. Songs, die auf beiden sind, werden zusammengeführt. Das lässt sich nicht rückgängig machen.</string>
+    <string name="le_stats_select_hint">Tippe Zeilen an, um sie auszuwählen. Zum Zusammenführen mindestens zwei wählen.</string>
+    <string name="le_action_merge_artists">Künstler vereinen</string>
+    <string name="le_action_merge_albums">Alben vereinen</string>
+    <plurals name="le_play_count">
+        <item quantity="one">%d Wiedergabe</item>
+        <item quantity="other">%d Wiedergaben</item>
+    </plurals>
+    <plurals name="le_selected_songs">
+        <item quantity="one">%d Song ausgewählt</item>
+        <item quantity="other">%d Songs ausgewählt</item>
+    </plurals>
+    <plurals name="le_n_selected">
+        <item quantity="one">%d ausgewählt</item>
+        <item quantity="other">%d ausgewählt</item>
+    </plurals>
+    <plurals name="le_merge_n_artists">
+        <item quantity="one">%d Künstler zusammenführen</item>
+        <item quantity="other">%d Künstler zusammenführen</item>
+    </plurals>
+    <plurals name="le_move_n_songs_to">
+        <item quantity="one">%1$d Song zu %2$s verschieben</item>
+        <item quantity="other">%1$d Songs zu %2$s verschieben</item>
+    </plurals>
+    <plurals name="le_add_n_songs_to">
+        <item quantity="one">%1$d Song zu %2$s hinzufügen</item>
+        <item quantity="other">%1$d Songs zu %2$s hinzufügen</item>
+    </plurals>
+    <plurals name="le_create_album_with_n_songs">
+        <item quantity="one">%2$s mit %1$d Song erstellen</item>
+        <item quantity="other">%2$s mit %1$d Songs erstellen</item>
+    </plurals>
+    <plurals name="le_merge_n_songs">
+        <item quantity="one">%d Song zusammenführen</item>
+        <item quantity="other">%d Songs zusammenführen</item>
+    </plurals>
+    <plurals name="le_moved_songs">
+        <item quantity="one">%1$d Song zu %2$s verschoben.</item>
+        <item quantity="other">%1$d Songs zu %2$s verschoben.</item>
+    </plurals>
+    <plurals name="le_moved_songs_to_artists">
+        <item quantity="one">%1$d Song zu %2$d Künstlern verschoben.</item>
+        <item quantity="other">%1$d Songs zu %2$d Künstlern verschoben.</item>
+    </plurals>
+    <plurals name="le_merged_duplicates">
+        <item quantity="one">%d war schon vorhanden und wurde zusammengeführt.</item>
+        <item quantity="other">%d waren schon vorhanden und wurden zusammengeführt.</item>
+    </plurals>
+    <plurals name="le_failed_songs">
+        <item quantity="one">%d konnte nicht verschoben werden.</item>
+        <item quantity="other">%d konnten nicht verschoben werden.</item>
+    </plurals>
+    <plurals name="le_added_to_album">
+        <item quantity="one">%1$d Song zu %2$s hinzugefügt.</item>
+        <item quantity="other">%1$d Songs zu %2$s hinzugefügt.</item>
+    </plurals>
+    <plurals name="le_merged_songs">
+        <item quantity="one">%d Song zu einem zusammengeführt.</item>
+        <item quantity="other">%d Songs zu einem zusammengeführt.</item>
+    </plurals>
+    <plurals name="le_fix_lookup_n">
+        <item quantity="one">%d Song nachschlagen</item>
+        <item quantity="other">%d Songs nachschlagen</item>
+    </plurals>
+    <plurals name="le_fix_apply_n">
+        <item quantity="one">%d Song verschieben</item>
+        <item quantity="other">%d Songs verschieben</item>
+    </plurals>
+    <plurals name="le_fix_intro">
+        <item quantity="one">%1$d Song liegt unter „%2$s“. Tempo kann YouTube fragen, wer ihn hochgeladen hat, und den Künstler vorschlagen. Du prüfst jeden Vorschlag, bevor etwas verschoben wird.</item>
+        <item quantity="other">%1$d Songs liegen unter „%2$s“. Tempo kann YouTube fragen, wer sie hochgeladen hat, und die Künstler vorschlagen. Du prüfst jeden Vorschlag, bevor etwas verschoben wird.</item>
+    </plurals>
+    <plurals name="le_selected_albums">
+        <item quantity="one">%d Album ausgewählt</item>
+        <item quantity="other">%d Alben ausgewählt</item>
+    </plurals>
+    <plurals name="le_merge_n_albums">
+        <item quantity="one">%d Album zusammenführen</item>
+        <item quantity="other">%d Alben zusammenführen</item>
+    </plurals>
+    <plurals name="le_merged_albums">
+        <item quantity="one">%1$d Album in %2$s zusammengeführt.</item>
+        <item quantity="other">%1$d Alben in %2$s zusammengeführt.</item>
+    </plurals>
+    <plurals name="le_merged_artists">
+        <item quantity="one">%d Künstler zu einem zusammengeführt.</item>
+        <item quantity="other">%d Künstler zu einem zusammengeführt.</item>
+    </plurals>
+</resources>

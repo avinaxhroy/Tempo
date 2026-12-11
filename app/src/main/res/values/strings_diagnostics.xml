@@ -7,7 +7,7 @@
 <resources>
 
     <string name="diagnostics_title">Diagnostics report</string>
-    <string name="diagnostics_intro">A summary of how Tempo is running on this device — versions, library counts, music detection health and background work. Nothing is uploaded: it is generated here and only leaves your phone if you share it.</string>
+    <string name="diagnostics_intro">Creates a local summary of Tempo\'s status on this device — app versions, library totals, music detection health, and background tasks. Nothing is uploaded unless you tap Share report.</string>
     <string name="diagnostics_share">Share report</string>
     <string name="diagnostics_refresh">Refresh</string>
     <string name="diagnostics_failed">Could not build the report.</string>

@@ -43,10 +43,11 @@ import me.avinas.tempo.data.stats.InsightPayload
 import me.avinas.tempo.domain.insights.MusicalPersonality
 import me.avinas.tempo.ui.components.CachedAsyncImage
 import me.avinas.tempo.ui.components.GlassCard
+import me.avinas.tempo.ui.design.localizedDateFormatter
 import me.avinas.tempo.ui.components.GlassCardVariant
 import me.avinas.tempo.ui.details.formatListeningTime
 import me.avinas.tempo.ui.theme.CaptionSmall
-import me.avinas.tempo.ui.theme.DisplayFontFamily
+import me.avinas.tempo.ui.theme.AppFontFamily
 import me.avinas.tempo.ui.theme.GlassBorderSoft
 import me.avinas.tempo.ui.theme.HomeAccentMuted
 import me.avinas.tempo.ui.theme.TextPrimary
@@ -90,18 +91,10 @@ fun InsightCard(
     }
 }
 
-/** Muted print-editorial subject colour for each insight card and constellation node. */
+/** Every insight uses the theme accent: one accent per screen, the subject shows in the shape. */
 internal fun accentOf(payload: InsightPayload): Color = when (payload) {
-    is InsightPayload.PersonalityData -> Color(0xFFC48B9F)
-    is InsightPayload.MoodData -> Color(0xFF9B95C9)
-    is InsightPayload.BingeData -> Color(0xFFC7858E)
-    is InsightPayload.EngagementData -> Color(0xFFB589A6)
-    is InsightPayload.StreakData -> Color(0xFFC9926B)
-    is InsightPayload.PeakTimeData -> Color(0xFFC8A972)
-    is InsightPayload.DiscoveryData -> Color(0xFF7EA894)
-    is InsightPayload.AudioProfileData -> HomeAccentMuted
-    is InsightPayload.TopArtistData -> Color(0xFFC7858E)
-    else -> TextSecondary
+    is InsightPayload.GamificationProgress, InsightPayload.TextOnly -> me.avinas.tempo.ui.theme.TempoTokens.colors.textSecondary
+    else -> me.avinas.tempo.ui.theme.TempoTokens.colors.accent
 }
 
 /** What the card is about, short enough to sit on a star in the web. */
@@ -133,16 +126,8 @@ private fun AccentSurface(
     contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    GlassCard(
-        modifier = modifier,
-        shape = RoundedCornerShape(20.dp),
-        variant = GlassCardVariant.Obsidian,
-        borderColor = accent.copy(alpha = 0.22f),
-        borderWidth = 1.dp,
-        contentPadding = contentPadding,
-    ) {
-        Column(content = content)
-    }
+    // Same card as every other panel in the app; the insight's shape carries the subject.
+    me.avinas.tempo.ui.design.Panel(modifier = modifier, contentPadding = contentPadding, content = content)
 }
 
 @Composable
@@ -151,7 +136,7 @@ private fun CardHeading(text: String, modifier: Modifier = Modifier) {
         text = text,
         modifier = modifier,
         style = MaterialTheme.typography.headlineSmall.copy(
-            fontFamily = DisplayFontFamily,
+            fontFamily = AppFontFamily,
             fontSize = 22.sp,
             lineHeight = 27.sp,
         ),
@@ -168,22 +153,19 @@ private fun PersonalityStatement(
     data: InsightPayload.PersonalityData,
     modifier: Modifier,
 ) {
-    val accent = Color(0xFFC48B9F)
-    AccentSurface(accent = accent, modifier = modifier, contentPadding = PaddingValues(18.dp)) {
+    val accent = me.avinas.tempo.ui.theme.TempoTokens.colors.textTertiary
+    AccentSurface(accent = accent, modifier = modifier) {
+        me.avinas.tempo.ui.design.Overline(stringResource(R.string.insight_node_profile))
+        Spacer(Modifier.height(6.dp))
         Text(
             text = stringResource(personalityNameRes(data.personality)),
-            style = MaterialTheme.typography.displaySmall.copy(
-                fontFamily = DisplayFontFamily,
-                fontSize = 34.sp,
-                lineHeight = 38.sp,
-                letterSpacing = (-0.6).sp,
-            ),
+            style = me.avinas.tempo.ui.design.TempoType.headline,
             color = TextPrimary,
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
             text = stringResource(personalityDescriptionRes(data.personality)),
-            style = MaterialTheme.typography.bodyLarge,
+            style = me.avinas.tempo.ui.design.TempoType.body,
             color = TextSecondary,
         )
         val genre = data.genre
@@ -382,7 +364,7 @@ private fun ArtistArtwork(
                 Text(
                     text = data.artist,
                     style = MaterialTheme.typography.headlineSmall.copy(
-                        fontFamily = DisplayFontFamily,
+                        fontFamily = AppFontFamily,
                         fontSize = 26.sp,
                         lineHeight = 30.sp,
                     ),
@@ -453,7 +435,7 @@ private fun BingeCount(
             Text(
                 text = data.playCount.toString(),
                 style = MaterialTheme.typography.displayMedium.copy(
-                    fontFamily = DisplayFontFamily,
+                    fontFamily = AppFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 64.sp,
                     lineHeight = 66.sp,
@@ -511,7 +493,7 @@ private fun SplitValue(value: String, label: String) {
         Text(
             text = value,
             style = MaterialTheme.typography.displaySmall.copy(
-                fontFamily = DisplayFontFamily,
+                fontFamily = AppFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 34.sp,
                 lineHeight = 38.sp,
@@ -536,7 +518,7 @@ private fun StreakTimeline(
             Text(
                 text = data.days.toString(),
                 style = MaterialTheme.typography.displaySmall.copy(
-                    fontFamily = DisplayFontFamily,
+                    fontFamily = AppFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 44.sp,
                     lineHeight = 46.sp,
@@ -689,7 +671,7 @@ private fun DiscoveryLedger(
                     Text(
                         text = trend.new_artists_count.toString(),
                         style = MaterialTheme.typography.titleLarge.copy(
-                            fontFamily = DisplayFontFamily,
+                            fontFamily = AppFontFamily,
                             fontWeight = FontWeight.SemiBold,
                         ),
                         color = if (index == months.lastIndex) accent else TextSecondary,
@@ -818,7 +800,7 @@ internal fun hourLabelOf(hour: Int): String = when {
 private fun monthLabelOf(month: String): String = runCatching {
     java.time.YearMonth.parse(month)
         .atDay(1)
-        .format(java.time.format.DateTimeFormatter.ofPattern("MMM", java.util.Locale.getDefault()))
+        .format(localizedDateFormatter("MMM", java.util.Locale.getDefault()))
 }.getOrDefault(month)
 
 @StringRes

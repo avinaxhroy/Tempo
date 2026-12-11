@@ -11,7 +11,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -22,8 +21,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
@@ -42,6 +39,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.avinas.tempo.R
@@ -50,11 +48,10 @@ import me.avinas.tempo.data.importexport.ImportExportResult
 import me.avinas.tempo.data.local.entities.AlbumArtSource
 import me.avinas.tempo.data.preferences.TrackingRulesPreferences
 import me.avinas.tempo.service.TrackingServiceHeartbeat
-import me.avinas.tempo.ui.components.DeepOceanBackground
 import me.avinas.tempo.ui.components.TempoSnackbar
-import me.avinas.tempo.ui.theme.GlassBorderSoft
-import me.avinas.tempo.ui.theme.TempoDarkBackground
-import me.avinas.tempo.ui.theme.TextPrimary
+import me.avinas.tempo.ui.design.AuroraBackground
+import me.avinas.tempo.ui.design.SettingsPageBody
+import me.avinas.tempo.ui.design.SettingsTopBar
 import me.avinas.tempo.ui.theme.rememberReducedMotion
 import me.avinas.tempo.utils.BatteryUtils
 import me.avinas.tempo.utils.OemBackgroundHelper
@@ -63,6 +60,7 @@ import me.avinas.tempo.utils.ReviewUtils
 
 internal enum class SettingsPage {
     HUB,
+    APPEARANCE,
     TRACKING,
     NOTIFICATIONS,
     EXPERIENCE,
@@ -71,7 +69,27 @@ internal enum class SettingsPage {
     ABOUT,
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsPage.title(): String = stringResource(
+    when (this) {
+        SettingsPage.HUB -> R.string.settings_title
+        SettingsPage.APPEARANCE -> R.string.settings_appearance_title
+        SettingsPage.TRACKING -> R.string.settings_hub_tracking_title
+        SettingsPage.NOTIFICATIONS -> R.string.settings_notifications
+        SettingsPage.EXPERIENCE -> R.string.ln_settings_levels_title
+        SettingsPage.IMPORT_HISTORY -> R.string.settings_import_history
+        SettingsPage.DATA_PRIVACY -> R.string.settings_hub_data_title
+        SettingsPage.ABOUT -> R.string.settings_hub_about_title
+    },
+)
+
+@Composable
+private fun SettingsPage.lead(): String? = when (this) {
+    SettingsPage.IMPORT_HISTORY -> stringResource(R.string.ln_import_lead)
+    SettingsPage.DATA_PRIVACY -> stringResource(R.string.ln_privacy_lead)
+    else -> null
+}
+
 @Composable
 fun SettingsScreen(
     onNavigateBack: () -> Unit,
@@ -127,7 +145,7 @@ fun SettingsScreen(
     }
 
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var isContentScrolled by remember { mutableStateOf(false) }
+    var contentScroll by remember { mutableIntStateOf(0) }
 
     var showProfileDialog by remember { mutableStateOf(false) }
     var showLanguageDialog by remember { mutableStateOf(false) }
@@ -155,8 +173,19 @@ fun SettingsScreen(
     val analyticsIdResetMessage = stringResource(R.string.settings_analytics_reset_id_done)
     val ruleRemovedLabel = stringResource(R.string.tracking_rule_removed)
     val undoLabel = stringResource(R.string.tracking_undo)
+    val unavailableStoreMessage = stringResource(R.string.settings_play_store_unavailable)
+    val handleRateApp: () -> Unit = {
+        if (ReviewUtils.openPlayStoreListing(context)) {
+            viewModel.markRateAppOpened()
+        } else {
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar(unavailableStoreMessage)
+            }
+        }
+    }
 
     val isXiaomiDevice = remember { OemBackgroundHelper.isXiaomiDevice() }
+    var systemNotificationsAllowed by remember { mutableStateOf(androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()) }
     var autostartState by remember { mutableStateOf(OemBackgroundHelper.getAutostartState(context)) }
     var notificationListenerEnabled by remember {
         mutableStateOf(PermissionUtils.isNotificationListenerEnabled(context))
@@ -191,15 +220,21 @@ fun SettingsScreen(
     val selectedCoverSourceName =
         coverSourceOptions.firstOrNull { it.first == uiState.preferredCoverSource }?.second
             ?: automaticCoverLabel
+    val appearanceViewModel: me.avinas.tempo.ui.navigation.AppearanceViewModel = hiltViewModel()
+    val currentAppearance by appearanceViewModel.appearance.collectAsStateWithLifecycle()
+    val selectedFrostedGlassName = appearanceSummary(currentAppearance)
 
-    val currentLocale = remember { AppCompatDelegate.getApplicationLocales().get(0)?.language ?: "en" }
+    val appLocale = AppCompatDelegate.getApplicationLocales().get(0)?.language
+    val systemLocale = me.avinas.tempo.ui.design.currentLocale().language
     val langEnglish = stringResource(R.string.settings_language_english)
     val langFrench = stringResource(R.string.settings_language_french)
     val langGerman = stringResource(R.string.settings_language_german)
     val langHungarian = stringResource(R.string.settings_language_hungarian)
     val langPortuguese = stringResource(R.string.settings_language_portuguese)
     val langRussian = stringResource(R.string.settings_language_russian)
-    val languages = remember(langEnglish, langFrench, langGerman, langHungarian, langPortuguese, langRussian) {
+    val langSpanish = stringResource(R.string.settings_language_spanish)
+    val langChinese = stringResource(R.string.settings_language_chinese)
+    val languages = remember(langEnglish, langFrench, langGerman, langHungarian, langPortuguese, langRussian, langSpanish, langChinese) {
         listOf(
             "en" to langEnglish,
             "fr" to langFrench,
@@ -207,7 +242,13 @@ fun SettingsScreen(
             "hu" to langHungarian,
             "pt" to langPortuguese,
             "ru" to langRussian,
+            "es" to langSpanish,
+            "zh" to langChinese,
         )
+    }
+    val currentLocale = remember(appLocale, systemLocale, languages) {
+        val candidate = appLocale ?: systemLocale
+        if (languages.any { it.first == candidate }) candidate else "en"
     }
     val currentLanguageName =
         languages.firstOrNull { it.first == currentLocale }?.second
@@ -229,6 +270,7 @@ fun SettingsScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                systemNotificationsAllowed = androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
                 autostartState = OemBackgroundHelper.getAutostartState(context)
                 notificationListenerEnabled = PermissionUtils.isNotificationListenerEnabled(context)
                 batteryOptimizationExempt = OemBackgroundHelper.isBatteryOptimizationExempt(context)
@@ -308,66 +350,16 @@ fun SettingsScreen(
         }
     }
 
-    val topBarTitle = when (currentPage) {
-        SettingsPage.HUB -> stringResource(R.string.settings_title)
-        SettingsPage.TRACKING -> stringResource(R.string.settings_hub_tracking_title)
-        SettingsPage.NOTIFICATIONS -> stringResource(R.string.settings_notifications)
-        SettingsPage.EXPERIENCE -> stringResource(R.string.settings_hub_experience_title)
-        SettingsPage.IMPORT_HISTORY -> stringResource(R.string.settings_import_history)
-        SettingsPage.DATA_PRIVACY -> stringResource(R.string.settings_hub_data_title)
-        SettingsPage.ABOUT -> stringResource(R.string.settings_hub_about_title)
-    }
+    val topBarTitle = currentPage.title()
 
-    val topBarContainerColor by animateColorAsState(
-        targetValue = if (isContentScrolled) TempoDarkBackground.copy(alpha = 0.94f) else Color.Transparent,
-        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 180),
-        label = "SettingsTopBarColor",
-    )
-
-    Scaffold(
-        containerColor = Color.Transparent,
-        topBar = {
-            Column {
-                TopAppBar(
-                    title = {
-                        Text(
-                            text = topBarTitle,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TextPrimary,
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(
-                            onClick = {
-                                if (pageStack.size > 1) {
-                                    popPage()
-                                } else {
-                                    onNavigateBack()
-                                }
-                            },
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = stringResource(R.string.settings_back),
-                                tint = TextPrimary,
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = topBarContainerColor,
-                        titleContentColor = TextPrimary,
-                        navigationIconContentColor = TextPrimary,
-                    ),
-                )
-                HorizontalDivider(
-                    color = if (isContentScrolled) GlassBorderSoft else Color.Transparent,
-                )
-            }
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) { TempoSnackbar(it) } },
-    ) { padding ->
-        DeepOceanBackground {
+    Box(Modifier.fillMaxSize()) {
+        AuroraBackground()
+        Column(Modifier.fillMaxSize()) {
+            SettingsTopBar(
+                title = topBarTitle,
+                onBack = { if (pageStack.size > 1) popPage() else onNavigateBack() },
+                scrollProvider = { contentScroll },
+            )
             AnimatedContent(
                 targetState = pageStack,
                 transitionSpec = {
@@ -390,31 +382,15 @@ fun SettingsScreen(
                         )
                 },
                 label = "SettingsPageTransition",
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
             ) { stack ->
                 val page = stack.last()
                 val scrollState = rememberScrollState()
-                val canScrollBackward by remember(scrollState) {
-                    derivedStateOf { scrollState.canScrollBackward }
+                LaunchedEffect(scrollState, page, currentPage) {
+                    if (page == currentPage) snapshotFlow { scrollState.value }.collect { contentScroll = it }
                 }
-                LaunchedEffect(page, currentPage, canScrollBackward) {
-                    if (page == currentPage) {
-                        isContentScrolled = canScrollBackward
-                    }
-                }
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.TopCenter,
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .widthIn(max = 640.dp)
-                            .fillMaxWidth()
-                            .verticalScroll(scrollState)
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                    ) {
+                Box(Modifier.fillMaxSize().verticalScroll(scrollState)) {
+                    SettingsPageBody(title = page.title(), lead = page.lead()) {
                         when (page) {
                             SettingsPage.HUB -> {
                                 SettingsHubContent(
@@ -430,6 +406,7 @@ fun SettingsScreen(
                                     isBatteryCritical = isBatteryCritical,
                                     currentLanguageName = currentLanguageName,
                                     selectedCoverSourceName = selectedCoverSourceName,
+                                    selectedFrostedGlassName = selectedFrostedGlassName,
                                     versionName = versionName,
                                     minimumPlayDurationMs = minimumPlayDurationMs,
                                     defaultMaxMusicDurationMs = defaultMaxMusicDurationMs,
@@ -454,6 +431,7 @@ fun SettingsScreen(
                                     },
                                     onOpenLanguageDialog = { showLanguageDialog = true },
                                     onOpenCoverSourceDialog = { showCoverSourceDialog = true },
+                                    onOpenFrostedGlassDialog = { pushPage(SettingsPage.APPEARANCE) },
                                     onOpenDesktop = onNavigateToDesktop,
                                     onOpenLastFmImport = { onNavigateToLastFmImport?.invoke() },
                                     onOpenListenBrainzImport = { onNavigateToListenBrainzImport?.invoke() },
@@ -472,7 +450,7 @@ fun SettingsScreen(
                                             coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
                                         }
                                     },
-                                    onRateApp = { ReviewUtils.openPlayStoreListing(context) },
+                                    onRateApp = handleRateApp,
                                     onToggleDailySummary = viewModel::toggleDailySummary,
                                     onToggleWeeklyRecap = viewModel::toggleWeeklyRecap,
                                     onToggleDailyChallenges = viewModel::toggleDailyChallenges,
@@ -489,12 +467,14 @@ fun SettingsScreen(
                                 )
                             }
 
+                            SettingsPage.APPEARANCE -> {
+                                AppearanceSettingsPage()
+                            }
+
                             SettingsPage.TRACKING -> {
                                 TrackingSettingsPage(
                                     uiState = uiState,
                                     notificationListenerEnabled = notificationListenerEnabled,
-                                    isXiaomiDevice = isXiaomiDevice,
-                                    autostartState = autostartState,
                                     needsBackgroundProtection = needsBackgroundProtection,
                                     batteryLevel = batteryLevel,
                                     minimumPlayDurationMs = minimumPlayDurationMs,
@@ -506,7 +486,6 @@ fun SettingsScreen(
                                             coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
                                         }
                                     },
-                                    onOpenSupportedApps = { onNavigateToSupportedApps?.invoke() },
                                     onOpenBackgroundProtection = { onNavigateToBackgroundProtection?.invoke() },
                                     onMinimumPlayClick = { showMinPlayDialog = true },
                                     onDefaultMaxClick = { showDefaultMaxDialog = true },
@@ -529,14 +508,14 @@ fun SettingsScreen(
                                     onToggleDailyChallenges = viewModel::toggleDailyChallenges,
                                     onToggleAchievements = viewModel::toggleAchievements,
                                     onOpenExperience = { pushPage(SettingsPage.EXPERIENCE) },
+                                    systemNotificationsAllowed = systemNotificationsAllowed,
+                                    onOpenSystemNotificationSettings = { openAppNotificationSettings(context) },
                                 )
                             }
 
                             SettingsPage.EXPERIENCE -> {
                                 ExperienceSettingsPage(
                                     uiState = uiState,
-                                    currentLanguageName = currentLanguageName,
-                                    onOpenLanguageDialog = { showLanguageDialog = true },
                                     onToggleExtendedAudio = viewModel::toggleExtendedAudioAnalysis,
                                     onToggleGamification = viewModel::toggleGamificationEnabled,
                                     onToggleHideStreaks = viewModel::toggleHideStreaks,
@@ -561,7 +540,6 @@ fun SettingsScreen(
                                 DataPrivacySettingsPage(
                                     uiState = uiState,
                                     selectedCoverSourceName = selectedCoverSourceName,
-                                    onOpenBackup = { onNavigateToBackup?.invoke() },
                                     onToggleSmartMerge = viewModel::toggleMergeAlternateVersions,
                                     onOpenCoverSourceDialog = { showCoverSourceDialog = true },
                                     onOpenEnrichmentReport = { onNavigateToEnrichmentReport?.invoke() },
@@ -580,13 +558,16 @@ fun SettingsScreen(
                                             coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
                                         }
                                     },
-                                    onRateApp = { ReviewUtils.openPlayStoreListing(context) },
+                                    onRateApp = handleRateApp,
                                 )
                             }
                         }
                     }
                 }
             }
+        }
+        Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) {
+            SnackbarHost(snackbarHostState) { TempoSnackbar(it) }
         }
     }
 
@@ -629,6 +610,7 @@ fun SettingsScreen(
             onDismiss = { showCoverSourceDialog = false },
         )
     }
+
 
     importExportProgress?.let { progress ->
         ImportProgressDialog(
@@ -716,6 +698,16 @@ fun SettingsScreen(
                 }
             },
             onDismiss = { showContentOverridesDialog = false },
+        )
+    }
+}
+
+private fun openAppNotificationSettings(context: Context) {
+    runCatching {
+        context.startActivity(
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     }
 }

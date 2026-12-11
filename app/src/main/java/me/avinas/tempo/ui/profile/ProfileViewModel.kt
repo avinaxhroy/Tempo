@@ -8,12 +8,16 @@ import me.avinas.tempo.data.local.entities.Badge
 import me.avinas.tempo.data.local.entities.DailyChallenge
 import me.avinas.tempo.data.local.entities.UserLevel
 import me.avinas.tempo.data.profile.ProfileIdentityManager
+import me.avinas.tempo.data.repository.ChallengeInspection
 import me.avinas.tempo.data.repository.ChallengeRepository
+import me.avinas.tempo.data.repository.ChallengeTrackPreview
 import me.avinas.tempo.data.repository.GamificationRepository
 import me.avinas.tempo.data.repository.RefreshCoordinator
 import me.avinas.tempo.data.stats.GamificationEngine
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,7 +39,9 @@ class ProfileViewModel @Inject constructor(
     private val challengeRepository: ChallengeRepository,
     private val refreshCoordinator: RefreshCoordinator,
     private val profileIdentityManager: ProfileIdentityManager,
-    private val tracker: AnalyticsTracker
+    private val tracker: AnalyticsTracker,
+    private val statsRepository: me.avinas.tempo.data.repository.StatsRepository,
+    private val preferencesRepository: me.avinas.tempo.data.repository.PreferencesRepository,
 ) : ViewModel() {
     
     
@@ -43,11 +49,44 @@ class ProfileViewModel @Inject constructor(
     val uiState: StateFlow<ProfileUiState> = _uiState.asStateFlow()
 
     private val activeDateFlow = MutableStateFlow(LocalDate.now().toString())
+    private var inspectJob: Job? = null
+    private var quickTagSearchJob: Job? = null
     
     init {
         observeData()
         refreshGamification()
         observeRefreshEvents()
+        loadListening()
+        viewModelScope.launch {
+            preferencesRepository.preferences().collect { prefs ->
+                val enabled = prefs?.isGamificationEnabled ?: true
+                _uiState.update { if (it.gamificationEnabled == enabled) it else it.copy(gamificationEnabled = enabled) }
+            }
+        }
+    }
+
+    /** Days with music this month (streak calendar) and all-time totals for the ledger. */
+    private fun loadListening() {
+        viewModelScope.launch {
+            try {
+                val daily = statsRepository.getDailyListening(me.avinas.tempo.data.stats.TimeRange.THIS_MONTH, 31, withLeeway = false)
+                val overview = statsRepository.getListeningOverview(me.avinas.tempo.data.stats.TimeRange.ALL_TIME, withLeeway = false)
+                val earliest = statsRepository.getEarliestDataTimestamp()
+                _uiState.update {
+                    it.copy(
+                        monthActiveDays = daily.filter { d -> d.totalTimeMs > 0 }.mapNotNull { d -> runCatching { LocalDate.parse(d.date) }.getOrNull() }.toSet(),
+                        allTimeListeningMs = overview.totalListeningTimeMs,
+                        allTimeArtists = overview.uniqueArtistsCount,
+                        allTimeTracks = overview.uniqueTracksCount,
+                        listeningSince = earliest,
+                    )
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The calendar and totals are optional; the rest of the page still loads.
+            }
+        }
     }
     
     private fun observeData() {
@@ -138,11 +177,18 @@ class ProfileViewModel @Inject constructor(
             activeDateFlow
                 .flatMapLatest { date -> challengeRepository.observeChallengesForDate(date) }
                 .collect { challenges ->
-                    _uiState.update {
-                        it.copy(
+                    _uiState.update { state ->
+                        val updatedSelected = state.selectedChallenge?.let { sel ->
+                            challenges.firstOrNull { it.challengeId == sel.challengeId } ?: sel
+                        }
+                        state.copy(
                             challenges = challenges,
                             challengeXpTotal = challenges.sumOf { challenge -> challenge.xpReward },
+                            selectedChallenge = updatedSelected,
                         )
+                    }
+                    if (_uiState.value.selectedChallenge != null && _uiState.value.challengeInspection != null) {
+                        reloadSelectedChallengeInspection()
                     }
                 }
         }
@@ -171,6 +217,7 @@ class ProfileViewModel @Inject constructor(
                 .debounce(1_000) // Wait 1s to batch rapid events
                 .collect {
                     silentRefresh()
+                    loadListening()
                 }
         }
     }
@@ -202,6 +249,7 @@ class ProfileViewModel @Inject constructor(
             syncActiveDate()
             challengeRepository.refreshChallengeProgress()
             gamificationRepository.fullRefresh()
+            loadListening()
         } catch (e: Exception) {
             _uiState.update { it.copy(error = e.message ?: "Couldn't refresh profile data.") }
         } finally {
@@ -290,6 +338,146 @@ class ProfileViewModel @Inject constructor(
             gamificationRepository.markBadgesAsAcknowledged(badgeIds)
         }
     }
+
+    // Challenge inspection & quick-tagging
+
+    fun openChallengeDetail(challenge: DailyChallenge) {
+        inspectJob?.cancel()
+        quickTagSearchJob?.cancel()
+        _uiState.update {
+            it.copy(
+                selectedChallenge = challenge,
+                challengeInspection = null,
+                isLoadingChallengeInspection = true,
+                showQuickTagView = false,
+                quickTagQuery = "",
+                quickTagSearchResults = emptyList(),
+                isSearchingQuickTag = false,
+            )
+        }
+        inspectJob = viewModelScope.launch {
+            try {
+                val inspection = challengeRepository.inspectChallenge(challenge)
+                _uiState.update {
+                    it.copy(
+                        challengeInspection = inspection,
+                        isLoadingChallengeInspection = false,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isLoadingChallengeInspection = false) }
+            }
+        }
+    }
+
+    fun dismissChallengeDetail() {
+        inspectJob?.cancel()
+        quickTagSearchJob?.cancel()
+        _uiState.update {
+            it.copy(
+                selectedChallenge = null,
+                challengeInspection = null,
+                isLoadingChallengeInspection = false,
+                showQuickTagView = false,
+                quickTagQuery = "",
+                quickTagSearchResults = emptyList(),
+                isSearchingQuickTag = false,
+                updatingTagTrackIds = emptySet(),
+            )
+        }
+    }
+
+    fun toggleQuickTagView(show: Boolean) {
+        quickTagSearchJob?.cancel()
+        _uiState.update {
+            it.copy(
+                showQuickTagView = show,
+                quickTagQuery = if (show) it.quickTagQuery else "",
+                quickTagSearchResults = if (show) it.quickTagSearchResults else emptyList(),
+                isSearchingQuickTag = false,
+            )
+        }
+    }
+
+    fun onQuickTagQueryChange(query: String) {
+        _uiState.update { it.copy(quickTagQuery = query) }
+        quickTagSearchJob?.cancel()
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
+            _uiState.update { it.copy(quickTagSearchResults = emptyList(), isSearchingQuickTag = false) }
+            return
+        }
+        val targetGenre = _uiState.value.challengeInspection?.targetGenre
+        quickTagSearchJob = viewModelScope.launch {
+            _uiState.update { it.copy(isSearchingQuickTag = true) }
+            delay(180)
+            try {
+                val results = challengeRepository.searchTracksForTagging(trimmed, targetGenre)
+                _uiState.update {
+                    it.copy(
+                        quickTagSearchResults = results,
+                        isSearchingQuickTag = false,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isSearchingQuickTag = false) }
+            }
+        }
+    }
+
+    fun toggleTrackGenreForChallenge(
+        trackId: Long,
+        genre: String,
+        currentlyHasGenre: Boolean,
+    ) {
+        if (trackId in _uiState.value.updatingTagTrackIds) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(updatingTagTrackIds = it.updatingTagTrackIds + trackId) }
+            try {
+                challengeRepository.toggleGenreTagForTrack(
+                    trackId = trackId,
+                    genre = genre,
+                    add = !currentlyHasGenre,
+                )
+                reloadSelectedChallengeInspection()
+                val query = _uiState.value.quickTagQuery.trim()
+                if (query.isNotEmpty()) {
+                    val refreshedSearch = challengeRepository.searchTracksForTagging(query, genre)
+                    _uiState.update { it.copy(quickTagSearchResults = refreshedSearch) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep UI responsive; toggle remains retryable.
+            } finally {
+                _uiState.update { it.copy(updatingTagTrackIds = it.updatingTagTrackIds - trackId) }
+            }
+        }
+    }
+
+    private fun reloadSelectedChallengeInspection() {
+        val current = _uiState.value.selectedChallenge ?: return
+        inspectJob?.cancel()
+        inspectJob = viewModelScope.launch {
+            try {
+                val inspection = challengeRepository.inspectChallenge(current)
+                _uiState.update {
+                    it.copy(
+                        challengeInspection = inspection,
+                        isLoadingChallengeInspection = false,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Best-effort refresh.
+            }
+        }
+    }
 }
 
 enum class BadgeStatusFilter(val label: String) {
@@ -325,6 +513,21 @@ data class ProfileUiState(
     val maxPossibleStars: Int = computeMaxPossibleStars(allBadges),
     val badgeStatusFilter: BadgeStatusFilter = BadgeStatusFilter.ALL,
     val streakZoneId: String = java.time.ZoneId.systemDefault().id,
+    val monthActiveDays: Set<LocalDate> = emptySet(),
+    val allTimeListeningMs: Long? = null,
+    val allTimeArtists: Int? = null,
+    val allTimeTracks: Int? = null,
+    val listeningSince: Long? = null,
+    val gamificationEnabled: Boolean = true,
+    // Challenge inspection & quick-tagging
+    val selectedChallenge: DailyChallenge? = null,
+    val challengeInspection: ChallengeInspection? = null,
+    val isLoadingChallengeInspection: Boolean = false,
+    val showQuickTagView: Boolean = false,
+    val quickTagQuery: String = "",
+    val quickTagSearchResults: List<ChallengeTrackPreview> = emptyList(),
+    val isSearchingQuickTag: Boolean = false,
+    val updatingTagTrackIds: Set<Long> = emptySet(),
 ) {
     companion object {
         val CATEGORY_DISPLAY_ORDER = listOf(

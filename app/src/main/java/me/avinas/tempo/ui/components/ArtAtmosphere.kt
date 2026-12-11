@@ -136,7 +136,7 @@ half4 main(float2 fragCoord) {
 """
 
 @Composable
-fun ArtAtmosphereLayer(
+fun LegacyArtAtmosphereLayer(
     artUrl: String?,
     tint: Color,
     modifier: Modifier = Modifier,
@@ -500,4 +500,19 @@ private fun boxBlurVertical(p: IntArray, w: Int, h: Int, r: Int) {
         }
     }
     System.arraycopy(out, 0, p, 0, p.size)
+}
+
+
+/**
+ * Background of the song, album and artist screens: colours taken from the artwork, normalised
+ * to soft tones and drawn as glows (DESIGN.md §0). The cover itself is never stretched behind
+ * the page, which is what made it look pixelated.
+ */
+@Composable
+fun ArtAtmosphereLayer(
+    artUrl: String?,
+    @Suppress("UNUSED_PARAMETER") tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    me.avinas.tempo.ui.design.ArtBackdrop(artUrl, modifier.fillMaxSize(), intensity = 1f, drift = true, fullScreen = true)
 }

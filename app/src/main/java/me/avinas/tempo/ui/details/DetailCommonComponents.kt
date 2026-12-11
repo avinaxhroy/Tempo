@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Share
@@ -45,6 +46,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -61,9 +66,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.avinas.tempo.R
 import me.avinas.tempo.ui.components.DeepOceanBackground
+import me.avinas.tempo.ui.components.FrostedActionPill
 import me.avinas.tempo.ui.components.FrostedIconButton
 import me.avinas.tempo.ui.components.GlassCard
 import me.avinas.tempo.ui.components.GlassCardVariant
+import me.avinas.tempo.ui.design.PillBarAction
+import me.avinas.tempo.ui.design.PillBarTitle
+import me.avinas.tempo.ui.design.StickyPillBar
+import me.avinas.tempo.ui.design.localizedDateFormatter
 import me.avinas.tempo.ui.theme.GlassBorderMedium
 import me.avinas.tempo.ui.theme.GlassBorderSoft
 import me.avinas.tempo.ui.theme.KickerSmall
@@ -84,103 +94,30 @@ import java.util.Locale
 // Shared Top Bar & Scrim
 // ──────────────────────────────────────────────────────────────
 
+/**
+ * Detail top bar: plain back / share / more icons over the atmosphere at the top. Once the
+ * identity scrolls away the bar settles into a sticky glass pill carrying a small thumbnail
+ * and the title.
+ */
 @Composable
 internal fun DetailTopBar(
-    showCollapsedTitle: Boolean,
+    showCollapsedTitle: Boolean = false,
     title: String,
     subtitle: String?,
+    leadingThumbnail: (@Composable () -> Unit)? = null,
     shareContentDescription: String,
     menuContentDescription: String,
     onNavigateBack: () -> Unit,
     onShare: () -> Unit,
     onMenuClick: () -> Unit,
+    collapseProgressProvider: () -> Float = { if (showCollapsedTitle) 1f else 0f },
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        FrostedIconButton(
-            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-            contentDescription = stringResource(R.string.details_action_back),
-            onClick = onNavigateBack,
-        )
-
-        AnimatedVisibility(
-            visible = showCollapsedTitle,
-            enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { -10 },
-            exit = fadeOut(tween(140)) + slideOutVertically(tween(140)) { -10 },
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 12.dp),
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-                if (!subtitle.isNullOrBlank()) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextTertiary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-        }
-
-        if (!showCollapsedTitle) {
-            Spacer(modifier = Modifier.weight(1f))
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FrostedIconButton(
-                icon = Icons.Rounded.Share,
-                contentDescription = shareContentDescription,
-                onClick = onShare,
-            )
-
-            FrostedIconButton(
-                icon = Icons.Rounded.MoreVert,
-                contentDescription = menuContentDescription,
-                onClick = onMenuClick,
-            )
-        }
+    StickyPillBar(collapseProgressProvider) {
+        PillBarAction(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.details_action_back), collapseProgressProvider, onNavigateBack)
+        PillBarTitle(title, collapseProgressProvider, subtitle, leadingThumbnail)
+        PillBarAction(Icons.Rounded.Share, shareContentDescription, collapseProgressProvider, onShare)
+        PillBarAction(Icons.Rounded.MoreVert, menuContentDescription, collapseProgressProvider, onMenuClick)
     }
-}
-
-@Composable
-internal fun BoxScope.DetailHeaderScrim(headerScrimAlpha: Float) {
-    Box(
-        modifier = Modifier
-            .align(Alignment.TopCenter)
-            .fillMaxWidth()
-            .height(136.dp)
-            .graphicsLayer { alpha = headerScrimAlpha }
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        TempoDarkBackground.copy(alpha = 0.94f),
-                        TempoDarkBackground.copy(alpha = 0.60f),
-                        Color.Transparent,
-                    )
-                )
-            )
-    )
 }
 
 // ──────────────────────────────────────────────────────────────
@@ -194,52 +131,27 @@ internal fun DetailErrorState(
     onNavigateBack: () -> Unit,
     onRetry: () -> Unit,
 ) {
-    DeepOceanBackground {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FrostedIconButton(
-                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = stringResource(R.string.details_action_back),
-                    onClick = onNavigateBack,
-                )
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = TempoError.copy(alpha = 0.7f),
-                    modifier = Modifier.size(36.dp),
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-                Text(
+    Box(modifier = Modifier.fillMaxSize()) {
+        me.avinas.tempo.ui.design.AuroraBackground()
+        me.avinas.tempo.ui.design.MastheadAction(
+            Icons.AutoMirrored.Rounded.ArrowBack,
+            stringResource(R.string.details_action_back),
+            onNavigateBack,
+            Modifier.statusBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+        Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            me.avinas.tempo.ui.design.TempoCard {
+                me.avinas.tempo.ui.design.InlineMessage(
+                    icon = icon,
                     text = message,
-                    color = TextPrimary,
-                    style = MaterialTheme.typography.bodyLarge,
-                    textAlign = TextAlign.Center,
+                    iconTint = me.avinas.tempo.ui.theme.Tempo.colors.negative,
+                    actionLabel = stringResource(R.string.common_retry),
+                    onAction = onRetry,
                 )
-                Spacer(modifier = Modifier.height(20.dp))
-                OutlinedButton(
-                    onClick = onRetry,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(0.8.dp, GlassBorderMedium),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text(stringResource(R.string.common_retry).uppercase(Locale.getDefault()))
-                }
             }
         }
     }
@@ -247,43 +159,17 @@ internal fun DetailErrorState(
 
 @Composable
 internal fun DetailEmptyRangeBanner(
-    accent: Color,
+    @Suppress("UNUSED_PARAMETER") accent: Color,
     onResetToAllTime: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    GlassCard(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        variant = GlassCardVariant.QuietGlass,
-        accentColor = accent,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = stringResource(R.string.details_empty_range_title),
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 8.dp),
-            )
-            TextButton(
-                onClick = onResetToAllTime,
-                modifier = Modifier.heightIn(min = 48.dp),
-                colors = ButtonDefaults.textButtonColors(contentColor = TempoPrimary),
-            ) {
-                Text(
-                    text = stringResource(R.string.details_empty_range_action),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
-    }
+    me.avinas.tempo.ui.design.Notice(
+        text = stringResource(R.string.details_empty_range_title),
+        icon = androidx.compose.material.icons.Icons.Rounded.DateRange,
+        actionLabel = stringResource(R.string.details_empty_range_action),
+        onAction = onResetToAllTime,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -516,21 +402,12 @@ internal fun DetailFooter() {
     }
 }
 
-private val DetailMediumDateFormatter: DateTimeFormatter =
-    DateTimeFormatter.ofPattern("MMM d, yyyy")
-
-private val DetailFullDateFormatter: DateTimeFormatter =
-    DateTimeFormatter.ofPattern("MMMM d, yyyy")
-
-private val DetailChartDateFormatter: DateTimeFormatter =
-    DateTimeFormatter.ofPattern("MMM d")
-
 internal fun formatDetailMediumDate(timestamp: Long): String {
     return runCatching {
         Instant.ofEpochMilli(timestamp)
             .atZone(ZoneId.systemDefault())
             .toLocalDate()
-            .format(DetailMediumDateFormatter.withLocale(Locale.getDefault()))
+            .format(localizedDateFormatter("MMM d, yyyy", Locale.getDefault()))
     }.getOrDefault("")
 }
 
@@ -539,7 +416,7 @@ internal fun formatDetailFullDate(timestamp: Long): String {
         Instant.ofEpochMilli(timestamp)
             .atZone(ZoneId.systemDefault())
             .toLocalDate()
-            .format(DetailFullDateFormatter.withLocale(Locale.getDefault()))
+            .format(localizedDateFormatter("MMMM d, yyyy", Locale.getDefault()))
     }.getOrDefault("")
 }
 
@@ -547,6 +424,6 @@ internal fun formatDetailChartDate(isoDate: String): String {
     if (isoDate.isBlank()) return ""
     return runCatching {
         LocalDate.parse(isoDate.take(10))
-            .format(DetailChartDateFormatter.withLocale(Locale.getDefault()))
+            .format(localizedDateFormatter("MMM d", Locale.getDefault()))
     }.getOrDefault(isoDate)
 }

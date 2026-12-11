@@ -92,7 +92,11 @@ class MusicTrackingManager(
      * Queues a listening event for batched saving.
      * Returns true if the event was accepted, false if it was deduplicated or rejected.
      */
-    suspend fun queueEvent(event: ListeningEvent, sessionId: String): Boolean {
+    suspend fun queueEvent(
+        event: ListeningEvent,
+        sessionId: String,
+        isContinuationUpdate: Boolean = false,
+    ): Boolean {
         // Fast rejection at queue time. The same rule is checked again at the actual
         // persistence boundary because a manual classification can change while queued.
         if (!shouldPersistEvent(event)) {
@@ -101,7 +105,12 @@ class MusicTrackingManager(
         }
 
         // Check for duplicates atomically using compute
-        val eventHash = generateEventHash(event)
+        val baseHash = generateEventHash(event)
+        val eventHash = if (isContinuationUpdate) {
+            "${baseHash}_cont_${event.playDuration}"
+        } else {
+            baseHash
+        }
         val now = System.currentTimeMillis()
         
         var isDuplicate = false
@@ -127,7 +136,8 @@ class MusicTrackingManager(
             event = event,
             sessionId = sessionId,
             queuedAt = now,
-            retryCount = 0
+            retryCount = 0,
+            isContinuationUpdate = isContinuationUpdate,
         )
         
         eventChannel.send(pendingEvent)
@@ -140,16 +150,23 @@ class MusicTrackingManager(
      * Saves an event immediately with retry logic.
      * Use this for critical events that need immediate persistence.
      */
-    suspend fun saveEventImmediate(event: ListeningEvent): Result<Long> {
+    suspend fun saveEventImmediate(
+        event: ListeningEvent,
+        isContinuationUpdate: Boolean = false,
+    ): Result<Long> {
         if (!shouldPersistEvent(event)) return Result.success(0L)
 
         val result = withRetry(MAX_RETRIES, INITIAL_RETRY_DELAY_MS) {
             processingMutex.withLock {
-                // Deduplicate by (sessionId, trackId, timestamp) before inserting.
-                if (isSessionEventAlreadyPersisted(event, event.sessionId.orEmpty())) {
-                    0L
-                } else {
-                    listeningRepository.insert(event)
+                // Deduplicate by (sessionId, trackId, timestamp) before inserting,
+                // or replace the existing row in place when updating a resumed session.
+                val existing = findPersistedSessionEvent(event, event.sessionId.orEmpty())
+                when {
+                    existing != null && !isContinuationUpdate -> 0L
+                    existing != null && isContinuationUpdate -> {
+                        listeningRepository.insert(mergeContinuationEvent(existing, event))
+                    }
+                    else -> listeningRepository.insert(event)
                 }
             }
         }
@@ -161,6 +178,7 @@ class MusicTrackingManager(
                         sessionId = event.sessionId.orEmpty(),
                         queuedAt = System.currentTimeMillis(),
                         retryCount = 0,
+                        isContinuationUpdate = isContinuationUpdate,
                     ),
                 )
             }
@@ -404,35 +422,76 @@ class MusicTrackingManager(
         return if (sid.isNullOrBlank()) null else Triple(sid, event.track_id, event.timestamp)
     }
 
+    private fun mergeContinuationEvent(
+        existing: ListeningEvent,
+        incoming: ListeningEvent,
+    ): ListeningEvent {
+        val mergedDuration = maxOf(existing.playDuration, incoming.playDuration)
+        val mergedCompletion = maxOf(existing.completionPercentage, incoming.completionPercentage)
+        val mergedEndTimestamp = when {
+            existing.endTimestamp != null && incoming.endTimestamp != null ->
+                maxOf(existing.endTimestamp, incoming.endTimestamp)
+            else -> incoming.endTimestamp ?: existing.endTimestamp
+        }
+        val mergedWasSkipped =
+            if (existing.playDuration > incoming.playDuration) {
+                existing.wasSkipped
+            } else {
+                incoming.wasSkipped
+            }
+        return incoming.copy(
+            id = existing.id,
+            isReplay = existing.isReplay,
+            tzOffsetMinutes = existing.tzOffsetMinutes,
+            playDuration = mergedDuration,
+            completionPercentage = mergedCompletion,
+            wasSkipped = mergedWasSkipped,
+            endTimestamp = mergedEndTimestamp,
+            pauseCount = maxOf(existing.pauseCount, incoming.pauseCount),
+            totalPauseDurationMs = maxOf(existing.totalPauseDurationMs, incoming.totalPauseDurationMs),
+            seekCount = maxOf(existing.seekCount, incoming.seekCount),
+            positionUpdatesCount = maxOf(existing.positionUpdatesCount, incoming.positionUpdatesCount),
+        )
+    }
+
     /**
-     * Returns true if a row already exists for this (sessionId, trackId, timestamp) tuple.
-     * Returns false on lookup failure to avoid dropping valid events.
+     * Returns the already-persisted row for this (sessionId, trackId, timestamp) tuple, or null.
+     * Returns null on lookup failure to avoid dropping valid events.
      */
-    private suspend fun isSessionEventAlreadyPersisted(event: ListeningEvent, sessionId: String): Boolean {
-        val identity = sessionIdentityOf(event, sessionId) ?: return false
+    private suspend fun findPersistedSessionEvent(event: ListeningEvent, sessionId: String): ListeningEvent? {
+        val identity = sessionIdentityOf(event, sessionId) ?: return null
         return try {
             listeningRepository.getEventsBySessionId(identity.first)
-                .any { it.track_id == identity.second && it.timestamp == identity.third }
+                .firstOrNull { it.track_id == identity.second && it.timestamp == identity.third }
         } catch (e: Exception) {
             Log.w(TAG, "Session dedup lookup failed for ${identity.first}; letting event through", e)
-            false
+            null
         }
     }
 
     /**
-     * Filters out events whose session identity is already persisted or duplicated in this batch.
+     * Returns true if a row already exists for this (sessionId, trackId, timestamp) tuple.
+     * Returns false on lookup failure to avoid dropping valid events.
+     */
+    private suspend fun isSessionEventAlreadyPersisted(event: ListeningEvent, sessionId: String): Boolean =
+        findPersistedSessionEvent(event, sessionId) != null
+
+    /**
+     * Filters out events whose session identity is already persisted or duplicated in this batch,
+     * while collapsing continuation updates onto the existing row or earlier batch entry.
      */
     internal suspend fun filterSessionDuplicates(candidates: List<PendingEvent>): List<PendingEvent> {
         if (candidates.isEmpty()) return candidates
 
         // Query existing records by session ID.
-        val persistedKeys = HashSet<Triple<String, Long, Long>>()
+        val persistedByKey = HashMap<Triple<String, Long, Long>, ListeningEvent>()
         val sessionIds =
             candidates.mapNotNull { sessionIdentityOf(it.event, it.sessionId)?.first }.distinct()
         for (sid in sessionIds) {
             try {
                 listeningRepository.getEventsBySessionId(sid).forEach { row ->
-                    persistedKeys.add(Triple(sid, row.track_id, row.timestamp))
+                    val key = Triple(sid, row.track_id, row.timestamp)
+                    persistedByKey.putIfAbsent(key, row)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -442,20 +501,46 @@ class MusicTrackingManager(
             }
         }
 
-        val seenInBatch = HashSet<Triple<String, Long, Long>>()
+        val survivorIndexByKey = HashMap<Triple<String, Long, Long>, Int>()
         val survivors = ArrayList<PendingEvent>(candidates.size)
         var dropped = 0
         for (pending in candidates) {
             val key = sessionIdentityOf(pending.event, pending.sessionId)
-            if (key != null && (key in persistedKeys || !seenInBatch.add(key))) {
-                dropped++
-                Log.w(
-                    TAG,
-                    "Dropped duplicate write for session ${key.first} " +
-                        "(track ${key.second}) — session already persisted",
-                )
-            } else {
+            if (key == null) {
                 survivors.add(pending)
+                continue
+            }
+
+            if (!pending.isContinuationUpdate) {
+                if (key in persistedByKey || key in survivorIndexByKey) {
+                    dropped++
+                    Log.w(
+                        TAG,
+                        "Dropped duplicate write for session ${key.first} " +
+                            "(track ${key.second}) — session already persisted",
+                    )
+                } else {
+                    survivorIndexByKey[key] = survivors.size
+                    survivors.add(pending)
+                }
+            } else {
+                val existingSurvivorIdx = survivorIndexByKey[key]
+                when {
+                    existingSurvivorIdx != null -> {
+                        val prev = survivors[existingSurvivorIdx]
+                        survivors[existingSurvivorIdx] =
+                            pending.copy(event = mergeContinuationEvent(prev.event, pending.event))
+                    }
+                    key in persistedByKey -> {
+                        val existing = persistedByKey[key]!!
+                        survivorIndexByKey[key] = survivors.size
+                        survivors.add(pending.copy(event = mergeContinuationEvent(existing, pending.event)))
+                    }
+                    else -> {
+                        survivorIndexByKey[key] = survivors.size
+                        survivors.add(pending)
+                    }
+                }
             }
         }
         if (dropped > 0) {
@@ -542,11 +627,18 @@ class MusicTrackingManager(
                     var alreadyPersisted = false
                     val id =
                         processingMutex.withLock {
-                            if (isSessionEventAlreadyPersisted(pending.event, pending.sessionId)) {
-                                alreadyPersisted = true
-                                0L
-                            } else {
-                                listeningRepository.insert(pending.event)
+                            val existing = findPersistedSessionEvent(pending.event, pending.sessionId)
+                            when {
+                                existing != null && !pending.isContinuationUpdate -> {
+                                    alreadyPersisted = true
+                                    0L
+                                }
+                                existing != null && pending.isContinuationUpdate -> {
+                                    listeningRepository.insert(mergeContinuationEvent(existing, pending.event))
+                                }
+                                else -> {
+                                    listeningRepository.insert(pending.event)
+                                }
                             }
                         }
                     if (alreadyPersisted) {
@@ -664,7 +756,8 @@ data class PendingEvent(
     val event: ListeningEvent,
     val sessionId: String,
     val queuedAt: Long,
-    val retryCount: Int
+    val retryCount: Int,
+    val isContinuationUpdate: Boolean = false,
 ) {
     /** Stable identity for the offline queue map and durable storage. */
     fun key(): String = "${event.track_id}_${event.timestamp}"
@@ -685,7 +778,10 @@ data class SessionState(
     val totalPlayedMs: Long,
     val isPlaying: Boolean,
     val pauseCount: Int,
-    val estimatedDurationMs: Long?
+    val estimatedDurationMs: Long?,
+    val playbackStartPositionMs: Long = 0L,
+    val lastKnownPositionMs: Long = 0L,
+    val isResumedContinuation: Boolean = false,
 ) {
     companion object {
         fun fromPlaybackSession(session: Any): SessionState {

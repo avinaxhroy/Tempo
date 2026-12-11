@@ -5,7 +5,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -18,6 +17,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.avinas.tempo.R
+import me.avinas.tempo.ui.design.TempoType
+import me.avinas.tempo.ui.theme.Tempo
 import me.avinas.tempo.data.desktop.ExtensionPlaysImportService
 import me.avinas.tempo.ui.components.importflow.ImportCompletedCard
 import me.avinas.tempo.ui.components.importflow.ImportErrorCard
@@ -28,8 +29,6 @@ import me.avinas.tempo.ui.components.importflow.ImportProgressCard
 import me.avinas.tempo.ui.components.importflow.ImportScreenScaffold
 import me.avinas.tempo.ui.components.importflow.formatImportCount
 import me.avinas.tempo.ui.components.importflow.rememberImportSelectionLabel
-import me.avinas.tempo.ui.theme.TempoPrimary
-import me.avinas.tempo.ui.theme.TextSecondary
 
 private val EXTENSION_IMPORT_MIME_TYPES =
     arrayOf("application/json", "text/plain", "application/octet-stream")
@@ -75,7 +74,6 @@ fun ExtensionImportScreen(
     ImportScreenScaffold(
         title = stringResource(R.string.extension_import_title),
         serviceIcon = extensionIcon,
-        serviceAccent = TempoPrimary,
         onNavigateBack = onNavigateBack,
         onBackOverride =
             if (isTerminalState) {
@@ -92,7 +90,6 @@ fun ExtensionImportScreen(
                 val selectionLabel = rememberImportSelectionLabel(context = context, uris = selectedUris)
                 ImportFileHeroCard(
                     serviceIcon = extensionIcon,
-                    serviceAccent = TempoPrimary,
                     title = stringResource(R.string.extension_import_headline),
                     description = stringResource(R.string.settings_import_extension_desc),
                     selectLabel = stringResource(R.string.extension_import_choose_file),
@@ -110,8 +107,8 @@ fun ExtensionImportScreen(
                 ) {
                     Text(
                         text = stringResource(R.string.extension_import_how_to),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
+                        style = TempoType.body,
+                        color = Tempo.colors.textSecondary,
                     )
                 }
             }
@@ -146,7 +143,6 @@ fun ExtensionImportScreen(
 
                 ImportProgressCard(
                     serviceIcon = extensionIcon,
-                    serviceAccent = TempoPrimary,
                     title = stringResource(R.string.extension_import_running),
                     message = message,
                     progress = null,

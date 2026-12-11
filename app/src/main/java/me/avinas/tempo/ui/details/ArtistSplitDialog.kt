@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import me.avinas.tempo.R
+import me.avinas.tempo.ui.components.FrostedCompactIconButton
 import me.avinas.tempo.ui.components.TempoDialogShape
 import me.avinas.tempo.ui.theme.*
 
@@ -86,15 +87,14 @@ fun ArtistSplitDialog(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    IconButton(
+                    FrostedCompactIconButton(
+                        icon = Icons.Default.Close,
+                        contentDescription = "Close",
+                        buttonSize = 32.dp,
+                        touchTargetSize = 40.dp,
+                        iconSize = 16.dp,
                         onClick = onDismiss,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(GlassFrostSoft)
-                    ) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = TextSecondary, modifier = Modifier.size(18.dp))
-                    }
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -120,7 +120,10 @@ fun ArtistSplitDialog(
                     }
                     else -> {
                         Text(
-                            text = stringResource(R.string.details_split_group_info),
+                            text = stringResource(
+                                if (uiState.groups.size == 1) R.string.le_split_single_group_info
+                                else R.string.details_split_group_info
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = TextTertiary
                         )

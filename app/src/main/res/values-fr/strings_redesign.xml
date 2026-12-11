@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_you">Vous</string>
+    <string name="home_greeting_morning">Bonjour</string>
+    <string name="home_greeting_afternoon">Bon après-midi</string>
+    <string name="home_greeting_evening">Bonsoir</string>
+    <string name="home_greeting_night">Tard dans la nuit</string>
+    <string name="home_open_profile">Ouvrir votre profil</string>
+    <string name="stats_hero_top_track">Titre n° 1</string>
+    <string name="stats_hero_top_artist">Artiste n° 1</string>
+    <string name="stats_hero_top_album">Album n° 1</string>
+    <string name="profile_quest_completed">Terminé</string>
+    <string name="settings_appearance_title">Apparence</string>
+    <string name="settings_group_appearance">Apparence</string>
+    <string name="appearance_style_frosted">Givré</string>
+    <string name="appearance_frosted_hint">Les thèmes givrés ont leur propre accent rosé et des barres en verre.</string>
+    <string name="appearance_base_ink">Encre</string>
+    <string name="appearance_base_midnight">Minuit</string>
+    <string name="appearance_base_graphite">Graphite</string>
+    <string name="appearance_base_obsidian">Obsidienne</string>
+    <string name="appearance_base_nebula">Nébuleuse</string>
+    <string name="appearance_accent">Accent</string>
+    <string name="appearance_accent_brass">Laiton</string>
+    <string name="appearance_accent_ice">Glace</string>
+    <string name="appearance_accent_lilac">Lilas</string>
+    <string name="appearance_accent_coral">Corail</string>
+    <string name="appearance_accent_sage">Sauge</string>
+    <string name="appearance_accent_silver">Argent</string>
+    <string name="appearance_accent_from_music">Selon ma musique</string>
+    <string name="appearance_surfaces">Surfaces</string>
+    <string name="appearance_surfaces_hint">Le mode opaque est plus lisible et plus léger sur les anciens téléphones.</string>
+    <string name="appearance_surfaces_glass">Verre</string>
+    <string name="appearance_surfaces_solid">Opaque</string>
+    <string name="appearance_background">Arrière-plan</string>
+    <string name="appearance_background_aurora">Aurore</string>
+    <string name="appearance_background_gradient">Dégradé</string>
+    <string name="appearance_background_solid">Uni</string>
+    <string name="appearance_background_photo">Ma photo</string>
+    <string name="appearance_background_change_photo">Changer de photo</string>
+    <string name="appearance_motion">Mouvement</string>
+    <string name="appearance_motion_hint">Se désactive si votre téléphone supprime les animations.</string>
+    <string name="appearance_motion_on">Activé</string>
+    <string name="appearance_motion_subtle">Discret</string>
+    <string name="appearance_motion_off">Désactivé</string>
+    <string name="appearance_theme">Thème</string>
+    <string name="appearance_preview_description">Aperçu de l’apparence actuelle</string>
+    <string name="appearance_reset">Rétablir les valeurs par défaut</string>
+    <plurals name="redesign_plays">
+        <item quantity="one">%d écoute</item>
+        <item quantity="other">%d écoutes</item>
+    </plurals>
+</resources>

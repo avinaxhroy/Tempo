@@ -1,5 +1,41 @@
 package me.avinas.tempo.ui.onboarding
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import kotlinx.coroutines.delay
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.graphicsLayer
+import me.avinas.tempo.ui.design.CardShapes
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.material.icons.rounded.WarningAmber
+import me.avinas.tempo.ui.design.BodyText
+import me.avinas.tempo.ui.design.GroupLabel
+import me.avinas.tempo.ui.design.Notice
+import me.avinas.tempo.ui.design.NoticeTone
+import me.avinas.tempo.ui.design.SettingsGroupGap
+import me.avinas.tempo.ui.design.TempoType
+import me.avinas.tempo.ui.design.serifHeadline
+import me.avinas.tempo.ui.permissions.isNotificationListenerEnabled
+import me.avinas.tempo.ui.permissions.openNotificationListenerSettings
+import me.avinas.tempo.ui.theme.Tempo
 import android.app.Activity
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -189,7 +225,15 @@ fun RestoreScreen(
         }
     }
 
-    var showImportOptions by rememberSaveable { mutableStateOf(false) }
+    var notificationsOff by remember { mutableStateOf(!isNotificationListenerEnabled(context)) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) notificationsOff = !isNotificationListenerEnabled(context)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var expandedId by rememberSaveable { mutableStateOf<String?>(null) }
 
     val driveOperation by viewModel.driveOperation.collectAsState()
@@ -217,28 +261,6 @@ fun RestoreScreen(
             spotifyJsonImportUiState is SpotifyJsonImportUiState.Importing ||
             youTubeMusicImportUiState is YouTubeMusicImportUiState.Importing ||
             appleMusicImportUiState is AppleMusicImportUiState.Importing
-
-    // Auto-open importer workbench if an operation or result is active.
-    LaunchedEffect(
-        isOperationActive,
-        lastFmUiState.discoveryResult,
-        lastFmUiState.importResult,
-        spotifyJsonImportUiState,
-        youTubeMusicImportUiState,
-        appleMusicImportUiState,
-    ) {
-        if (isOperationActive ||
-            lastFmUiState.discoveryResult != null ||
-            lastFmUiState.importResult != null ||
-            spotifyJsonImportUiState is SpotifyJsonImportUiState.Importing ||
-            spotifyJsonImportUiState is SpotifyJsonImportUiState.Completed ||
-            youTubeMusicImportUiState is YouTubeMusicImportUiState.Importing ||
-            youTubeMusicImportUiState is YouTubeMusicImportUiState.Completed ||
-            appleMusicImportUiState is AppleMusicImportUiState.Importing
-        ) {
-            showImportOptions = true
-        }
-    }
 
     BackHandler(enabled = !isOperationActive, onBack = onBack)
 
@@ -336,8 +358,8 @@ fun RestoreScreen(
         }
 
     RestoreScreenContent(
-        showImportOptions = showImportOptions,
-        onShowImportOptionsChange = { showImportOptions = it },
+        notificationsOff = notificationsOff,
+        onTurnOnNotifications = { openNotificationListenerSettings(context) },
         expandedId = expandedId,
         onExpandedIdChange = { expandedId = it },
         isOperationActive = isOperationActive,
@@ -591,8 +613,8 @@ internal fun RestoreScreenContent(
     onAppleMusicReset: () -> Unit,
     onAppleMusicFinish: () -> Unit,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
-    showImportOptions: Boolean = false,
-    onShowImportOptionsChange: (Boolean) -> Unit = {},
+    notificationsOff: Boolean = false,
+    onTurnOnNotifications: () -> Unit = {},
     onSpotifyCancel: () -> Unit = {},
     onYouTubeCancel: () -> Unit = {},
 ) {
@@ -600,359 +622,264 @@ internal fun RestoreScreenContent(
         onExpandedIdChange(if (expandedId == id) null else id)
     }
 
-    val reducedMotion = rememberReducedMotion()
-    val entered = remember(reducedMotion) { mutableStateOf(reducedMotion) }
-    LaunchedEffect(Unit) { entered.value = true }
-
-    DeepOceanBackground(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding(),
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            OnboardingTopBar(
-                stepIndex = 6,
-                totalSteps = 6,
-                onBack = onBack,
-                backEnabled = !isOperationActive,
-                skipLabel = null,
+    OnboardingPage(
+        step = 3,
+        stage = { RecordScene() },
+        headline = serifHeadline(stringResource(R.string.onb_ready_headline), stringResource(R.string.onb_ready_serif)),
+        lead = stringResource(R.string.onb_ready_lead),
+        onBack = onBack,
+        backEnabled = !isOperationActive,
+        primaryLabel = stringResource(R.string.onb_start_tracking),
+        onPrimary = onFinish,
+        primaryEnabled = !isOperationActive,
+        overlay = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 88.dp),
+                snackbar = { TempoSnackbar(it) },
             )
+        },
+    ) {
+        if (notificationsOff) {
+            Notice(
+                title = stringResource(R.string.onb_ready_off_title),
+                text = stringResource(R.string.onb_ready_off_body),
+                icon = Icons.Rounded.WarningAmber,
+                tone = NoticeTone.Warning,
+                actionLabel = stringResource(R.string.onb_turn_on),
+                onAction = onTurnOnNotifications,
+            )
+            Spacer(modifier = Modifier.height(24.dp))
+        }
 
-            if (!showImportOptions) {
-                ReadySummaryStage(
-                    entered = entered.value,
-                    onShowImportOptions = { onShowImportOptionsChange(true) },
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = adaptiveSizeByCategory(24.dp, 20.dp, 16.dp)),
+        Reveal(3) {
+            Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = stringResource(R.string.onb_history_title),
+                    style = TempoType.title,
+                    color = Tempo.colors.textPrimary,
+                    textAlign = TextAlign.Center,
                 )
-            } else {
-                Column(
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = adaptiveSizeByCategory(24.dp, 20.dp, 16.dp)),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.onb_history_caption),
+                    style = TempoType.body,
+                    color = Tempo.colors.textTertiary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 2.dp, bottom = 16.dp),
+                )
+                HistorySourceGrid(
+                    sources = listOf(
+                        HistorySource("lastfm", stringResource(R.string.restore_lastfm_title), ImageVector.vectorResource(R.drawable.ic_lastfm), LastFmRed),
+                        HistorySource("spotify", stringResource(R.string.restore_spotify_title), ImageVector.vectorResource(R.drawable.ic_spotify_mark), SpotifyGreen),
+                        HistorySource("youtube", stringResource(R.string.restore_youtube_title), ImageVector.vectorResource(R.drawable.ic_ytmusic_mark), YouTubeMusicRed),
+                        HistorySource("apple", stringResource(R.string.restore_apple_title), ImageVector.vectorResource(R.drawable.ic_import_apple_music), AppleMusicPink),
+                        HistorySource("drive", stringResource(R.string.restore_google_drive), Icons.Rounded.Cloud, GoogleDriveBlue),
+                        HistorySource("local", stringResource(R.string.onb_history_file), Icons.Rounded.FolderOpen, Tempo.colors.textSecondary),
+                    ),
+                    selectedId = expandedId,
+                    enabled = !isOperationActive,
+                    onSelect = ::toggleExpanded,
+                )
+            }
+        }
 
-                    AnimatedOpacity(delay = 60, visible = entered.value) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            RestoreHeader(
-                                badge = null,
-                                title = stringResource(R.string.restore_bring_history_title),
-                                subtitle = stringResource(R.string.restore_bring_history_subtitle),
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            TextButton(
-                                onClick = { onShowImportOptionsChange(false) },
-                                enabled = !isOperationActive,
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.restore_hide_options),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (isOperationActive) TextTertiary else TempoPrimary,
-                                )
-                            }
-                        }
+        AnimatedContent(
+            targetState = expandedId,
+            transitionSpec = {
+                (fadeIn(tween(260, delayMillis = 90)) + slideInVertically(tween(420, easing = EmphasizedDecelerate)) { -it / 8 }) togetherWith
+                    fadeOut(tween(120)) using SizeTransform(clip = false) { _, _ -> tween(380, easing = EmphasizedDecelerate) }
+            },
+            label = "historySource",
+        ) { openId ->
+          if (openId != null) Column {
+            Spacer(modifier = Modifier.height(12.dp))
+            RestoreGroupCard {
+                when (openId) {
+                    "lastfm" -> LastFmImportCard(
+                        uiState = lastFmUiState,
+                        importProgress = lastFmImportProgress,
+                        onUsernameSubmit = onLastFmUsernameSubmit,
+                        onSelectTier = onLastFmSelectTier,
+                        onCancel = onLastFmCancel,
+                        onCancelImport = onLastFmCancelImport,
+                        onClearError = onLastFmClearError,
+                        onFinishImport = onLastFmFinish,
+                        expanded = true,
+                        onExpandedChange = { open -> onExpandedIdChange(if (open) "lastfm" else null) },
+                        embedded = true,
+                    )
+                    "spotify" -> SpotifyJsonImportCard(
+                        uiState = spotifyJsonImportUiState,
+                        importState = spotifyJsonImportState,
+                        onImport = onSpotifyImport,
+                        onCancel = onSpotifyCancel,
+                        onReset = onSpotifyReset,
+                        onFinish = onSpotifyFinish,
+                        expanded = true,
+                        onExpandedChange = { open -> onExpandedIdChange(if (open) "spotify" else null) },
+                        embedded = true,
+                    )
+                    "youtube" -> YouTubeMusicImportCard(
+                        uiState = youTubeMusicImportUiState,
+                        importState = youTubeMusicImportState,
+                        onImport = onYouTubeImport,
+                        onCancel = onYouTubeCancel,
+                        onReset = onYouTubeReset,
+                        onFinish = onYouTubeFinish,
+                        expanded = true,
+                        onExpandedChange = { open -> onExpandedIdChange(if (open) "youtube" else null) },
+                        embedded = true,
+                    )
+                    "apple" -> AppleMusicImportCard(
+                        uiState = appleMusicImportUiState,
+                        importState = appleMusicImportState,
+                        onImport = onAppleMusicImport,
+                        onReset = onAppleMusicReset,
+                        onFinish = onAppleMusicFinish,
+                        onCancel = onAppleMusicCancel,
+                        expanded = true,
+                        onExpandedChange = { open -> onExpandedIdChange(if (open) "apple" else null) },
+                        embedded = true,
+                    )
+                    "drive" -> ExpandableRestoreCard(
+                        title = stringResource(R.string.restore_google_drive),
+                        subtitle =
+                            if (isSignedIn && driveBackups.isNotEmpty()) {
+                                stringResource(R.string.restore_drive_choose)
+                            } else {
+                                stringResource(R.string.restore_drive_subtitle)
+                            },
+                        accent = GoogleDriveBlue,
+                        icon = Icons.Rounded.Cloud,
+                        expanded = true,
+                        onToggle = { toggleExpanded("drive") },
+                        interactionEnabled = !isOperationActive,
+                        embedded = true,
+                        badgeText =
+                            if (isSignedIn && driveBackups.isNotEmpty()) {
+                                stringResource(R.string.restore_drive_found, driveBackups.size)
+                            } else {
+                                null
+                            },
+                    ) {
+                        DriveBackupContent(
+                            isSignedIn = isSignedIn,
+                            driveOperation = driveOperation,
+                            driveBackups = driveBackups,
+                            onRequestSignIn = onRequestDriveSignIn,
+                            onSelectBackup = onSelectDriveBackup,
+                        )
                     }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    AnimatedOpacity(delay = 140, visible = entered.value) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            RestoreSectionTitle(text = stringResource(R.string.restore_section_services))
-
-                            RestoreGroupCard {
-                                LastFmImportCard(
-                                    uiState = lastFmUiState,
-                                    importProgress = lastFmImportProgress,
-                                    onUsernameSubmit = onLastFmUsernameSubmit,
-                                    onSelectTier = onLastFmSelectTier,
-                                    onCancel = onLastFmCancel,
-                                    onCancelImport = onLastFmCancelImport,
-                                    onClearError = onLastFmClearError,
-                                    onFinishImport = onLastFmFinish,
-                                    expanded = expandedId == "lastfm",
-                                    onExpandedChange = { open -> onExpandedIdChange(if (open) "lastfm" else null) },
-                                    embedded = true,
-                                    dimmed = isOperationActive && expandedId != "lastfm",
-                                )
-
-                                RestoreInsetDivider()
-
-                                SpotifyJsonImportCard(
-                                    uiState = spotifyJsonImportUiState,
-                                    importState = spotifyJsonImportState,
-                                    onImport = onSpotifyImport,
-                                    onCancel = onSpotifyCancel,
-                                    onReset = onSpotifyReset,
-                                    onFinish = onSpotifyFinish,
-                                    expanded = expandedId == "spotify",
-                                    onExpandedChange = { open -> onExpandedIdChange(if (open) "spotify" else null) },
-                                    embedded = true,
-                                    dimmed = isOperationActive && expandedId != "spotify",
-                                )
-
-                                RestoreInsetDivider()
-
-                                YouTubeMusicImportCard(
-                                    uiState = youTubeMusicImportUiState,
-                                    importState = youTubeMusicImportState,
-                                    onImport = onYouTubeImport,
-                                    onCancel = onYouTubeCancel,
-                                    onReset = onYouTubeReset,
-                                    onFinish = onYouTubeFinish,
-                                    expanded = expandedId == "youtube",
-                                    onExpandedChange = { open -> onExpandedIdChange(if (open) "youtube" else null) },
-                                    embedded = true,
-                                    dimmed = isOperationActive && expandedId != "youtube",
-                                )
-
-                                RestoreInsetDivider()
-
-                                AppleMusicImportCard(
-                                    uiState = appleMusicImportUiState,
-                                    importState = appleMusicImportState,
-                                    onImport = onAppleMusicImport,
-                                    onReset = onAppleMusicReset,
-                                    onFinish = onAppleMusicFinish,
-                                    onCancel = onAppleMusicCancel,
-                                    expanded = expandedId == "apple",
-                                    onExpandedChange = { open -> onExpandedIdChange(if (open) "apple" else null) },
-                                    embedded = true,
-                                    dimmed = isOperationActive && expandedId != "apple",
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    AnimatedOpacity(delay = 220, visible = entered.value) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            RestoreSectionTitle(text = stringResource(R.string.restore_section_backups))
-
-                            RestoreGroupCard {
-                                ExpandableRestoreCard(
-                                    title = stringResource(R.string.restore_google_drive),
-                                    subtitle =
-                                        if (isSignedIn && driveBackups.isNotEmpty()) {
-                                            stringResource(R.string.restore_drive_choose)
-                                        } else {
-                                            stringResource(R.string.restore_drive_subtitle)
-                                        },
-                                    accent = GoogleDriveBlue,
-                                    icon = Icons.Rounded.Cloud,
-                                    expanded = expandedId == "drive",
-                                    onToggle = { toggleExpanded("drive") },
-                                    interactionEnabled = !isOperationActive,
-                                    embedded = true,
-                                    badgeText =
-                                        if (isSignedIn && driveBackups.isNotEmpty()) {
-                                            stringResource(R.string.restore_drive_found, driveBackups.size)
-                                        } else {
-                                            null
-                                        },
-                                    badgeColor = TempoPrimary,
-                                    dimmed = isOperationActive && expandedId != "drive",
-                                ) {
-                                    DriveBackupContent(
-                                        isSignedIn = isSignedIn,
-                                        driveOperation = driveOperation,
-                                        driveBackups = driveBackups,
-                                        onRequestSignIn = onRequestDriveSignIn,
-                                        onSelectBackup = onSelectDriveBackup,
-                                    )
-                                }
-
-                                RestoreInsetDivider()
-
-                                ExpandableRestoreCard(
-                                    title = stringResource(R.string.restore_from_file),
-                                    subtitle = stringResource(R.string.restore_file_subtitle),
-                                    accent = TempoPrimary,
-                                    icon = Icons.Rounded.FolderOpen,
-                                    expanded = expandedId == "local",
-                                    onToggle = { toggleExpanded("local") },
-                                    interactionEnabled = !isOperationActive,
-                                    embedded = true,
-                                    dimmed = isOperationActive && expandedId != "local",
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.restore_file_desc),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = TextSecondary,
-                                    )
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    RestoreActionButton(
-                                        text = stringResource(R.string.restore_file_select_btn),
-                                        onClick = onSelectLocalBackup,
-                                        containerColor = TempoPrimary,
-                                        contentColor = TextOnAccent,
-                                        icon = Icons.Rounded.FolderOpen,
-                                    )
-                                }
-                            }
-
-                            Text(
-                                text = stringResource(R.string.restore_more_importers),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary,
-                                textAlign = TextAlign.Center,
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 14.dp, bottom = 16.dp),
-                            )
-                        }
+                    "local" -> ExpandableRestoreCard(
+                        title = stringResource(R.string.restore_from_file),
+                        subtitle = stringResource(R.string.restore_file_subtitle),
+                        accent = Tempo.colors.textSecondary,
+                        icon = Icons.Rounded.FolderOpen,
+                        expanded = true,
+                        onToggle = { toggleExpanded("local") },
+                        interactionEnabled = !isOperationActive,
+                        embedded = true,
+                    ) {
+                        BodyText(stringResource(R.string.restore_file_desc))
+                        Spacer(modifier = Modifier.height(12.dp))
+                        RestoreActionButton(
+                            text = stringResource(R.string.restore_file_select_btn),
+                            onClick = onSelectLocalBackup,
+                            icon = Icons.Rounded.FolderOpen,
+                        )
                     }
                 }
             }
-
-            OnboardingFooter(
-                text = stringResource(R.string.restore_start_tracking),
-                onClick = onFinish,
-                enabled = !isOperationActive,
-                modifier = Modifier.padding(top = 10.dp),
-            )
+          }
         }
 
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier =
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 80.dp),
-            snackbar = { TempoSnackbar(it) },
+        Text(
+            text = stringResource(R.string.restore_more_importers),
+            style = TempoType.caption,
+            color = Tempo.colors.textTertiary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp),
         )
     }
 }
 
+private data class HistorySource(val id: String, val label: String, val icon: ImageVector, val tint: Color)
+
+/** Where history can come from, as a 3 × 2 grid of brand tiles; the chosen one opens below. */
 @Composable
-private fun ReadySummaryStage(
-    entered: Boolean,
-    onShowImportOptions: () -> Unit,
-    modifier: Modifier = Modifier,
+private fun HistorySourceGrid(
+    sources: List<HistorySource>,
+    selectedId: String?,
+    enabled: Boolean,
+    onSelect: (String) -> Unit,
 ) {
+    val c = Tempo.colors
+    val reducedMotion = rememberReducedMotion()
     val haptic = LocalHapticFeedback.current
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        AnimatedOpacity(delay = 60, visible = entered) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                StudioOnboardingIcon(
-                    kind = StudioIconKind.ReadyEmblem,
-                    accent = HomeSuccessMuted,
-                    size = 84.dp,
-                )
-
-                Spacer(modifier = Modifier.height(22.dp))
-
-                Text(
-                    text = stringResource(R.string.restore_ready_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    color = TextPrimary,
-                    fontSize = adaptiveTextUnitByCategory(28.sp, 25.sp, 22.sp),
-                    modifier = Modifier.semantics { heading() },
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Text(
-                    text = stringResource(R.string.restore_ready_subtitle),
-                    style = MaterialTheme.typography.bodyLarge,
-                    textAlign = TextAlign.Center,
-                    color = TextSecondary,
-                    lineHeight = adaptiveTextUnitByCategory(23.sp, 21.sp, 20.sp),
-                    fontSize = adaptiveTextUnitByCategory(16.sp, 15.sp, 14.sp),
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(28.dp))
-
-        AnimatedOpacity(delay = 160, visible = entered) {
-            GlassCard(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onShowImportOptions()
-                        },
-                variant = GlassCardVariant.QuietGlass,
-                shape = RoundedCornerShape(20.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        sources.chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { source ->
+                    val selected = source.id == selectedId
+                    val index = sources.indexOf(source)
+                    val appear = remember { Animatable(if (reducedMotion) 1f else 0f) }
+                    LaunchedEffect(Unit) {
+                        if (!reducedMotion) {
+                            delay(380L + index * 40L)
+                            appear.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow))
+                        }
+                    }
+                    val interaction = remember { MutableInteractionSource() }
+                    val pressed by interaction.collectIsPressedAsState()
+                    val press by animateFloatAsState(
+                        targetValue = if (pressed && !reducedMotion) 0.94f else 1f,
+                        animationSpec = if (pressed) tween(90) else spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium),
+                        label = "tilePress",
+                    )
+                    val edge by animateColorAsState(if (selected) c.accent else c.hairline, tween(220), label = "tileEdge")
+                    val face by animateColorAsState(if (selected) c.surface2 else c.surface1, tween(220), label = "tileFace")
+                    val dim by animateFloatAsState(if (enabled || selected) 1f else 0.45f, tween(200), label = "tileDim")
+                    Column(
                         modifier =
                             Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFF1A1F1F))
-                                .border(1.dp, GlassBorderMedium, RoundedCornerShape(12.dp)),
-                        contentAlignment = Alignment.Center,
+                                .weight(1f)
+                                .height(92.dp)
+                                .graphicsLayer {
+                                    alpha = dim * appear.value.coerceIn(0f, 1f)
+                                    val s = (0.88f + 0.12f * appear.value) * press
+                                    scaleX = s
+                                    scaleY = s
+                                    translationY = (1f - appear.value) * 12.dp.toPx()
+                                }
+                                .clip(CardShapes.tile)
+                                .background(face)
+                                .border(if (selected) 1.5.dp else 1.dp, edge, CardShapes.tile)
+                                .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelect(source.id)
+                                }
+                                .semantics { this.selected = selected }
+                                .padding(horizontal = 8.dp, vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.History,
-                            contentDescription = null,
-                            tint = TextPrimary,
-                            modifier = Modifier.size(21.dp),
+                        Icon(source.icon, contentDescription = null, tint = source.tint, modifier = Modifier.size(28.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            source.label,
+                            style = TempoType.caption,
+                            color = if (selected) c.textPrimary else c.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-
-                    Spacer(modifier = Modifier.width(14.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.restore_have_history_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TextPrimary,
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = stringResource(R.string.restore_have_history_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary,
-                            lineHeight = 18.sp,
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = null,
-                        tint = TextSecondary,
-                        modifier = Modifier.size(20.dp),
-                    )
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(16.dp))
     }
 }
 
@@ -976,8 +903,6 @@ private fun DriveBackupContent(
             RestoreActionButton(
                 text = stringResource(R.string.restore_connect_google),
                 onClick = onRequestSignIn,
-                containerColor = GoogleDriveBlue,
-                contentColor = Color.White,
             )
         }
 
@@ -993,7 +918,7 @@ private fun DriveBackupContent(
                 CircularProgressIndicator(
                     modifier = Modifier.size(18.dp),
                     strokeWidth = 2.dp,
-                    color = GoogleDriveBlue,
+                    color = TempoPrimary,
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
@@ -1119,7 +1044,6 @@ fun LastFmImportCard(
             uiState.isImporting -> stringResource(R.string.restore_importing_badge)
             else -> null
         }
-    val badgeColor = if (uiState.importResult != null) TempoSuccess else lastFmAccent
 
     ExpandableRestoreCard(
         title = stringResource(R.string.restore_lastfm_title),
@@ -1136,7 +1060,6 @@ fun LastFmImportCard(
         interactionEnabled = !uiState.isImporting && !uiState.isLoading,
         embedded = embedded,
         badgeText = badgeText,
-        badgeColor = badgeColor,
         dimmed = dimmed,
     ) {
         when {
@@ -1172,7 +1095,7 @@ fun LastFmImportCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     CircularProgressIndicator(
-                        color = lastFmAccent,
+                        color = TempoPrimary,
                         strokeWidth = 2.dp,
                         modifier = Modifier.size(18.dp),
                     )
@@ -1235,7 +1158,7 @@ private fun LastFmUsernameInput(
                             TextLinkStyles(
                                 style =
                                     SpanStyle(
-                                        color = LastFmRed,
+                                        color = TempoPrimary,
                                         fontWeight = FontWeight.SemiBold,
                                         textDecoration = TextDecoration.Underline,
                                     ),
@@ -1274,11 +1197,11 @@ private fun LastFmUsernameInput(
                 OutlinedTextFieldDefaults.colors(
                     focusedTextColor = TextPrimary,
                     unfocusedTextColor = TextPrimary,
-                    focusedBorderColor = LastFmRed,
+                    focusedBorderColor = TempoPrimary,
                     unfocusedBorderColor = GlassBorderMedium,
-                    focusedLabelColor = LastFmRed,
+                    focusedLabelColor = TempoPrimary,
                     unfocusedLabelColor = TextSecondary,
-                    cursorColor = LastFmRed,
+                    cursorColor = TempoPrimary,
                 ),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -1342,11 +1265,11 @@ private fun LastFmUsernameInput(
                 OutlinedTextFieldDefaults.colors(
                     focusedTextColor = TextPrimary,
                     unfocusedTextColor = TextPrimary,
-                    focusedBorderColor = LastFmRed,
+                    focusedBorderColor = TempoPrimary,
                     unfocusedBorderColor = GlassBorderMedium,
-                    focusedLabelColor = LastFmRed,
+                    focusedLabelColor = TempoPrimary,
                     unfocusedLabelColor = TextSecondary,
-                    cursorColor = LastFmRed,
+                    cursorColor = TempoPrimary,
                 ),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -1356,8 +1279,6 @@ private fun LastFmUsernameInput(
         RestoreActionButton(
             text = stringResource(R.string.restore_lastfm_connect),
             onClick = onSubmit,
-            containerColor = LastFmRed,
-            contentColor = Color.White,
             enabled = canSubmit,
         )
     }
@@ -1472,11 +1393,11 @@ private fun LastFmTierOption(
                 .heightIn(min = 48.dp)
                 .clip(shape)
                 .background(
-                    color = if (isRecommended) LastFmRed.copy(alpha = 0.12f) else GlassFrostSoft,
+                    color = if (isRecommended) TempoPrimary.copy(alpha = 0.10f) else GlassFrostSoft,
                 )
                 .border(
                     width = 1.dp,
-                    color = if (isRecommended) LastFmRed.copy(alpha = 0.45f) else GlassBorderSoft,
+                    color = if (isRecommended) TempoPrimary.copy(alpha = 0.45f) else GlassBorderSoft,
                     shape = shape,
                 )
                 .clickable {
@@ -1490,13 +1411,13 @@ private fun LastFmTierOption(
             modifier =
                 Modifier
                     .size(32.dp)
-                    .background(LastFmRed.copy(alpha = 0.18f), CircleShape),
+                    .background(GlassFrostSoft, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = LastFmRed,
+                tint = TextSecondary,
                 modifier = Modifier.size(16.dp),
             )
         }
@@ -1520,13 +1441,13 @@ private fun LastFmTierOption(
         if (isRecommended) {
             Surface(
                 shape = CircleShape,
-                color = LastFmRed.copy(alpha = 0.22f),
+                color = TempoPrimary.copy(alpha = 0.18f),
                 tonalElevation = 0.dp,
             ) {
                 Text(
                     text = stringResource(R.string.lastfm_recommended),
                     style = MaterialTheme.typography.labelSmall,
-                    color = LastFmRed,
+                    color = TempoPrimary,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                 )
@@ -1592,7 +1513,7 @@ private fun LastFmImportProgress(
             CircularProgressIndicator(
                 progress = { (progressData.percent / 100f).coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxSize(),
-                color = LastFmRed,
+                color = TempoPrimary,
                 trackColor = GlassFrostSoft,
                 strokeWidth = 6.dp,
             )
@@ -1725,8 +1646,6 @@ private fun LastFmImportComplete(
 
     RestoreCompletedPanel(
         summary = summary,
-        accent = LastFmRed,
-        buttonContentColor = Color.White,
         warningNote = warningNote,
         onContinue = onDone,
     )
@@ -1783,7 +1702,6 @@ fun SpotifyJsonImportCard(
             selectedUris.isNotEmpty() -> stringResource(R.string.restore_ready_badge, selectedUris.size)
             else -> null
         }
-    val badgeColor = if (uiState is SpotifyJsonImportUiState.Completed) TempoSuccess else SpotifyGreen
 
     ExpandableRestoreCard(
         title = stringResource(R.string.restore_spotify_title),
@@ -1800,7 +1718,6 @@ fun SpotifyJsonImportCard(
         interactionEnabled = uiState !is SpotifyJsonImportUiState.Importing,
         embedded = embedded,
         badgeText = badgeText,
-        badgeColor = badgeColor,
         dimmed = dimmed,
     ) {
         when (uiState) {
@@ -1819,7 +1736,7 @@ fun SpotifyJsonImportCard(
                                         TextLinkStyles(
                                             style =
                                                 SpanStyle(
-                                                    color = SpotifyGreen,
+                                                    color = TempoPrimary,
                                                     textDecoration = TextDecoration.Underline,
                                                 ),
                                         ),
@@ -1836,7 +1753,6 @@ fun SpotifyJsonImportCard(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 RestoreGuideRow(
-                    accent = SpotifyGreen,
                     onClick = { showGuide = true },
                 )
 
@@ -1848,8 +1764,6 @@ fun SpotifyJsonImportCard(
                         onClick = {
                             filePickerLauncher.launch(arrayOf("application/zip", "application/json", "text/plain", "*/*"))
                         },
-                        containerColor = SpotifyGreen,
-                        contentColor = TextOnAccent,
                         icon = Icons.Rounded.FolderOpen,
                     )
                 } else {
@@ -1859,8 +1773,8 @@ fun SpotifyJsonImportCard(
                             Modifier
                                 .fillMaxWidth()
                                 .clip(chipShape)
-                                .background(SpotifyGreen.copy(alpha = 0.10f))
-                                .border(1.dp, SpotifyGreen.copy(alpha = 0.25f), chipShape)
+                                .background(GlassFrostSoft)
+                                .border(1.dp, GlassBorderSoft, chipShape)
                                 .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -1868,7 +1782,7 @@ fun SpotifyJsonImportCard(
                             text = stringResource(R.string.restore_files_ready, selectedUris.size),
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = SpotifyGreen,
+                            color = TextPrimary,
                             modifier = Modifier.weight(1f),
                         )
                         TextButton(
@@ -1889,8 +1803,6 @@ fun SpotifyJsonImportCard(
                     RestoreActionButton(
                         text = stringResource(R.string.restore_start_import),
                         onClick = { onImport(selectedUris) },
-                        containerColor = SpotifyGreen,
-                        contentColor = TextOnAccent,
                     )
                 }
             }
@@ -1923,7 +1835,6 @@ fun SpotifyJsonImportCard(
                 RestoreProgressPanel(
                     message = message,
                     progress = progress,
-                    accent = SpotifyGreen,
                     onCancel = onCancel,
                 )
             }
@@ -1932,8 +1843,6 @@ fun SpotifyJsonImportCard(
                 val result = uiState.result
                 RestoreCompletedPanel(
                     summary = "${numberFormat.format(result.tracksImported)} tracks, ${numberFormat.format(result.eventsCreated)} events",
-                    accent = SpotifyGreen,
-                    buttonContentColor = TextOnAccent,
                     onContinue = onFinish,
                 )
             }
@@ -1941,8 +1850,6 @@ fun SpotifyJsonImportCard(
             is SpotifyJsonImportUiState.Error -> {
                 RestoreErrorPanel(
                     message = uiState.message,
-                    accent = SpotifyGreen,
-                    buttonContentColor = TextOnAccent,
                     primaryLabel = stringResource(R.string.restore_select_files),
                     onRetry = onReset,
                     onSelectFiles = {
@@ -1986,7 +1893,7 @@ private fun SpotifyGuideDialog(
                                 TextLinkStyles(
                                     style =
                                         SpanStyle(
-                                            color = SpotifyGreen,
+                                            color = TempoPrimary,
                                             textDecoration = TextDecoration.Underline,
                                         ),
                                 ),
@@ -2025,8 +1932,6 @@ private fun SpotifyGuideDialog(
             TempoDialogPrimaryButton(
                 text = stringResource(R.string.spotify_guide_close),
                 onClick = onDismiss,
-                containerColor = SpotifyGreen,
-                contentColor = TextOnAccent,
             )
         }
     }
@@ -2083,7 +1988,6 @@ fun YouTubeMusicImportCard(
             uiState is YouTubeMusicImportUiState.Importing -> stringResource(R.string.restore_importing_badge)
             else -> null
         }
-    val badgeColor = if (uiState is YouTubeMusicImportUiState.Completed) TempoSuccess else YouTubeMusicRed
 
     ExpandableRestoreCard(
         title = stringResource(R.string.restore_youtube_title),
@@ -2100,7 +2004,6 @@ fun YouTubeMusicImportCard(
         interactionEnabled = uiState !is YouTubeMusicImportUiState.Importing,
         embedded = embedded,
         badgeText = badgeText,
-        badgeColor = badgeColor,
         dimmed = dimmed,
     ) {
         when (uiState) {
@@ -2117,7 +2020,7 @@ fun YouTubeMusicImportCard(
                                     url = "https://takeout.google.com",
                                     styles =
                                         TextLinkStyles(
-                                            style = SpanStyle(color = YouTubeMusicRed, textDecoration = TextDecoration.Underline),
+                                            style = SpanStyle(color = TempoPrimary, textDecoration = TextDecoration.Underline),
                                         ),
                                 ),
                             ) {
@@ -2132,7 +2035,6 @@ fun YouTubeMusicImportCard(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 RestoreGuideRow(
-                    accent = YouTubeMusicRed,
                     onClick = { showGuide = true },
                 )
 
@@ -2145,8 +2047,6 @@ fun YouTubeMusicImportCard(
                             arrayOf("application/zip", "application/x-zip", "application/json", "text/plain", "*/*"),
                         )
                     },
-                    containerColor = YouTubeMusicRed,
-                    contentColor = Color.White,
                     icon = Icons.Rounded.FolderOpen,
                 )
             }
@@ -2179,7 +2079,6 @@ fun YouTubeMusicImportCard(
                 RestoreProgressPanel(
                     message = message,
                     progress = progress,
-                    accent = YouTubeMusicRed,
                     onCancel = onCancel,
                 )
             }
@@ -2188,8 +2087,6 @@ fun YouTubeMusicImportCard(
                 val result = uiState.result
                 RestoreCompletedPanel(
                     summary = "${numberFormat.format(result.tracksImported)} tracks, ${numberFormat.format(result.eventsCreated)} events",
-                    accent = YouTubeMusicRed,
-                    buttonContentColor = Color.White,
                     autoContinuing = false,
                     warnings = result.errors,
                     onContinue = onFinish,
@@ -2199,8 +2096,6 @@ fun YouTubeMusicImportCard(
             is YouTubeMusicImportUiState.Error -> {
                 RestoreErrorPanel(
                     message = uiState.message,
-                    accent = YouTubeMusicRed,
-                    buttonContentColor = Color.White,
                     primaryLabel = stringResource(R.string.restore_select_files),
                     onRetry = onReset,
                     onSelectFiles = {
@@ -2269,7 +2164,6 @@ fun AppleMusicImportCard(
             uiState is AppleMusicImportUiState.Importing -> stringResource(R.string.restore_importing_badge)
             else -> null
         }
-    val badgeColor = if (uiState is AppleMusicImportUiState.Completed) TempoSuccess else AppleMusicPink
 
     ExpandableRestoreCard(
         title = stringResource(R.string.restore_apple_title),
@@ -2286,7 +2180,6 @@ fun AppleMusicImportCard(
         interactionEnabled = uiState !is AppleMusicImportUiState.Importing,
         embedded = embedded,
         badgeText = badgeText,
-        badgeColor = badgeColor,
         dimmed = dimmed,
     ) {
         when (uiState) {
@@ -2303,7 +2196,7 @@ fun AppleMusicImportCard(
                                     url = "https://privacy.apple.com",
                                     styles =
                                         TextLinkStyles(
-                                            style = SpanStyle(color = AppleMusicPink, textDecoration = TextDecoration.Underline),
+                                            style = SpanStyle(color = TempoPrimary, textDecoration = TextDecoration.Underline),
                                         ),
                                 ),
                             ) {
@@ -2318,7 +2211,6 @@ fun AppleMusicImportCard(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 RestoreGuideRow(
-                    accent = AppleMusicPink,
                     onClick = { showGuide = true },
                 )
 
@@ -2327,8 +2219,6 @@ fun AppleMusicImportCard(
                 RestoreActionButton(
                     text = stringResource(R.string.restore_select_file),
                     onClick = { filePickerLauncher.launch(APPLE_MUSIC_IMPORT_MIME_TYPES) },
-                    containerColor = AppleMusicPink,
-                    contentColor = Color.White,
                     icon = Icons.Rounded.FolderOpen,
                 )
             }
@@ -2362,7 +2252,6 @@ fun AppleMusicImportCard(
                 RestoreProgressPanel(
                     message = message,
                     progress = progress,
-                    accent = AppleMusicPink,
                     onCancel = onCancel,
                     cancelLabel = stringResource(R.string.apple_music_import_cancel),
                 )
@@ -2372,8 +2261,6 @@ fun AppleMusicImportCard(
                 val result = uiState.result
                 RestoreCompletedPanel(
                     summary = "${numberFormat.format(result.tracksImported)} tracks, ${numberFormat.format(result.eventsCreated)} events",
-                    accent = AppleMusicPink,
-                    buttonContentColor = Color.White,
                     autoContinuing = false,
                     onContinue = onFinish,
                 )
@@ -2382,8 +2269,6 @@ fun AppleMusicImportCard(
             is AppleMusicImportUiState.Error -> {
                 RestoreErrorPanel(
                     message = localizedAppleMusicErrorMessage(uiState.message),
-                    accent = AppleMusicPink,
-                    buttonContentColor = Color.White,
                     primaryLabel = stringResource(R.string.restore_select_file),
                     onRetry = onReset,
                     onSelectFiles = {

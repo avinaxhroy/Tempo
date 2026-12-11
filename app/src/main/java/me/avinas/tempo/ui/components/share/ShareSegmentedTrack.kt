@@ -32,11 +32,24 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -46,10 +59,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.avinas.tempo.R
+import me.avinas.tempo.ui.components.LocalFrostedBackdrop
+import me.avinas.tempo.ui.components.drawG1BlurredBackdrop
+import me.avinas.tempo.ui.components.drawG1MachinedSurface
 import me.avinas.tempo.ui.theme.GlassBorderMedium
-import me.avinas.tempo.ui.theme.TempoPrimary
+import me.avinas.tempo.ui.theme.LocalFrostedGlassPalette
 import me.avinas.tempo.ui.theme.TempoSurfaceDialog
-import me.avinas.tempo.ui.theme.TextOnAccent
 
 /**
  * Track height inside a control deck, shared by every track in every sheet.
@@ -93,14 +108,47 @@ internal fun ShareSegmentedTrack(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
-    // Padding lives outside the measured box so a cell is exactly trackWidth/count
-    // wide and the thumb lands on the centre of the cell it belongs to.
+    val palette = LocalFrostedGlassPalette.current
+    val backdropState = LocalFrostedBackdrop.current
+    val blurLayer = rememberGraphicsLayer()
+    var originInRoot by remember { mutableStateOf(Offset.Unspecified) }
+
     Box(
         modifier =
             modifier
                 .height(ShareDeckTrackHeight)
+                .shadow(
+                    elevation = 4.dp,
+                    shape = RoundedCornerShape(13.dp),
+                    ambientColor = Color.Black.copy(alpha = 0.24f),
+                    spotColor = Color.Black.copy(alpha = 0.34f),
+                )
                 .clip(RoundedCornerShape(13.dp))
-                .background(Color.White.copy(alpha = 0.06f))
+                .onGloballyPositioned { coords ->
+                    originInRoot = coords.positionInRoot()
+                }
+                .drawBehind {
+                    val hasLiveBlur = drawG1BlurredBackdrop(
+                        state = backdropState,
+                        blurLayer = blurLayer,
+                        surfaceOriginInRoot = originInRoot,
+                        blurRadius = palette.compactBlurRadius,
+                        saturation = palette.saturation,
+                        brightness = palette.brightness,
+                    )
+                    drawG1MachinedSurface(
+                        topColor = if (hasLiveBlur) palette.bodyTop else palette.fallbackBodyTop,
+                        midColor = if (hasLiveBlur) palette.bodyMid else palette.fallbackBodyMid,
+                        bottomColor = if (hasLiveBlur) palette.bodyBottom else palette.fallbackBodyBottom,
+                        cornerRadiusPx = 13.dp.toPx(),
+                        sheenColor = palette.sheenColor,
+                        sheenAlpha = palette.sheenAlpha,
+                        topRimColor = palette.topRimColor,
+                        softBevelColor = palette.softBevelColor,
+                        bottomRimShadow = palette.bottomRimShadow,
+                        rimWidth = 0.9.dp,
+                    )
+                }
                 .padding(3.dp),
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -108,8 +156,6 @@ internal fun ShareSegmentedTrack(
             val thumbOffset by
                 animateDpAsState(
                     targetValue = cellWidth * selectedIndex,
-                    // A little spring, no bounce: the deck should feel mechanical,
-                    // not playful.
                     animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
                     label = "deck-thumb",
                 )
@@ -119,8 +165,49 @@ internal fun ShareSegmentedTrack(
                         .offset(x = thumbOffset)
                         .width(cellWidth)
                         .fillMaxHeight()
+                        .shadow(
+                            elevation = 3.dp,
+                            shape = RoundedCornerShape(10.dp),
+                            ambientColor = Color.Black.copy(alpha = 0.24f),
+                            spotColor = Color.Black.copy(alpha = 0.34f),
+                        )
                         .clip(RoundedCornerShape(10.dp))
-                        .background(TempoPrimary),
+                        .drawBehind {
+                            val w = size.width
+                            val h = size.height
+                            val cr = 10.dp.toPx()
+                            drawRoundRect(
+                                brush = Brush.verticalGradient(
+                                    0.0f to palette.activeKeyTop,
+                                    1.0f to palette.activeKeyBottom,
+                                ),
+                                size = Size(w, h),
+                                cornerRadius = CornerRadius(cr, cr),
+                            )
+                            drawRoundRect(
+                                brush = Brush.linearGradient(
+                                    0.0f to palette.sheenColor.copy(alpha = palette.activeKeySheenAlpha),
+                                    0.65f to Color.Transparent,
+                                    start = Offset.Zero,
+                                    end = Offset(w * 0.7f, h),
+                                ),
+                                size = Size(w, h),
+                                cornerRadius = CornerRadius(cr, cr),
+                            )
+                            val inset = 0.45.dp.toPx()
+                            val innerCr = (cr - inset).coerceAtLeast(0f)
+                            drawRoundRect(
+                                brush = Brush.verticalGradient(
+                                    0.0f to palette.activeKeyTopRim,
+                                    0.55f to Color.Transparent,
+                                    1.0f to palette.activeKeyBottomShadow,
+                                ),
+                                topLeft = Offset(inset, inset),
+                                size = Size((w - inset * 2f).coerceAtLeast(0f), (h - inset * 2f).coerceAtLeast(0f)),
+                                cornerRadius = CornerRadius(innerCr, innerCr),
+                                style = Stroke(width = 0.85.dp.toPx()),
+                            )
+                        },
             )
             Row(
                 modifier = Modifier.fillMaxSize().selectableGroup(),
@@ -171,12 +258,14 @@ internal fun RowScope.ShareDeckCell(
 
 /** Text/icon colour for a cell, following the thumb that is currently over it. */
 @Composable
-internal fun shareDeckCellTint(selected: Boolean): Color =
-    animateColorAsState(
-        targetValue = if (selected) TextOnAccent else Color.White.copy(alpha = 0.55f),
+internal fun shareDeckCellTint(selected: Boolean): Color {
+    val palette = LocalFrostedGlassPalette.current
+    return animateColorAsState(
+        targetValue = if (selected) palette.activeKeyText else palette.inkMuted,
         animationSpec = tween(160),
         label = "deck-cell-tint",
     ).value
+}
 
 /**
  * The summary on/off control: the stats deck's third column, and the only control

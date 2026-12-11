@@ -93,6 +93,18 @@ interface AlbumDao {
     
     @Query("SELECT COUNT(*) FROM albums")
     suspend fun getAlbumCount(): Int
+
+    /** True when [title] is an album the user created for [artistId] (see [Album.RELEASE_TYPE_CUSTOM]). */
+    @Query("""
+        SELECT EXISTS(
+            SELECT 1 FROM albums
+            WHERE title = :title COLLATE NOCASE AND artist_id = :artistId AND release_type = 'Custom'
+        )
+    """)
+    suspend fun isCustomAlbum(title: String, artistId: Long): Boolean
+
+    @Query("SELECT * FROM albums WHERE title = :title COLLATE NOCASE AND artist_id = :artistId LIMIT 1")
+    suspend fun findForArtist(title: String, artistId: Long): Album?
     
     /**
      * Get count of actual albums (excluding singles).

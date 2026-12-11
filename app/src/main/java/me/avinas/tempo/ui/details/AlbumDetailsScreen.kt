@@ -15,9 +15,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
@@ -43,6 +46,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -68,14 +72,20 @@ import me.avinas.tempo.data.stats.TrackWithStats
 import me.avinas.tempo.ui.components.AlbumArtImage
 import me.avinas.tempo.ui.components.AlbumShareCard
 import me.avinas.tempo.ui.components.ArtAtmosphereLayer
+import me.avinas.tempo.ui.components.CachedAsyncImage
 import me.avinas.tempo.ui.components.DeepOceanBackground
 import me.avinas.tempo.ui.components.DetailTimeFilterBar
 import me.avinas.tempo.ui.components.DetailTimeFilterContentPadding
+import me.avinas.tempo.ui.components.FrostedActionPill
+import me.avinas.tempo.ui.components.FrostedCompactIconButton
 import me.avinas.tempo.ui.components.GlassCard
 import me.avinas.tempo.ui.components.GlassCardVariant
+import me.avinas.tempo.ui.components.LocalFrostedBackdrop
 import me.avinas.tempo.ui.components.NeoSearchBar
 import me.avinas.tempo.ui.components.NeoSearchEmptyState
 import me.avinas.tempo.ui.components.SectionCatalogKicker
+import me.avinas.tempo.ui.components.frostedBackdropSource
+import me.avinas.tempo.ui.components.rememberFrostedBackdropState
 import me.avinas.tempo.ui.components.TempoDialogButtonRow
 import me.avinas.tempo.ui.components.TempoDialogShape
 import me.avinas.tempo.ui.components.TempoDialogSurface
@@ -250,16 +260,16 @@ private fun AlbumDetailsContent(
 
     // Collapsed header title appears when the hero title itself scrolls under
     // the top bar — anchored to its live position, not a scroll-pixel guess.
+    val listState = rememberLazyListState()
     val density = LocalDensity.current
     val headerBottomPx = with(density) {
         (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 56.dp).toPx()
     }
-    var showCollapsedTitle by remember { mutableStateOf(false) }
-    val headerScrimAlpha by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (showCollapsedTitle) 1f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(220),
-        label = "albumHeaderScrim",
-    )
+    val transitionPx = with(density) { 64.dp.toPx() }
+    var rawCollapseProgress by remember { mutableFloatStateOf(0f) }
+    val collapseProgress: () -> Float = {
+        if (listState.firstVisibleItemIndex > 0) 1f else rawCollapseProgress
+    }
 
     // The room recolors per album: blurred cover-art wash behind all content.
     // Falls through to the plain DeepOcean base when no art exists.
@@ -269,21 +279,39 @@ private fun AlbumDetailsContent(
 
     DeepOceanBackground {
         Box(modifier = Modifier.fillMaxSize()) {
-            ArtAtmosphereLayer(
-                artUrl = atmosphereArtUrl,
-                tint = dominantColor,
-            )
+            val bgBackdropState = rememberFrostedBackdropState(isPreBlurred = true)
+            val topBarBackdropState = rememberFrostedBackdropState()
 
-            val contentAlpha by androidx.compose.animation.core.animateFloatAsState(
-                targetValue = if (isRangeLoading) 0.5f else 1f,
-                animationSpec = androidx.compose.animation.core.tween(180),
-                label = "rangeContentAlpha",
-            )
-
-            LazyColumn(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { alpha = contentAlpha },
+                    .frostedBackdropSource(topBarBackdropState),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .frostedBackdropSource(bgBackdropState),
+                ) {
+                    ArtAtmosphereLayer(
+                        artUrl = atmosphereArtUrl,
+                        tint = dominantColor,
+                    )
+                }
+
+                val contentAlpha by androidx.compose.animation.core.animateFloatAsState(
+                    targetValue = if (isRangeLoading) 0.5f else 1f,
+                    animationSpec = androidx.compose.animation.core.tween(180),
+                    label = "rangeContentAlpha",
+                )
+
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalFrostedBackdrop provides bgBackdropState,
+                ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = contentAlpha },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 contentPadding = PaddingValues(
                     top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 60.dp,
@@ -299,20 +327,35 @@ private fun AlbumDetailsContent(
                         onNavigateToArtist = onNavigateToArtist,
                         onEditTitle = onEditTitle,
                         onTitlePositioned = { top ->
-                            val collapsed = top <= headerBottomPx
-                            if (collapsed != showCollapsedTitle) {
-                                showCollapsedTitle = collapsed
-                            }
+                            rawCollapseProgress =
+                                ((headerBottomPx + transitionPx - top) / transitionPx).coerceIn(0f, 1f)
                         },
                     )
                 }
 
-                // 2. High-Contrast Master Stats
-                item(key = "master_stats_masthead") {
-                    Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp)) {
-                        AlbumStatMasthead(
-                            albumDetails = albumDetails,
-                            dominantColor = dominantColor,
+                item(key = "edit_actions") {
+                    HeroEditActions(
+                        listOf(HeroEditAction(androidx.compose.material.icons.Icons.Rounded.Edit, stringResource(R.string.details_edit_album_title), onEditTitle)),
+                        Modifier.padding(top = 4.dp, bottom = 8.dp),
+                    )
+                }
+
+                // You and this album (DESIGN.md §7.6)
+                item(key = "relationship") {
+                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        val played = albumDetails.tracks.count { it.playCount > 0 }
+                        val runtime = albumDetails.tracks.sumOf { it.track.duration ?: 0L }
+                        RelationshipCard(
+                            heading = stringResource(R.string.ln_detail_you_album),
+                            plays = albumDetails.totalPlayCount,
+                            phrase = me.avinas.tempo.ui.design.formatDuration(albumDetails.totalTimeMs),
+                            glow = dominantColor,
+                            standing = buildList {
+                                if (albumDetails.tracks.isNotEmpty()) {
+                                    add(StandingFact(androidx.compose.material.icons.Icons.Rounded.QueueMusic, stringResource(R.string.details_album_coverage_sub, played, albumDetails.tracks.size)))
+                                }
+                                if (runtime > 0) add(StandingFact(androidx.compose.material.icons.Icons.Rounded.Schedule, me.avinas.tempo.ui.design.formatDuration(runtime)))
+                            },
                         )
                     }
                 }
@@ -386,26 +429,47 @@ private fun AlbumDetailsContent(
                     }
                 }
             }
+                }
+            }
 
-            DetailTimeFilterBar(
-                selectedRange = selectedTimeRange,
-                onRangeSelected = onTimeRangeSelected,
-            )
+            androidx.compose.runtime.CompositionLocalProvider(
+                LocalFrostedBackdrop provides topBarBackdropState,
+            ) {
+                DetailTimeFilterBar(
+                    selectedRange = selectedTimeRange,
+                    onRangeSelected = onTimeRangeSelected,
+                )
+            }
 
             DetailSnackbarHost(hostState = snackbarHostState)
 
-            DetailHeaderScrim(headerScrimAlpha = headerScrimAlpha)
 
-            DetailTopBar(
-                showCollapsedTitle = showCollapsedTitle,
-                title = albumDetails.album.title,
-                subtitle = albumDetails.artistName,
-                shareContentDescription = stringResource(R.string.details_action_share_album_card),
-                menuContentDescription = stringResource(R.string.details_action_album_options),
-                onNavigateBack = onNavigateBack,
-                onShare = { showShareDialog = true },
-                onMenuClick = { showMenu = true },
-            )
+            androidx.compose.runtime.CompositionLocalProvider(
+                LocalFrostedBackdrop provides topBarBackdropState,
+            ) {
+                DetailTopBar(
+                    title = albumDetails.album.title,
+                    subtitle = albumDetails.artistName,
+                    leadingThumbnail = atmosphereArtUrl?.let { artUrl ->
+                        {
+                            CachedAsyncImage(
+                                imageUrl = artUrl,
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(RoundedCornerShape(6.dp)),
+                                contentScale = ContentScale.Crop,
+                            )
+                        }
+                    },
+                    shareContentDescription = stringResource(R.string.details_action_share_album_card),
+                    menuContentDescription = stringResource(R.string.details_action_album_options),
+                    onNavigateBack = onNavigateBack,
+                    onShare = { showShareDialog = true },
+                    onMenuClick = { showMenu = true },
+                    collapseProgressProvider = collapseProgress,
+                )
+            }
 
             Box(
                 modifier = Modifier
@@ -535,7 +599,7 @@ private fun AlbumHeroEditorialStage(
             Text(
                 text = albumDetails.album.title,
                 style = MaterialTheme.typography.headlineMedium.copy(
-                    fontFamily = DisplayFontFamily,
+                    fontFamily = AppFontFamily,
                     letterSpacing = (-0.5).sp,
                 ),
                 fontWeight = FontWeight.Bold,
@@ -549,34 +613,6 @@ private fun AlbumHeroEditorialStage(
             )
 
             Spacer(modifier = Modifier.width(4.dp))
-            val editAlbumCd = stringResource(R.string.details_edit_album_title)
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .semantics {
-                        role = Role.Button
-                        contentDescription = editAlbumCd
-                    }
-                    .premiumClickable(onClick = onEditTitle),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(GlassFrostSoft)
-                        .border(0.6.dp, GlassBorderSoft, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Edit,
-                        contentDescription = null,
-                        tint = TextTertiary,
-                        modifier = Modifier.size(15.dp),
-                    )
-                }
-            }
         }
 
 
@@ -653,7 +689,7 @@ private fun AlbumStatMasthead(
     }
     val completion = albumDetails.completionRate
     val completionText = if (hasPlays && albumDetails.tracks.isNotEmpty()) {
-        String.format(Locale.getDefault(), "%.0f%%", completion)
+        String.format(me.avinas.tempo.ui.design.currentLocale(), "%.0f%%", completion)
     } else {
         "—"
     }
@@ -670,93 +706,25 @@ private fun AlbumStatMasthead(
         albumDetails.tracks.sumOf { it.track.duration ?: 0L }
     }
 
-    GlassCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        variant = GlassCardVariant.Obsidian,
-        borderColor = GlassBorderSoft,
-        borderWidth = 0.8.dp,
-        contentPadding = PaddingValues(0.dp),
-    ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 20.dp)) {
-            MastheadHeroMetric(
-                label = stringResource(R.string.details_total_plays),
-                value = String.format(Locale.getDefault(), "%,d", albumDetails.totalPlayCount),
-                suffix = stringResource(
-                    R.string.details_together_suffix,
-                    formatListeningTime(albumDetails.totalTimeMs),
-                ),
-                accentTint = dominantColor,
+    me.avinas.tempo.ui.design.HeroCard(glow = dominantColor) {
+        me.avinas.tempo.ui.design.Numeral(
+            value = String.format(me.avinas.tempo.ui.design.currentLocale(), "%,d", albumDetails.totalPlayCount),
+            phrase = stringResource(R.string.details_total_plays).lowercase(me.avinas.tempo.ui.design.currentLocale()) + " · " +
+                stringResource(R.string.details_together_suffix, formatListeningTime(albumDetails.totalTimeMs)),
+        )
+        Spacer(Modifier.height(18.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            me.avinas.tempo.ui.design.StatColumn(
+                "${albumDetails.tracks.size}",
+                stringResource(R.string.details_tracks),
+                Modifier.weight(1f),
+                caption = if (runtimeMs > 0) formatListeningTime(runtimeMs) else stringResource(R.string.details_stat_recorded_library),
             )
-
-            Spacer(modifier = Modifier.height(16.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(0.8.dp)
-                    .background(GlassBorderSoft)
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Min),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                MastheadSecondaryStat(
-                    label = stringResource(R.string.details_tracks),
-                    value = "${albumDetails.tracks.size}",
-                    subtext = if (runtimeMs > 0) {
-                        formatListeningTime(runtimeMs)
-                    } else {
-                        stringResource(R.string.details_stat_recorded_library)
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .width(0.8.dp)
-                        .background(GlassBorderSoft),
-                )
-
-                MastheadSecondaryStat(
-                    label = stringResource(R.string.details_album_coverage),
-                    value = completionText,
-                    subtext = completionSubtext,
-                    valueColor = if (!hasPlays) TextPrimary else dominantColor,
-                    modifier = Modifier.weight(1f).padding(start = 16.dp),
-                )
-            }
-
-            if (albumDetails.tracks.isNotEmpty()) {
-                val fraction = (completion.toFloat() / 100f).coerceIn(0f, 1f)
-                Spacer(modifier = Modifier.height(14.dp))
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp),
-                ) {
-                    drawLine(
-                        color = GlassBorderSoft,
-                        start = Offset(0f, size.height / 2f),
-                        end = Offset(size.width, size.height / 2f),
-                        strokeWidth = size.height,
-                        cap = StrokeCap.Round,
-                    )
-                    if (fraction > 0f) {
-                        drawLine(
-                            color = dominantColor,
-                            start = Offset(0f, size.height / 2f),
-                            end = Offset(size.width * fraction, size.height / 2f),
-                            strokeWidth = size.height,
-                            cap = StrokeCap.Round,
-                        )
-                    }
-                }
-            }
+            me.avinas.tempo.ui.design.StatColumn(completionText, stringResource(R.string.details_album_coverage), Modifier.weight(1f), caption = completionSubtext)
+        }
+        if (hasPlays && albumDetails.tracks.isNotEmpty()) {
+            Spacer(Modifier.height(14.dp))
+            me.avinas.tempo.ui.design.ProgressLine(playedTrackCount.toFloat() / albumDetails.tracks.size, thickness = 6.dp)
         }
     }
 }
@@ -898,41 +866,13 @@ private fun TrackHeaderActionPill(
     isActive: Boolean,
     onClick: () -> Unit,
 ) {
-    val pillShape = RoundedCornerShape(14.dp)
-    Box(
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .clip(pillShape)
-            .premiumClickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            modifier = Modifier
-                .clip(pillShape)
-                .background(if (isActive) TempoPrimary.copy(alpha = 0.16f) else GlassFrostMedium)
-                .border(
-                    0.8.dp,
-                    if (isActive) TempoPrimary.copy(alpha = 0.45f) else GlassBorderSoft,
-                    pillShape,
-                )
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (isActive) TempoPrimary else TextPrimary,
-                modifier = Modifier.size(14.dp),
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = if (isActive) TempoPrimary else TextPrimary,
-            )
-        }
-    }
+    FrostedActionPill(
+        label = label,
+        onClick = onClick,
+        icon = icon,
+        isActive = isActive,
+        cornerRadius = 14.dp,
+    )
 }
 
 @Composable
@@ -1128,7 +1068,7 @@ private fun AlbumTrackRow(
             Text(
                 text = "${index + 1}",
                 style = MaterialTheme.typography.titleMedium.copy(
-                    fontFamily = DisplayFontFamily,
+                    fontFamily = AppFontFamily,
                 ),
                 fontWeight = FontWeight.Bold,
                 color = if (track.playCount > 0) tint else TextTertiary,
@@ -1171,7 +1111,7 @@ private fun AlbumTrackRow(
                 Text(
                     text = "${track.playCount}",
                     style = MaterialTheme.typography.titleSmall.copy(
-                        fontFamily = DisplayFontFamily,
+                        fontFamily = AppFontFamily,
                     ),
                     fontWeight = FontWeight.Bold,
                     color = TextPrimary
@@ -1185,33 +1125,15 @@ private fun AlbumTrackRow(
 
             if (isEditMode) {
                 val removeCd = stringResource(R.string.album_remove_track_cd)
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .semantics {
-                            role = Role.Button
-                            contentDescription = removeCd
-                        }
-                        .premiumClickable(onClick = { onRemoveTrack(track) }),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(TempoError.copy(alpha = 0.14f))
-                            .border(0.6.dp, TempoError.copy(alpha = 0.35f), CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = TempoIcons.Trash,
-                            contentDescription = null,
-                            tint = TempoError,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
+                FrostedCompactIconButton(
+                    icon = TempoIcons.Trash,
+                    contentDescription = removeCd,
+                    buttonSize = 30.dp,
+                    touchTargetSize = 48.dp,
+                    iconSize = 15.dp,
+                    iconTint = TempoError,
+                    onClick = { onRemoveTrack(track) },
+                )
             } else {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
@@ -1270,25 +1192,14 @@ private fun AddTrackToAlbumDialog(
                         fontWeight = FontWeight.Bold,
                         color = TextPrimary,
                     )
-                    IconButton(
+                    FrostedCompactIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.album_close_cd),
+                        buttonSize = 32.dp,
+                        touchTargetSize = 40.dp,
+                        iconSize = 16.dp,
                         onClick = onDismiss,
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(GlassFrostSoft),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.album_close_cd),
-                                tint = TextSecondary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
+                    )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(

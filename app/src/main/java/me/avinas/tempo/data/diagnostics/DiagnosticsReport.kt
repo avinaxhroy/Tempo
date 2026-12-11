@@ -27,6 +27,7 @@ data class DiagnosticsInput(
     val listenerConnected: Boolean,
     val listenerAliveAgoMillis: Long?,
     val batteryOptimisationExempt: Boolean,
+    val analyticsBuildConfigured: Boolean = true,
     val analyticsEnabled: Boolean,
     val analyticsDisclosureSeen: Boolean,
     val trackedAppCount: Int,
@@ -80,10 +81,11 @@ object DiagnosticsReport {
             input.lastExitReason?.let { reason ->
                 appendLine("Last process exit     : $reason")
             }
-            appendLine("Tracked apps          : ${input.trackedAppCount} (${input.enabledAppCount} enabled)")
+            appendLine("Music apps            : ${input.trackedAppCount} (${input.enabledAppCount} enabled)")
             appendLine()
 
             appendLine("-- Anonymous app-health stats --")
+            appendLine("Build configured : ${input.analyticsBuildConfigured.yesNo()}")
             appendLine("Enabled          : ${input.analyticsEnabled.yesNo()}")
             appendLine("Notice seen      : ${input.analyticsDisclosureSeen.yesNo()}")
             appendLine()

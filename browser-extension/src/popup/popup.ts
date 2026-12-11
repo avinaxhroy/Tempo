@@ -6,117 +6,67 @@
 
 
 import { MessageType } from '../shared/types';
-import type { NowPlaying, Play, Settings, PairingInfo, YoutubeChannelSuggestion, ConnectionHealth } from '../shared/types';
+import type {
+  NowPlaying,
+  Play,
+  Settings,
+  PairingInfo,
+  YoutubeChannelSuggestion,
+  ConnectionHealth,
+  ConnectionHistoryEntry,
+  DiscoverySessionState,
+  PendingQrSession,
+  PhoneBatteryInfo,
+  ProbeOutcome,
+} from '../shared/types';
 import type { SocketState } from '../shared/types';
-import { signRequest, validatePingResponse, pairingAgeDays } from '../shared/security';
+import { pairingAgeDays } from '../shared/security';
+import { normalizeChannelKey } from '../shared/yt-prompt';
+import { probeLocalIpsViaWebRTC } from '../shared/local-ip-probe';
 import type { SyncStatus } from '../background/sync';
+import {
+  decodeShortPairCode,
+  parsePhoneAddress,
+  parseQuickConnectCode,
+  hostOriginPattern,
+  MDNS_HOSTNAME,
+  SERVER_PORT,
+} from '../background/discovery';
+import { getSiteSymbolId, resolveSiteThemeKey } from './site-theme';
 
-
-const QR_TOKEN_KEY    = 'tempo_pairing_token';
-const QR_EXPIRY_KEY   = 'tempo_pairing_token_expiry';
-const QR_TOKEN_TTL_MS = 10 * 60 * 1000;   // 10 minutes
-const SERVER_PORT     = 8765;
 const MANUAL_FALLBACK_AFTER_SECONDS = 30;
+const TROUBLESHOOT_REVEAL_AFTER_SECONDS = 15;
+const IS_FIREFOX = navigator.userAgent.includes('Firefox');
 
-/** Hotspot seeds — only valid when the PHONE is the hotspot gateway itself */
-const HOTSPOT_SEEDS = [
-  '192.168.43.1',  // Android hotspot (phone IS the gateway)
-  '172.20.10.1',   // iOS hotspot (phone IS the gateway)
-  '192.168.49.1',  // Android WiFi Direct
-];
-
-/**
- * Best-effort .local hostname. Android advertises a DNS-SD service; some
- * networks/OSes also make a stable host name reachable, but many do not.
- * Keep this as a fast path, not the only IP-change recovery strategy.
- */
-const MDNS_HOSTNAME = 'tempo-phone.local';
+// Consistent 2px stroke SVG icon templates (Lucide/Feather style)
+const ICON_SYNC = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>';
+const ICON_RETRY = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.5 2v6h-6"></path><path d="M21.34 15.57a10 10 0 1 1-.57-8.38l.56-1.19"></path></svg>';
+const ICON_WIFI = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.55a11 11 0 0 1 14.08 0"></path><path d="M1.42 9a16 16 0 0 1 21.16 0"></path><path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path><line x1="12" y1="20" x2="12.01" y2="20"></line></svg>';
+const ICON_SCAN_CHECK = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+const ICON_X = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
 
 // WebRTC local IP discovery
 //
 // RTCPeerConnection exposes the machine's actual LAN IP via ICE candidates.
-// This works in Chrome extensions with no extra permissions and takes ~200ms.
-// Importantly it returns the REAL adapter IP (e.g. 192.168.1.50), not the
-// gateway, so we can scan the exact /24 the phone is on.
+// This works in Chrome & Firefox extensions with no extra permissions and takes
+// <800ms with empty iceServers (purely local host candidates, no STUN).
 //
 async function getLocalIPsViaWebRTC(): Promise<string[]> {
-  return new Promise(resolve => {
-    const ips = new Set<string>();
-    let settled = false;
-
-    const finish = (pc: RTCPeerConnection) => {
-      if (settled) return;
-      settled = true;
-      try { pc.close(); } catch {}
-      resolve([...ips]);
-    };
-
-    try {
-      const pc = new RTCPeerConnection({
-        iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
-      });
-      const timer = setTimeout(() => finish(pc), 2000);
-
-      pc.createDataChannel('');
-      pc.createOffer()
-        .then(o => pc.setLocalDescription(o))
-        .catch(() => { clearTimeout(timer); finish(pc); });
-
-      pc.onicecandidate = ({ candidate }) => {
-        if (!candidate) {
-          clearTimeout(timer);
-          finish(pc);
-          return;
-        }
-        const m = /(?:^|\s)(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})(?:\s|$)/.exec(
-          candidate.candidate
-        );
-        if (!m) return;
-        const addr = m[1];
-        const p = addr.split('.').map(Number);
-        const isPrivate =
-          p[0] === 10 ||
-          (p[0] === 172 && p[1] >= 16 && p[1] <= 31) ||
-          (p[0] === 192 && p[1] === 168);
-        if (isPrivate) ips.add(addr);
-      };
-    } catch {
-      resolve([]);
-    }
-  });
+  return probeLocalIpsViaWebRTC(350);
 }
 
-// Direct discovery ping
-//
-// For DISCOVERY we fetch directly from the popup (not via service worker IPC)
-// with an 800ms abort timeout. Non-existent hosts fail in <10ms (TCP RST or
-// ARP miss), so 254 parallel fetches typically complete in well under 1 second.
-//
-async function discoveryPing(ip: string, token: string): Promise<string | null> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 800);
-  try {
-    // signRequest() sends HMAC(token, body) — matches Android verification
-    const headers = await signRequest(token);
+let cachedLocalIpHints: string[] | null = null;
+let cachedLocalIpHintsAt = 0;
+const LOCAL_IP_HINTS_TTL_MS = 5_000;
 
-    const res = await fetch(`http://${ip}:${SERVER_PORT}/api/ping`, {
-      signal: controller.signal,
-      headers,
-    });
-    clearTimeout(timer);
-    if (res.ok) {
-      const data = await res.json().catch(() => ({}));
-      return validatePingResponse(data) ?? (data.device_name ?? ip);
-    }
-    // Log non-ok responses from reachable hosts — helps diagnose auth failures
-    if (res.status !== 0) {
-      console.debug(`[Tempo] ping ${ip} → HTTP ${res.status}`);
-    }
-    return null;
-  } catch {
-    clearTimeout(timer);
-    return null;
+async function getLocalIpHintsCached(forceRefresh = false): Promise<string[]> {
+  if (!forceRefresh && cachedLocalIpHints !== null && Date.now() - cachedLocalIpHintsAt < LOCAL_IP_HINTS_TTL_MS) {
+    return cachedLocalIpHints;
   }
+  const ips = await getLocalIPsViaWebRTC();
+  cachedLocalIpHints = ips;
+  cachedLocalIpHintsAt = Date.now();
+  return ips;
 }
 
 
@@ -127,18 +77,43 @@ let lastNpIdentity = '';     // identity gate for now-playing DOM writes
 let currentYoutubeSuggestion: YoutubeChannelSuggestion | null = null;
 let currentPairing: PairingInfo | null = null;
 let currentQueueCount = 0;
+let currentQueuePlays: Play[] = [];
+let queueFilter: 'all' | 'queued' | 'failed' = 'all';
+let lastSyncStatusSnapshot: SyncStatus | null = null;
+let currentTrackingEnabled = true;
+let currentOfflineMode = false;
+let idleStatsSummary = '';
+let idleStatsTotal = 0;
+let idleStatsSecondLabel = 'Top artist';
+let idleStatsSecondValue = '—';
 let currentPairingToken: string | null = null;
 let qrExpiryCache = 0;       // mirror of the stored QR expiry so the countdown tick needs no storage reads
-const dismissedPopupYoutubeChannels = new Set<string>();
+let lastRenderedQrToken = '';
+let manualAutoShownForStart = 0;
+let currentHistoryEntries: ConnectionHistoryEntry[] = [];
+// Channels the user dismissed/blocked from this popup session. The service
+// worker is the authority for snoozing — this set only shields against an
+// in-flight poll response that was generated before the click landed.
+const locallyResolvedYtKeys = new Set<string>();
+
+function filterResolvedSuggestion(suggestion: YoutubeChannelSuggestion | null): YoutubeChannelSuggestion | null {
+  if (!suggestion) return null;
+  return locallyResolvedYtKeys.has(normalizeChannelKey(suggestion.channel)) ? null : suggestion;
+}
 
 // Tracks the current discovery UI screen so tab switches don't reset it.
 // Only reset to 'qr' when explicitly starting fresh (unpair / refresh QR).
 let discoveryUIState: DiscoveryState = 'qr';
 
 let npPollTimer: ReturnType<typeof setInterval> | null = null;
+let npPollInFlight = false;
 let qrCountdownTimer: ReturnType<typeof setInterval> | null = null;
-let discoveryTimer: ReturnType<typeof setInterval> | null = null;
-let discoveryAborted = false;
+let pairingElapsedTimer: ReturnType<typeof setInterval> | null = null;
+let lastHomeStateKey = '';
+
+function isNowPlayingTabActive(): boolean {
+  return document.querySelector('.tab-btn[data-tab="now-playing"]')?.classList.contains('active') ?? false;
+}
 
 // Tab Switching
 
@@ -153,12 +128,29 @@ function switchTab(tabId: string) {
   tabBtns.forEach(b => {
     b.classList.remove('active');
     b.setAttribute('aria-selected', 'false');
+    b.setAttribute('tabindex', '-1');
   });
-  tabPanels.forEach(p => p.classList.remove('active'));
+  tabPanels.forEach(p => {
+    p.classList.remove('active');
+    p.hidden = true;
+  });
   const btn = document.querySelector<HTMLButtonElement>(`.tab-btn[data-tab="${tabId}"]`);
-  btn?.classList.add('active');
-  btn?.setAttribute('aria-selected', 'true');
-  document.getElementById(`tab-${tabId}`)?.classList.add('active');
+  if (btn) {
+    btn.classList.add('active');
+    btn.setAttribute('aria-selected', 'true');
+    btn.setAttribute('tabindex', '0');
+  }
+  const tabOrder = ['now-playing', 'queue', 'pairing', 'artists', 'settings'];
+  const tabIndex = tabOrder.indexOf(tabId);
+  const tabNav = document.getElementById('tab-nav');
+  if (tabNav && tabIndex >= 0) {
+    tabNav.style.setProperty('--active-tab', String(tabIndex));
+  }
+  const panel = document.getElementById(`tab-${tabId}`);
+  if (panel) {
+    panel.classList.add('active');
+    panel.hidden = false;
+  }
   switch (tabId) {
     case 'now-playing': refreshNowPlaying(); break;
     case 'queue':       refreshQueue();      break;
@@ -172,16 +164,25 @@ function switchTab(tabId: string) {
 // in manifest.json — granted at install, no runtime request needed.
 tabBtns.forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab!)));
 
-// Arrow-key navigation across the tablist (WAI-ARIA tabs pattern).
+document.getElementById('socket-indicator')?.addEventListener('click', () => switchTab('pairing'));
+
+// WAI-ARIA Tabs keyboard navigation (ArrowLeft, ArrowRight, Home, End).
 document.querySelector('.tab-nav')?.addEventListener('keydown', (e) => {
   const key = (e as KeyboardEvent).key;
-  if (key !== 'ArrowLeft' && key !== 'ArrowRight') return;
+  if (key !== 'ArrowLeft' && key !== 'ArrowRight' && key !== 'Home' && key !== 'End') return;
   e.preventDefault();
   const btns = Array.from(tabBtns);
   const idx  = btns.findIndex(b => b.classList.contains('active'));
-  const next = key === 'ArrowRight'
-    ? btns[(idx + 1) % btns.length]
-    : btns[(idx - 1 + btns.length) % btns.length];
+  let next: HTMLButtonElement;
+  if (key === 'Home') {
+    next = btns[0];
+  } else if (key === 'End') {
+    next = btns[btns.length - 1];
+  } else {
+    next = key === 'ArrowRight'
+      ? btns[(idx + 1) % btns.length]
+      : btns[(idx - 1 + btns.length) % btns.length];
+  }
   switchTab(next.dataset.tab!);
   next.focus();
 });
@@ -210,21 +211,52 @@ function toast(message: string, kind: 'success' | 'error' | 'info' = 'info'): vo
 
 // Two-step inline confirm: first click arms the button, second click fires.
 // Replaces native confirm() which is unavailable in MV3 popups.
+const armTimers = new WeakMap<HTMLButtonElement, ReturnType<typeof setTimeout>>();
+
+function restoreArmedButton(btn: HTMLButtonElement): void {
+  const prevTimer = armTimers.get(btn);
+  if (prevTimer !== undefined) {
+    clearTimeout(prevTimer);
+    armTimers.delete(btn);
+  }
+  btn.classList.remove('armed');
+  if (btn.dataset.origHtml !== undefined) {
+    btn.innerHTML = btn.dataset.origHtml;
+    delete btn.dataset.origHtml;
+  }
+  if (btn.dataset.origAriaLabel !== undefined) {
+    btn.setAttribute('aria-label', btn.dataset.origAriaLabel);
+    delete btn.dataset.origAriaLabel;
+  } else {
+    btn.removeAttribute('aria-label');
+  }
+}
+
 function armToConfirm(btn: HTMLButtonElement, armedLabel: string, onConfirm: () => void): void {
   if (btn.classList.contains('armed')) {
-    btn.classList.remove('armed');
+    restoreArmedButton(btn);
     onConfirm();
     return;
   }
+  const prevTimer = armTimers.get(btn);
+  if (prevTimer !== undefined) clearTimeout(prevTimer);
+
   const original = btn.innerHTML;
+  const origAria = btn.getAttribute('aria-label');
+  btn.dataset.origHtml = original;
+  if (origAria !== null) btn.dataset.origAriaLabel = origAria;
+  else delete btn.dataset.origAriaLabel;
+
   btn.classList.add('armed');
-  btn.innerHTML = armedLabel;
-  setTimeout(() => {
+  btn.textContent = armedLabel;
+  btn.setAttribute('aria-label', `${armedLabel} — press again to confirm`);
+
+  const timer = setTimeout(() => {
     if (btn.classList.contains('armed')) {
-      btn.classList.remove('armed');
-      btn.innerHTML = original;
+      restoreArmedButton(btn);
     }
   }, 3000);
+  armTimers.set(btn, timer);
 }
 
 function formatDuration(ms: number): string {
@@ -262,86 +294,184 @@ function sanitizeStatus(s: string): string {
 
 // Home State
 
+function syncNowModeBanner(): void {
+  const banner = document.getElementById('now-mode-banner');
+  const titleEl = document.getElementById('now-mode-banner-title');
+  const copyEl = document.getElementById('now-mode-banner-copy');
+  const actionBtn = document.getElementById('now-mode-banner-action') as HTMLButtonElement | null;
+  if (!banner || !titleEl || !copyEl || !actionBtn) return;
+
+  if (!currentTrackingEnabled) {
+    banner.hidden = false;
+    banner.className = 'inline-banner mode-banner mode-banner-error';
+    titleEl.textContent = 'Tracking is paused';
+    copyEl.textContent = 'Browser music playback will not be recorded.';
+    actionBtn.textContent = 'Resume';
+    actionBtn.dataset.modeAction = 'enable-tracking';
+  } else if (currentOfflineMode) {
+    banner.hidden = false;
+    banner.className = 'inline-banner mode-banner';
+    titleEl.textContent = 'Offline mode active';
+    copyEl.textContent = 'Plays queue locally until you turn offline mode off.';
+    actionBtn.textContent = 'Go online';
+    actionBtn.dataset.modeAction = 'disable-offline';
+  } else {
+    banner.hidden = true;
+    delete actionBtn.dataset.modeAction;
+  }
+}
+
 function refreshHomeState() {
-  const pill    = document.getElementById('home-status-pill')!;
-  const title   = document.getElementById('home-title')!;
-  const copy    = document.getElementById('home-copy')!;
-  const primary = document.getElementById('home-primary-action') as HTMLButtonElement;
-  const second  = document.getElementById('home-secondary-action') as HTMLButtonElement;
-  const emTitle = document.getElementById('np-empty-title')!;
-  const emCopy  = document.getElementById('np-empty-copy')!;
-  const banner  = document.getElementById('queue-banner')!;
+  syncNowModeBanner();
+
+  const nextHomeKey = [
+    currentPairing ? 1 : 0,
+    currentNowPlaying?.title ?? '',
+    currentYoutubeSuggestion?.channel ?? '',
+    currentQueueCount,
+    currentTrackingEnabled ? 1 : 0,
+    currentOfflineMode ? 1 : 0,
+    idleStatsSummary,
+    idleStatsTotal,
+    idleStatsSecondLabel,
+    idleStatsSecondValue,
+  ].join('|');
+  if (nextHomeKey === lastHomeStateKey) return;
+  lastHomeStateKey = nextHomeKey;
+
+  const pill     = document.getElementById('home-status-pill')!;
+  const title    = document.getElementById('home-title')!;
+  const copy     = document.getElementById('home-copy')!;
+  const primary  = document.getElementById('home-primary-action') as HTMLButtonElement;
+  const second   = document.getElementById('home-secondary-action') as HTMLButtonElement;
+  const emTitle  = document.getElementById('np-empty-title')!;
+  const emCopy   = document.getElementById('np-empty-copy')!;
+  const banner   = document.getElementById('queue-banner')!;
   const heroCard = document.getElementById('home-hero-card')!;
+  const emptyEl  = document.getElementById('np-empty')!;
+  const idleStatsStrip = document.getElementById('idle-stats-strip');
+  const idleStatsText  = document.getElementById('idle-stats-text');
+  const idleQueueBtn   = document.getElementById('idle-open-queue') as HTMLButtonElement | null;
 
   banner.style.display = currentPairing ? 'none' : '';
 
   if (!currentPairing) {
-    heroCard.style.display = '';
+    heroCard.hidden = false;
+    emptyEl.hidden = true;
     pill.textContent  = 'Setup required';
     title.textContent = 'Connect your Tempo app';
-    copy.textContent  = 'Pair your phone — just scan the QR code in the Pair tab.';
+    copy.textContent  = 'Pair your phone by scanning the QR code in the Pair tab.';
     primary.textContent = 'Scan to connect';
     second.textContent  = currentQueueCount > 0 ? `View queue (${currentQueueCount})` : 'View queue';
-    emTitle.textContent = 'Phone not connected';
-    emCopy.textContent  = 'Open the Pair tab and scan the QR with Tempo on your phone.';
     return;
   }
 
-  if (currentNowPlaying?.title) {
-    heroCard.style.display = 'none';
-    pill.textContent  = 'Live tracking';
-    title.textContent = 'Now tracking this session';
-    copy.textContent  = `${currentNowPlaying.title} is being monitored.`;
-    primary.textContent = currentQueueCount > 0 ? `View queue (${currentQueueCount})` : 'View queue';
-    second.textContent  = 'Pairing details';
-    emTitle.textContent = 'No music playing';
-    emCopy.textContent  = 'Start playing from a supported site.';
+  // Paired: never show the unpaired setup hero alongside playback or idle state.
+  heroCard.hidden = true;
+
+  if (currentNowPlaying?.title || currentYoutubeSuggestion) {
+    emptyEl.hidden = true;
     return;
   }
 
-  if (currentYoutubeSuggestion) {
-    heroCard.style.display = 'none';
-    pill.textContent  = 'YouTube channel found';
-    title.textContent = `Allow ${currentYoutubeSuggestion.channel}?`;
-    copy.textContent  = 'This YouTube.com channel can be added for automatic music tracking.';
-    primary.textContent = 'Allow channel';
-    second.textContent  = 'Never allow';
-    emTitle.textContent = 'YouTube channel detected';
-    emCopy.textContent  = 'Use the allow button to start tracking this channel.';
-    return;
+  emptyEl.hidden = false;
+  const statusPill = document.getElementById('np-empty-status-pill');
+  const statusPillText = document.getElementById('np-empty-status-text');
+  if (statusPill && statusPillText) {
+    statusPill.classList.remove('is-active', 'is-warning', 'is-paused');
+    if (!currentTrackingEnabled) {
+      statusPill.classList.add('is-paused');
+      statusPillText.textContent = 'Tracking paused';
+    } else if (currentOfflineMode) {
+      statusPill.classList.add('is-warning');
+      statusPillText.textContent = 'Offline mode';
+    } else {
+      statusPill.classList.add('is-active');
+      statusPillText.textContent = 'Tracking active';
+    }
   }
 
-  heroCard.style.display = '';
-  pill.textContent  = 'Ready to track';
-  title.textContent = currentQueueCount > 0
-    ? `${currentQueueCount} play${currentQueueCount === 1 ? '' : 's'} waiting to sync`
-    : 'Connected and ready';
-  copy.textContent  = currentQueueCount > 0
-    ? 'Open Queue to sync them to Tempo.'
-    : 'Play music on a supported site and Tempo Stats will queue it automatically.';
-  primary.textContent = currentQueueCount > 0 ? `View queue (${currentQueueCount})` : 'Open pairing';
-  second.textContent  = currentQueueCount > 0 ? 'Open pairing' : 'View queue';
-  emTitle.textContent = 'No music playing';
-  emCopy.textContent  = 'Play on YouTube Music, Spotify Web, SoundCloud, Apple Music, or Tidal.';
+  if (currentQueueCount > 0) {
+    emTitle.textContent = `${currentQueueCount} play${currentQueueCount === 1 ? '' : 's'} waiting to sync`;
+    emCopy.textContent = currentOfflineMode
+      ? 'Queued locally while offline mode is active.'
+      : 'Start another track or open Queue to sync now.';
+  } else {
+    emTitle.textContent = currentTrackingEnabled ? 'Ready to track' : 'Tracking paused';
+    emCopy.textContent = currentTrackingEnabled
+      ? 'Play music on YouTube Music, Spotify Web, SoundCloud, Apple Music, Tidal, or 8 other sites.'
+      : 'Resume tracking above to log music from supported browser tabs.';
+  }
+
+  const idlePlaysEl = document.getElementById('idle-stat-plays');
+  const idleSecondLabelEl = document.getElementById('idle-stat-second-label');
+  const idleSecondEl = document.getElementById('idle-stat-second');
+  if (idleStatsStrip && idleStatsText) {
+    if (idleStatsSummary) {
+      idleStatsStrip.hidden = false;
+      idleStatsText.textContent = idleStatsSummary;
+      if (idlePlaysEl) idlePlaysEl.textContent = String(idleStatsTotal);
+      if (idleSecondLabelEl) idleSecondLabelEl.textContent = idleStatsSecondLabel;
+      if (idleSecondEl) idleSecondEl.textContent = idleStatsSecondValue;
+    } else {
+      idleStatsStrip.hidden = true;
+    }
+  }
+  if (idleQueueBtn) {
+    idleQueueBtn.hidden = currentQueueCount === 0;
+    if (currentQueueCount > 0) {
+      idleQueueBtn.textContent = `View queue (${currentQueueCount})`;
+    }
+  }
 }
 
 // Now Playing
 
 async function refreshNowPlaying() {
+  if (npPollInFlight) return;
+  npPollInFlight = true;
   try {
     // GetNowPlaying now carries `suggestion` too — one message instead of two.
     const resp = await send(MessageType.GetNowPlaying);
     const np: NowPlaying | null = resp?.nowPlaying ?? null;
+    // The service worker filters snoozed/dismissed channels at the source, so
+    // whatever arrives here is safe to offer as-is.
     const suggestion: YoutubeChannelSuggestion | null = resp?.suggestion ?? null;
     currentNowPlaying = np;
-    currentYoutubeSuggestion = suggestion &&
-      !dismissedPopupYoutubeChannels.has(suggestion.channel.toLowerCase().trim())
-        ? suggestion
-        : null;
+    currentYoutubeSuggestion = filterResolvedSuggestion(suggestion);
     renderNowPlaying(np, currentYoutubeSuggestion);
   } catch (err) {
     console.warn('[Tempo] refreshNowPlaying failed:', err);
+  } finally {
+    npPollInFlight = false;
   }
+}
+
+/**
+ * Apply the YouTube channel suggestion card to the DOM. Identity-gated: the
+ * text writes only run when the channel/title pair actually changes, and the
+ * display toggle only flips on visibility transitions — a 2s poll tick that
+ * changes nothing costs zero DOM work. The card renders independently of the
+ * now-playing card so a suggestion never silently disappears just because
+ * music is tracked in another tab.
+ */
+let lastYtSuggestionKey = '';
+
+function renderYoutubeSuggestion(suggestion: YoutubeChannelSuggestion | null) {
+  const youtubeEl = document.getElementById('youtube-suggestion')!;
+  const key = suggestion ? `${suggestion.channel}|${suggestion.title}` : '';
+  if (key === lastYtSuggestionKey) return;
+  lastYtSuggestionKey = key;
+
+  if (!suggestion) {
+    youtubeEl.style.display = 'none';
+    return;
+  }
+  youtubeEl.style.display = '';
+  document.getElementById('youtube-suggestion-channel')!.textContent = suggestion.channel;
+  document.getElementById('youtube-suggestion-track')!.textContent = suggestion.title
+    ? suggestion.title
+    : 'Allow this YouTube channel to log music plays automatically.';
 }
 
 /**
@@ -354,73 +484,80 @@ async function refreshNowPlaying() {
 function renderNowPlaying(np: NowPlaying | null, suggestion: YoutubeChannelSuggestion | null) {
   const emptyEl   = document.getElementById('np-empty')!;
   const contentEl = document.getElementById('np-content')!;
-  const youtubeEl = document.getElementById('youtube-suggestion')!;
+
+  renderYoutubeSuggestion(suggestion);
 
   if (!np?.title) {
     lastNpIdentity = '';
     if (suggestion) {
-      emptyEl.style.display = 'none';
-      youtubeEl.style.display = '';
-      document.getElementById('youtube-suggestion-channel')!.textContent = suggestion.channel;
-      document.getElementById('youtube-suggestion-track')!.textContent = suggestion.title
-        ? suggestion.title
-        : 'Allow this channel to track YouTube.com plays.';
-    } else {
-      emptyEl.style.display = currentPairing ? '' : 'none';
-      youtubeEl.style.display = 'none';
+      emptyEl.hidden = true;
     }
     contentEl.style.display = 'none';
     refreshHomeState();
     return;
   }
 
-  const sourceName = np.site ?? np.sourceApp ?? '';
-  const identity = `${np.title}|${np.artist}|${np.album}|${np.isPlaying}|${sourceName}`;
+  const sourceName = np.site || np.sourceApp || '';
+  const siteKey = resolveSiteThemeKey(np.site, np.sourceApp);
+  const identity = `${np.title}|${np.artist}|${np.album}|${np.isPlaying}|${sourceName}|${siteKey}`;
 
   // Always-on scalars — these change every tick even for the same track
   document.getElementById('np-listened')!.textContent    = formatDuration(np.listenedMs);
   document.getElementById('np-duration')!.textContent    = np.durationMs > 0 ? `/ ${formatDuration(np.durationMs)}` : '';
   document.getElementById('np-completion')!.textContent  = `${Math.round(np.completionPercentage)}%`;
   (document.getElementById('np-progress') as HTMLElement).style.width = `${Math.min(np.completionPercentage, 100)}%`;
-  const pauseSpan = document.querySelector('#np-pause-count span');
-  const seekSpan = document.querySelector('#np-seek-count span');
-  const replaySpan = document.querySelector('#np-replay-count span');
-  if (pauseSpan) pauseSpan.textContent = String(np.pauseCount);
-  if (seekSpan) seekSpan.textContent = String(np.seekCount);
-  if (replaySpan) replaySpan.textContent = String(np.replayCount);
+
+  const pauseEl = document.getElementById('np-pause-count');
+  const seekEl = document.getElementById('np-seek-count');
+  const replayEl = document.getElementById('np-replay-count');
+  if (pauseEl) {
+    const span = pauseEl.querySelector('span');
+    if (span) span.textContent = String(np.pauseCount);
+    pauseEl.setAttribute('aria-label', `${np.pauseCount} pause${np.pauseCount === 1 ? '' : 's'}`);
+  }
+  if (seekEl) {
+    const span = seekEl.querySelector('span');
+    if (span) span.textContent = String(np.seekCount);
+    seekEl.setAttribute('aria-label', `${np.seekCount} seek${np.seekCount === 1 ? '' : 's'}`);
+  }
+  if (replayEl) {
+    const span = replayEl.querySelector('span');
+    if (span) span.textContent = String(np.replayCount);
+    replayEl.setAttribute('aria-label', `${np.replayCount} replay${np.replayCount === 1 ? '' : 's'}`);
+  }
   document.getElementById('np-mute-badge')!.style.display  = np.isMuted ? '' : 'none';
 
   if (identity !== lastNpIdentity) {
     lastNpIdentity = identity;
 
-    emptyEl.style.display   = 'none';
-    youtubeEl.style.display = 'none';
+    emptyEl.hidden          = true;
     contentEl.style.display = '';
 
-    const sourceClass = sourceName.toLowerCase().replace(/[^a-z0-9]/g, '-');
-    contentEl.className = `np-card src-${sourceClass}`;
+    contentEl.className = `np-card surface-obsidian src-${siteKey}`;
 
     document.getElementById('np-title')!.textContent       = np.title;
     document.getElementById('np-artist')!.textContent      = np.artist || 'Unknown Artist';
     document.getElementById('np-album')!.textContent       = np.album || '';
-    document.getElementById('np-source')!.textContent      = sourceName;
+    document.getElementById('np-source')!.textContent      = sourceName || 'Web Browser';
 
-    // Toggle disk rotation & audio visualizer bar bouncing based on playback state
+    const diskIconUse = document.getElementById('np-disk-icon-use');
+    if (diskIconUse) {
+      diskIconUse.setAttribute('href', getSiteSymbolId(siteKey));
+    }
+
+    // Toggle disk rotation & artist glow based on playback state
     const diskEl = document.getElementById('np-disk');
-    const visualizerEl = document.getElementById('np-visualizer');
     const artistEl = document.getElementById('np-artist');
     if (diskEl) {
+      if (sourceName) {
+        diskEl.setAttribute('title', sourceName);
+      } else {
+        diskEl.removeAttribute('title');
+      }
       if (np.isPlaying) {
         diskEl.classList.add('playing');
       } else {
         diskEl.classList.remove('playing');
-      }
-    }
-    if (visualizerEl) {
-      if (np.isPlaying) {
-        visualizerEl.classList.add('animating');
-      } else {
-        visualizerEl.classList.remove('animating');
       }
     }
     if (artistEl) {
@@ -438,8 +575,11 @@ function renderNowPlaying(np: NowPlaying | null, suggestion: YoutubeChannelSugge
 function startNpPolling() {
   if (npPollTimer) return;
   // First paint comes from the bootstrap payload (see init()); the poll then
-  // keeps state fresh every 2 s as before.
-  npPollTimer = setInterval(refreshNowPlaying, 2000);
+  // keeps state fresh every 2 s while the Now Playing tab is visible.
+  npPollTimer = setInterval(() => {
+    if (document.hidden || !isNowPlayingTabActive() || npPollInFlight) return;
+    void refreshNowPlaying();
+  }, 2000);
 }
 
 // Queue
@@ -470,6 +610,7 @@ function formatCountdown(ms: number): string {
  * countdown, and next-retry time — instead of a raw error string.
  */
 function renderSyncStatus(el: HTMLElement, status: SyncStatus | null | undefined): void {
+  lastSyncStatusSnapshot = status ?? null;
   const now = Date.now();
 
   if (status?.isSyncing) {
@@ -507,25 +648,105 @@ function renderSyncStatus(el: HTMLElement, status: SyncStatus | null | undefined
 function applyQueueCount(count: number) {
   currentQueueCount = count;
   document.getElementById('queue-count')!.textContent = String(currentQueueCount);
+  const badge = document.getElementById('queue-tab-badge');
+  if (badge) {
+    if (count > 0) {
+      badge.hidden = false;
+      badge.textContent = count > 99 ? '99+' : String(count);
+    } else {
+      badge.hidden = true;
+    }
+  }
+}
+
+function updateQueueToolbar(plays: Play[]) {
+  const syncBtn = document.getElementById('btn-sync-now') as HTMLButtonElement | null;
+  const retryBtn = document.getElementById('btn-retry-failed') as HTMLButtonElement | null;
+  const clearBtn = document.getElementById('btn-clear-queue') as HTMLButtonElement | null;
+  const countLabel = document.getElementById('queue-count-label');
+
+  const failedCount = plays.filter(p => p.status === 'failed').length;
+  const queuedCount = plays.filter(p => p.status === 'queued').length;
+
+  if (countLabel) {
+    const noun = currentQueueCount === 1 ? 'play' : 'plays';
+    countLabel.textContent = failedCount > 0
+      ? `${noun} queued (${failedCount} failed)`
+      : `${noun} queued`;
+  }
+
+  if (syncBtn && !syncBtn.dataset.busy) {
+    syncBtn.disabled = queuedCount === 0 || !currentPairing;
+  }
+  if (retryBtn && !retryBtn.dataset.busy) {
+    retryBtn.disabled = failedCount === 0;
+  }
+  if (clearBtn && !clearBtn.classList.contains('armed')) {
+    clearBtn.disabled = queuedCount === 0;
+  }
 }
 
 function renderQueueItems(plays: Play[]) {
-  const listEl = document.getElementById('queue-list')!;
+  currentQueuePlays = plays;
+  updateQueueToolbar(plays);
 
-  listEl.innerHTML = plays.length === 0
-    ? '<div class="empty-state"><p class="text-muted">No plays in queue</p></div>'
-    : plays.map(p => `
-        <div class="queue-item" data-id="${p.id ?? ''}">
-          <div class="queue-item-info">
-            <div class="queue-item-title">${escapeHtml(p.title)}</div>
-            <div class="queue-item-artist">${escapeHtml(p.artist || 'Unknown')} · ${formatDuration(p.listenedMs)}</div>
-          </div>
-          <span class="queue-item-status ${sanitizeStatus(p.status)}">${sanitizeStatus(p.status)}</span>
-          <button class="queue-item-delete" data-id="${p.id ?? ''}" title="Remove this track" aria-label="Delete track">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
-          </button>
-        </div>`).join('');
+  const filtersEl = document.getElementById('queue-filters');
+  if (filtersEl) {
+    filtersEl.hidden = plays.length === 0;
+    filtersEl.querySelectorAll<HTMLButtonElement>('.filter-chip').forEach(chip => {
+      const isActive = chip.dataset.filter === queueFilter;
+      chip.classList.toggle('active', isActive);
+      chip.setAttribute('aria-pressed', String(isActive));
+    });
+  }
+
+  const filtered = queueFilter === 'all'
+    ? plays
+    : plays.filter(p => p.status === queueFilter);
+
+  const failedReason = lastSyncStatusSnapshot?.lastErrorKind
+    ? (SYNC_ERROR_LABELS[lastSyncStatusSnapshot.lastErrorKind] ?? 'Sync failed')
+    : 'Sync failed — tap Retry';
+
+  const listEl = document.getElementById('queue-list')!;
+  if (plays.length === 0) {
+    listEl.innerHTML = '<div class="empty-state"><p class="text-muted">No plays in queue</p></div>';
+    return;
+  }
+  if (filtered.length === 0) {
+    listEl.innerHTML = `<div class="empty-state"><p class="text-muted">No ${escapeHtml(queueFilter)} plays</p></div>`;
+    return;
+  }
+
+  listEl.innerHTML = filtered.map(p => {
+    const status = sanitizeStatus(p.status);
+    const title = escapeHtml(p.title);
+    const errorHtml = status === 'failed'
+      ? `<div class="queue-item-error">${escapeHtml(failedReason)}</div>`
+      : '';
+    return `
+      <div class="queue-item" data-id="${p.id ?? ''}">
+        <div class="queue-item-info">
+          <div class="queue-item-title">${title}</div>
+          <div class="queue-item-artist">${escapeHtml(p.artist || 'Unknown')} · ${formatDuration(p.listenedMs)}</div>
+          ${errorHtml}
+        </div>
+        <span class="queue-item-status ${status}">${status}</span>
+        <button type="button" class="queue-item-delete" data-id="${p.id ?? ''}" title="Remove from queue" aria-label="Remove ${title} from queue">
+          ${ICON_X}
+        </button>
+      </div>`;
+  }).join('');
 }
+
+document.getElementById('queue-filters')?.addEventListener('click', (e) => {
+  const chip = (e.target as HTMLElement).closest('.filter-chip') as HTMLButtonElement | null;
+  if (!chip) return;
+  const f = chip.dataset.filter as 'all' | 'queued' | 'failed' | undefined;
+  if (!f) return;
+  queueFilter = f;
+  renderQueueItems(currentQueuePlays);
+});
 
 /** Full list fetch — only needed when the Queue tab is actually open. */
 async function refreshQueueItems() {
@@ -571,39 +792,48 @@ if (queueListEl && !queueListDelegationBound) {
     const id = parseInt(btn.dataset.id ?? '', 10);
     if (!id) return;
     btn.disabled = true;
-    await send(MessageType.DeletePlay, { id });
-    refreshQueue();
+    try {
+      await send(MessageType.DeletePlay, { id });
+    } catch {
+      toast('Could not delete play', 'error');
+    } finally {
+      btn.disabled = false;
+      void refreshQueue();
+    }
   });
 }
 
 document.getElementById('btn-retry-failed')?.addEventListener('click', async () => {
   const btn = document.getElementById('btn-retry-failed') as HTMLButtonElement;
+  btn.dataset.busy = '1';
   btn.disabled = true;
-  btn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" style="animation:spin .7s linear infinite"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg> Retrying…`;
+  btn.textContent = 'Retrying…';
   try {
     const r = await send(MessageType.RetryFailedPlays);
-    btn.textContent = (r?.retried > 0) ? `✓ ${r.retried} re-queued` : '✓ Nothing to retry';
-  } catch { btn.textContent = '✗ Error'; }
+    btn.textContent = (r?.retried > 0) ? `${r.retried} re-queued` : 'Nothing to retry';
+  } catch { btn.textContent = 'Error'; }
   setTimeout(() => {
-    btn.disabled = false;
-    btn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg> Retry`;
-    refreshQueue();
-  }, 2000);
+    delete btn.dataset.busy;
+    btn.innerHTML = `${ICON_RETRY}<span>Retry</span>`;
+    void refreshQueue();
+  }, 1800);
 });
 
 document.getElementById('btn-sync-now')?.addEventListener('click', async () => {
   const btn = document.getElementById('btn-sync-now') as HTMLButtonElement;
+  btn.dataset.busy = '1';
   btn.disabled = true;
   btn.textContent = 'Syncing…';
   try {
     const r = await send(MessageType.SyncNow);
-    btn.textContent = r?.ok ? `✓ Synced ${r.synced ?? 0}` : `✗ ${r?.error ?? 'Failed'}`;
-  } catch { btn.textContent = '✗ Error'; }
+    btn.textContent = r?.ok ? `Synced ${r.synced ?? 0}` : 'Sync failed';
+    if (!r?.ok && r?.error) toast(r.error, 'error');
+  } catch { btn.textContent = 'Error'; }
   setTimeout(() => {
-    btn.disabled = false;
-    btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0020 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 004 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg> Sync Now';
-    refreshQueue();
-  }, 2500);
+    delete btn.dataset.busy;
+    btn.innerHTML = `${ICON_SYNC}<span>Sync Now</span>`;
+    void refreshQueue();
+  }, 2200);
 });
 
 document.getElementById('btn-clear-queue')?.addEventListener('click', (e) => {
@@ -616,44 +846,54 @@ document.getElementById('btn-clear-queue')?.addEventListener('click', (e) => {
 });
 
 
-// Pairing flow: generates QR token, starts discovery, falls back to manual IP if needed.
+// Pairing flow: delegates QR session & discovery to the background Service Worker
+// so closing the popup or hibernating does not abort pairing or rebuilds.
 
-/** Generate a 32-byte cryptographically random hex token. */
-function generateToken(): string {
-  const bytes = new Uint8Array(32);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
+function stopPairingElapsedTicker() {
+  if (pairingElapsedTimer) {
+    clearInterval(pairingElapsedTimer);
+    pairingElapsedTimer = null;
+  }
 }
 
-/** Load cached token or mint a fresh one. */
-async function ensureToken(): Promise<string> {
-  const { [QR_TOKEN_KEY]: tok, [QR_EXPIRY_KEY]: exp } =
-    await chrome.storage.local.get([QR_TOKEN_KEY, QR_EXPIRY_KEY]);
-
-  const expiry = typeof exp === 'number' ? exp : 0;
-  if (tok && expiry > 0 && Date.now() < expiry && !currentPairing) {
-    qrExpiryCache = expiry;
-    return tok as string;
-  }
-
-  const token    = generateToken();
-  const newExpiry = Date.now() + QR_TOKEN_TTL_MS;
-  qrExpiryCache = newExpiry;
-  await chrome.storage.local.set({ [QR_TOKEN_KEY]: token, [QR_EXPIRY_KEY]: newExpiry });
-  return token;
+function startPairingElapsedTicker(startedAt: number) {
+  stopPairingElapsedTicker();
+  if (!startedAt) return;
+  const update = () => {
+    const elapsedEl = document.getElementById('qr-status-elapsed');
+    const sec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+    if (elapsedEl) {
+      elapsedEl.textContent = `${sec}s`;
+      elapsedEl.style.display = '';
+    }
+    if (sec >= TROUBLESHOOT_REVEAL_AFTER_SECONDS && !currentPairing) {
+      const checklistEl = document.getElementById('pairing-checklist');
+      if (checklistEl) checklistEl.hidden = false;
+    }
+    if (
+      sec >= MANUAL_FALLBACK_AFTER_SECONDS &&
+      manualAutoShownForStart !== startedAt &&
+      !currentPairing &&
+      discoveryUIState !== 'manual'
+    ) {
+      manualAutoShownForStart = startedAt;
+      setDiscoveryState('manual');
+    }
+  };
+  update();
+  pairingElapsedTimer = setInterval(update, 1000);
 }
 
 // Status bar helpers
 
 function setQrStatus(
-  mode: 'idle' | 'searching' | 'found' | 'error',
+  mode: 'idle' | 'searching' | 'ready' | 'found' | 'error',
   text: string,
   elapsed?: string
 ) {
   const dot      = document.getElementById('qr-status-dot')!;
   const textEl   = document.getElementById('qr-status-text')!;
   const elapsedEl = document.getElementById('qr-status-elapsed')!;
-  const overlay  = document.getElementById('qr-scan-overlay');
 
   dot.className = `qr-status-dot ${mode}`;
   textEl.textContent = text;
@@ -664,158 +904,264 @@ function setQrStatus(
   } else {
     elapsedEl.style.display = 'none';
   }
-
-  // Toggle scan beam on the QR
-  if (overlay) {
-    overlay.className = mode === 'searching'
-      ? 'qr-scan-overlay'          // beam animates
-      : `qr-scan-overlay ${mode}`; // beam hidden
-  }
 }
 
-// QR rendering
+function renderQrDiagnostic(state: DiscoverySessionState | null) {
+  const diagEl = document.getElementById('qr-diagnostic');
+  if (!diagEl) return;
+  if (
+    !state ||
+    state.diagnosticKind === 'not_paired' ||
+    (state.phase !== 'auth_mismatch' && state.phase !== 'battery_critical')
+  ) {
+    diagEl.style.display = 'none';
+    diagEl.textContent = '';
+    return;
+  }
+  diagEl.className = `qr-diagnostic ${state.phase === 'battery_critical' ? 'error' : 'warning'}`;
+  diagEl.textContent = state.detailText || state.statusText;
+  diagEl.style.display = '';
+}
 
-async function renderQr() {
+function renderQrImageFromSession(session: PendingQrSession): Promise<void> {
   const loading = document.getElementById('qr-loading')!;
   const display = document.getElementById('qr-display')!;
   const img     = document.getElementById('qr-image') as HTMLImageElement;
 
-  loading.style.display = 'flex';
-  display.style.display = 'none';
-  setQrStatus('idle', 'Generating QR…');
+  currentPairingToken = session.token;
+  qrExpiryCache = session.expiresAt;
 
-  try {
-    const token = await ensureToken();
-    currentPairingToken = token;
-    // Static import intentionally avoided: ./qr is code-split into its own lazy
-    // chunk so it never lands in the popup's critical path (build.mjs enables
-    // esbuild splitting for this exact dynamic import).
-    const { generateQrDataUrl } = await import('./qr');
-
-    const payload = JSON.stringify({ token, device_name: 'Tempo Stats (Browser)', v: 2 });
-    img.src = generateQrDataUrl(payload, 180);
-
+  if (lastRenderedQrToken === session.token && img.src) {
     loading.style.display = 'none';
     display.style.display = 'block';
-
     startQrCountdown();
+    return Promise.resolve();
+  }
 
-    setQrStatus('idle', 'Scan the QR with Tempo on your phone…');
+  loading.style.display = 'flex';
+  display.style.display = 'none';
 
-    const isFirefox = navigator.userAgent.includes('Firefox');
-    if (isFirefox) {
-      const scanBtn = document.getElementById('btn-start-scan');
-      if (scanBtn) scanBtn.style.display = 'none';
-      const notice = document.getElementById('firefox-notice');
-      const manualCard = document.querySelector('#manual-section .manual-card');
-      if (notice && manualCard) {
-        notice.style.display = '';
-        manualCard.insertBefore(notice, manualCard.firstChild);
-      }
-      const chromeExp = document.getElementById('chrome-expectation');
-      if (chromeExp) chromeExp.style.display = 'none';
-      const stepWait = document.getElementById('step-scan-wait');
-      const stepIp = document.getElementById('step-enter-ip');
-      if (stepWait) stepWait.style.display = 'none';
-      if (stepIp) stepIp.style.display = '';
-
-      const wrapper = document.getElementById('manual-section-wrapper');
-      const qrFrame = document.getElementById('qr-frame');
-      if (wrapper && qrFrame && qrFrame.nextElementSibling !== wrapper) {
-        qrFrame.parentElement!.insertBefore(wrapper, qrFrame.nextElementSibling);
-      }
-      const summarySpan = wrapper?.querySelector('.drawer-header span');
-      if (summarySpan) summarySpan.textContent = 'Connect Manually';
-
-      setDiscoveryState('manual');
+  return (async () => {
+    try {
+      // Static import intentionally avoided: ./qr is code-split into its own lazy
+      // chunk so it never lands in the popup's critical path (build.mjs enables
+      // esbuild splitting for this exact dynamic import).
+      const { generateQrDataUrl } = await import('./qr');
+      const payload = JSON.stringify({ token: session.token, device_name: 'Tempo Extension', v: 2 });
+      img.src = generateQrDataUrl(payload, 220);
+      lastRenderedQrToken = session.token;
+      loading.style.display = 'none';
+      display.style.display = 'block';
+      startQrCountdown();
+    } catch (err) {
+      console.warn('[Tempo] QR generation failed:', err);
+      loading.innerHTML =
+        '<span style="color:var(--danger);font-size:11px;">QR failed. <button type="button" class="btn-link" id="qr-retry">Retry</button></span>';
+      document.getElementById('qr-retry')?.addEventListener('click', () => startBackgroundPairing(false));
     }
+  })();
+}
 
-  } catch (err) {
-    console.warn('[Tempo] QR generation failed:', err);
-    loading.innerHTML =
-      '<span style="color:var(--danger);font-size:11px;">QR failed. <button class="btn-link" id="qr-retry">Retry</button></span>';
-    document.getElementById('qr-retry')?.addEventListener('click', renderQr);
+function resetPairingWizardOverlays(): void {
+  const checklistEl = document.getElementById('pairing-checklist');
+  if (checklistEl) checklistEl.hidden = true;
+  const cancelBtn = document.getElementById('btn-cancel-scan') as HTMLButtonElement | null;
+  if (cancelBtn) cancelBtn.hidden = true;
+  const shortInput = document.getElementById('short-code-input') as HTMLInputElement | null;
+  if (shortInput) shortInput.value = '';
+  const shortErr = document.getElementById('short-code-error');
+  if (shortErr) {
+    shortErr.textContent = '';
+    shortErr.hidden = true;
   }
 }
 
+function applyDiscoveryStateToPairingUi(state: DiscoverySessionState | null) {
+  if (!state) return;
 
+  if (state.phase === 'cancelled' && (state.mode === 'idle' || state.mode === 'pairing')) {
+    const scanBtn = document.getElementById('btn-start-scan') as HTMLButtonElement | null;
+    const cancelBtn = document.getElementById('btn-cancel-scan') as HTMLButtonElement | null;
+    stopPairingElapsedTicker();
+    setQrStatus('idle', 'Search paused — tap Search faster or enter IP below');
+    renderQrDiagnostic(null);
+    if (cancelBtn) cancelBtn.hidden = true;
+    if (scanBtn) {
+      scanBtn.disabled = false;
+      scanBtn.innerHTML = `${ICON_SCAN_CHECK}<span>I've scanned — Search faster</span>`;
+    }
+    return;
+  }
+
+  if (state.mode === 'pairing') {
+    const scanBtn = document.getElementById('btn-start-scan') as HTMLButtonElement | null;
+    const cancelBtn = document.getElementById('btn-cancel-scan') as HTMLButtonElement | null;
+    const checklistEl = document.getElementById('pairing-checklist');
+
+    if (state.phase === 'found') {
+      stopPairingElapsedTicker();
+      setQrStatus('found', state.statusText || 'Connected!');
+      renderQrDiagnostic(null);
+      if (cancelBtn) cancelBtn.hidden = true;
+      if (checklistEl) checklistEl.hidden = true;
+      if (scanBtn) {
+        scanBtn.disabled = false;
+        scanBtn.innerHTML = `${ICON_SCAN_CHECK}<span>I've scanned — Search faster</span>`;
+      }
+      return;
+    }
+
+    if (state.startedAt) {
+      startPairingElapsedTicker(state.startedAt);
+    }
+
+    const elapsedSec = state.startedAt ? Math.max(0, Math.floor((Date.now() - state.startedAt) / 1000)) : undefined;
+    const elapsedStr = elapsedSec !== undefined ? `${elapsedSec}s` : undefined;
+    const isPreLockedReady = state.diagnosticKind === 'not_paired';
+    const isActivelyScanning = state.phase === 'probing_fast' || state.phase === 'scanning_subnet' || state.phase === 'waiting_next_pass';
+
+    if (isPreLockedReady) {
+      setQrStatus('ready', state.statusText || 'Phone found — scan the QR code', elapsedStr);
+    } else if (state.phase === 'auth_mismatch' || state.phase === 'battery_critical' || state.phase === 'failed') {
+      setQrStatus('error', state.statusText || 'Connection issue detected', elapsedStr);
+    } else if (isActivelyScanning) {
+      setQrStatus('searching', state.statusText || 'Scanning network…', elapsedStr);
+    } else {
+      setQrStatus('idle', 'Scan the QR with Tempo on your phone…');
+    }
+
+    if (cancelBtn) {
+      cancelBtn.hidden = !isActivelyScanning;
+    }
+
+    if (checklistEl && !isPreLockedReady && (
+      state.phase === 'waiting_next_pass' ||
+      state.phase === 'auth_mismatch' ||
+      state.phase === 'battery_critical' ||
+      state.phase === 'failed' ||
+      (elapsedSec !== undefined && elapsedSec >= TROUBLESHOOT_REVEAL_AFTER_SECONDS)
+    )) {
+      checklistEl.hidden = false;
+    } else if (checklistEl && isPreLockedReady) {
+      checklistEl.hidden = true;
+    }
+
+    renderQrDiagnostic(state);
+
+    if (scanBtn) {
+      const searchingNow = state.boosted && (state.phase === 'probing_fast' || state.phase === 'scanning_subnet');
+      scanBtn.disabled = Boolean(searchingNow);
+      scanBtn.innerHTML = searchingNow
+        ? 'Searching faster…'
+        : `${ICON_SCAN_CHECK}<span>I've scanned — Search faster</span>`;
+    }
+    return;
+  }
+
+  if (state.mode === 'rebuild') {
+    applyRebuildStateToUi(state);
+  }
+}
+
+async function startBackgroundPairing(boosted = false, forceNew = false) {
+  try {
+    setQrStatus('searching', boosted ? 'Searching network faster…' : 'Starting background discovery…');
+    if (!forceNew && currentPairingToken && qrExpiryCache > Date.now()) {
+      void renderQrImageFromSession({
+        token: currentPairingToken,
+        expiresAt: qrExpiryCache,
+        createdAt: 0,
+      });
+    }
+    const localIpHints = await getLocalIpHintsCached(boosted || forceNew);
+    const resp = await send(MessageType.StartPairingDiscovery, {
+      localIpHints,
+      boosted,
+      forceNew,
+    });
+    if (resp?.qrSession) {
+      await renderQrImageFromSession(resp.qrSession);
+    }
+    if (resp?.state) {
+      applyDiscoveryStateToPairingUi(resp.state);
+    }
+  } catch (err) {
+    console.warn('[Tempo] startBackgroundPairing failed:', err);
+    setQrStatus('error', 'Could not start background discovery — enter IP manually');
+  }
+}
 
 function startQrCountdown() {
   if (qrCountdownTimer) clearInterval(qrCountdownTimer);
   const expiryEl = document.getElementById('qr-expiry')!;
 
-  // Storage is read at most once per countdown; every subsequent tick derives
-  // the remaining time purely from the in-memory mirror + Date.now().
-  const loadExpiry = async () => {
-    if (qrExpiryCache > 0) return;
-    const { [QR_EXPIRY_KEY]: exp } = await chrome.storage.local.get(QR_EXPIRY_KEY);
-    qrExpiryCache = typeof exp === 'number' ? exp : 0;
-  };
-
   const tick = async () => {
-    await loadExpiry();
     const remaining = Math.max(0, qrExpiryCache - Date.now());
     const m = Math.floor(remaining / 60000);
     const s = Math.floor((remaining % 60000) / 1000);
 
     if (remaining <= 0) {
-      clearInterval(qrCountdownTimer!); qrCountdownTimer = null;
+      clearInterval(qrCountdownTimer!);
+      qrCountdownTimer = null;
       qrExpiryCache = 0;
       if (expiryEl) {
-        expiryEl.textContent = 'QR expired — ';
+        expiryEl.textContent = 'QR expired — refreshing…';
         expiryEl.style.color = 'var(--danger)';
       }
-      if (!currentPairing) {
-        await chrome.storage.local.remove([QR_TOKEN_KEY, QR_EXPIRY_KEY]);
-        currentPairingToken = null;
-        stopDiscovery();
+      if (!currentPairing && isPairingTabActive()) {
         discoveryUIState = 'qr';
-        await renderQr();
+        await startBackgroundPairing(false, true);
       }
     } else {
       if (expiryEl) {
-        expiryEl.textContent = `Expires ${m}:${String(s).padStart(2, '0')} — `;
+        expiryEl.textContent = `Expires ${m}:${String(s).padStart(2, '0')}`;
         expiryEl.style.color = remaining < 60000 ? 'var(--warning)' : 'var(--text-muted)';
       }
     }
   };
 
-  tick();
-  qrCountdownTimer = setInterval(tick, 1000);
+  void tick();
+  qrCountdownTimer = setInterval(() => { void tick(); }, 1000);
 }
 
 // "New QR" — reset and restart everything
 document.getElementById('btn-refresh-qr')?.addEventListener('click', async () => {
-  stopDiscovery();
   discoveryUIState = 'qr';
   hideManualSection();
-  await chrome.storage.local.remove([QR_TOKEN_KEY, QR_EXPIRY_KEY]);
-  qrExpiryCache = 0;
-  currentPairingToken = null;
-  await renderQr();
+  resetPairingWizardOverlays();
+  lastRenderedQrToken = '';
+  manualAutoShownForStart = 0;
+  await startBackgroundPairing(false, true);
 });
 
-// "I've scanned the QR code" — manually trigger network discovery
+// "I've scanned — Search faster" — boost background discovery immediately
 document.getElementById('btn-start-scan')?.addEventListener('click', async () => {
-  const btn = document.getElementById('btn-start-scan') as HTMLButtonElement;
-  if (!btn) return;
-  btn.disabled = true;
-  btn.textContent = 'Searching…';
-  
-  const token = currentPairingToken;
-  if (token) {
-    startAutoDiscovery(token);
+  await startBackgroundPairing(true, false);
+});
+
+document.getElementById('btn-cancel-scan')?.addEventListener('click', async () => {
+  await send(MessageType.StopPairingDiscovery).catch(() => {});
+  stopPairingElapsedTicker();
+  setQrStatus('idle', 'Search paused — tap Search faster or enter IP below');
+  const cancelBtn = document.getElementById('btn-cancel-scan') as HTMLButtonElement | null;
+  if (cancelBtn) cancelBtn.hidden = true;
+  const scanBtn = document.getElementById('btn-start-scan') as HTMLButtonElement | null;
+  if (scanBtn) {
+    scanBtn.disabled = false;
+    scanBtn.innerHTML = `${ICON_SCAN_CHECK}<span>I've scanned — Search faster</span>`;
   }
+});
+
+// Keep discoveryUIState synced when the user opens or collapses Quick Connect manually
+document.getElementById('manual-section-wrapper')?.addEventListener('toggle', (e) => {
+  const details = e.currentTarget as HTMLDetailsElement;
+  discoveryUIState = details.open ? 'manual' : 'qr';
 });
 
 // Discovery state helpers
 
 function setDiscoveryState(state: DiscoveryState, _detail?: string) {
   discoveryUIState = state;
-  const manSection = document.getElementById('manual-section');
-  if (manSection) {
-    manSection.style.display = state === 'manual' ? '' : 'none';
-  }
   const manWrapper = document.getElementById('manual-section-wrapper') as HTMLDetailsElement | null;
   if (manWrapper) {
     manWrapper.open = (state === 'manual');
@@ -823,256 +1169,56 @@ function setDiscoveryState(state: DiscoveryState, _detail?: string) {
 }
 
 function hideManualSection() {
-  const manSection = document.getElementById('manual-section');
-  if (manSection) manSection.style.display = 'none';
   const manWrapper = document.getElementById('manual-section-wrapper') as HTMLDetailsElement | null;
   if (manWrapper) manWrapper.open = false;
 }
 
-// Auto-discovery
-
-/** Try to authenticate-ping a single IP. Returns { device, latencyMs } on success. */
-async function tryPing(ip: string, token: string): Promise<{ device: string; latencyMs: number } | null> {
-  try {
-    const result = await send(MessageType.PingPhone, { ip, port: SERVER_PORT, token });
-
-    // The service worker reports a missing permission, but the request has to come from here,
-    // where the popup's click counts as a user gesture. Firefox has no
-    // optional_host_permissions, so it skips the request entirely.
-    const isFirefox = navigator.userAgent.includes('Firefox');
-    if (result?.needsPermission && result?.origin && !isFirefox) {
-      try {
-        const granted = await chrome.permissions.request({ origins: [result.origin] });
-        if (!granted) return null;
-        const retry = await send(MessageType.PingPhone, { ip, port: SERVER_PORT, token });
-        return retry?.ok ? { device: retry.device ?? ip, latencyMs: retry.latencyMs ?? 0 } : null;
-      } catch { return null; }
-    }
-
-    return result?.ok ? { device: result.device ?? ip, latencyMs: result.latencyMs ?? 0 } : null;
-  } catch { return null; }
+function formatPingError(res: { outcome?: ProbeOutcome; error?: string; httpStatus?: number } | null | undefined): string {
+  switch (res?.outcome) {
+    case 'auth_mismatch':
+      return 'Auth token rejected by phone — scan the current QR code and retry.';
+    case 'battery_critical':
+      return 'Phone battery is critically low (<= 20%) — charge phone above 20% to connect.';
+    case 'rate_limited':
+      return 'Phone is rate limiting requests — wait a moment and try again.';
+    case 'permission_denied':
+      return 'Network permission denied for this address.';
+    case 'timeout':
+      return 'Connection timed out — check WiFi and keep Tempo open on your phone.';
+    default:
+      return res?.error || 'Could not reach your phone. Make sure both devices are on the same WiFi and Tempo is open.';
+  }
 }
 
-function stopDiscovery() {
-  discoveryAborted = true;
-  // discoveryTimer is now a setTimeout handle (not setInterval) — use clearTimeout
-  if (discoveryTimer) { clearTimeout(discoveryTimer as unknown as ReturnType<typeof setTimeout>); discoveryTimer = null; }
-  if ((window as any)._tempoStopElapsed) (window as any)._tempoStopElapsed();
+interface PingOutcomeUi {
+  ok: boolean;
+  outcome?: ProbeOutcome;
+  device?: string;
+  latencyMs?: number;
+  clockSkewSec?: number;
+  battery?: PhoneBatteryInfo | null;
+  error?: string;
 }
 
-// mDNS fast-path probe
-//
-// mDNS (.local) resolution requires an OS multicast DNS lookup which takes
-// 500-2000ms — far longer than the 800ms abort used for subnet scanning.
-// Bundling mDNS into the batch therefore always times it out silently.
-// This dedicated probe uses a 3-second timeout and is tried FIRST at the
-// start of every discovery pass, completely independent of the IP batch.
-//
-async function mdnsPing(token: string): Promise<string | null> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3000); // 3 s — mDNS needs time
+/** Ping a single IP:port via the service worker (does NOT call permissions.request). */
+async function tryPing(ip: string, port: number, token: string): Promise<PingOutcomeUi> {
   try {
-    const headers = await signRequest(token);
-    const res = await fetch(`http://${MDNS_HOSTNAME}:${SERVER_PORT}/api/ping`, {
-      signal: controller.signal,
-      headers,
-    });
-    clearTimeout(timer);
-    if (res.ok) {
-      const data = await res.json().catch(() => ({}));
-      console.log('[Tempo] mDNS probe succeeded:', data);
-      return validatePingResponse(data) ?? (data.device_name ?? MDNS_HOSTNAME);
-    }
-    console.debug(`[Tempo] mDNS probe → HTTP ${res.status}`);
-    return null;
+    const result = await send(MessageType.PingPhone, { ip, port, token });
+    return {
+      ok: Boolean(result?.ok),
+      outcome: result?.outcome,
+      device: result?.device ?? ip,
+      latencyMs: result?.latencyMs ?? 0,
+      clockSkewSec: result?.clockSkewSec,
+      battery: result?.battery ?? null,
+      error: result?.error,
+    };
   } catch {
-    clearTimeout(timer);
-    return null;
+    return { ok: false, outcome: 'unreachable', error: 'Extension worker unavailable' };
   }
-}
-
-async function startAutoDiscovery(token: string) {
-  stopDiscovery();
-  discoveryAborted = false;
-
-  // No runtime permission request needed — http://*:8765/* is declared as a
-  // required host_permission in manifest.json and is granted at install time.
-  // This means all fetches to port 8765 bypass CORS unconditionally in every
-  // extension context (popup, service worker, background).
-
-  // WebRTC ICE candidates are the only reliable way to learn the machine's LAN IP from an
-  // extension. No permission prompt, and it takes about 200ms.
-  setQrStatus('idle', 'Detecting local network…');
-  const localIPs = await getLocalIPsViaWebRTC();
-  console.log('[Tempo] Local IPs via WebRTC:', localIPs);
-
-  // Addresses we have paired with before come first: on a known network this reconnects at once.
-  const historyResp = await send(MessageType.GetConnectionHistory);
-  const historyEntries: Array<{ ip: string; port: number; successCount: number }> =
-    historyResp?.history ?? [];
-
-  if (historyEntries.length > 0) {
-    setQrStatus('searching', 'Trying known addresses…', '0s');
-    for (const entry of historyEntries.slice(0, 5)) {
-      if (discoveryAborted) return;
-      const dev = await discoveryPing(entry.ip, token);
-      if (dev !== null) {
-        stopDiscovery();
-        setQrStatus('found', `Found ${dev} from history — connecting…`);
-        await completePairing(entry.ip, SERVER_PORT, token, dev);
-        return;
-      }
-    }
-  }
-
-  // Candidates: hotspot seeds (the phone is the WiFi gateway) plus every /24 host on each local
-  // subnet. MDNS_HOSTNAME is deliberately left out: tryAll() probes it through mdnsPing() with a
-  // 3s timeout, long enough for the OS to finish the multicast lookup.
-  const candidateSet = new Set<string>();
-
-  for (const seed of HOTSPOT_SEEDS) candidateSet.add(seed);
-
-  if (localIPs.length > 0) {
-    for (const localIP of localIPs) {
-      const parts = localIP.split('.');
-      const subnet = `${parts[0]}.${parts[1]}.${parts[2]}`;
-      for (let i = 1; i <= 254; i++) {
-        const ip = `${subnet}.${i}`;
-        if (ip !== localIP) candidateSet.add(ip);
-      }
-    }
-  } else {
-    // WebRTC gave nothing (rare) — fall back to most common home subnets
-    console.warn('[Tempo] WebRTC gave no local IPs, using fallback subnets');
-    for (const sub of ['192.168.1', '192.168.0', '192.168.43']) {
-      for (let i = 1; i <= 254; i++) candidateSet.add(`${sub}.${i}`);
-    }
-  }
-
-  const allCandidates = Array.from(candidateSet);
-  console.log(`[Tempo] Discovery: ${allCandidates.length} IP candidates across ${localIPs.length} subnet(s) + mDNS probe`);
-
-  let secondsEl  = 0;
-  let manualShown = false;
-  let lastGuidance = '';
-
-  setQrStatus('searching', 'Scanning network for your phone…', '0s');
-
-  const elapsedTimer = setInterval(() => {
-    secondsEl++;
-    const el = document.getElementById('qr-status-elapsed');
-    if (el) el.textContent = `${secondsEl}s`;
-
-    let guidance = '';
-    if (secondsEl >= 60) {
-      guidance = 'Still searching. Hotspot is the most reliable workaround on restricted WiFi.';
-    } else if (secondsEl >= MANUAL_FALLBACK_AFTER_SECONDS) {
-      guidance = 'Still searching. Enter the phone IP below, or keep waiting.';
-    } else if (secondsEl >= 15) {
-      guidance = 'Still searching. Check same WiFi or use phone hotspot.';
-    }
-
-    if (guidance && guidance !== lastGuidance && !discoveryAborted) {
-      lastGuidance = guidance;
-      setQrStatus(secondsEl >= MANUAL_FALLBACK_AFTER_SECONDS ? 'error' : 'searching', guidance, `${secondsEl}s`);
-    }
-
-    if (secondsEl >= MANUAL_FALLBACK_AFTER_SECONDS && !manualShown && !discoveryAborted) {
-      manualShown = true;
-      setDiscoveryState('manual');
-      setQrStatus('error',
-        'Still searching. Enter IP from Tempo > Settings > Sync with Desktop, or keep waiting.',
-        `${secondsEl}s`
-      );
-    }
-  }, 1000);
-
-  // Scan in batches of 64 with an 800ms per-IP timeout. Unassigned hosts fail in under 10ms
-  // (TCP RST or ARP miss), so a batch normally finishes well inside a second. mDNS is probed on
-  // the first pass and throttled after that, so a slow .local lookup cannot stall the subnet scan
-  // on networks where it will never resolve.
-  const BATCH = 64;
-  let pass = 0;
-  let lastMdnsProbeAt = -30;
-
-  const tryAll = async () => {
-    if (discoveryAborted) return;
-    pass++;
-
-    if (!manualShown) {
-      setQrStatus('searching',
-        `Searching… pass ${pass}`,
-        `${secondsEl}s`
-      );
-    }
-
-    // ── Fast path: mDNS (dedicated 3s timeout — keeps it out of the 800ms batch) ──
-    if (pass === 1 || secondsEl - lastMdnsProbeAt >= 30) {
-      lastMdnsProbeAt = secondsEl;
-      const mdnsDev = await mdnsPing(token);
-      if (discoveryAborted) return;
-      if (mdnsDev !== null) {
-        clearInterval(elapsedTimer);
-        stopDiscovery();
-        setQrStatus('found', `Found ${mdnsDev} via mDNS — connecting…`);
-        await completePairing(MDNS_HOSTNAME, SERVER_PORT, token, mdnsDev);
-        return;
-      }
-    }
-
-    // ── Hotspot seeds + subnet sweep ────────────────────────────────────────────
-    for (let start = 0; start < allCandidates.length; start += BATCH) {
-      if (discoveryAborted) return;
-      const batch = allCandidates.slice(start, start + BATCH);
-
-      const results = await Promise.all(
-        batch.map(ip => discoveryPing(ip, token).then(dev => ({ ip, dev })))
-      );
-
-      if (discoveryAborted) return;
-
-      const found = results.find(r => r.dev !== null);
-      if (found) {
-        clearInterval(elapsedTimer);
-        stopDiscovery();
-        setQrStatus('found', `Found ${found.dev ?? found.ip} — connecting…`);
-        await completePairing(found.ip, SERVER_PORT, token, found.dev ?? 'Phone');
-        return;
-      }
-    }
-
-    // ── Schedule next pass: 3s for first 30s (tight window after phone scans QR),
-    //    then 10s once the manual fallback is shown. ────────────────────────────
-    if (!discoveryAborted) {
-      const delay = secondsEl < MANUAL_FALLBACK_AFTER_SECONDS ? 3000 : 10000;
-      discoveryTimer = setTimeout(tryAll, delay) as unknown as ReturnType<typeof setInterval>;
-    }
-  };
-
-  // Delay the very first scan by 500ms so the QR image has finished rendering
-  // and the user has a moment to see it before pings start.
-  discoveryTimer = setTimeout(async () => {
-    await tryAll();
-  }, 500) as unknown as ReturnType<typeof setInterval>;
-
-  (window as any)._tempoStopElapsed = () => clearInterval(elapsedTimer);
 }
 
 async function completePairing(ip: string, port: number, token: string, deviceName: string) {
-  const origin = `http://${ip}:${port}/`;
-  const isFirefox = navigator.userAgent.includes('Firefox');
-  
-  if (isFirefox) {
-    try {
-      const granted = await chrome.permissions.request({ origins: [origin] });
-      if (!granted) {
-        console.warn('[Tempo] Firefox permission request denied for', origin);
-      }
-    } catch (err) {
-      console.warn('[Tempo] Firefox permission request failed:', err);
-    }
-  }
-
   const pairing: PairingInfo = {
     phoneIp: ip,
     phonePort: port,
@@ -1083,9 +1229,12 @@ async function completePairing(ip: string, port: number, token: string, deviceNa
 
   try {
     await send(MessageType.SetPairing, { pairing });
-    await chrome.storage.local.remove([QR_TOKEN_KEY, QR_EXPIRY_KEY]);
     qrExpiryCache = 0;
     currentPairingToken = null;
+    lastRenderedQrToken = '';
+    stopPairingElapsedTicker();
+    hideManualSection();
+    resetPairingWizardOverlays();
     discoveryUIState = 'success';
     await refreshPairing();
   } catch (err) {
@@ -1095,43 +1244,246 @@ async function completePairing(ip: string, port: number, token: string, deviceNa
   }
 }
 
-// Manual fallback form
-document.getElementById('manual-form')?.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const ip    = (document.getElementById('manual-ip') as HTMLInputElement).value.trim();
-  const token = currentPairingToken;
-  const errEl = document.getElementById('manual-error')!;
-  const btn   = document.getElementById('btn-manual-connect') as HTMLButtonElement;
+/**
+ * Request Chrome host permission for non-default ports synchronously inside a
+ * user gesture (before any `await`). Returns null when no request is needed.
+ */
+function requestCustomPortPermission(ips: string[], port: number): Promise<boolean> | null {
+  if (IS_FIREFOX || port === SERVER_PORT || ips.length === 0) return null;
+  try {
+    return chrome.permissions.request({
+      origins: ips.map(ip => hostOriginPattern(ip, port)),
+    });
+  } catch {
+    return null;
+  }
+}
 
-  if (!ip || !token) {
-    errEl.textContent = 'Please enter the phone\'s IP address.';
+// Inline Short Pair Code form
+document.getElementById('short-code-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const input = document.getElementById('short-code-input') as HTMLInputElement;
+  const errEl = document.getElementById('short-code-error')!;
+  const btn   = document.getElementById('btn-short-code-connect') as HTMLButtonElement;
+  const raw   = input.value.trim();
+
+  errEl.hidden = true;
+  errEl.textContent = '';
+
+  const decodedIp = decodeShortPairCode(raw);
+  if (!decodedIp) {
+    errEl.textContent = 'Invalid Pair Code — check the code shown on your phone (e.g. 02-AMV).';
+    errEl.hidden = false;
     return;
   }
+
+  let token = currentPairingToken;
+  if (!token) {
+    const ds = await send(MessageType.GetDiscoveryState).catch(() => null);
+    token = ds?.qrSession?.token ?? null;
+  }
+  if (!token) {
+    errEl.textContent = 'QR session expired — click "New QR" and scan again.';
+    errEl.hidden = false;
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = 'Linking…';
+  try {
+    const pingRes = await tryPing(decodedIp, SERVER_PORT, token);
+    if (pingRes.ok) {
+      await completePairing(decodedIp, SERVER_PORT, token, pingRes.device || 'Phone');
+      toast(`Connected to ${pingRes.device || decodedIp}`, 'success');
+    } else {
+      errEl.textContent = formatPingError(pingRes);
+      errEl.hidden = false;
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Link';
+  }
+});
+
+// Manual / Quick Connect fallback form
+document.getElementById('manual-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const rawInput = (document.getElementById('manual-ip') as HTMLInputElement).value.trim();
+  const errEl    = document.getElementById('manual-error')!;
+  const btn      = document.getElementById('btn-manual-connect') as HTMLButtonElement;
+
+  const quickCode = parseQuickConnectCode(rawInput);
+  if (quickCode) {
+    // Request custom-port permissions BEFORE any await so the user gesture is preserved on Chrome.
+    const permissionPromise = requestCustomPortPermission(quickCode.ips, quickCode.port);
+
+    btn.disabled = true;
+    btn.textContent = 'Connecting…';
+    errEl.textContent = '';
+
+    if (permissionPromise) {
+      const granted = await permissionPromise.catch(() => false);
+      if (!granted) {
+        errEl.textContent = `Permission required to connect on port ${quickCode.port}.`;
+        btn.disabled = false;
+        btn.textContent = 'Connect';
+        return;
+      }
+    }
+
+    const res = await send(MessageType.ConnectQuickCode, { code: rawInput }).catch(() => null);
+    if (res?.ok) {
+      qrExpiryCache = 0;
+      currentPairingToken = null;
+      lastRenderedQrToken = '';
+      stopPairingElapsedTicker();
+      hideManualSection();
+      resetPairingWizardOverlays();
+      discoveryUIState = 'success';
+      (document.getElementById('manual-ip') as HTMLInputElement).value = '';
+      await refreshPairing();
+      toast(`Connected to ${res.device || res.ip || 'Phone'}`, 'success');
+    } else {
+      errEl.textContent = formatPingError(res);
+    }
+    btn.disabled = false;
+    btn.textContent = 'Connect';
+    return;
+  }
+
+  const decodedShortIp = decodeShortPairCode(rawInput);
+  const parsed = decodedShortIp
+    ? { ip: decodedShortIp, port: SERVER_PORT }
+    : parsePhoneAddress(rawInput, SERVER_PORT);
+  if (!parsed) {
+    errEl.textContent = 'Enter a Pair Code (02-AMV), Quick Connect code (tempo-v3:...), IP, or IP:port.';
+    return;
+  }
+
+  // Request custom-port permission BEFORE any await so the user gesture is preserved on Chrome.
+  const permissionPromise = requestCustomPortPermission([parsed.ip], parsed.port);
 
   btn.disabled = true;
   btn.textContent = 'Connecting…';
   errEl.textContent = '';
 
-  const dev = await tryPing(ip, token);
-  if (dev !== null) {
-    await completePairing(ip, SERVER_PORT, token!, dev.device);
-  } else {
-    errEl.textContent = 'Could not reach your phone. Make sure both devices are on the same WiFi and Tempo is open.';
+  if (permissionPromise) {
+    const granted = await permissionPromise.catch(() => false);
+    if (!granted) {
+      errEl.textContent = `Permission required to connect on port ${parsed.port}.`;
+      btn.disabled = false;
+      btn.textContent = 'Connect';
+      return;
+    }
+  }
+
+  let token = currentPairingToken;
+  if (!token) {
+    const ds = await send(MessageType.GetDiscoveryState).catch(() => null);
+    token = ds?.qrSession?.token ?? null;
+  }
+  if (!token) {
+    errEl.textContent = 'QR session expired — click "New QR" and try again.';
     btn.disabled = false;
     btn.textContent = 'Connect';
+    return;
   }
+
+  const pingRes = await tryPing(parsed.ip, parsed.port, token);
+  if (pingRes.ok) {
+    await completePairing(parsed.ip, parsed.port, token, pingRes.device || 'Phone');
+    toast(`Connected to ${pingRes.device || parsed.ip}`, 'success');
+  } else {
+    errEl.textContent = formatPingError(pingRes);
+  }
+  btn.disabled = false;
+  btn.textContent = 'Connect';
 });
 
 
 // "Back to QR" in manual section
 document.getElementById('btn-back-to-qr')?.addEventListener('click', async () => {
-  stopDiscovery();
   discoveryUIState = 'qr';
   hideManualSection();
-  await chrome.storage.local.remove([QR_TOKEN_KEY, QR_EXPIRY_KEY]);
-  qrExpiryCache = 0;
-  currentPairingToken = null;
-  await renderQr();
+  resetPairingWizardOverlays();
+  lastRenderedQrToken = '';
+  manualAutoShownForStart = 0;
+  await startBackgroundPairing(false, true);
+});
+
+// Saved Endpoints switcher
+
+function renderSavedEndpoints(history: ConnectionHistoryEntry[], activePairing: PairingInfo | null) {
+  const container = document.getElementById('saved-endpoints');
+  const listEl = document.getElementById('saved-endpoints-list');
+  if (!container || !listEl) return;
+
+  if (!activePairing) {
+    container.style.display = 'none';
+    listEl.innerHTML = '';
+    return;
+  }
+
+  const alternatives = history.filter(
+    h => !(h.ip === activePairing.phoneIp && (h.port || SERVER_PORT) === activePairing.phonePort),
+  ).slice(0, 4);
+
+  if (alternatives.length === 0) {
+    container.style.display = 'none';
+    listEl.innerHTML = '';
+    return;
+  }
+
+  container.style.display = '';
+  listEl.innerHTML = alternatives.map(entry => {
+    const port = entry.port || SERVER_PORT;
+    const seen = entry.lastSeen ? timeAgo(new Date(entry.lastSeen).toISOString()) : 'recent';
+    const netLabel = entry.networkFingerprint ? `${escapeHtml(entry.networkFingerprint)} · ` : '';
+    return `
+      <div class="saved-endpoint-row">
+        <div class="saved-endpoint-info">
+          <div class="saved-endpoint-ip">${escapeHtml(entry.ip)}:${port}</div>
+          <div class="saved-endpoint-meta">${netLabel}${entry.successCount} syncs · ${escapeHtml(seen)}</div>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm btn-switch-endpoint" data-ip="${escapeHtml(entry.ip)}" data-port="${port}" aria-label="Switch to ${escapeHtml(entry.ip)}:${port}">Use</button>
+      </div>`;
+  }).join('');
+}
+
+document.getElementById('saved-endpoints-list')?.addEventListener('click', async (e) => {
+  const btn = (e.target as HTMLElement).closest('.btn-switch-endpoint') as HTMLButtonElement | null;
+  if (!btn) return;
+  const ip = btn.dataset.ip ?? '';
+  const port = parseInt(btn.dataset.port ?? String(SERVER_PORT), 10) || SERVER_PORT;
+  if (!ip) return;
+
+  const permissionPromise = requestCustomPortPermission([ip], port);
+  btn.disabled = true;
+  btn.textContent = 'Testing…';
+  try {
+    if (permissionPromise) {
+      const granted = await permissionPromise.catch(() => false);
+      if (!granted) {
+        toast(`Permission required to connect on port ${port}.`, 'error');
+        btn.disabled = false;
+        btn.textContent = 'Use';
+        return;
+      }
+    }
+    const res = await send(MessageType.SwitchEndpoint, { ip, port });
+    if (res?.ok) {
+      toast(`Switched to ${ip}:${port} (${res.latencyMs ?? 0}ms)`, 'success');
+      await refreshPairing();
+    } else {
+      toast(formatPingError(res), 'error');
+      btn.disabled = false;
+      btn.textContent = 'Use';
+    }
+  } catch {
+    toast('Failed to switch endpoint', 'error');
+    btn.disabled = false;
+    btn.textContent = 'Use';
+  }
 });
 
 // Pairing refresh
@@ -1148,11 +1500,12 @@ async function refreshPairing(prefetched?: PairingInfo | null) {
     const setupEl     = document.getElementById('pairing-setup')!;
 
     if (pairing) {
-      stopDiscovery();
+      stopPairingElapsedTicker();
       if (qrCountdownTimer) { clearInterval(qrCountdownTimer); qrCountdownTimer = null; }
       connectedEl.style.display = '';
       setupEl.style.display     = 'none';
-      document.getElementById('paired-device-name')!.textContent = pairing.deviceName || 'Phone';
+      const nameEl = document.getElementById('paired-device-name');
+      if (nameEl) nameEl.textContent = pairing.deviceName || 'Phone';
       document.getElementById('paired-ip')!.textContent          = pairing.phoneIp;
       document.getElementById('paired-port')!.textContent        = String(pairing.phonePort);
       document.getElementById('paired-at')!.textContent          =
@@ -1162,7 +1515,7 @@ async function refreshPairing(prefetched?: PairingInfo | null) {
       const ageDays = pairingAgeDays(pairing.pairedAt);
       const statusEl = document.getElementById('paired-status')!;
       if (ageDays !== null && ageDays >= 30) {
-        statusEl.textContent  = `⚠ Paired ${ageDays}d ago — verify connection`;
+        statusEl.textContent  = `Paired ${ageDays}d ago — verify connection`;
         statusEl.style.color  = 'var(--warning)';
         statusEl.title        = 'This pairing is over 30 days old. Click Test Connection to verify it still works.';
       } else {
@@ -1170,23 +1523,37 @@ async function refreshPairing(prefetched?: PairingInfo | null) {
         statusEl.style.color = 'var(--success)';
         statusEl.title       = '';
       }
+
+      if (prefetched === undefined) {
+        const histResp = await send(MessageType.GetConnectionHistory).catch(() => null);
+        currentHistoryEntries = histResp?.history ?? [];
+      }
+      renderSavedEndpoints(currentHistoryEntries, pairing);
+      syncPairedHeroState();
     } else {
       connectedEl.style.display = 'none';
       setupEl.style.display     = '';
+      lastConnectionHealth      = null;
+      const firefoxNotice = document.getElementById('firefox-notice');
+      if (firefoxNotice) firefoxNotice.style.display = IS_FIREFOX ? '' : 'none';
+      renderSavedEndpoints([], null);
+      updateSocketIndicator('disconnected');
 
       if (!isPairingTabActive()) {
         return;
       }
 
-      if (discoveryUIState === 'qr' || discoveryUIState === 'success') {
+      if (discoveryUIState === 'success') {
         discoveryUIState = 'qr';
-        await renderQr();
-      } else {
-        setDiscoveryState(discoveryUIState);
+      }
+      await startBackgroundPairing(false, false);
+      if (discoveryUIState === 'manual') {
+        setDiscoveryState('manual');
       }
     }
     refreshHomeState();
     refreshConnectionHealth();
+    if (currentQueuePlays.length > 0) updateQueueToolbar(currentQueuePlays);
   } catch (err) {
     console.warn('[Tempo] refreshPairing failed:', err);
   }
@@ -1195,66 +1562,191 @@ async function refreshPairing(prefetched?: PairingInfo | null) {
 // Test connection (already paired)
 document.getElementById('btn-test-connected')?.addEventListener('click', async () => {
   if (!currentPairing) return;
+  const permissionPromise = requestCustomPortPermission([currentPairing.phoneIp], currentPairing.phonePort);
   const btn = document.getElementById('btn-test-connected') as HTMLButtonElement;
   const resultEl = document.getElementById('test-result')!;
   btn.disabled = true;
   btn.textContent = 'Testing…';
   resultEl.style.display = 'none';
 
-  let dev = await tryPing(currentPairing.phoneIp, currentPairing.authToken);
+  if (permissionPromise) {
+    const granted = await permissionPromise.catch(() => false);
+    if (!granted) {
+      resultEl.style.display = '';
+      resultEl.className = 'test-result error';
+      resultEl.textContent = `Permission required to connect on port ${currentPairing.phonePort}.`;
+      btn.disabled = false;
+      btn.innerHTML = `${ICON_WIFI}<span>Test Connection</span>`;
+      return;
+    }
+  }
+
+  let pingRes = await tryPing(currentPairing.phoneIp, currentPairing.phonePort, currentPairing.authToken);
   const statusEl = document.getElementById('paired-status')!;
 
-  // If stored address fails, silently try mDNS — the phone may have a new IP
-  if (dev === null && currentPairing.phoneIp !== MDNS_HOSTNAME) {
-    dev = await tryPing(MDNS_HOSTNAME, currentPairing.authToken);
-    if (dev !== null) {
-      // mDNS worked — update stored address so future syncs use it directly
+  // If stored address fails as unreachable/timeout, silently try mDNS — the phone may have a new IP
+  if (!pingRes.ok && pingRes.outcome !== 'auth_mismatch' && pingRes.outcome !== 'battery_critical' && currentPairing.phoneIp !== MDNS_HOSTNAME) {
+    const mdnsRes = await tryPing(MDNS_HOSTNAME, currentPairing.phonePort, currentPairing.authToken);
+    if (mdnsRes.ok) {
+      pingRes = mdnsRes;
       const updated = { ...currentPairing, phoneIp: MDNS_HOSTNAME };
       await send(MessageType.SetPairing, { pairing: updated });
       currentPairing = updated;
       document.getElementById('paired-ip')!.textContent = MDNS_HOSTNAME;
-      console.log('[Tempo] Test Connection: phone found via mDNS, updated stored address');
     }
   }
 
   resultEl.style.display = '';
-  if (dev !== null) {
-    const latencyColor = dev.latencyMs < 100 ? 'var(--success)' : dev.latencyMs < 500 ? 'var(--warning)' : 'var(--danger)';
+  if (pingRes.ok) {
+    const latency = pingRes.latencyMs ?? 0;
+    const latencyColor = latency < 100 ? 'var(--success)' : latency < 500 ? 'var(--warning)' : 'var(--danger)';
+    const batteryPart = pingRes.battery ? ` · Battery ${pingRes.battery.level}%` : '';
+    const skewPart = pingRes.clockSkewSec ? ` · Clock offset ${pingRes.clockSkewSec > 0 ? '+' : ''}${pingRes.clockSkewSec}s` : '';
     resultEl.className  = 'test-result success';
-    resultEl.textContent = `✓ Phone reachable${dev.device && dev.device !== currentPairing.phoneIp ? ` — ${dev.device}` : ''} (${dev.latencyMs}ms)`;
-    statusEl.textContent = '✓ Reachable';
+    resultEl.textContent = `Phone reachable${pingRes.device && pingRes.device !== currentPairing.phoneIp ? ` — ${pingRes.device}` : ''} (${latency}ms${batteryPart}${skewPart})`;
+    statusEl.textContent = 'Reachable';
     statusEl.style.color = latencyColor;
+    lastConnectionHealth = {
+      lastPing: Date.now(),
+      healthy: true,
+      consecutiveFailures: 0,
+      consecutiveAuthFailures: 0,
+      lastSuccessAt: Date.now(),
+    };
+  } else if (pingRes.outcome === 'auth_mismatch') {
+    resultEl.className   = 'test-result warning';
+    resultEl.textContent = 'Phone reached, but auth token was rejected. Unpair and scan a fresh QR code.';
+    statusEl.textContent = 'Auth mismatch';
+    statusEl.style.color = 'var(--warning)';
+    lastConnectionHealth = {
+      lastPing: Date.now(),
+      healthy: false,
+      consecutiveFailures: (lastConnectionHealth?.consecutiveFailures ?? 0) + 1,
+      consecutiveAuthFailures: (lastConnectionHealth?.consecutiveAuthFailures ?? 0) + 1,
+      lastSuccessAt: lastConnectionHealth?.lastSuccessAt ?? null,
+    };
+  } else if (pingRes.outcome === 'battery_critical') {
+    resultEl.className   = 'test-result warning';
+    resultEl.textContent = 'Phone battery is critically low (<= 20%). Sync resumes automatically when charged.';
+    statusEl.textContent = 'Battery low';
+    statusEl.style.color = 'var(--warning)';
   } else {
     resultEl.className   = 'test-result error';
-    resultEl.textContent = '✗ Cannot reach phone — is Tempo open and on the same WiFi?';
-    statusEl.textContent = '✗ Unreachable';
+    resultEl.textContent = formatPingError(pingRes);
+    statusEl.textContent = 'Unreachable';
     statusEl.style.color = 'var(--danger)';
+    lastConnectionHealth = {
+      lastPing: Date.now(),
+      healthy: false,
+      consecutiveFailures: (lastConnectionHealth?.consecutiveFailures ?? 0) + 1,
+      consecutiveAuthFailures: lastConnectionHealth?.consecutiveAuthFailures ?? 0,
+      lastSuccessAt: lastConnectionHealth?.lastSuccessAt ?? null,
+    };
   }
+  syncPairedHeroState();
+  updateSocketIndicator(String(lastSocketState ?? 'disconnected'));
 
   btn.disabled = false;
-  btn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
-    <path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3c-1.65-1.66-4.34-1.66-6 0zm-4-4l2 2c2.76-2.76 7.24-2.76 10 0l2-2C15.14 9.14 8.87 9.14 5 13z"/>
-  </svg> Test Connection`;
+  btn.innerHTML = `${ICON_WIFI}<span>Test Connection</span>`;
 });
 
-// Rebuild Connection: rerun discovery without unpairing. mDNS (tempo-phone.local, ~1-2s) comes
-// first because it survives an IP change, then hotspot seeds (~2s), then a full /24 sweep through
-// WebRTC (up to ~15s). On success the stored phoneIp is updated, so later auto-syncs use it.
+// Rebuild Connection: delegated to background DiscoveryController so closing the
+// popup never aborts an in-flight rebuild.
 
+let rebuildAutoHideTimer: ReturnType<typeof setTimeout> | null = null;
 
-/** Append a status row to the rebuild-steps list. */
-function addRebuildStep(icon: string, text: string, state: 'active' | 'success' | 'failed' | 'pending'): HTMLElement {
-  const stepsEl = document.getElementById('rebuild-steps')!;
-  const div = document.createElement('div');
-  div.className = `rebuild-step ${state}`;
-  div.innerHTML = `<span class="rebuild-step-icon">${icon}</span><span>${text}</span>`;
-  stepsEl.appendChild(div);
-  return div;
+function resetRebuildButton() {
+  const rebuildBtn = document.getElementById('btn-rebuild-connection') as HTMLButtonElement | null;
+  const testBtn    = document.getElementById('btn-test-connected') as HTMLButtonElement | null;
+  if (testBtn) testBtn.disabled = false;
+  if (rebuildBtn) {
+    rebuildBtn.disabled = false;
+    rebuildBtn.innerHTML = `${ICON_SYNC}<span>Find Phone</span>`;
+  }
 }
 
-function setRebuildStep(el: HTMLElement, icon: string, text: string, state: 'active' | 'success' | 'failed' | 'pending') {
-  el.className = `rebuild-step ${state}`;
-  el.innerHTML = `<span class="rebuild-step-icon">${icon}</span><span>${text}</span>`;
+function stepIconForState(state: string): string {
+  switch (state) {
+    case 'success':
+      return '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+    case 'warning':
+      return '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>';
+    case 'failed':
+      return ICON_X;
+    case 'active':
+      return '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>';
+    default:
+      return '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle></svg>';
+  }
+}
+
+function applyRebuildStateToUi(state: DiscoverySessionState) {
+  const panel      = document.getElementById('rebuild-panel');
+  const spinner    = document.getElementById('rebuild-spinner');
+  const statusText = document.getElementById('rebuild-status-text');
+  const stepsEl    = document.getElementById('rebuild-steps');
+  const cancelBtn  = document.getElementById('btn-cancel-rebuild') as HTMLButtonElement | null;
+  if (!panel || !spinner || !statusText || !stepsEl) return;
+
+  if (rebuildAutoHideTimer) {
+    clearTimeout(rebuildAutoHideTimer);
+    rebuildAutoHideTimer = null;
+  }
+
+  const isRunning = state.phase === 'probing_fast' || state.phase === 'scanning_subnet';
+  panel.style.display = '';
+  if (cancelBtn) cancelBtn.style.display = isRunning ? '' : 'none';
+
+  stepsEl.innerHTML = state.steps.map(s =>
+    `<div class="rebuild-step ${escapeHtml(s.state)}"><span class="rebuild-step-icon">${stepIconForState(s.state)}</span><span>${escapeHtml(s.label)}</span></div>`
+  ).join('');
+
+  if (isRunning) {
+    spinner.className = 'rebuild-spinner';
+    statusText.textContent = state.statusText || 'Searching for your phone…';
+    statusText.style.color = '';
+    const rebuildBtn = document.getElementById('btn-rebuild-connection') as HTMLButtonElement | null;
+    const testBtn    = document.getElementById('btn-test-connected') as HTMLButtonElement | null;
+    if (rebuildBtn) rebuildBtn.disabled = true;
+    if (testBtn) testBtn.disabled = true;
+    return;
+  }
+
+  resetRebuildButton();
+
+  if (state.phase === 'found') {
+    spinner.className = 'rebuild-spinner done';
+    statusText.textContent = state.statusText || 'Reconnected';
+    statusText.style.color = 'var(--success)';
+
+    if (currentPairing && state.foundIp) {
+      currentPairing = {
+        ...currentPairing,
+        phoneIp: state.foundIp,
+        phonePort: state.foundPort ?? currentPairing.phonePort,
+      };
+      document.getElementById('paired-ip')!.textContent = currentPairing.phoneIp;
+      document.getElementById('paired-port')!.textContent = String(currentPairing.phonePort);
+    }
+    const statusEl = document.getElementById('paired-status');
+    if (statusEl) {
+      statusEl.textContent = 'Reconnected';
+      statusEl.style.color = 'var(--success)';
+    }
+
+    rebuildAutoHideTimer = setTimeout(() => {
+      panel.style.display = 'none';
+      statusText.style.color = '';
+    }, 4000);
+  } else if (state.phase === 'cancelled') {
+    panel.style.display = 'none';
+  } else {
+    spinner.className = 'rebuild-spinner failed';
+    statusText.textContent = state.statusText || 'Phone not found on this network';
+    statusText.style.color = state.phase === 'auth_mismatch' || state.phase === 'battery_critical'
+      ? 'var(--warning)'
+      : 'var(--danger)';
+  }
 }
 
 document.getElementById('btn-rebuild-connection')?.addEventListener('click', async () => {
@@ -1262,135 +1754,26 @@ document.getElementById('btn-rebuild-connection')?.addEventListener('click', asy
 
   const rebuildBtn  = document.getElementById('btn-rebuild-connection') as HTMLButtonElement;
   const testBtn     = document.getElementById('btn-test-connected') as HTMLButtonElement;
-  const panel       = document.getElementById('rebuild-panel')!;
-  const spinner     = document.getElementById('rebuild-spinner')!;
-  const statusText  = document.getElementById('rebuild-status-text')!;
-  const stepsEl     = document.getElementById('rebuild-steps')!;
   const testResultEl = document.getElementById('test-result')!;
 
-  // Reset & show panel
   rebuildBtn.disabled = true;
   testBtn.disabled    = true;
   testResultEl.style.display = 'none';
-  stepsEl.innerHTML   = '';
-  spinner.className   = 'rebuild-spinner';
-  statusText.textContent = 'Searching for your phone…';
-  panel.style.display = '';
 
-  const token = currentPairing.authToken;
-  const port  = currentPairing.phonePort;
-
-  // ── Step 1: mDNS ──────────────────────────────────────────────────────────
-  const mdnsStep = addRebuildStep('📡', 'Trying mDNS (tempo-phone.local)…', 'active');
-  let foundIp: string | null = null;
-
-  const mdnsDev = await tryPing(MDNS_HOSTNAME, token);
-  if (mdnsDev !== null) {
-    foundIp = MDNS_HOSTNAME;
-    setRebuildStep(mdnsStep, '✓', `Found via mDNS — tempo-phone.local`, 'success');
+  const localIpHints = await getLocalIpHintsCached(true);
+  const resp = await send(MessageType.StartRebuildConnection, { localIpHints }).catch(() => null);
+  if (resp?.state) {
+    applyRebuildStateToUi(resp.state);
   } else {
-    setRebuildStep(mdnsStep, '✗', 'mDNS: not found', 'failed');
+    resetRebuildButton();
   }
+});
 
-  // ── Step 2: Hotspot seeds ─────────────────────────────────────────────────
-  if (!foundIp) {
-    const hotspotIPs = ['192.168.43.1', '172.20.10.1', '192.168.49.1'];
-    const hotspotStep = addRebuildStep('📶', 'Trying hotspot gateway IPs…', 'active');
-    for (const ip of hotspotIPs) {
-      const dev = await tryPing(ip, token);
-      if (dev !== null) {
-        foundIp = ip;
-        setRebuildStep(hotspotStep, '✓', `Found at hotspot gateway ${ip}`, 'success');
-        break;
-      }
-    }
-    if (!foundIp) {
-      setRebuildStep(hotspotStep, '✗', 'Hotspot seeds: not found', 'failed');
-    }
-  }
-
-  // ── Step 3: WebRTC subnet scan ────────────────────────────────────────────
-  if (!foundIp) {
-    const webrtcStep = addRebuildStep('🔍', 'Detecting local subnet via WebRTC…', 'active');
-    const localIPs   = await getLocalIPsViaWebRTC();
-
-    if (localIPs.length === 0) {
-      setRebuildStep(webrtcStep, '⚠', 'WebRTC returned no local IPs — scan skipped', 'failed');
-    } else {
-      const subnets = [...new Set(localIPs.map(ip => ip.split('.').slice(0, 3).join('.')))];
-      const subnetStr = subnets.join(', ');
-      setRebuildStep(webrtcStep, '🔍', `Scanning ${subnets.length * 254} addresses (${subnetStr}.x)…`, 'active');
-
-      const scanStep = webrtcStep; // reuse same row to show progress
-      const candidates: string[] = [];
-      for (const sub of subnets) {
-        for (let i = 1; i <= 254; i++) candidates.push(`${sub}.${i}`);
-      }
-
-      const BATCH = 64;
-      let scanned = 0;
-      outer: for (let start = 0; start < candidates.length; start += BATCH) {
-        const batch = candidates.slice(start, start + BATCH);
-        const results = await Promise.all(
-          batch.map(ip => discoveryPing(ip, token).then(dev => ({ ip, dev })))
-        );
-        scanned += batch.length;
-
-        const found = results.find(r => r.dev !== null);
-        if (found) {
-          foundIp = found.ip;
-          setRebuildStep(scanStep, '✓', `Found at ${found.ip} (scanned ${scanned}/${candidates.length})`, 'success');
-          break outer;
-        }
-
-        // Update progress on the step
-        setRebuildStep(scanStep, '🔍', `Scanning… ${scanned}/${candidates.length} checked`, 'active');
-      }
-
-      if (!foundIp) {
-        setRebuildStep(scanStep, '✗', `Full scan complete — phone not found`, 'failed');
-      }
-    }
-  }
-
-  // ── Result ────────────────────────────────────────────────────────────────
-  if (foundIp) {
-    spinner.className     = 'rebuild-spinner done';
-    statusText.textContent = `✓ Reconnected — address updated`;
-    statusText.style.color = 'var(--success)';
-
-    // Persist the new address
-    const updated = { ...currentPairing, phoneIp: foundIp };
-    await send(MessageType.SetPairing, { pairing: updated });
-    currentPairing = updated;
-
-    // Update the info grid live
-    document.getElementById('paired-ip')!.textContent = foundIp;
-    const statusEl = document.getElementById('paired-status')!;
-    statusEl.textContent = '✓ Reconnected';
-    statusEl.style.color = 'var(--success)';
-
-    console.log(`[Tempo] Rebuild Connection: phone found at ${foundIp}, pairing updated`);
-
-    // Auto-hide panel after 4 s
-    setTimeout(() => {
-      panel.style.display = 'none';
-      statusText.style.color = '';
-    }, 4000);
-
-  } else {
-    spinner.className      = 'rebuild-spinner failed';
-    statusText.textContent = '✗ Phone not found on this network';
-    statusText.style.color = 'var(--danger)';
-    setTimeout(() => { statusText.style.color = ''; }, 4000);
-  }
-
-  // Re-enable buttons
-  rebuildBtn.disabled = false;
-  testBtn.disabled    = false;
-  rebuildBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
-    <path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/>
-  </svg> Rebuild Connection`;
+document.getElementById('btn-cancel-rebuild')?.addEventListener('click', async () => {
+  await send(MessageType.StopPairingDiscovery).catch(() => {});
+  const panel = document.getElementById('rebuild-panel');
+  if (panel) panel.style.display = 'none';
+  resetRebuildButton();
 });
 
 // Unpair
@@ -1398,9 +1781,13 @@ document.getElementById('btn-unpair')?.addEventListener('click', (e) => {
   const btn = e.currentTarget as HTMLButtonElement;
   armToConfirm(btn, 'Confirm unpair?', async () => {
     await send(MessageType.RemovePairing);
-    await chrome.storage.local.remove([QR_TOKEN_KEY, QR_EXPIRY_KEY]);
     qrExpiryCache = 0;
     currentPairingToken = null;
+    lastRenderedQrToken = '';
+    manualAutoShownForStart = 0;
+    discoveryUIState = 'qr';
+    hideManualSection();
+    resetPairingWizardOverlays();
     toast('Unpaired from device', 'success');
     refreshPairing();
   });
@@ -1409,44 +1796,106 @@ document.getElementById('btn-unpair')?.addEventListener('click', (e) => {
 // Nav helpers
 
 document.getElementById('home-primary-action')?.addEventListener('click', () => {
-  if (currentYoutubeSuggestion) { allowCurrentYoutubeChannel(); return; }
   if (!currentPairing) { switchTab('pairing'); return; }
+  if (currentYoutubeSuggestion) { allowCurrentYoutubeChannel(); return; }
   switchTab(currentQueueCount > 0 || currentNowPlaying?.title ? 'queue' : 'pairing');
 });
 document.getElementById('home-secondary-action')?.addEventListener('click', () => {
-  if (currentYoutubeSuggestion) { blockCurrentYoutubeChannel(); return; }
   if (!currentPairing) { switchTab('queue'); return; }
+  if (currentYoutubeSuggestion) { blockCurrentYoutubeChannel(); return; }
   switchTab(currentQueueCount > 0 || currentNowPlaying?.title ? 'pairing' : 'queue');
 });
+document.getElementById('idle-open-queue')?.addEventListener('click', () => switchTab('queue'));
+document.getElementById('idle-open-pairing')?.addEventListener('click', () => switchTab('pairing'));
 document.getElementById('queue-open-pairing')?.addEventListener('click', () => switchTab('pairing'));
 
+document.getElementById('now-mode-banner-action')?.addEventListener('click', async (e) => {
+  const action = (e.currentTarget as HTMLButtonElement).dataset.modeAction;
+  if (action === 'enable-tracking') {
+    await saveField('trackingEnabled', true);
+    const cb = document.getElementById('setting-tracking') as HTMLInputElement | null;
+    if (cb) cb.checked = true;
+    toast('Tracking resumed', 'success');
+  } else if (action === 'disable-offline') {
+    await saveField('offlineMode', false);
+    const cb = document.getElementById('setting-offline') as HTMLInputElement | null;
+    if (cb) cb.checked = false;
+    toast('Online auto-sync restored', 'success');
+  }
+});
+
+// Serializes allow/block clicks so a double-click can't fire duplicate writes.
+let ytChannelActionInFlight = false;
+
+function setYoutubeActionButtonsDisabled(disabled: boolean): void {
+  for (const id of ['btn-youtube-allow', 'btn-youtube-not-now', 'btn-youtube-never']) {
+    const btn = document.getElementById(id) as HTMLButtonElement | null;
+    if (btn) btn.disabled = disabled;
+  }
+}
+
 async function allowCurrentYoutubeChannel() {
-  if (!currentYoutubeSuggestion) return;
+  if (!currentYoutubeSuggestion || ytChannelActionInFlight) return;
   const channel = currentYoutubeSuggestion.channel;
-  await send(MessageType.AddYoutubeChannel, { channel });
-  currentYoutubeSuggestion = null;
-  await refreshNowPlaying();
-  await refreshArtists();
+  ytChannelActionInFlight = true;
+  setYoutubeActionButtonsDisabled(true);
+  try {
+    const resp = await send(MessageType.AddYoutubeChannel, { channel });
+    if (resp?.ok !== true) {
+      toast(resp?.error ? String(resp.error) : 'Could not add channel', 'error');
+      return;
+    }
+    locallyResolvedYtKeys.add(normalizeChannelKey(channel));
+    currentYoutubeSuggestion = null;
+    toast(`Added ${channel} to YouTube tracking`, 'success');
+    await refreshNowPlaying();
+    await refreshArtists();
+  } catch (err) {
+    console.warn('[Tempo] allowCurrentYoutubeChannel failed:', err);
+    toast('Could not add channel — try again', 'error');
+  } finally {
+    ytChannelActionInFlight = false;
+    setYoutubeActionButtonsDisabled(false);
+  }
 }
 
 function dismissCurrentYoutubeSuggestion() {
-  if (currentYoutubeSuggestion) {
-    dismissedPopupYoutubeChannels.add(currentYoutubeSuggestion.channel.toLowerCase().trim());
-  }
+  if (!currentYoutubeSuggestion || ytChannelActionInFlight) return;
+  const channel = currentYoutubeSuggestion.channel;
+  locallyResolvedYtKeys.add(normalizeChannelKey(channel));
   currentYoutubeSuggestion = null;
-  const youtubeEl = document.getElementById('youtube-suggestion');
-  if (youtubeEl) youtubeEl.style.display = 'none';
+  // The service worker owns the 24h snooze — same semantics as the in-page
+  // prompt's "Not now", so the two surfaces never re-ask independently.
+  void send(MessageType.DismissYoutubeChannel, { channel }).catch((err) => {
+    console.warn('[Tempo] DismissYoutubeChannel failed:', err);
+  });
+  renderYoutubeSuggestion(null);
   refreshHomeState();
 }
 
 async function blockCurrentYoutubeChannel() {
-  if (!currentYoutubeSuggestion) return;
+  if (!currentYoutubeSuggestion || ytChannelActionInFlight) return;
   const channel = currentYoutubeSuggestion.channel;
-  dismissedPopupYoutubeChannels.add(channel.toLowerCase().trim());
-  await send(MessageType.BlockYoutubeChannel, { channel });
-  currentYoutubeSuggestion = null;
-  await refreshNowPlaying();
-  await refreshArtists();
+  ytChannelActionInFlight = true;
+  setYoutubeActionButtonsDisabled(true);
+  try {
+    const resp = await send(MessageType.BlockYoutubeChannel, { channel });
+    if (resp?.ok !== true) {
+      toast(resp?.error ? String(resp.error) : 'Could not block channel', 'error');
+      return;
+    }
+    locallyResolvedYtKeys.add(normalizeChannelKey(channel));
+    currentYoutubeSuggestion = null;
+    toast(`Blocked ${channel}`, 'info');
+    await refreshNowPlaying();
+    await refreshArtists();
+  } catch (err) {
+    console.warn('[Tempo] blockCurrentYoutubeChannel failed:', err);
+    toast('Could not block channel — try again', 'error');
+  } finally {
+    ytChannelActionInFlight = false;
+    setYoutubeActionButtonsDisabled(false);
+  }
 }
 
 document.getElementById('btn-youtube-allow')?.addEventListener('click', allowCurrentYoutubeChannel);
@@ -1460,20 +1909,38 @@ async function refreshArtists() {
     const resp     = await send(MessageType.GetSettings);
     const settings: Settings = resp?.settings ?? { ...DEFAULT_SETTINGS };
     renderTagList('artist-list', settings.knownArtists, async removed => {
-      settings.knownArtists = settings.knownArtists.filter(a => a !== removed);
-      await send(MessageType.SetSettings, { settings });
+      const latestResp = await send(MessageType.GetSettings);
+      const latest: Settings = latestResp?.settings ?? { ...DEFAULT_SETTINGS };
+      latest.knownArtists = latest.knownArtists.filter(a => a !== removed);
+      const saveResp = await send(MessageType.SetSettings, { settings: latest });
+      if (saveResp?.error) {
+        toast(saveResp.error, 'error');
+        return;
+      }
       toast(`Removed ${removed}`, 'success');
       refreshArtists();
     });
     renderTagList('channel-list', settings.youtubeChannels, async removed => {
-      settings.youtubeChannels = settings.youtubeChannels.filter(c => c !== removed);
-      await send(MessageType.SetSettings, { settings });
+      const latestResp = await send(MessageType.GetSettings);
+      const latest: Settings = latestResp?.settings ?? { ...DEFAULT_SETTINGS };
+      latest.youtubeChannels = latest.youtubeChannels.filter(c => c !== removed);
+      const saveResp = await send(MessageType.SetSettings, { settings: latest });
+      if (saveResp?.error) {
+        toast(saveResp.error, 'error');
+        return;
+      }
       toast(`Removed ${removed}`, 'success');
       refreshArtists();
     });
     renderTagList('blocked-channel-list', settings.blockedYoutubeChannels, async removed => {
-      settings.blockedYoutubeChannels = settings.blockedYoutubeChannels.filter(c => c !== removed);
-      await send(MessageType.SetSettings, { settings });
+      const latestResp = await send(MessageType.GetSettings);
+      const latest: Settings = latestResp?.settings ?? { ...DEFAULT_SETTINGS };
+      latest.blockedYoutubeChannels = latest.blockedYoutubeChannels.filter(c => c !== removed);
+      const saveResp = await send(MessageType.SetSettings, { settings: latest });
+      if (saveResp?.error) {
+        toast(saveResp.error, 'error');
+        return;
+      }
       toast(`Removed ${removed}`, 'success');
       refreshArtists();
     });
@@ -1506,7 +1973,7 @@ function renderTagList(cid: string, items: string[], onRemove: (item: string) =>
     return;
   }
   c.innerHTML = items.map(item =>
-    `<span class="tag">${escapeHtml(item)}<button type="button" class="tag-remove" data-item="${escapeHtml(item)}" aria-label="Remove ${escapeHtml(item)}">×</button></span>`
+    `<span class="tag">${escapeHtml(item)}<button type="button" class="tag-remove" data-item="${escapeHtml(item)}" aria-label="Remove ${escapeHtml(item)}">${ICON_X}</button></span>`
   ).join('');
 }
 
@@ -1514,17 +1981,31 @@ function renderTagList(cid: string, items: string[], onRemove: (item: string) =>
   document.getElementById(btnId)?.addEventListener('click', async () => {
     const isArtist = btnId === 'btn-add-artist';
     const input    = document.getElementById(isArtist ? 'new-artist' : 'new-channel') as HTMLInputElement;
-    const name     = input.value.trim().slice(0, MAX_INPUT_LEN);
-    if (!name) return;
+    const entries  = input.value
+      .split(/[\r\n]+/)
+      .map(v => v.trim().slice(0, MAX_INPUT_LEN))
+      .filter(Boolean);
+    if (entries.length === 0) return;
+
     const resp     = await send(MessageType.GetSettings);
     const settings: Settings = resp?.settings ?? { ...DEFAULT_SETTINGS };
     const list     = isArtist ? settings.knownArtists : settings.youtubeChannels;
-    if (list.includes(name)) {
-      toast(`${name} is already added`, 'info');
+    let addedCount = 0;
+    for (const entry of entries) {
+      if (!list.includes(entry)) {
+        list.push(entry);
+        addedCount++;
+      }
+    }
+    if (addedCount === 0) {
+      toast(entries.length === 1 ? `${entries[0]} is already added` : 'All entries already added', 'info');
     } else {
-      list.push(name);
-      await send(MessageType.SetSettings, { settings });
-      toast(`Added ${name}`, 'success');
+      const saveResp = await send(MessageType.SetSettings, { settings });
+      if (saveResp?.error) {
+        toast(saveResp.error, 'error');
+        return;
+      }
+      toast(addedCount === 1 ? `Added ${entries[0]}` : `Added ${addedCount} entries`, 'success');
     }
     input.value = '';
     refreshArtists();
@@ -1552,29 +2033,85 @@ const DEFAULT_SETTINGS: Settings = {
   blockedYoutubeChannels: [],
 };
 
+function syncSettingsDependencies() {
+  const syncRow = document.getElementById('sync-interval-row');
+  const syncSelect = document.getElementById('setting-sync-interval') as HTMLSelectElement | null;
+  const syncDesc = document.getElementById('sync-interval-desc');
+  if (syncRow) syncRow.classList.toggle('is-disabled', currentOfflineMode);
+  if (syncSelect) syncSelect.disabled = currentOfflineMode;
+  if (syncDesc) {
+    syncDesc.textContent = currentOfflineMode
+      ? 'Paused while offline mode is on'
+      : 'Auto-sync cadence when paired';
+  }
+}
+
+function applySettingsSnapshot(settings: Settings) {
+  currentTrackingEnabled = settings.trackingEnabled ?? true;
+  currentOfflineMode = settings.offlineMode ?? false;
+  (document.getElementById('setting-tracking') as HTMLInputElement).checked    = currentTrackingEnabled;
+  (document.getElementById('setting-offline') as HTMLInputElement).checked     = currentOfflineMode;
+  (document.getElementById('setting-sync-interval') as HTMLSelectElement).value = String(settings.syncIntervalMinutes ?? 30);
+  (document.getElementById('setting-polling-interval') as HTMLSelectElement).value = String(settings.pollingIntervalSeconds ?? 2);
+  syncSettingsDependencies();
+  syncNowModeBanner();
+  syncPairedHeroState();
+  updateSocketIndicator(String(lastSocketState ?? 'disconnected'));
+}
+
+function applyIdleStatsData(stats: any): void {
+  const total = Number(stats?.totalPlays ?? 0);
+  idleStatsTotal = total;
+  if (stats?.topArtist) {
+    idleStatsSecondLabel = 'Top artist';
+    idleStatsSecondValue = String(stats.topArtist);
+  } else if (stats?.topTrack) {
+    idleStatsSecondLabel = 'Top track';
+    idleStatsSecondValue = String(stats.topTrack);
+  } else {
+    idleStatsSecondLabel = 'Synced';
+    idleStatsSecondValue = String(stats?.syncedCount ?? 0);
+  }
+  idleStatsSummary = formatIdleStatsSummary(stats);
+}
+
+function formatIdleStatsSummary(stats: any): string {
+  const total = Number(stats?.totalPlays ?? 0);
+  if (!total) return '';
+  const parts = [`${total} play${total === 1 ? '' : 's'} logged`];
+  if (stats?.topArtist) parts.push(`Top: ${stats.topArtist}`);
+  return parts.join(' · ');
+}
+
 async function refreshSettings() {
   try {
     const resp     = await send(MessageType.GetSettings);
     const settings: Settings = resp?.settings ?? { ...DEFAULT_SETTINGS };
-    (document.getElementById('setting-tracking') as HTMLInputElement).checked    = settings.trackingEnabled ?? true;
-    (document.getElementById('setting-offline') as HTMLInputElement).checked     = settings.offlineMode ?? false;
-    (document.getElementById('setting-sync-interval') as HTMLSelectElement).value = String(settings.syncIntervalMinutes ?? 30);
-    (document.getElementById('setting-polling-interval') as HTMLSelectElement).value = String(settings.pollingIntervalSeconds ?? 2);
+    applySettingsSnapshot(settings);
 
     const statsR = await send(MessageType.GetStats);
     const stats  = statsR?.stats ?? {};
     document.getElementById('stat-total')!.textContent  = String(stats.totalPlays ?? 0);
     document.getElementById('stat-queued')!.textContent = String(stats.queuedCount ?? 0);
     document.getElementById('stat-synced')!.textContent = String(stats.syncedCount ?? 0);
+    applyIdleStatsData(stats);
 
     const parts: string[] = [];
     if (stats.topArtist) parts.push(`Top artist: ${stats.topArtist}`);
     if (stats.topTrack)  parts.push(`Top track: ${stats.topTrack}`);
     document.getElementById('stats-detail')!.textContent = parts.join(' · ') || '';
+    refreshHomeState();
   } catch (err) { console.warn('[Tempo] refreshSettings failed:', err); }
 }
 
 async function saveField(field: string, value: any) {
+  if (field === 'trackingEnabled') currentTrackingEnabled = Boolean(value);
+  if (field === 'offlineMode') currentOfflineMode = Boolean(value);
+  syncSettingsDependencies();
+  refreshHomeState();
+  syncPairedHeroState();
+  updateSocketIndicator(String(lastSocketState ?? 'disconnected'));
+
   const resp     = await send(MessageType.GetSettings);
   const settings: Settings = resp?.settings ?? { ...DEFAULT_SETTINGS };
   (settings as any)[field] = value;
@@ -1595,45 +2132,158 @@ document.getElementById('btn-export')?.addEventListener('click', async () => {
     const r = await send(MessageType.ExportPlays);
     const plays = r?.plays ?? [];
     if (!plays.length) { toast('No plays to export', 'info'); return; }
-    const url = URL.createObjectURL(new Blob([JSON.stringify(plays, null, 2)], { type: 'application/json' }));
+    const url = URL.createObjectURL(new Blob([JSON.stringify(plays)], { type: 'application/json' }));
     Object.assign(document.createElement('a'), {
       href: url,
       download: `tempo-plays-${new Date().toISOString().slice(0, 10)}.json`,
     }).click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch { toast('Export failed', 'error'); }
 });
 
 // Background message listener
 
+let lastConnectionHealth: ConnectionHealth | null = null;
+let lastSocketState: SocketState | string = 'disconnected';
+
 chrome.runtime.onMessage.addListener((message) => {
   if (message?.type === MessageType.PairingInvalidated) {
     currentPairing = null;
+    lastConnectionHealth = null;
     discoveryUIState = 'qr';
-    refreshPairing();
-    switchTab('pairing');
+    hideManualSection();
+    resetPairingWizardOverlays();
+    if (isPairingTabActive()) {
+      void refreshPairing();
+    } else {
+      switchTab('pairing');
+    }
   }
 
   if (message?.type === MessageType.SocketStateChanged) {
-    updateSocketIndicator(message.state);
+    if ('health' in message) {
+      applyConnectionHealth(message.health, message.state);
+    } else {
+      applyConnectionHealth(lastConnectionHealth, message.state);
+    }
+  }
+
+  if (message?.type === MessageType.DiscoveryStateChanged && message.state) {
+    const ds = message.state as DiscoverySessionState;
+    applyDiscoveryStateToPairingUi(ds);
+    if (ds.mode === 'pairing' && ds.phase === 'found') {
+      toast(`Connected to ${ds.foundDevice || ds.foundIp || 'Phone'}`, 'success');
+      void refreshPairing();
+    } else if (ds.mode === 'rebuild' && ds.phase === 'found') {
+      lastConnectionHealth = {
+        lastPing: Date.now(),
+        healthy: true,
+        consecutiveFailures: 0,
+        consecutiveAuthFailures: 0,
+        lastSuccessAt: Date.now(),
+      };
+      syncPairedHeroState();
+      updateSocketIndicator(String(lastSocketState ?? 'disconnected'));
+      void refreshConnectionHealth();
+      void send(MessageType.GetConnectionHistory)
+        .then(r => {
+          currentHistoryEntries = r?.history ?? [];
+          renderSavedEndpoints(currentHistoryEntries, currentPairing);
+        })
+        .catch(() => {});
+    }
   }
 });
+
+function syncPairedHeroState(): void {
+  const hero = document.getElementById('paired-hero');
+  const titleEl = document.getElementById('paired-hero-title');
+  const subEl = document.getElementById('paired-hero-sub');
+  if (!hero || !titleEl || !subEl || !currentPairing) return;
+
+  const deviceName = escapeHtml(currentPairing.deviceName || 'Phone');
+  hero.classList.remove('is-healthy', 'is-warning', 'is-error', 'is-offline');
+
+  if (currentOfflineMode) {
+    hero.classList.add('is-offline');
+    titleEl.innerHTML = `Offline mode · <strong id="paired-device-name">${deviceName}</strong>`;
+    subEl.textContent = 'Plays queue locally until offline mode is turned off';
+    return;
+  }
+
+  if ((lastConnectionHealth?.consecutiveAuthFailures ?? 0) > 0) {
+    hero.classList.add('is-error');
+    titleEl.innerHTML = `Auth rejected by <strong id="paired-device-name">${deviceName}</strong>`;
+    subEl.textContent = 'Unpair and scan a fresh QR code to reconnect';
+    return;
+  }
+
+  const hasFailures = (lastConnectionHealth?.consecutiveFailures ?? 0) > 0;
+  if (lastSocketState === 'reconnecting' || hasFailures || (lastSocketState === 'disconnected' && lastConnectionHealth && !lastConnectionHealth.healthy)) {
+    hero.classList.add('is-warning');
+    titleEl.innerHTML = `Connection interrupted · <strong id="paired-device-name">${deviceName}</strong>`;
+    subEl.textContent = 'Plays stay queued — tap Test Connection or Find Phone';
+    return;
+  }
+
+  hero.classList.add('is-healthy');
+  titleEl.innerHTML = `Connected to <strong id="paired-device-name">${deviceName}</strong>`;
+  subEl.textContent = 'Browser plays sync automatically';
+}
 
 function updateSocketIndicator(state: string): void {
   const el = document.getElementById('socket-indicator');
   if (!el) return;
 
+  if (!currentPairing) {
+    el.style.display = 'none';
+    return;
+  }
+
+  if (currentOfflineMode) {
+    el.textContent = 'Offline';
+    el.className = 'socket-indicator socket-idle';
+    el.title = 'Offline mode active — open Pair tab';
+    el.style.display = '';
+    return;
+  }
+
+  if (state === 'disconnected') {
+    if ((lastConnectionHealth?.consecutiveAuthFailures ?? 0) > 0) {
+      el.textContent = 'Auth issue';
+      el.className = 'socket-indicator socket-disconnected';
+      el.title = 'Auth rejected — open Pair tab';
+    } else if ((lastConnectionHealth?.consecutiveFailures ?? 0) > 0) {
+      el.textContent = 'Phone offline';
+      el.className = 'socket-indicator socket-disconnected';
+      el.title = 'Recent ping failed — open Pair tab';
+    } else if (lastConnectionHealth?.healthy) {
+      el.textContent = 'Connected';
+      el.className = 'socket-indicator socket-connected';
+      el.title = 'Phone reachable — open Pair tab';
+    } else {
+      el.textContent = 'Phone offline';
+      el.className = 'socket-indicator socket-disconnected';
+      el.title = 'Phone unreachable — open Pair tab';
+    }
+    el.style.display = '';
+    return;
+  }
+
   const labels: Record<string, string> = {
     connected: 'Live',
     connecting: 'Connecting…',
     reconnecting: 'Reconnecting…',
-    disconnected: 'Offline',
-    idle: 'Idle · connects on play',
+    disconnected: 'Phone offline',
+    idle: 'Standby',
   };
 
   el.textContent = labels[state] ?? state;
   el.className = `socket-indicator socket-${state}`;
-  el.style.display = state === 'disconnected' ? 'none' : '';
+  el.title = state === 'idle'
+    ? 'Connected on demand when music plays — open Pair tab'
+    : 'Open connection details';
+  el.style.display = '';
 }
 
 /**
@@ -1641,21 +2291,31 @@ function updateSocketIndicator(state: string): void {
  * the bootstrap payload can feed the same renderer without extra messages.
  */
 function applyConnectionHealth(health: ConnectionHealth | null | undefined, socketState: SocketState | string | null | undefined): void {
-  const statusEl = document.getElementById('paired-status');
-  if (!statusEl || !currentPairing) return;
+  if (health !== undefined) lastConnectionHealth = health;
+  if (socketState != null) lastSocketState = socketState;
 
-  if (socketState === 'connected') {
-    statusEl.textContent = '✓ Live connection';
-    statusEl.style.color = 'var(--success)';
-  } else if (health?.healthy) {
-    statusEl.textContent = '✓ Reachable';
-    statusEl.style.color = 'var(--success)';
-  } else if ((health?.consecutiveFailures ?? 0) > 0) {
-    statusEl.textContent = `⚠ ${health!.consecutiveFailures} failed pings`;
-    statusEl.style.color = 'var(--warning)';
+  const statusEl = document.getElementById('paired-status');
+  if (statusEl && currentPairing) {
+    if (currentOfflineMode) {
+      statusEl.textContent = 'Offline mode';
+      statusEl.style.color = 'var(--text-muted)';
+    } else if ((lastConnectionHealth?.consecutiveAuthFailures ?? 0) > 0) {
+      statusEl.textContent = 'Auth mismatch';
+      statusEl.style.color = 'var(--danger)';
+    } else if ((lastConnectionHealth?.consecutiveFailures ?? 0) > 0) {
+      statusEl.textContent = `${lastConnectionHealth!.consecutiveFailures} failed ping${lastConnectionHealth!.consecutiveFailures === 1 ? '' : 's'}`;
+      statusEl.style.color = 'var(--warning)';
+    } else if (lastSocketState === 'connected') {
+      statusEl.textContent = 'Live connection';
+      statusEl.style.color = 'var(--success)';
+    } else if (lastConnectionHealth?.healthy) {
+      statusEl.textContent = 'Reachable';
+      statusEl.style.color = 'var(--success)';
+    }
   }
 
-  updateSocketIndicator(socketState ?? 'disconnected');
+  syncPairedHeroState();
+  updateSocketIndicator(String(lastSocketState ?? 'disconnected'));
 }
 
 async function refreshConnectionHealth(): Promise<void> {
@@ -1679,6 +2339,9 @@ interface PopupBootstrapState {
   syncStatus: SyncStatus | null;
   connectionHealth: ConnectionHealth | null;
   socketState: SocketState | null;
+  discoveryState?: DiscoverySessionState | null;
+  pendingQrSession?: PendingQrSession | null;
+  connectionHistory?: ConnectionHistoryEntry[];
 }
 
 /**
@@ -1687,31 +2350,63 @@ interface PopupBootstrapState {
  * artists) stays lazy until its tab is actually opened.
  */
 async function init(): Promise<void> {
-  let state: PopupBootstrapState | null = null;
-  try {
-    state = await send(MessageType.GetPopupState);
-  } catch (err) {
-    console.warn('[Tempo] popup bootstrap failed:', err);
+  const [stateResp, settingsResp, statsResp] = await Promise.all([
+    send(MessageType.GetPopupState).catch((err) => {
+      console.warn('[Tempo] popup bootstrap failed:', err);
+      return null;
+    }),
+    send(MessageType.GetSettings).catch(() => null),
+    send(MessageType.GetStats).catch(() => null),
+  ]);
+  const state: PopupBootstrapState | null = stateResp;
+  if (settingsResp?.settings) {
+    applySettingsSnapshot(settingsResp.settings);
+  }
+  if (statsResp?.stats) {
+    applyIdleStatsData(statsResp.stats);
   }
 
   applyQueueCount(state?.queueCount ?? 0);
   renderSyncStatus(document.getElementById('sync-status')!, state?.syncStatus ?? null);
+  currentHistoryEntries = state?.connectionHistory ?? [];
 
   // Seed now-playing so the first paint needs no extra round trip; the 2 s poll
   // takes over from here.
   currentNowPlaying = state?.nowPlaying ?? null;
-  const suggestion: YoutubeChannelSuggestion | null = state?.ytSuggestion ?? null;
-  currentYoutubeSuggestion = suggestion &&
-    !dismissedPopupYoutubeChannels.has(suggestion.channel.toLowerCase().trim())
-      ? suggestion
-      : null;
+  currentYoutubeSuggestion = filterResolvedSuggestion(state?.ytSuggestion ?? null);
+
+  if (state?.pendingQrSession) {
+    currentPairingToken = state.pendingQrSession.token;
+    qrExpiryCache = state.pendingQrSession.expiresAt;
+  }
 
   // On bootstrap failure pass undefined so refreshPairing still fetches
   // (null would wrongly render the unpaired state).
   await refreshPairing(state ? state.pairing : undefined);
   applyConnectionHealth(state?.connectionHealth, state?.socketState);
+  if (state?.discoveryState && (state.discoveryState.mode === 'rebuild' || (!state.pairing && state.discoveryState.mode === 'pairing'))) {
+    applyDiscoveryStateToPairingUi(state.discoveryState);
+  }
   renderNowPlaying(currentNowPlaying, currentYoutubeSuggestion);
   startNpPolling();
+
+  // If already paired but currently disconnected (e.g. switched to a brand-new hotspot subnet),
+  // silently run a fast 2-IP sniper heal using fresh local subnet hints without forcing user clicks.
+  if (
+    state?.pairing &&
+    state.socketState !== 'connected' &&
+    !state.connectionHealth?.healthy &&
+    state.discoveryState?.mode !== 'rebuild'
+  ) {
+    void (async () => {
+      const localIpHints = await getLocalIpHintsCached(true);
+      const res = await send(MessageType.AutoHealEndpoint, { localIpHints }).catch(() => null);
+      if (res?.ok && res.changed) {
+        await refreshPairing();
+        toast(`Reconnected on ${res.ip}`, 'success');
+      }
+    })();
+  }
 
   if (!state) await refreshNowPlaying(); // bootstrap failed — fall back to the per-message path
   // Show the real manifest version instead of a hardcoded string.
@@ -1720,5 +2415,16 @@ async function init(): Promise<void> {
     versionEl.textContent = `Tempo Stats v${chrome.runtime.getManifest().version}`;
   }
 }
+
+function cleanupPopupResources(): void {
+  if (npPollTimer) { clearInterval(npPollTimer); npPollTimer = null; }
+  if (qrCountdownTimer) { clearInterval(qrCountdownTimer); qrCountdownTimer = null; }
+  stopPairingElapsedTicker();
+  if (toastTimer !== undefined) { clearTimeout(toastTimer); toastTimer = undefined; }
+  if (rebuildAutoHideTimer) { clearTimeout(rebuildAutoHideTimer); rebuildAutoHideTimer = null; }
+}
+
+window.addEventListener('pagehide', cleanupPopupResources);
+window.addEventListener('unload', cleanupPopupResources);
 
 void init();

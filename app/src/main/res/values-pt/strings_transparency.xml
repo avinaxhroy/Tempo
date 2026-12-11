@@ -10,28 +10,35 @@
 
     <!-- Consent notice and Settings toggle -->
     <string name="analytics_disclosure_title">Estatísticas anônimas de integridade do app</string>
-    <string name="analytics_disclosure_body">O Tempo envia estatísticas anônimas de integridade do app — falhas, erros e quais recursos são usados. Sem conta, sem identificadores e nunca o seu histórico de audição.</string>
-    <string name="analytics_disclosure_settings_hint">Você pode alterar isso a qualquer momento em Configurações → Seus dados.</string>
+    <string name="analytics_disclosure_body">O Tempo pode enviar estatísticas anônimas de integridade do app — falhas, erros e quais recursos são usados. Sem conta, sem ID de publicidade e nunca o seu histórico de audição.</string>
+    <string name="analytics_disclosure_settings_hint">Você pode desativar isso a qualquer momento em Configurações → Data &amp; privacy.</string>
     <string name="analytics_disclosure_turn_off">Desativar</string>
     <string name="analytics_disclosure_got_it">Entendi</string>
 
     <string name="settings_analytics_toggle">Estatísticas anônimas de integridade do app</string>
-    <string name="settings_analytics_toggle_desc">Compartilhar dados anônimos de falhas, erros e uso de recursos. Sem conta, sem identificadores, nunca o seu histórico de audição.</string>
+    <string name="settings_analytics_toggle_desc">Ajude a melhorar o Tempo com resumos anônimos de falhas, erros e uso de recursos. Sem conta, sem ID de publicidade, nunca o seu histórico de audição.</string>
+    <string name="settings_analytics_reset_id">Redefinir ID de análise</string>
+    <string name="settings_analytics_reset_id_desc">Cria um novo ID aleatório para estatísticas de integridade para que relatórios antigos não possam ser ligados aos futuros.</string>
+    <string name="settings_analytics_reset_id_done">ID de análise substituído</string>
     <string name="settings_data_diagnostics">Dados e diagnósticos</string>
-    <string name="settings_data_diagnostics_desc">O que o Tempo envia e como está funcionando neste dispositivo</string>
+    <string name="settings_data_diagnostics_desc">Relatórios de integridade do app e diagnósticos no dispositivo</string>
 
-    <!-- Your data screen -->
-    <string name="your_data_intro">Tudo o que o Tempo registra e envia, em um só lugar. Nada daqui sai do seu telefone a menos que você escolha compartilhar.</string>
+    <!-- Data & diagnostics screen -->
+    <string name="your_data_intro">Seu histórico de audição fica no seu telefone. Abaixo você pode ver como são os relatórios opcionais de integridade do app ou gerar um resumo local de diagnóstico para compartilhar ao investigar problemas.</string>
 
-    <!-- What we collect screen -->
-    <string name="what_we_collect_title">O que coletamos</string>
-    <string name="what_we_collect_intro">Esta é a lista completa do que o Tempo envia. Tudo é anônimo: sem conta, sem identificadores e nunca o seu histórico de audição.</string>
-    <string name="what_we_collect_properties">Enviado com cada evento</string>
-    <string name="what_we_collect_footer">Nada é coletado antes que este aviso seja mostrado a você, e você pode desativar tudo a qualquer momento em Configurações → Seus dados. Versões compiladas a partir do código-fonte não enviam absolutamente nada.</string>
+    <!-- App-health reports card -->
+    <string name="what_we_collect_title">Estatísticas anônimas de integridade do app</string>
+    <string name="what_we_collect_intro">Resumos anônimos e opcionais sobre falhas, erros e uso de recursos. Nunca inclui músicas, artistas, álbuns, contas, IDs de publicidade ou localização.</string>
+    <string name="what_we_collect_status_inactive">Status: Inativo nesta compilação — compilações a partir do código-fonte e de depuração nunca enviam relatórios.</string>
+    <string name="what_we_collect_status_on">Status: Ativado — você pode desativar a qualquer momento em Configurações → Data &amp; privacy.</string>
+    <string name="what_we_collect_status_off">Status: Desativado — nada está na fila nem é enviado.</string>
+    <string name="what_we_collect_properties">Cada relatório inclui apenas a versão do app, versão do Android, idioma e um ID aleatório de instalação (além do modelo do aparelho em falhas). Contagens, tamanhos e durações são enviados em faixas amplas.</string>
+    <string name="what_we_collect_fields">Campos: %1$s</string>
+    <string name="what_we_collect_footer">Você pode desativar as estatísticas ou redefinir seu ID aleatório a qualquer momento em Configurações → Data &amp; privacy. Ao desativar, eventos pendentes são apagados e o ID é redefinido.</string>
 
     <!-- Diagnostics report -->
     <string name="diagnostics_title">Relatório de diagnóstico</string>
-    <string name="diagnostics_intro">Um resumo de como o Tempo está funcionando neste dispositivo — versões, contagens da biblioteca, integridade da detecção e trabalho em segundo plano. Nada é enviado: o relatório é gerado aqui e só sai do seu telefone se você compartilhá-lo.</string>
+    <string name="diagnostics_intro">Cria um resumo local do estado do Tempo neste aparelho — versões do app, totais da biblioteca, saúde da detecção de música e tarefas em segundo plano. Nada é enviado a menos que você toque em Compartilhar relatório.</string>
     <string name="diagnostics_share">Compartilhar relatório</string>
     <string name="diagnostics_refresh">Atualizar</string>
     <string name="diagnostics_failed">Não foi possível gerar o relatório.</string>

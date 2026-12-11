@@ -22,62 +22,62 @@ object AnalyticsCatalog {
         listOf(
             AnalyticsCatalogEntry(
                 event = "startup_slow",
-                what = "That Tempo took an unusually long time to start. Sent only when a start is slow, so a normal launch reports nothing at all.",
+                what = "Sent only when app startup takes longer than 1 second, as a time range. Normal launches send nothing.",
                 properties = listOf("startup"),
             ),
             AnalyticsCatalogEntry(
                 event = "feature_first_used",
-                what = "The first time each feature is used, once ever, so unused ones can be improved or removed. Never sent again after that.",
+                what = "Sent once the first time you use a feature, so unused tools can be improved or simplified. Never sent again for that feature.",
                 properties = listOf("feature"),
             ),
             AnalyticsCatalogEntry(
                 event = "onboarding_step",
-                what = "Where people get stuck during setup.",
+                what = "Which setup step was shown, whether you continued, skipped, or went back, and a time range — to spot confusing steps.",
                 properties = listOf("step", "action", "dur"),
             ),
             AnalyticsCatalogEntry(
                 event = "onboarding_completed",
-                what = "That setup was finished, and how long it took.",
+                what = "Sent when setup finishes, with the skipped-step count and total time as broad ranges.",
                 properties = listOf("skipped", "total_dur"),
             ),
             AnalyticsCatalogEntry(
                 event = "install_once",
-                what = "That the app was installed, once ever: the version it arrived on and a coarse Android-version band. The only event describing the install rather than a day, and it is what makes a release attributable.",
+                what = "Sent once per install with the app version and a broad Android version group (such as 33-35) to see which releases are in use.",
                 properties = listOf("app_version", "android_api"),
             ),
             AnalyticsCatalogEntry(
                 event = "tracking_health",
-                what = "That music detection stopped and Tempo brought it back — once a day at most, with how long it had been down.",
+                what = "Sent at most once a day if background music detection stopped and had to be restarted, with a rough downtime range and recovery method.",
                 properties = listOf("severity", "by", "recovery"),
             ),
             AnalyticsCatalogEntry(
                 event = "daily_activity",
-                what = "That Tempo was used at all today — once a day, and it is what \"daily active users\" is counted from. Says nothing about what you did.",
+                what = "Sent at most once a day when Tempo is active, plus whether music detection was offline — used only to count active installs without knowing what you played.",
                 properties = listOf("listener_down"),
             ),
             AnalyticsCatalogEntry(
                 event = "listening_activity",
-                what = "A daily count of listens — a range, once a day. Never what you listened to.",
+                what = "Yesterday's listen count and number of music apps as broad ranges (like 6-25), plus whether you opened Tempo. Never includes song, artist, or app names.",
                 properties = listOf("listens", "apps", "ui_opened"),
             ),
             AnalyticsCatalogEntry(
                 event = "import_run",
-                what = "Whether a history import worked, and the category of failure if not.",
+                what = "Whether a history import (like Last.fm or Spotify export) succeeded or failed, with the source, item count range, duration range, and general error category.",
                 properties = listOf("provider", "phase", "records", "dur", "error_class"),
             ),
             AnalyticsCatalogEntry(
                 event = "enrichment_failure",
-                what = "That a metadata enrichment sweep failed — once a day at most, and never for a sweep that worked: what started it, how large the backlog was, and the failure category.",
+                what = "Sent at most once a day only if artwork or metadata lookup fails, with what started it, backlog size range, duration range, and error category.",
                 properties = listOf("trigger", "backlog", "error_class", "dur"),
             ),
             AnalyticsCatalogEntry(
                 event = "backup_run",
-                what = "Whether backups succeed.",
+                what = "Whether a local or Google Drive backup succeeded, with rough size and duration ranges.",
                 properties = listOf("target", "ok", "size", "dur"),
             ),
             AnalyticsCatalogEntry(
                 event = "crash",
-                what = "That the app crashed, and where — an obfuscated class and line, never the error message.",
+                what = "Sent if the app crashes: only the obfuscated class and line number, app version, and device model — never the error message or any song or notification text.",
                 properties = listOf("crash_class", "top_frame", "app_version"),
             ),
         )

@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Story player controls & metadata -->
+    <string name="story_replay">Повторить</string>
+    <string name="story_audio_preview_cd">Воспроизведение отрывка: %1$s</string>
+    <string name="story_segment_cd">Перейти к слайду %1$d из %2$d</string>
+    <string name="story_close_cd">Закрыть историю</string>
+    <string name="story_play_cd">Воспроизвести историю</string>
+    <string name="story_pause_cd">Приостановить историю</string>
+    <string name="story_mute_toggle_cd">Аудиоотрывок: %1$s. Нажмите, чтобы выключить или включить звук</string>
+    <string name="story_paused_pill">На паузе</string>
+    <string name="story_percent_format">%1$d%%</string>
+    <string name="story_rank_hash">#%1$d</string>
+    <string name="story_error_title">Не удалось подготовить историю</string>
+    <string name="story_error_subtitle">Сейчас не удалось собрать лучшие моменты прослушивания за этот период.</string>
+    <string name="story_retry">Попробовать снова</string>
+    <string name="story_badges_tap_hint">Нажми на значок, чтобы узнать, как его получить</string>
+    <string name="story_badge_rarity_stars">%1$s • %2$d ★</string>
+    <string name="story_conclusion_toggle_cd">Переключить количество итогов между 3, 5 и 10</string>
+    <string name="story_new_artists_all_time">за всё время</string>
+    <string name="personality_melophile_title">Меломан</string>
+    <string name="personality_melophile_desc">Ты просто любишь музыку во всех её формах.</string>
+    <string name="personality_melophile_text">Хорошая музыка — это хорошая музыка. Точка.</string>
+
+    <!-- Listening Minutes equivalences -->
+    <plurals name="story_hours_of_music">
+        <item quantity="one">Это %1$d час музыки</item>
+        <item quantity="few">Это %1$d часа музыки</item>
+        <item quantity="many">Это %1$d часов музыки</item>
+        <item quantity="other">Это %1$d часа музыки</item>
+    </plurals>
+    <plurals name="story_days_nonstop">
+        <item quantity="one">Это больше %1$d дня без перерыва</item>
+        <item quantity="few">Это больше %1$d дней без перерыва</item>
+        <item quantity="many">Это больше %1$d дней без перерыва</item>
+        <item quantity="other">Это больше %1$d дня без перерыва</item>
+    </plurals>
+    <string name="story_approx_hours">≈ %1$s ч</string>
+
+    <!-- Top Artists & Songs -->
+    <string name="story_top_artist_share">%1$d%% твоих прослушиваний</string>
+    <string name="story_hours_short">%1$d ч</string>
+    <string name="spotlight_story_artist_week">Он задавал твоё звучание на этой неделе.</string>
+    <plurals name="story_plays_count">
+        <item quantity="one">%1$d прослушивание</item>
+        <item quantity="few">%1$d прослушивания</item>
+        <item quantity="many">%1$d прослушиваний</item>
+        <item quantity="other">%1$d прослушивания</item>
+    </plurals>
+
+    <!-- Listening Streak -->
+    <plurals name="story_streak_days_unit" tools:ignore="ImpliedQuantity">
+        <item quantity="one">день подряд</item>
+        <item quantity="few">дня подряд</item>
+        <item quantity="many">дней подряд</item>
+        <item quantity="other">дня подряд</item>
+    </plurals>
+    <string name="story_streak_new_record">Новый личный рекорд</string>
+    <string name="story_streak_text_30">Не остановить. Музыка — часть тебя.</string>
+    <string name="story_streak_text_14">Две недели подряд — привычка уже закрепилась.</string>
+    <string name="story_streak_text_7">Целая неделя. Твой ритм крепок.</string>
+    <string name="story_streak_text_3">Три дня и счёт идёт. Не сбавляй темп.</string>
+    <string name="story_streak_text_default">Каждый день на счету. Продолжай слушать.</string>
+
+    <!-- Binge Session -->
+    <string name="story_binge_text_30">Это преданность. Или одержимость. Скорее всего, и то и другое.</string>
+    <string name="story_binge_text_15">Ты поймал волну и остался на ней.</string>
+    <string name="story_binge_text_default">Если исполнитель нравится — ты идёшь до конца.</string>
+
+    <!-- Listening Clock -->
+    <string name="story_clock_night_owl">Полуночник</string>
+    <string name="story_clock_early_bird">Ранняя пташка</string>
+    <string name="story_clock_morning_listener">Утренний слушатель</string>
+    <string name="story_clock_afternoon_groover">Дневной ритм</string>
+    <string name="story_clock_evening_vibes">Вечерняя волна</string>
+    <string name="story_clock_text_night">Ты оживаешь, когда весь мир спит.</string>
+    <string name="story_clock_text_early">Ранние часы принадлежат только тебе и музыке.</string>
+    <string name="story_clock_text_morning">Утро звучит иначе с правильным саундтреком.</string>
+    <string name="story_clock_text_afternoon">Днём музыка задаёт тебе темп.</string>
+    <string name="story_clock_text_evening">Вечер — твоё главное время для музыки.</string>
+
+    <!-- Weekday vs Weekend -->
+    <string name="story_weekday_grinder">Будничный марафонец</string>
+    <string name="story_weekday_soundtrack">Саундтрек для дел</string>
+    <string name="story_weekday_casual">Лёгкие будни</string>
+    <string name="story_weekend_binger">Герой выходных</string>
+    <string name="story_weekend_relaxed">Отдых на выходных</string>
+    <string name="story_weekend_balanced">Ровный баланс</string>
+    <string name="story_balanced_schedule">Ровный ритм</string>
+    <string name="story_weekday_text_weekend">Настоящие музыкальные сессии у тебя в выходные.</string>
+    <string name="story_weekday_text_weekday">Музыка с тобой даже в самые загруженные дни.</string>
+    <string name="story_weekday_text_balanced">Твоя музыка звучит ровно всю неделю.</string>
+
+    <!-- Top Album -->
+    <string name="story_album_text_50">Ты буквально жил внутри этого альбома.</string>
+    <string name="story_album_text_20">Эта пластинка стала твоей главной опорой.</string>
+    <string name="story_album_text_default">Этот альбом попал точно в настроение.</string>
+
+    <!-- Discovery Count -->
+    <plurals name="story_new_artists_chip">
+        <item quantity="one">+%1$d новый исполнитель · %2$s</item>
+        <item quantity="few">+%1$d новых исполнителя · %2$s</item>
+        <item quantity="many">+%1$d новых исполнителей · %2$s</item>
+        <item quantity="other">+%1$d новых исполнителя · %2$s</item>
+    </plurals>
+    <string name="story_discovery_text_200">Твой музыкальный мир не знает границ.</string>
+    <string name="story_discovery_text_100">Ты собрал целую музыкальную вселенную.</string>
+    <string name="story_discovery_text_50">Богатая и разнообразная коллекция.</string>
+    <string name="story_discovery_text_default">Каждый исполнитель важен в твоём мире.</string>
+
+    <!-- Time of Day Vibes -->
+    <string name="story_period_listener_format">Твоё время: %1$s</string>
+    <string name="story_vibe_text_morning">Ты начинаешь день с саундтрека.</string>
+    <string name="story_vibe_text_afternoon">Дневная усталость перед твоим плейлистом бессильна.</string>
+    <string name="story_vibe_text_evening">Лучшие музыкальные моменты случаются на\u00A0закате.</string>
+    <string name="story_vibe_text_night">Ночь твоя — и музыка тоже.</string>
+
+    <!-- Audio Mood -->
+    <string name="story_mood_euphoric">Эйфоричное</string>
+    <string name="story_mood_joyful">Радостное</string>
+    <string name="story_mood_intense">Напряжённое</string>
+    <string name="story_mood_melancholic">Меланхоличное</string>
+    <string name="story_mood_acoustic_soul">Акустическая душа</string>
+    <string name="story_mood_rhythm_driven">В ритме</string>
+    <string name="story_mood_high_energy">Высокая энергия</string>
+    <string name="story_mood_positive_vibes">Позитивная волна</string>
+    <string name="story_mood_deeply_emotive">Глубоко эмоциональное</string>
+    <string name="story_mood_text_euphoric">Твой плейлист — это чистый серотонин.</string>
+    <string name="story_mood_text_joyful">Хорошая музыка и хорошее настроение идут рука об руку.</string>
+    <string name="story_mood_text_intense">Ты проживаешь чистые эмоции через звук.</string>
+    <string name="story_mood_text_melancholic">Ты чувствуешь музыку там, где не хватает слов.</string>
+    <string name="story_mood_text_acoustic_soul">Живое звучание без лишних эффектов звучит для тебя громче всего.</string>
+    <string name="story_mood_text_rhythm_driven">Тело двигается раньше, чем ты это замечаешь.</string>
+    <string name="story_mood_text_high_energy">Ты живёшь на полной громкости.</string>
+    <string name="story_mood_text_default">В твоём звуке есть настоящая эмоциональная глубина.</string>
+
+    <!-- Gamification: Badges, Level Up, Titles -->
+    <string name="story_new_badge">НОВОЕ</string>
+    <string name="story_badges_text_all">Ты собрал все значки. Абсолютная легенда.</string>
+    <string name="story_badges_text_10">Твоя коллекция наград выглядит внушительно.</string>
+    <string name="story_badges_text_5">Ты уверенно собираешь свои награды.</string>
+    <string name="story_badges_text_default">Каждый значок рассказывает историю твоих прослушиваний.</string>
+
+    <string name="story_xp_progress_format">%1$s / %2$s XP</string>
+    <string name="story_level_text_50">Ты уже на элитном уровне.</string>
+    <string name="story_level_text_25">Четверть сотни уровней. Настоящая преданность.</string>
+    <string name="story_level_text_10">Двузначный уровень. Ты точно не случайный слушатель.</string>
+    <string name="story_level_text_5">Уровень %1$d. Путь только начинается.</string>
+    <string name="story_level_text_default">Уровень %1$d — слушай дальше, расти дальше.</string>
+
+    <string name="story_title_sound_god">Бог звука</string>
+    <string name="story_title_audiophile">Аудиофил</string>
+    <string name="story_title_music_legend">Музыкальная легенда</string>
+    <string name="story_title_music_connoisseur">Ценитель музыки</string>
+    <string name="story_title_dedicated_listener">Преданный слушатель</string>
+    <string name="story_title_music_enthusiast">Энтузиаст музыки</string>
+    <string name="story_title_music_fan">Меломан</string>
+    <string name="story_title_casual_listener">Случайный слушатель</string>
+    <string name="story_title_newcomer">Новичок</string>
+    <string name="story_title_text_sound_god">Ты вышел за пределы обычного. Это твоё наследие.</string>
+    <string name="story_title_text_audiophile">До этого доходят только самые преданные. Ты здесь.</string>
+    <string name="story_title_text_music_legend">Легендами не рождаются. Ими становятся — трек за треком.</string>
+    <string name="story_title_text_music_connoisseur">Твой слух выработал вкус, с которым мало кто сравнится.</string>
+    <string name="story_title_text_dedicated_listener">Музыка для тебя — не просто фон, а\u00A0настоящий\u00A0ритуал.</string>
+    <string name="story_title_text_music_enthusiast">Ты больше, чем фанат. Музыка — часть твоей жизни.</string>
+    <string name="story_title_text_music_fan">Твоя медиатека говорит сама за себя.</string>
+    <string name="story_title_text_default">Ты заслужил место в зале слушателей.</string>
+</resources>

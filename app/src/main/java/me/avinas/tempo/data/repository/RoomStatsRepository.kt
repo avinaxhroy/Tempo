@@ -1449,8 +1449,9 @@ class RoomStatsRepository @Inject constructor(
 
         val varietyScore = getVarietyScore(timeRange)
 
-        // Get top new artist
-        val topArtists = statsDao.getTopArtistsByPlayCount(startTime, endTime, 1, 0)
+        // The most-played artist first heard in this range. (It used to be the range's top artist,
+        // new or not.) Everyone is new in All time, so there is no "new" artist there.
+        val topNewArtist = if (timeRange == TimeRange.ALL_TIME) null else statsDao.getTopNewArtist(startTime, endTime)
         
         return DiscoveryStats(
             newArtistsCount = newArtists,
@@ -1458,7 +1459,7 @@ class RoomStatsRepository @Inject constructor(
             repeatListensCount = repeatTracks,
             newVsRepeatRatio = newVsRepeatRatio,
             varietyScore = varietyScore,
-            topNewArtist = topArtists.firstOrNull()?.artist,
+            topNewArtist = topNewArtist,
             topNewTrack = null // Would need additional query
         )
     }
@@ -2372,6 +2373,53 @@ class RoomStatsRepository @Inject constructor(
                     topAlbums = topAlbums
                 )
             }
+        }
+    }
+
+    override suspend fun getAllTracksForArtist(artistId: Long, timeRange: TimeRange): List<TopTrack> {
+        val key = "artist_all_tracks_${artistId}_${timeRange.name}"
+        return getCached(key) {
+            val (startTime, endTime) = detailBounds(timeRange)
+            statsDao.getAllTracksForArtistById(artistId, startTime, endTime)
+        }
+    }
+
+    override suspend fun getAllTracksForArtistByName(artistName: String, timeRange: TimeRange): List<TopTrack> {
+        val lookupName = ArtistNameReplacer.collapseDuplicateSegments(artistName).trim()
+        val key = "artist_all_tracks_name_${lookupName}_${timeRange.name}"
+        val (startTime, endTime) = detailBounds(timeRange)
+        return getCached(key) {
+            suspend fun findArtistForCredit(credit: String): Artist? {
+                val normalizedKey = Artist.normalizeName(credit)
+                val alias = artistAliasDao.findAlias(normalizedKey)
+                if (alias != null) return artistDao.getArtistById(alias.targetArtistId)
+                return artistDao.getArtistByNormalizedName(normalizedKey)
+                    ?: artistDao.getArtistByName(credit)
+            }
+
+            val plusRestored = if ('+' in artistName) {
+                ArtistNameReplacer.collapseDuplicateSegments(artistName.replace('+', ' '))
+                    .trim()
+                    .replace(Regex("\\s+"), " ")
+            } else {
+                null
+            }
+            val candidates = buildList {
+                add(lookupName)
+                if (!plusRestored.isNullOrBlank() && plusRestored != lookupName) add(plusRestored)
+                if (artistName.isNotBlank() && artistName != lookupName) add(artistName)
+            }.distinct()
+
+            val targetArtist = candidates.firstNotNullOfOrNull { findArtistForCredit(it) }
+            if (targetArtist != null) {
+                return@getCached statsDao.getAllTracksForArtistById(targetArtist.id, startTime, endTime)
+            }
+
+            for (candidate in candidates) {
+                val tracks = statsDao.getAllTracksForArtistPartialMatch(candidate, startTime, endTime)
+                if (tracks.isNotEmpty()) return@getCached tracks
+            }
+            emptyList()
         }
     }
     

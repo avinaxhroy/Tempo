@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_you">Вы</string>
+    <string name="home_greeting_morning">Доброе утро</string>
+    <string name="home_greeting_afternoon">Добрый день</string>
+    <string name="home_greeting_evening">Добрый вечер</string>
+    <string name="home_greeting_night">Поздняя ночь</string>
+    <string name="home_open_profile">Открыть профиль</string>
+    <string name="stats_hero_top_track">Топ-трек</string>
+    <string name="stats_hero_top_artist">Топ-исполнитель</string>
+    <string name="stats_hero_top_album">Топ-альбом</string>
+    <string name="profile_quest_completed">Выполнено</string>
+    <string name="settings_appearance_title">Оформление</string>
+    <string name="settings_group_appearance">Оформление</string>
+    <string name="appearance_style_frosted">Матовое стекло</string>
+    <string name="appearance_frosted_hint">У матовых тем свой розовый акцент и стеклянные панели.</string>
+    <string name="appearance_base_ink">Чернила</string>
+    <string name="appearance_base_midnight">Полночь</string>
+    <string name="appearance_base_graphite">Графит</string>
+    <string name="appearance_base_obsidian">Обсидиан</string>
+    <string name="appearance_base_nebula">Туманность</string>
+    <string name="appearance_accent">Акцент</string>
+    <string name="appearance_accent_brass">Латунь</string>
+    <string name="appearance_accent_ice">Лёд</string>
+    <string name="appearance_accent_lilac">Сирень</string>
+    <string name="appearance_accent_coral">Коралл</string>
+    <string name="appearance_accent_sage">Шалфей</string>
+    <string name="appearance_accent_silver">Серебро</string>
+    <string name="appearance_accent_from_music">Из моей музыки</string>
+    <string name="appearance_surfaces">Поверхности</string>
+    <string name="appearance_surfaces_hint">Сплошные легче читать, и они бережнее к старым телефонам.</string>
+    <string name="appearance_surfaces_glass">Стекло</string>
+    <string name="appearance_surfaces_solid">Сплошные</string>
+    <string name="appearance_background">Фон</string>
+    <string name="appearance_background_aurora">Сияние</string>
+    <string name="appearance_background_gradient">Градиент</string>
+    <string name="appearance_background_solid">Однотонный</string>
+    <string name="appearance_background_photo">Моё фото</string>
+    <string name="appearance_background_change_photo">Сменить фото</string>
+    <string name="appearance_motion">Движение</string>
+    <string name="appearance_motion_hint">Отключается, если на телефоне убраны анимации.</string>
+    <string name="appearance_motion_on">Вкл.</string>
+    <string name="appearance_motion_subtle">Слабое</string>
+    <string name="appearance_motion_off">Выкл.</string>
+    <string name="appearance_theme">Тема</string>
+    <string name="appearance_preview_description">Предпросмотр текущего оформления</string>
+    <string name="appearance_reset">Сбросить настройки</string>
+    <plurals name="redesign_plays">
+        <item quantity="one">%d прослушивание</item>
+        <item quantity="few">%d прослушивания</item>
+        <item quantity="many">%d прослушиваний</item>
+        <item quantity="other">%d прослушивания</item>
+    </plurals>
+</resources>

@@ -36,18 +36,11 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -76,8 +69,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.avinas.tempo.R
 import me.avinas.tempo.data.lastfm.LastFmImportService
 import me.avinas.tempo.data.remote.lastfm.LastFmApiKeyStorage
-import me.avinas.tempo.ui.components.GlassCard
-import me.avinas.tempo.ui.components.GlassCardVariant
 import me.avinas.tempo.ui.components.importflow.ImportCompletedCard
 import me.avinas.tempo.ui.components.importflow.ImportNote
 import me.avinas.tempo.ui.components.importflow.ImportNoticeCard
@@ -85,19 +76,23 @@ import me.avinas.tempo.ui.components.importflow.ImportPrimaryButton
 import me.avinas.tempo.ui.components.importflow.ImportProgressCard
 import me.avinas.tempo.ui.components.importflow.ImportScreenScaffold
 import me.avinas.tempo.ui.components.importflow.ImportSecondaryButton
-import me.avinas.tempo.ui.components.importflow.ImportServiceBadge
 import me.avinas.tempo.ui.components.importflow.formatImportCount
 import me.avinas.tempo.ui.components.importflow.friendlyImportErrorMessage
-import me.avinas.tempo.ui.theme.GlassBorderMedium
-import me.avinas.tempo.ui.theme.GlassBorderSoft
-import me.avinas.tempo.ui.theme.LastFmRed
-import me.avinas.tempo.ui.theme.TempoError
-import me.avinas.tempo.ui.theme.TempoPrimary
-import me.avinas.tempo.ui.theme.TempoSuccess
-import me.avinas.tempo.ui.theme.TempoWarning
-import me.avinas.tempo.ui.theme.TextPrimary
-import me.avinas.tempo.ui.theme.TextSecondary
-import me.avinas.tempo.ui.theme.TextTertiary
+import me.avinas.tempo.ui.components.TempoConfirmDialog
+import me.avinas.tempo.ui.components.importflow.ImportServiceMark
+import me.avinas.tempo.ui.design.FieldIconButton
+import me.avinas.tempo.ui.design.FormField
+import me.avinas.tempo.ui.design.GhostButton
+import me.avinas.tempo.ui.design.HairlineDivider
+import me.avinas.tempo.ui.design.HeroCard
+import me.avinas.tempo.ui.design.RowGroup
+import me.avinas.tempo.ui.design.SettingsRow
+import me.avinas.tempo.ui.design.NoticeTone
+import me.avinas.tempo.ui.design.Pill
+import me.avinas.tempo.ui.design.SegmentedToggle
+import me.avinas.tempo.ui.design.TempoCard
+import me.avinas.tempo.ui.design.TempoType
+import me.avinas.tempo.ui.theme.Tempo
 import java.util.Locale
 
 private val LASTFM_EXPORT_MIME_TYPES =
@@ -162,7 +157,6 @@ fun LastFmImportScreen(
     ImportScreenScaffold(
         title = stringResource(R.string.settings_import_lastfm),
         serviceIcon = lastFmIcon,
-        serviceAccent = LastFmRed,
         onNavigateBack = onNavigateBack,
         onBackOverride = backOverride,
     ) {
@@ -210,7 +204,6 @@ fun LastFmImportScreen(
                     }
                 ImportProgressCard(
                     serviceIcon = lastFmIcon,
-                    serviceAccent = LastFmRed,
                     title = stringResource(R.string.lastfm_connect),
                     message = loadingMessage,
                     progress = null,
@@ -255,34 +248,23 @@ fun LastFmImportScreen(
     }
 
     if (showDisconnectDialog) {
-        AlertDialog(
-            onDismissRequest = { showDisconnectDialog = false },
-            title = { Text(stringResource(R.string.lastfm_screen_disconnect_title)) },
-            text = { Text(stringResource(R.string.lastfm_screen_disconnect_desc)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDisconnectDialog = false
-                        viewModel.disconnect()
-                    },
-                ) {
-                    Text(
-                        text = stringResource(R.string.lastfm_screen_disconnect_confirm),
-                        color = TempoError,
-                    )
-                }
+        TempoConfirmDialog(
+            title = stringResource(R.string.lastfm_screen_disconnect_title),
+            body = stringResource(R.string.lastfm_screen_disconnect_desc),
+            confirmLabel = stringResource(R.string.lastfm_screen_disconnect_confirm),
+            cancelLabel = stringResource(R.string.common_cancel),
+            onConfirm = {
+                showDisconnectDialog = false
+                viewModel.disconnect()
             },
-            dismissButton = {
-                TextButton(onClick = { showDisconnectDialog = false }) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            },
+            onDismiss = { showDisconnectDialog = false },
+            destructive = true,
         )
     }
 }
 
 @Composable
-private fun UsernameInputContent(
+internal fun UsernameInputContent(
     serviceIcon: ImageVector,
     hasApiKeySaved: Boolean,
     error: String?,
@@ -306,21 +288,13 @@ private fun UsernameInputContent(
         AnimatedVisibility(visible = error != null) {
             ImportNoticeCard(
                 message = friendlyImportErrorMessage(error ?: ""),
-                accent = TempoError,
-                textColor = TempoError,
+                tone = NoticeTone.Negative,
                 onDismiss = onClearError,
             )
         }
 
         if (resumableImport != null) {
-            GlassCard(
-                modifier = Modifier.fillMaxWidth(),
-                variant = GlassCardVariant.QuietGlass,
-                shape = RoundedCornerShape(20.dp),
-                borderColor = LastFmRed.copy(alpha = 0.35f),
-                borderWidth = 1.dp,
-                contentPadding = PaddingValues(18.dp),
-            ) {
+            TempoCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(18.dp)) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text =
@@ -329,22 +303,21 @@ private fun UsernameInputContent(
                                 resumableImport.lastfmUsername,
                                 resumableImport.progressPercentage,
                             ),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = TextPrimary,
-                        fontWeight = FontWeight.Bold,
+                        style = TempoType.bodyStrong,
+                        color = Tempo.colors.textPrimary,
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = stringResource(R.string.lastfm_screen_resume_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
+                        style = TempoType.body,
+                        color = Tempo.colors.textSecondary,
                     )
                     if (!hasApiKeySaved) {
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = stringResource(R.string.lastfm_screen_resume_need_key),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TempoWarning,
+                            style = TempoType.body,
+                            color = Tempo.colors.warning,
                         )
                     }
                     Spacer(modifier = Modifier.height(12.dp))
@@ -358,34 +331,22 @@ private fun UsernameInputContent(
         }
 
         // Path 1: Connect with Last.fm Pro API Key
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            variant = GlassCardVariant.QuietGlass,
-            shape = RoundedCornerShape(20.dp),
-            contentPadding = PaddingValues(20.dp),
-        ) {
+        HeroCard {
             Column(modifier = Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    ImportServiceBadge(
-                        icon = serviceIcon,
-                        accent = LastFmRed,
-                        size = 42.dp,
-                        iconSize = 22.dp,
-                        cornerRadius = 12.dp,
-                    )
+                Row(verticalAlignment = Alignment.Top) {
+                    ImportServiceMark(icon = serviceIcon, size = 22.dp)
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = stringResource(R.string.lastfm_screen_connect_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimary,
+                            style = TempoType.title,
+                            color = Tempo.colors.textPrimary,
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = stringResource(R.string.lastfm_screen_connect_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary,
+                            style = TempoType.body,
+                            color = Tempo.colors.textSecondary,
                         )
                     }
                 }
@@ -394,8 +355,8 @@ private fun UsernameInputContent(
 
                 Text(
                     text = stringResource(R.string.lastfm_screen_api_notice),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
+                    style = TempoType.body,
+                    color = Tempo.colors.textSecondary,
                 )
 
                 Row(
@@ -412,86 +373,59 @@ private fun UsernameInputContent(
                     Icon(
                         imageVector = Icons.Default.Key,
                         contentDescription = null,
-                        tint = TempoPrimary,
+                        tint = Tempo.colors.textPrimary,
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = stringResource(R.string.lastfm_screen_get_api_key),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = TempoPrimary,
-                        fontWeight = FontWeight.SemiBold,
+                        style = TempoType.bodyStrong,
+                        color = Tempo.colors.textPrimary,
                         textDecoration = TextDecoration.Underline,
                     )
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                OutlinedTextField(
-                    value = username,
-                    onValueChange = {
+                FormField(
+    value = username,
+    onValueChange = {
                         username = it
                         if (error != null) onClearError()
                     },
-                    label = { Text(stringResource(R.string.lastfm_screen_username_label)) },
-                    placeholder = { Text(stringResource(R.string.lastfm_screen_username_hint)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    keyboardActions =
-                        KeyboardActions(
+    modifier = Modifier.fillMaxWidth(),
+    label = stringResource(R.string.lastfm_screen_username_label),
+    placeholder = stringResource(R.string.lastfm_screen_username_hint),
+    singleLine = true,
+    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+    keyboardActions = KeyboardActions(
                             onNext = { focusManager.moveFocus(FocusDirection.Down) },
                         ),
-                    colors = lastFmTextFieldColors(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+)
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                OutlinedTextField(
-                    value = apiKey,
-                    onValueChange = {
+                FormField(
+    value = apiKey,
+    onValueChange = {
                         apiKey = it
                         if (error != null) onClearError()
                     },
-                    label = {
-                        Text(
-                            if (hasApiKeySaved) {
+    modifier = Modifier.fillMaxWidth(),
+    label = if (hasApiKeySaved) {
                                 stringResource(R.string.lastfm_screen_api_key_saved_label)
                             } else {
                                 stringResource(R.string.lastfm_screen_api_key_label)
                             },
-                        )
-                    },
-                    placeholder = {
-                        Text(
-                            if (hasApiKeySaved) {
+    placeholder = if (hasApiKeySaved) {
                                 stringResource(R.string.lastfm_screen_api_key_saved_hint)
                             } else {
                                 stringResource(R.string.lastfm_screen_api_key_hint)
                             },
-                        )
-                    },
-                    singleLine = true,
-                    visualTransformation =
-                        if (apiKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        IconButton(onClick = { apiKeyVisible = !apiKeyVisible }) {
-                            Icon(
-                                imageVector =
-                                    if (apiKeyVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                contentDescription =
-                                    if (apiKeyVisible) {
-                                        stringResource(R.string.lastfm_screen_api_key_hide)
-                                    } else {
-                                        stringResource(R.string.lastfm_screen_api_key_show)
-                                    },
-                                tint = TextSecondary,
-                            )
-                        }
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions =
-                        KeyboardActions(
+    singleLine = true,
+    visualTransformation = if (apiKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
+    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+    keyboardActions = KeyboardActions(
                             onDone = {
                                 focusManager.clearFocus()
                                 if (canSubmit) {
@@ -499,9 +433,12 @@ private fun UsernameInputContent(
                                 }
                             },
                         ),
-                    colors = lastFmTextFieldColors(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+    trailing = { FieldIconButton(icon = if (apiKeyVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility, contentDescription = if (apiKeyVisible) {
+                                        stringResource(R.string.lastfm_screen_api_key_hide)
+                                    } else {
+                                        stringResource(R.string.lastfm_screen_api_key_show)
+                                    }, onClick = { apiKeyVisible = !apiKeyVisible }) },
+)
 
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -512,14 +449,14 @@ private fun UsernameInputContent(
                     Icon(
                         imageVector = Icons.Default.Lock,
                         contentDescription = null,
-                        tint = TempoSuccess,
+                        tint = Tempo.colors.positive,
                         modifier = Modifier.size(14.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = stringResource(R.string.lastfm_screen_keystore_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextTertiary,
+                        style = TempoType.body,
+                        color = Tempo.colors.textTertiary,
                     )
                 }
 
@@ -539,27 +476,15 @@ private fun UsernameInputContent(
         }
 
         // Path 2: Free Offline CSV / JSON Export Import
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            variant = GlassCardVariant.QuietGlass,
-            shape = RoundedCornerShape(20.dp),
-            contentPadding = PaddingValues(20.dp),
-        ) {
+        TempoCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    ImportServiceBadge(
-                        icon = Icons.Default.FileOpen,
-                        accent = TempoPrimary,
-                        size = 40.dp,
-                        iconSize = 20.dp,
-                        cornerRadius = 12.dp,
-                    )
+                    ImportServiceMark(icon = Icons.Default.FileOpen, size = 20.dp)
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
                         text = stringResource(R.string.lastfm_screen_offline_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary,
+                        style = TempoType.title,
+                        color = Tempo.colors.textPrimary,
                     )
                 }
 
@@ -567,16 +492,16 @@ private fun UsernameInputContent(
 
                 Text(
                     text = stringResource(R.string.lastfm_screen_offline_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
+                    style = TempoType.body,
+                    color = Tempo.colors.textSecondary,
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Text(
                     text = stringResource(R.string.lastfm_screen_offline_steps),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextTertiary,
+                    style = TempoType.body,
+                    color = Tempo.colors.textTertiary,
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -592,7 +517,7 @@ private fun UsernameInputContent(
 }
 
 @Composable
-private fun FileTierSelectionContent(
+internal fun FileTierSelectionContent(
     stagedFile: LastFmImportService.StagedImportFile,
     onSelectTier: (LastFmImportService.TierConfig) -> Unit,
     onBack: () -> Unit,
@@ -603,50 +528,23 @@ private fun FileTierSelectionContent(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            variant = GlassCardVariant.QuietGlass,
-            shape = RoundedCornerShape(20.dp),
-            contentPadding = PaddingValues(18.dp),
-        ) {
+        TempoCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(18.dp)) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = stagedFile.displayName,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary,
-                    fontWeight = FontWeight.Bold,
+                    style = TempoType.title,
+                    color = Tempo.colors.textPrimary,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = stringResource(R.string.lastfm_screen_offline_file_meta, sizeMb),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
+                    style = TempoType.body,
+                    color = Tempo.colors.textSecondary,
                 )
             }
         }
 
-        Text(
-            text = stringResource(R.string.lastfm_choose_level),
-            style = MaterialTheme.typography.titleMedium,
-            color = TextPrimary,
-            fontWeight = FontWeight.SemiBold,
-        )
-
-        TierCard(
-            tier = LastFmImportService.Companion.Tiers.QUICK,
-            isRecommended = false,
-            onClick = { onSelectTier(LastFmImportService.Companion.Tiers.QUICK) },
-        )
-        TierCard(
-            tier = LastFmImportService.Companion.Tiers.STANDARD,
-            isRecommended = true,
-            onClick = { onSelectTier(LastFmImportService.Companion.Tiers.STANDARD) },
-        )
-        TierCard(
-            tier = LastFmImportService.Companion.Tiers.DEEP,
-            isRecommended = false,
-            onClick = { onSelectTier(LastFmImportService.Companion.Tiers.DEEP) },
-        )
+        TierList(onSelectTier = onSelectTier)
 
         ImportSecondaryButton(
             text = stringResource(R.string.lastfm_screen_choose_different_file),
@@ -656,7 +554,7 @@ private fun FileTierSelectionContent(
 }
 
 @Composable
-private fun TierSelectionContent(
+internal fun TierSelectionContent(
     discovery: LastFmImportService.DiscoveryResult,
     onSelectTier: (LastFmImportService.TierConfig) -> Unit,
     onBack: () -> Unit,
@@ -665,18 +563,12 @@ private fun TierSelectionContent(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            variant = GlassCardVariant.QuietGlass,
-            shape = RoundedCornerShape(20.dp),
-            contentPadding = PaddingValues(18.dp),
-        ) {
+        TempoCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(18.dp)) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = stringResource(R.string.lastfm_welcome, discovery.username),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = TextPrimary,
-                    fontWeight = FontWeight.Bold,
+                    style = TempoType.title,
+                    color = Tempo.colors.textPrimary,
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(
@@ -697,7 +589,7 @@ private fun TierSelectionContent(
                     Icon(
                         imageVector = Icons.Default.Info,
                         contentDescription = null,
-                        tint = TempoPrimary,
+                        tint = Tempo.colors.accent,
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -707,39 +599,17 @@ private fun TierSelectionContent(
                                 R.string.lastfm_recommended_tier,
                                 stringResource(R.string.lastfm_screen_tier_standard_title),
                             ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TempoPrimary,
+                        style = TempoType.body,
+                        color = Tempo.colors.accent,
                     )
                 }
             }
         }
 
-        Text(
-            text = stringResource(R.string.lastfm_choose_level),
-            style = MaterialTheme.typography.titleMedium,
-            color = TextPrimary,
-            fontWeight = FontWeight.SemiBold,
-        )
-
-        TierCard(
-            tier = LastFmImportService.Companion.Tiers.QUICK,
-            isRecommended = false,
-            onClick = { onSelectTier(LastFmImportService.Companion.Tiers.QUICK) },
-        )
-        TierCard(
-            tier = LastFmImportService.Companion.Tiers.STANDARD,
-            isRecommended = true,
-            onClick = { onSelectTier(LastFmImportService.Companion.Tiers.STANDARD) },
-        )
-        TierCard(
-            tier = LastFmImportService.Companion.Tiers.DEEP,
-            isRecommended = false,
-            onClick = { onSelectTier(LastFmImportService.Companion.Tiers.DEEP) },
-        )
+        TierList(onSelectTier = onSelectTier)
 
         ImportNoticeCard(
             message = stringResource(R.string.lastfm_screen_tier_hint),
-            accent = TempoPrimary,
         )
 
         ImportSecondaryButton(
@@ -749,8 +619,23 @@ private fun TierSelectionContent(
     }
 }
 
+/** The three import depths as one group: pick the depth, with the recommended one marked. */
 @Composable
-private fun TierCard(
+private fun TierList(onSelectTier: (LastFmImportService.TierConfig) -> Unit) {
+    RowGroup(label = stringResource(R.string.lastfm_choose_level)) {
+        listOf(
+            LastFmImportService.Companion.Tiers.QUICK to false,
+            LastFmImportService.Companion.Tiers.STANDARD to true,
+            LastFmImportService.Companion.Tiers.DEEP to false,
+        ).forEach { (tier, recommended) ->
+            Divider()
+            TierRow(tier = tier, isRecommended = recommended, onClick = { onSelectTier(tier) })
+        }
+    }
+}
+
+@Composable
+private fun TierRow(
     tier: LastFmImportService.TierConfig,
     isRecommended: Boolean,
     onClick: () -> Unit,
@@ -788,68 +673,12 @@ private fun TierCard(
                     Icons.Default.BarChart,
                 )
         }
-
-    GlassCard(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .clickable(onClick = onClick),
-        variant = GlassCardVariant.QuietGlass,
-        shape = RoundedCornerShape(20.dp),
-        borderColor = if (isRecommended) TempoPrimary.copy(alpha = 0.45f) else null,
-        borderWidth = if (isRecommended) 1.dp else null,
-        contentPadding = PaddingValues(16.dp),
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    ImportServiceBadge(
-                        icon = icon,
-                        accent = if (isRecommended) TempoPrimary else LastFmRed,
-                        size = 34.dp,
-                        iconSize = 18.dp,
-                        cornerRadius = 10.dp,
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = TextPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-
-                if (isRecommended) {
-                    Surface(
-                        shape = CircleShape,
-                        color = TempoPrimary.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, TempoPrimary.copy(alpha = 0.30f)),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.lastfm_recommended),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TempoPrimary,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
-            )
-        }
-    }
+    SettingsRow(
+        title = if (isRecommended) "$title · ${stringResource(R.string.lastfm_recommended)}" else title,
+        subtitle = description,
+        icon = icon,
+        onClick = onClick,
+    )
 }
 
 @Composable
@@ -949,7 +778,6 @@ private fun ImportProgressContent(
 
     ImportProgressCard(
         serviceIcon = serviceIcon,
-        serviceAccent = LastFmRed,
         title = snapshot.phase,
         message = snapshot.message,
         progress = snapshot.fraction,
@@ -1011,7 +839,7 @@ private fun ImportCompletionContent(
 }
 
 @Composable
-private fun ConnectedContent(
+internal fun ConnectedContent(
     username: String,
     syncFrequency: String,
     hasApiKeySaved: Boolean,
@@ -1050,19 +878,13 @@ private fun ConnectedContent(
         AnimatedVisibility(visible = error != null) {
             ImportNoticeCard(
                 message = friendlyImportErrorMessage(error ?: ""),
-                accent = TempoError,
-                textColor = TempoError,
+                tone = NoticeTone.Negative,
                 onDismiss = onClearError,
             )
         }
 
         // Account status card
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            variant = GlassCardVariant.QuietGlass,
-            shape = RoundedCornerShape(20.dp),
-            contentPadding = PaddingValues(18.dp),
-        ) {
+        HeroCard {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1072,72 +894,47 @@ private fun ConnectedContent(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = stringResource(R.string.lastfm_screen_connected_as),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextTertiary,
+                            style = TempoType.body,
+                            color = Tempo.colors.textTertiary,
                         )
                         Text(
                             text = username,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = TextPrimary,
-                            fontWeight = FontWeight.Bold,
+                            style = TempoType.title,
+                            color = Tempo.colors.textPrimary,
                         )
                     }
-                    Surface(
-                        shape = CircleShape,
-                        color = TempoSuccess.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, TempoSuccess.copy(alpha = 0.28f)),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = null,
-                                tint = TempoSuccess,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = stringResource(R.string.settings_status_connected),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = TempoSuccess,
-                            )
-                        }
-                    }
+                    Pill(text = stringResource(R.string.settings_status_connected))
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
-                HorizontalDivider(color = GlassBorderSoft, thickness = 1.dp)
+                HairlineDivider()
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
                     text = stringResource(R.string.lastfm_screen_sync_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = TextPrimary,
-                    fontWeight = FontWeight.SemiBold,
+                    style = TempoType.bodyStrong,
+                    color = Tempo.colors.textPrimary,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = stringResource(R.string.lastfm_screen_sync_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
+                    style = TempoType.body,
+                    color = Tempo.colors.textSecondary,
                 )
                 if (!hasApiKeySaved) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = stringResource(R.string.lastfm_screen_sync_need_key),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TempoWarning,
+                        style = TempoType.body,
+                        color = Tempo.colors.warning,
                     )
                 }
                 if (lastSyncResult != null) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = lastSyncResult,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TempoSuccess,
+                        style = TempoType.body,
+                        color = Tempo.colors.positive,
                     )
                 }
 
@@ -1159,14 +956,7 @@ private fun ConnectedContent(
         }
 
         if (resumableImport != null) {
-            GlassCard(
-                modifier = Modifier.fillMaxWidth(),
-                variant = GlassCardVariant.QuietGlass,
-                shape = RoundedCornerShape(20.dp),
-                borderColor = LastFmRed.copy(alpha = 0.35f),
-                borderWidth = 1.dp,
-                contentPadding = PaddingValues(18.dp),
-            ) {
+            TempoCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(18.dp)) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text =
@@ -1174,22 +964,21 @@ private fun ConnectedContent(
                                 R.string.lastfm_screen_resume_connected_title,
                                 resumableImport.progressPercentage,
                             ),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = TextPrimary,
-                        fontWeight = FontWeight.SemiBold,
+                        style = TempoType.bodyStrong,
+                        color = Tempo.colors.textPrimary,
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = stringResource(R.string.lastfm_screen_resume_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
+                        style = TempoType.body,
+                        color = Tempo.colors.textSecondary,
                     )
                     if (!hasApiKeySaved) {
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = stringResource(R.string.lastfm_screen_resume_need_key),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TempoWarning,
+                            style = TempoType.body,
+                            color = Tempo.colors.warning,
                         )
                     }
                     Spacer(modifier = Modifier.height(12.dp))
@@ -1203,58 +992,37 @@ private fun ConnectedContent(
         }
 
         // Auto-sync frequency card
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            variant = GlassCardVariant.QuietGlass,
-            shape = RoundedCornerShape(20.dp),
-            contentPadding = PaddingValues(18.dp),
-        ) {
+        TempoCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(18.dp)) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = stringResource(R.string.lastfm_screen_auto_sync_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = TextPrimary,
-                    fontWeight = FontWeight.SemiBold,
+                    style = TempoType.bodyStrong,
+                    color = Tempo.colors.textPrimary,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = stringResource(R.string.lastfm_screen_auto_sync_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
+                    style = TempoType.body,
+                    color = Tempo.colors.textSecondary,
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("DAILY" to "Daily", "WEEKLY" to "Weekly", "NONE" to "Off").forEach { (value, label) ->
-                        FilterChip(
-                            selected = syncFrequency == value,
-                            onClick = { onSetFrequency(value) },
-                            label = { Text(label) },
-                            colors =
-                                FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = TempoPrimary.copy(alpha = 0.2f),
-                                    selectedLabelColor = TempoPrimary,
-                                ),
-                        )
-                    }
-                }
+                SegmentedToggle(
+                    options = listOf("DAILY", "WEEKLY", "NONE"),
+                    selected = syncFrequency,
+                    label = { value -> when (value) { "DAILY" -> "Daily"; "WEEKLY" -> "Weekly"; else -> "Off" } },
+                    onSelect = onSetFrequency,
+                )
             }
         }
 
         // Personal Last.fm API Key card
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            variant = GlassCardVariant.QuietGlass,
-            shape = RoundedCornerShape(20.dp),
-            borderColor = if (!hasApiKeySaved) LastFmRed.copy(alpha = 0.35f) else null,
-            borderWidth = if (!hasApiKeySaved) 1.dp else null,
-            contentPadding = PaddingValues(18.dp),
-        ) {
+        TempoCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(18.dp)) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = if (hasApiKeySaved) Icons.Default.Lock else Icons.Default.Key,
                         contentDescription = null,
-                        tint = if (hasApiKeySaved) TempoSuccess else LastFmRed,
+                        tint = Tempo.colors.textSecondary,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -1265,9 +1033,8 @@ private fun ConnectedContent(
                             } else {
                                 stringResource(R.string.lastfm_screen_key_card_missing)
                             },
-                        style = MaterialTheme.typography.titleSmall,
-                        color = TextPrimary,
-                        fontWeight = FontWeight.SemiBold,
+                        style = TempoType.bodyStrong,
+                        color = Tempo.colors.textPrimary,
                     )
                 }
 
@@ -1276,8 +1043,8 @@ private fun ConnectedContent(
                 if (hasApiKeySaved && !showReplaceField) {
                     Text(
                         text = stringResource(R.string.lastfm_screen_key_saved_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
+                        style = TempoType.body,
+                        color = Tempo.colors.textSecondary,
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
@@ -1289,24 +1056,13 @@ private fun ConnectedContent(
                             onClick = { showReplaceField = true },
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(
-                            onClick = onClearApiKey,
-                            modifier =
-                                Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.lastfm_screen_key_remove),
-                                color = TempoError,
-                            )
-                        }
+                        GhostButton(stringResource(R.string.lastfm_screen_key_remove), onClearApiKey, color = Tempo.colors.negative, modifier = Modifier.weight(1f))
                     }
                 } else {
                     Text(
                         text = stringResource(R.string.lastfm_screen_api_notice),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
+                        style = TempoType.body,
+                        color = Tempo.colors.textSecondary,
                     )
                     Row(
                         modifier =
@@ -1321,41 +1077,24 @@ private fun ConnectedContent(
                     ) {
                         Text(
                             text = stringResource(R.string.lastfm_screen_get_api_key),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = TempoPrimary,
-                            fontWeight = FontWeight.SemiBold,
+                            style = TempoType.bodyStrong,
+                            color = Tempo.colors.textPrimary,
                             textDecoration = TextDecoration.Underline,
                         )
                     }
-                    OutlinedTextField(
-                        value = apiKeyInput,
-                        onValueChange = {
+                    FormField(
+    value = apiKeyInput,
+    onValueChange = {
                             apiKeyInput = it
                             if (error != null) onClearError()
                         },
-                        label = { Text(stringResource(R.string.lastfm_screen_api_key_label)) },
-                        placeholder = { Text(stringResource(R.string.lastfm_screen_api_key_hint)) },
-                        singleLine = true,
-                        visualTransformation =
-                            if (apiKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            IconButton(onClick = { apiKeyVisible = !apiKeyVisible }) {
-                                Icon(
-                                    imageVector =
-                                        if (apiKeyVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription =
-                                        if (apiKeyVisible) {
-                                            stringResource(R.string.lastfm_screen_api_key_hide)
-                                        } else {
-                                            stringResource(R.string.lastfm_screen_api_key_show)
-                                        },
-                                    tint = TextSecondary,
-                                )
-                            }
-                        },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions =
-                            KeyboardActions(
+    modifier = Modifier.fillMaxWidth(),
+    label = stringResource(R.string.lastfm_screen_api_key_label),
+    placeholder = stringResource(R.string.lastfm_screen_api_key_hint),
+    singleLine = true,
+    visualTransformation = if (apiKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
+    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+    keyboardActions = KeyboardActions(
                                 onDone = {
                                     focusManager.clearFocus()
                                     if (apiKeyInput.isNotBlank() && !isSavingApiKey) {
@@ -1363,9 +1102,12 @@ private fun ConnectedContent(
                                     }
                                 },
                             ),
-                        colors = lastFmTextFieldColors(),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+    trailing = { FieldIconButton(icon = if (apiKeyVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility, contentDescription = if (apiKeyVisible) {
+                                            stringResource(R.string.lastfm_screen_api_key_hide)
+                                        } else {
+                                            stringResource(R.string.lastfm_screen_api_key_show)
+                                        }, onClick = { apiKeyVisible = !apiKeyVisible }) },
+)
                     Spacer(modifier = Modifier.height(12.dp))
                     ImportPrimaryButton(
                         text =
@@ -1398,24 +1140,18 @@ private fun ConnectedContent(
         }
 
         // Offline CSV / JSON export card
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            variant = GlassCardVariant.QuietGlass,
-            shape = RoundedCornerShape(20.dp),
-            contentPadding = PaddingValues(18.dp),
-        ) {
+        TempoCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(18.dp)) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = stringResource(R.string.lastfm_screen_offline_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = TextPrimary,
-                    fontWeight = FontWeight.SemiBold,
+                    style = TempoType.bodyStrong,
+                    color = Tempo.colors.textPrimary,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = stringResource(R.string.lastfm_screen_offline_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
+                    style = TempoType.body,
+                    color = Tempo.colors.textSecondary,
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 ImportSecondaryButton(
@@ -1426,19 +1162,12 @@ private fun ConnectedContent(
             }
         }
 
-        TextButton(
+        GhostButton(
+            text = stringResource(R.string.lastfm_screen_disconnect),
             onClick = onRequestDisconnect,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.lastfm_screen_disconnect),
-                color = TempoError,
-                style = MaterialTheme.typography.labelLarge,
-            )
-        }
+            color = Tempo.colors.negative,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -1450,26 +1179,13 @@ private fun StatItem(
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = value,
-            style = MaterialTheme.typography.titleLarge,
-            color = TextPrimary,
-            fontWeight = FontWeight.Bold,
+            style = TempoType.title,
+            color = Tempo.colors.textPrimary,
         )
         Text(
             text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = TextTertiary,
+            style = TempoType.body,
+            color = Tempo.colors.textTertiary,
         )
     }
 }
-
-@Composable
-private fun lastFmTextFieldColors() =
-    OutlinedTextFieldDefaults.colors(
-        focusedTextColor = TextPrimary,
-        unfocusedTextColor = TextPrimary,
-        focusedBorderColor = TempoPrimary,
-        unfocusedBorderColor = GlassBorderMedium,
-        focusedLabelColor = TempoPrimary,
-        unfocusedLabelColor = TextSecondary,
-        cursorColor = TempoPrimary,
-    )

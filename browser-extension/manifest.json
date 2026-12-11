@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Tempo Stats",
-  "version": "1.0.8",
+  "version": "1.0.13",
   "description": "Track music on YouTube Music, Spotify, SoundCloud & more. Sync your listening history to Tempo app.",
   "icons": {
     "16": "dist/icons/icon16.png",
@@ -24,14 +24,14 @@
   "permissions": [
     "storage",
     "alarms",
-    "tabs"
+    "tabs",
+    "offscreen"
   ],
   "host_permissions": [
-    "http://*:8765/*",
-    "<all_urls>"
+    "http://*:8765/*"
   ],
   "optional_host_permissions": [
-    "http://*:*/*"
+    "http://*/*"
   ],
   "content_scripts": [
     {
@@ -47,8 +47,18 @@
         "*://tidal.com/*",
         "*://listen.tidal.com/*",
         "*://music.apple.com/*",
+        "*://beta.music.apple.com/*",
+        "*://classical.music.apple.com/*",
         "*://music.amazon.com/*",
         "*://music.amazon.in/*",
+        "*://music.amazon.co.uk/*",
+        "*://music.amazon.de/*",
+        "*://music.amazon.ca/*",
+        "*://music.amazon.co.jp/*",
+        "*://music.amazon.fr/*",
+        "*://music.amazon.es/*",
+        "*://music.amazon.it/*",
+        "*://music.amazon.com.au/*",
         "*://www.deezer.com/*",
         "*://deezer.com/*",
         "*://www.pandora.com/*",
@@ -61,12 +71,17 @@
         "*://gaana.com/*",
         "*://www.gaana.com/*",
         "*://wynk.in/*",
+        "*://www.wynk.in/*",
         "*://www.audiomack.com/*",
         "*://audiomack.com/*",
         "*://play.napster.com/*",
         "*://napster.com/*",
         "*://www.qobuz.com/*",
-        "*://qobuz.com/*"
+        "*://qobuz.com/*",
+        "*://play.qobuz.com/*",
+        "*://open.qobuz.com/*",
+        "*://mixcloud.com/*",
+        "*://www.mixcloud.com/*"
       ],
       "js": [
         "dist/content/media-probe.js"

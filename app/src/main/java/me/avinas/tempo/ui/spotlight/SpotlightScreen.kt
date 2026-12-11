@@ -7,49 +7,46 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Headphones
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import me.avinas.tempo.R
 import me.avinas.tempo.data.stats.TimeRange
-import me.avinas.tempo.ui.components.*
+import me.avinas.tempo.ui.components.FrostedIconButton
+import me.avinas.tempo.ui.design.PrimaryButton
+import me.avinas.tempo.ui.design.TempoType
 import me.avinas.tempo.ui.navigation.Screen
-import me.avinas.tempo.ui.theme.*
-import java.util.Locale
+import me.avinas.tempo.ui.theme.Tempo
+import me.avinas.tempo.ui.theme.rememberReducedMotion
 
 @Composable
 fun SpotlightScreen(
@@ -108,10 +105,6 @@ fun SpotlightScreen(
         SpotlightPeriodFormatter.periodLabel(context, uiState.selectedTimeRange)
     }
 
-    val storyButtonText = remember(uiState.selectedTimeRange) {
-        SpotlightPeriodFormatter.viewStoryText(context, uiState.selectedTimeRange)
-    }
-
     // Lead artwork thumbnail URL for the story ring preview
     val leadArtUrl: String? = remember(uiState.cards, uiState.storyPages) {
         val storyArt: String? = uiState.storyPages.firstNotNullOfOrNull { page ->
@@ -136,536 +129,95 @@ fun SpotlightScreen(
         }
     }
 
-    DeepOceanBackground {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Scaffold(
-                containerColor = Color.Transparent,
-                topBar = {
-                    SpotlightTopBar(
-                        periodLabel = periodLabel,
-                        onNavigateBack = { navController.popBackStack() }
-                    )
-                }
-            ) { paddingValues ->
-                when {
-                    uiState.isLoading -> {
-                        SpotlightLoadingView(
-                            periodLabel = periodLabel,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(paddingValues)
-                        )
-                    }
+    Box(modifier = Modifier.fillMaxSize()) {
+        SpotlightContent(
+            state = uiState,
+            periodLabel = periodLabel,
+            leadArtUrl = leadArtUrl,
+            onBack = { navController.popBackStack() },
+            onPlayStory = { if (!uiState.isStoryLocked) showStory = true },
+            onRetryStory = viewModel::retryStory,
+            onPeriodSelected = viewModel::onTimeRangeSelected,
+            onShareCard = onShareCard,
+            onOpenArtist = { name -> navController.navigate(Screen.ArtistDetails.createRouteByName(name)) },
+        )
 
-                    uiState.cards.isEmpty() -> {
-                        SpotlightEmptyView(
-                            periodLabel = periodLabel,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(paddingValues)
-                        )
-                    }
-
-                    else -> {
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(paddingValues)
-                                .padding(horizontal = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
-                            contentPadding = PaddingValues(top = 4.dp, bottom = 120.dp)
-                        ) {
-                            // Spotlight Story Hero Card
-                            item(key = "story_hero") {
-                                AnimatedVisibility(
-                                    visible = true,
-                                    enter = fadeIn(animationSpec = tween(400)) +
-                                            slideInVertically(animationSpec = tween(400), initialOffsetY = { 20 })
-                                ) {
-                                    SpotlightStoryHeroCard(
-                                        onClick = {
-                                            if (!uiState.isStoryLocked) {
-                                                showStory = true
-                                            }
-                                        },
-                                        buttonText = storyButtonText,
-                                        isLocked = uiState.isStoryLocked,
-                                        lockMessage = uiState.storyLockMessage,
-                                        leadArtUrl = leadArtUrl,
-                                        storyLoading = uiState.storyLoading
-                                    )
-                                }
-                            }
-
-                            // Generative Visual Cards Feed
-                            items(
-                                items = uiState.cards,
-                                key = { card -> card.id }
-                            ) { card ->
-                                AnimatedVisibility(
-                                    visible = true,
-                                    enter = fadeIn(animationSpec = tween(400)) +
-                                            slideInVertically(animationSpec = tween(400), initialOffsetY = { 40 })
-                                ) {
-                                    when (card) {
-                                        is SpotlightCardData.CosmicClock -> DashboardCosmicClockCard(
-                                            data = card,
-                                            onShareClick = { onShareCard(card) }
-                                        )
-                                        is SpotlightCardData.WeekendWarrior -> DashboardWeekendWarriorCard(
-                                            data = card,
-                                            onShareClick = { onShareCard(card) }
-                                        )
-                                        is SpotlightCardData.ForgottenFavorite -> DashboardForgottenFavoriteCard(
-                                            data = card,
-                                            onShareClick = { onShareCard(card) }
-                                        )
-                                        is SpotlightCardData.DeepDive -> DashboardDeepDiveCard(
-                                            data = card,
-                                            onShareClick = { onShareCard(card) }
-                                        )
-                                        is SpotlightCardData.NewObsession -> DashboardNewObsessionCard(
-                                            data = card,
-                                            onShareClick = { onShareCard(card) }
-                                        )
-                                        is SpotlightCardData.EarlyAdopter -> DashboardEarlyAdopterCard(
-                                            data = card,
-                                            onShareClick = { onShareCard(card) }
-                                        )
-                                        is SpotlightCardData.ListeningPeak -> DashboardListeningPeakCard(
-                                            data = card,
-                                            onShareClick = { onShareCard(card) }
-                                        )
-                                        is SpotlightCardData.ArtistLoyalty -> DashboardArtistLoyaltyCard(
-                                            data = card,
-                                            onShareClick = { onShareCard(card) }
-                                        )
-                                        is SpotlightCardData.Discovery -> DashboardDiscoveryCard(
-                                            data = card,
-                                            onShareClick = { onShareCard(card) }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Floating Time Period Selector
-            TimePeriodSelector(
-                selectedRange = uiState.selectedTimeRange,
-                onRangeSelected = viewModel::onTimeRangeSelected,
-                availableRanges = listOf(TimeRange.THIS_WEEK, TimeRange.THIS_MONTH, TimeRange.THIS_YEAR, TimeRange.ALL_TIME),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(bottom = 20.dp)
-                    .padding(horizontal = 32.dp)
+        // Fullscreen Story Overlay
+        // Trigger analytics once when story playback starts.
+        val hideStreaks = me.avinas.tempo.ui.components.LocalHideStreaks.current
+        val visibleStoryPages = remember(uiState.storyPages, hideStreaks, uiState.isGamificationEnabled) {
+            filterVisibleStoryPages(
+                pages = uiState.storyPages,
+                hideStreaks = hideStreaks,
+                isGamificationEnabled = uiState.isGamificationEnabled,
             )
-
-            // Fullscreen Story Overlay
-            // Trigger analytics once when story playback starts.
-            val hideStreaks = me.avinas.tempo.ui.components.LocalHideStreaks.current
-            val visibleStoryPages = remember(uiState.storyPages, hideStreaks, uiState.isGamificationEnabled) {
-                filterVisibleStoryPages(
-                    pages = uiState.storyPages,
-                    hideStreaks = hideStreaks,
-                    isGamificationEnabled = uiState.isGamificationEnabled,
+        }
+        val storyPlaying = showStory && !awaitingInitialRange && !uiState.storyLoading && visibleStoryPages.isNotEmpty()
+        LaunchedEffect(storyPlaying) {
+            if (storyPlaying) {
+                viewModel.trackStoryOpened(markMilestones = uiState.isGamificationEnabled)
+            }
+        }
+        val reducedMotion = rememberReducedMotion()
+        AnimatedVisibility(
+            visible = showStory,
+            enter = if (reducedMotion) EnterTransition.None else fadeIn(animationSpec = tween(260)),
+            exit = if (reducedMotion) ExitTransition.None else fadeOut(animationSpec = tween(200)),
+        ) {
+            when {
+                awaitingInitialRange || uiState.storyLoading -> StoryOverlayMessage(onClose = { showStory = false }) {
+                    CircularProgressIndicator(color = Tempo.colors.accent, strokeWidth = 3.dp, modifier = Modifier.size(40.dp))
+                    Spacer(modifier = Modifier.height(20.dp))
+                    Text(stringResource(R.string.spotlight_preparing), style = TempoType.title, color = Color.White)
+                }
+                uiState.storyError || visibleStoryPages.isEmpty() -> StoryOverlayMessage(onClose = { showStory = false }) {
+                    Text(stringResource(R.string.story_error_title), style = TempoType.title, color = Color.White, textAlign = TextAlign.Center)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        stringResource(R.string.story_error_subtitle),
+                        style = TempoType.body,
+                        color = Color.White.copy(alpha = 0.72f),
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(modifier = Modifier.height(24.dp))
+                    PrimaryButton(stringResource(R.string.story_retry), onClick = { viewModel.retryStory() })
+                }
+                else -> SpotlightStoryScreen(
+                    storyPages = visibleStoryPages,
+                    onClose = { showStory = false }
                 )
-            }
-            val storyPlaying = showStory && !awaitingInitialRange && !uiState.storyLoading && visibleStoryPages.isNotEmpty()
-            LaunchedEffect(storyPlaying) {
-                if (storyPlaying) {
-                    viewModel.trackStoryOpened(markMilestones = uiState.isGamificationEnabled)
-                }
-            }
-            val reducedMotion = rememberReducedMotion()
-            AnimatedVisibility(
-                visible = showStory,
-                enter = if (reducedMotion) EnterTransition.None else fadeIn(animationSpec = tween(260)),
-                exit = if (reducedMotion) ExitTransition.None else fadeOut(animationSpec = tween(200)),
-            ) {
-                when {
-                    awaitingInitialRange || uiState.storyLoading -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.94f))
-                                .pointerInput(Unit) {},
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .statusBarsPadding()
-                                    .padding(16.dp),
-                                contentAlignment = Alignment.TopEnd
-                            ) {
-                                FrostedIconButton(
-                                    icon = Icons.Default.Close,
-                                    contentDescription = stringResource(R.string.spotlight_recap_close),
-                                    onClick = { showStory = false }
-                                )
-                            }
-
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.padding(horizontal = 32.dp)
-                            ) {
-                                CircularProgressIndicator(
-                                    color = TempoPrimary,
-                                    strokeWidth = 3.dp,
-                                    modifier = Modifier.size(40.dp)
-                                )
-                                Spacer(modifier = Modifier.height(20.dp))
-                                Text(
-                                    text = stringResource(R.string.spotlight_preparing),
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.SemiBold
-                                    ),
-                                    color = TextPrimary
-                                )
-                            }
-                        }
-                    }
-                    uiState.storyError || visibleStoryPages.isEmpty() -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.94f))
-                                .pointerInput(Unit) {},
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .statusBarsPadding()
-                                    .padding(16.dp),
-                                contentAlignment = Alignment.TopEnd
-                            ) {
-                                FrostedIconButton(
-                                    icon = Icons.Default.Close,
-                                    contentDescription = stringResource(R.string.spotlight_recap_close),
-                                    onClick = { showStory = false }
-                                )
-                            }
-
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.padding(horizontal = 32.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.story_error_title),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextPrimary,
-                                    textAlign = TextAlign.Center,
-                                )
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Text(
-                                    text = stringResource(R.string.story_error_subtitle),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = TextPrimary.copy(alpha = 0.72f),
-                                    textAlign = TextAlign.Center,
-                                )
-                                Spacer(modifier = Modifier.height(24.dp))
-                                Button(
-                                    onClick = { viewModel.retryStory() },
-                                    shape = RoundedCornerShape(50),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFFFAF7F2),
-                                        contentColor = Color(0xFF161412),
-                                    ),
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.story_retry),
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    else -> {
-                        SpotlightStoryScreen(
-                            storyPages = visibleStoryPages,
-                            onClose = { showStory = false }
-                        )
-                    }
-                }
             }
         }
     }
 }
 
-/**
- * Top bar with back button, screen title, and the selected period pill.
- */
+/** Black story stage with a close button, for the moments before or instead of the story. */
 @Composable
-private fun SpotlightTopBar(
-    periodLabel: String,
-    onNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+private fun StoryOverlayMessage(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.94f))
+            .pointerInput(Unit) {},
+        contentAlignment = Alignment.Center
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f, fill = false)
-        ) {
-            FrostedIconButton(
-                icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = stringResource(R.string.details_action_back),
-                onClick = onNavigateBack
-            )
-
-            Spacer(modifier = Modifier.width(14.dp))
-
-            Text(
-                text = stringResource(R.string.spotlight_title),
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontFamily = DisplayFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 24.sp,
-                    letterSpacing = (-0.5).sp
-                ),
-                color = TextPrimary
-            )
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        // Active Period Pill Chip
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .background(GlassFrostMedium)
-                .border(0.8.dp, GlassBorderSoft, RoundedCornerShape(999.dp))
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            contentAlignment = Alignment.Center
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(16.dp),
+            contentAlignment = Alignment.TopEnd
         ) {
-            Text(
-                text = periodLabel.uppercase(Locale.getDefault()),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.6.sp
-                ),
-                color = TextSecondary,
-                maxLines = 1
+            FrostedIconButton(
+                icon = Icons.Default.Close,
+                contentDescription = stringResource(R.string.spotlight_recap_close),
+                onClick = onClose
             )
         }
-    }
-}
-
-/**
- * Header card linking to the fullscreen Spotlight story.
- */
-@Composable
-fun SpotlightStoryHeroCard(
-    onClick: () -> Unit,
-    buttonText: String,
-    isLocked: Boolean,
-    lockMessage: String,
-    leadArtUrl: String?,
-    storyLoading: Boolean,
-    modifier: Modifier = Modifier
-) {
-    NeoSpotlightSurface(
-        modifier = modifier.fillMaxWidth(),
-        enabled = !isLocked,
-        onClick = if (isLocked) null else onClick,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 15.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            // Visual Story Avatar (Ring, Cover Preview, or Lock)
-            SpotlightStoryRing(
-                albumArtUrl = leadArtUrl,
-                size = 58.dp,
-                viewed = false,
-                isLocked = isLocked,
-                contentDescription = if (isLocked) null else stringResource(R.string.spotlight_story_preview_cd),
-                onClick = null
-            )
-
-            // Headline & Description. The headline names the period, which is the reason
-            // to tap, so it must never be cut off: it shrinks to fit the space the card
-            // actually has instead of clipping a contract that grows per language.
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (isLocked) stringResource(R.string.spotlight_story_locked) else buttonText,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = DisplayFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp,
-                        lineHeight = 21.sp,
-                        letterSpacing = (-0.2).sp
-                    ),
-                    color = if (isLocked) TextSecondary else TextPrimary,
-                    autoSize = TextAutoSize.StepBased(
-                        minFontSize = 13.sp,
-                        maxFontSize = 17.sp
-                    ),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = when {
-                        isLocked -> lockMessage.ifBlank { stringResource(R.string.spotlight_unlocks_end_of_period) }
-                        storyLoading -> stringResource(R.string.spotlight_composing_story)
-                        else -> stringResource(R.string.spotlight_tap_to_play_story)
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            // Trailing action cue
-            if (!isLocked) {
-                NeoSpotlightCta(size = 38.dp, iconSize = 12.dp)
-            }
-        }
-    }
-}
-
-/**
- * Loading indicator shown while analytical cards are generated.
- */
-@Composable
-private fun SpotlightLoadingView(
-    periodLabel: String,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier.padding(horizontal = 32.dp),
-        contentAlignment = Alignment.Center
-    ) {
         Column(
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            CircularProgressIndicator(
-                color = TempoPrimary,
-                strokeWidth = 3.dp,
-                modifier = Modifier.size(36.dp)
-            )
-            Spacer(modifier = Modifier.height(20.dp))
-            Text(
-                text = stringResource(R.string.spotlight_analyzing_period, periodLabel),
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontFamily = DisplayFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp
-                ),
-                color = TextPrimary
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = stringResource(R.string.spotlight_building_cards_subtitle),
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
-                textAlign = TextAlign.Center
-            )
-        }
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = 32.dp),
+            content = content,
+        )
     }
-}
-
-/**
- * Empty state shown when no listening data exists for the selected period.
- */
-@Composable
-private fun SpotlightEmptyView(
-    periodLabel: String,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 24.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            variant = GlassCardVariant.Obsidian,
-            shape = RoundedCornerShape(22.dp),
-            borderColor = GlassBorderSoft,
-            borderWidth = 0.8.dp,
-            contentPadding = PaddingValues(28.dp)
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(TempoDarkSurfaceSunken)
-                        .border(0.8.dp, GlassBorderSoft, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Headphones,
-                        contentDescription = null,
-                        tint = TextSecondary,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                Text(
-                    text = stringResource(R.string.spotlight_no_insights_for, periodLabel),
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = DisplayFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp
-                    ),
-                    color = TextPrimary
-                )
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Text(
-                    text = stringResource(R.string.spotlight_no_insights_subtitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
-                    textAlign = TextAlign.Center,
-                    lineHeight = 18.sp
-                )
-            }
-        }
-    }
-}
-
-/**
- * Backward compatibility wrapper for [SpotlightStoryHeroCard].
- */
-@Composable
-fun SpotlightStoryButton(
-    onClick: () -> Unit,
-    buttonText: String,
-    isLocked: Boolean = false,
-    lockMessage: String = ""
-) {
-    SpotlightStoryHeroCard(
-        onClick = onClick,
-        buttonText = buttonText,
-        isLocked = isLocked,
-        lockMessage = lockMessage,
-        leadArtUrl = null,
-        storyLoading = false
-    )
 }

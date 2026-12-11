@@ -10,8 +10,74 @@ export interface TempoHeaders extends Record<string, string> {
   'X-Tempo-Nonce': string;
 }
 
-// CryptoKey cache — avoids re-importing for every request in hot paths
+// Session-scoped clock skew compensation (seconds added to local epoch)
+const MAX_CLOCK_OFFSET_SEC = 86_400;
+const CLOCK_OFFSET_STORAGE_KEY = 'tempoClockOffsetSec';
+let _clockOffsetSec = 0;
+
+export function setClockOffsetSec(offsetSec: number): void {
+  if (!Number.isFinite(offsetSec)) return;
+  const rounded = Math.round(offsetSec);
+  _clockOffsetSec = Math.max(-MAX_CLOCK_OFFSET_SEC, Math.min(MAX_CLOCK_OFFSET_SEC, rounded));
+  try {
+    void chrome?.storage?.session?.set({ [CLOCK_OFFSET_STORAGE_KEY]: _clockOffsetSec });
+  } catch { /* session storage unavailable */ }
+}
+
+export function getClockOffsetSec(): number {
+  return _clockOffsetSec;
+}
+
+export function resetClockOffset(): void {
+  _clockOffsetSec = 0;
+  try {
+    void chrome?.storage?.session?.remove(CLOCK_OFFSET_STORAGE_KEY);
+  } catch { /* session storage unavailable */ }
+}
+
+export async function restoreClockOffset(): Promise<void> {
+  try {
+    const data = await chrome?.storage?.session?.get(CLOCK_OFFSET_STORAGE_KEY);
+    const saved = data?.[CLOCK_OFFSET_STORAGE_KEY];
+    if (typeof saved === 'number' && Number.isFinite(saved)) {
+      _clockOffsetSec = Math.max(-MAX_CLOCK_OFFSET_SEC, Math.min(MAX_CLOCK_OFFSET_SEC, Math.round(saved)));
+    }
+  } catch { /* session storage unavailable */ }
+}
+
+export function parseHttpDateToEpochSec(dateHeader: string | null): number | null {
+  if (!dateHeader) return null;
+  const ms = Date.parse(dateHeader);
+  if (!Number.isNaN(ms) && ms > 0) return Math.floor(ms / 1000);
+  // Handle duplicate comma-joined Date headers (e.g. "Sun, 06 Dec 2026 14:00:00 GMT, Sun, ...")
+  const firstMatch = /([A-Za-z]{3},\s+\d{1,2}\s+[A-Za-z]{3}\s+\d{4}\s+\d{2}:\d{2}:\d{2}\s+GMT)/i.exec(dateHeader);
+  if (firstMatch) {
+    const parsed = Date.parse(firstMatch[1]);
+    if (!Number.isNaN(parsed) && parsed > 0) return Math.floor(parsed / 1000);
+  }
+  return null;
+}
+
+// CryptoKey cache — avoids re-importing for every request in hot paths (LRU-bounded)
+const MAX_KEY_CACHE_SIZE = 4;
 const _keyCache = new Map<string, CryptoKey>();
+const _textEncoder = new TextEncoder();
+const _textDecoder = new TextDecoder();
+
+function setLruCache<K, V>(cache: Map<K, V>, key: K, value: V): void {
+  if (cache.has(key)) cache.delete(key);
+  cache.set(key, value);
+  while (cache.size > MAX_KEY_CACHE_SIZE) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
+}
+
+export function clearKeyCaches(): void {
+  _keyCache.clear();
+  _aesKeyCache.clear();
+}
 
 // Pre-computed hex lookup table — avoids .toString(16).padStart(2,'0') per byte
 const _hexTable: string[] = new Array(256);
@@ -21,27 +87,31 @@ for (let i = 0; i < 256; i++) {
 
 async function importHmacKey(token: string): Promise<CryptoKey> {
   const cached = _keyCache.get(token);
-  if (cached) return cached;
+  if (cached) {
+    _keyCache.delete(token);
+    _keyCache.set(token, cached);
+    return cached;
+  }
 
   const key = await crypto.subtle.importKey(
     'raw',
-    new TextEncoder().encode(token),
+    _textEncoder.encode(token),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
     ['sign']
   );
-  _keyCache.set(token, key);
+  setLruCache(_keyCache, token, key);
   return key;
 }
 
 export async function signRequest(token: string, body = '{}'): Promise<TempoHeaders> {
-  const timestamp = Math.floor(Date.now() / 1000);
+  const timestamp = Math.floor(Date.now() / 1000) + _clockOffsetSec;
   const nonce     = crypto.randomUUID();
 
   const signedMessage = body + '\n' + timestamp + '\n' + nonce;
 
   const key = await importHmacKey(token);
-  const raw = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(signedMessage));
+  const raw = await crypto.subtle.sign('HMAC', key, _textEncoder.encode(signedMessage));
   const bytes = new Uint8Array(raw);
   let signature = '';
   for (let i = 0; i < bytes.length; i++) {
@@ -75,10 +145,10 @@ export async function buildJsonHeaders(
  * Signing format: HMAC-SHA256(token, JSON.stringify(payload) + "\n" + ts)
  */
 export async function signWsMessage(token: string, payload: unknown): Promise<{ sig: string; ts: number }> {
-  const ts = Math.floor(Date.now() / 1000);
+  const ts = Math.floor(Date.now() / 1000) + _clockOffsetSec;
   const message = JSON.stringify(payload) + '\n' + ts;
   const key = await importHmacKey(token);
-  const raw = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message));
+  const raw = await crypto.subtle.sign('HMAC', key, _textEncoder.encode(message));
   const bytes = new Uint8Array(raw);
   let sig = '';
   for (let i = 0; i < bytes.length; i++) {
@@ -95,7 +165,7 @@ export async function verifyWsMessage(token: string, payload: unknown, sig: stri
   if (typeof sig !== 'string' || sig.length !== 64) return false;
   if (typeof ts !== 'number' || ts <= 0) return false;
 
-  const now = Math.floor(Date.now() / 1000);
+  const now = Math.floor(Date.now() / 1000) + _clockOffsetSec;
   if (Math.abs(now - ts) > 120) return false;
 
   const expected = await computeWsSignature(token, payload, ts);
@@ -114,7 +184,7 @@ function constantTimeEqual(a: string, b: string): boolean {
 async function computeWsSignature(token: string, payload: unknown, ts: number): Promise<string> {
   const message = JSON.stringify(payload) + '\n' + ts;
   const key = await importHmacKey(token);
-  const raw = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message));
+  const raw = await crypto.subtle.sign('HMAC', key, _textEncoder.encode(message));
   const bytes = new Uint8Array(raw);
   let sig = '';
   for (let i = 0; i < bytes.length; i++) {
@@ -162,16 +232,20 @@ const _aesKeyCache = new Map<string, CryptoKey>();
 
 async function deriveEncryptionKey(token: string): Promise<CryptoKey> {
   const cached = _aesKeyCache.get(token);
-  if (cached) return cached;
+  if (cached) {
+    _aesKeyCache.delete(token);
+    _aesKeyCache.set(token, cached);
+    return cached;
+  }
 
   const hmacKey = await crypto.subtle.importKey(
     'raw',
-    new TextEncoder().encode('tempo-body-encrypt-v1'),
+    _textEncoder.encode('tempo-body-encrypt-v1'),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
     ['sign']
   );
-  const rawKey = await crypto.subtle.sign('HMAC', hmacKey, new TextEncoder().encode(token));
+  const rawKey = await crypto.subtle.sign('HMAC', hmacKey, _textEncoder.encode(token));
 
   const aesKey = await crypto.subtle.importKey(
     'raw',
@@ -180,7 +254,7 @@ async function deriveEncryptionKey(token: string): Promise<CryptoKey> {
     false,
     ['encrypt', 'decrypt']
   );
-  _aesKeyCache.set(token, aesKey);
+  setLruCache(_aesKeyCache, token, aesKey);
   return aesKey;
 }
 
@@ -201,15 +275,22 @@ async function gzipDecompress(data: Uint8Array): Promise<Uint8Array> {
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
-  let binary = '';
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
+  const CHUNK_SIZE = 8192;
+  const chunks: string[] = [];
+  for (let i = 0; i < bytes.length; i += CHUNK_SIZE) {
+    const end = Math.min(i + CHUNK_SIZE, bytes.length);
+    let chunk = '';
+    for (let j = i; j < end; j++) {
+      chunk += String.fromCharCode(bytes[j]);
+    }
+    chunks.push(chunk);
   }
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return btoa(chunks.join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 function base64UrlToBytes(str: string): Uint8Array {
-  const padded = str.replace(/-/g, '+').replace(/_/g, '/');
+  const base64 = str.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
   const binary = atob(padded);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {
@@ -222,7 +303,7 @@ export async function encryptBody(plaintext: string, token: string): Promise<str
   const key = await deriveEncryptionKey(token);
   const iv = crypto.getRandomValues(new Uint8Array(12));
 
-  const compressed = await gzipCompress(new TextEncoder().encode(plaintext));
+  const compressed = await gzipCompress(_textEncoder.encode(plaintext));
   const ciphertext = await crypto.subtle.encrypt(
     { name: 'AES-GCM', iv },
     key,
@@ -243,15 +324,75 @@ export async function decryptBody(encryptedB64: string, token: string): Promise<
 
   if (combined.length < 13) throw new Error('ciphertext too short');
 
-  const iv = combined.slice(0, 12);
-  const ciphertext = combined.slice(12);
+  const iv = combined.subarray(0, 12);
+  const ciphertext = combined.subarray(12);
 
   const compressed = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv },
+    { name: 'AES-GCM', iv: iv as BufferSource },
     key,
-    ciphertext
+    ciphertext as BufferSource
   );
 
   const decompressed = await gzipDecompress(new Uint8Array(compressed));
-  return new TextDecoder().decode(decompressed);
+  return _textDecoder.decode(decompressed);
+}
+
+// ECDH P-256 + HKDF-SHA256 (v3 pairing — matches Android EcdhKeyExchange.kt)
+const ECDH_HKDF_SALT = 'tempo-ecdh-salt-v1';
+const ECDH_HKDF_INFO = 'tempo-sync-auth-v3';
+
+export async function generateEcdhKeyPair(): Promise<CryptoKeyPair> {
+  return crypto.subtle.generateKey(
+    { name: 'ECDH', namedCurve: 'P-256' },
+    true,
+    ['deriveBits'],
+  );
+}
+
+export async function exportPublicKeySec1Base64Url(publicKey: CryptoKey): Promise<string> {
+  const raw = await crypto.subtle.exportKey('raw', publicKey);
+  return bytesToBase64Url(new Uint8Array(raw));
+}
+
+export async function importPublicKeySec1Base64Url(b64: string): Promise<CryptoKey> {
+  const bytes = base64UrlToBytes(b64);
+  if (bytes.length !== 65 || bytes[0] !== 0x04) {
+    throw new Error('Invalid SEC1 P-256 public key');
+  }
+  return crypto.subtle.importKey(
+    'raw',
+    bytes as BufferSource,
+    { name: 'ECDH', namedCurve: 'P-256' },
+    true,
+    [],
+  );
+}
+
+export async function deriveEcdhAuthToken(
+  privateKey: CryptoKey,
+  remotePublicKeyB64: string,
+): Promise<string> {
+  const remotePub = await importPublicKeySec1Base64Url(remotePublicKeyB64);
+  const sharedSecret = await crypto.subtle.deriveBits(
+    { name: 'ECDH', public: remotePub },
+    privateKey,
+    256,
+  );
+  const hkdfKey = await crypto.subtle.importKey('raw', sharedSecret, 'HKDF', false, ['deriveBits']);
+  const okm = await crypto.subtle.deriveBits(
+    {
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt: _textEncoder.encode(ECDH_HKDF_SALT),
+      info: _textEncoder.encode(ECDH_HKDF_INFO),
+    },
+    hkdfKey,
+    256,
+  );
+  const outBytes = new Uint8Array(okm);
+  let hex = '';
+  for (let i = 0; i < outBytes.length; i++) {
+    hex += _hexTable[outBytes[i]];
+  }
+  return hex;
 }

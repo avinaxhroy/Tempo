@@ -190,7 +190,8 @@ class DeezerEnrichmentService @Inject constructor(
         track: String,
         album: String? = null
     ): DeezerResult {
-        if (ArtistParser.isUnknownArtist(artist)) return DeezerResult.NotFound
+        // A placeholder credit ("Release", "Video") would match a random song with the same title.
+        if (ArtistParser.isUnknownArtist(artist) || ArtistParser.isPlaceholderArtistName(artist)) return DeezerResult.NotFound
         return try {
             val cleanArtist = sanitizeDeezerSearchValue(ArtistParser.getPrimaryArtist(artist))
             val cleanTrack = sanitizeDeezerSearchValue(ArtistParser.cleanTrackTitle(track))

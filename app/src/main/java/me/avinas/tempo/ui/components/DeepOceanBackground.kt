@@ -11,15 +11,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 
 private const val DEEP_OCEAN_AGSL = """
 uniform float2 uSize;
+uniform float3 uTop;
+uniform float3 uMid;
+uniform float3 uBot;
 
 half4 main(float2 fragCoord) {
     float t = clamp(fragCoord.y / max(uSize.y, 1.0), 0.0, 1.0);
-    float3 cTop = float3(16.0 / 255.0, 20.0 / 255.0, 20.0 / 255.0);
-    float3 cMid = float3(12.0 / 255.0, 16.0 / 255.0, 16.0 / 255.0);
-    float3 cBot = float3(8.0 / 255.0, 10.0 / 255.0, 10.0 / 255.0);
+    float3 cTop = uTop;
+    float3 cMid = uMid;
+    float3 cBot = uBot;
     float3 col = t < 0.5
         ? mix(cTop, cMid, t * 2.0)
         : mix(cMid, cBot, (t - 0.5) * 2.0);
@@ -30,7 +34,7 @@ half4 main(float2 fragCoord) {
 """
 
 /* DeepOcean — neutral depth.
- * Near-black matte vertical gradient (#101414 -> #0C1010 -> #080A0A).
+ * Matte vertical gradient in the active base (surface1 -> bg -> sunken).
  *
  * Uses a single-pass AGSL RuntimeShader with 1-LSB aperiodic Interleaved
  * Gradient Noise (IGN) and isDither = false on API 33+ to avoid Skia's
@@ -41,6 +45,12 @@ fun DeepOceanBackground(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val tokens = me.avinas.tempo.ui.theme.Tempo.colors
+    // Flat base: sticky bars and the status-bar area are painted in `bg`, so any
+    // gradient here shows as a seam behind them.
+    val top = tokens.bg
+    val mid = tokens.bg
+    val bot = tokens.bg
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -51,6 +61,9 @@ fun DeepOceanBackground(
                     runCatching {
                         val runtimeShader = RuntimeShader(DEEP_OCEAN_AGSL)
                         runtimeShader.setFloatUniform("uSize", w, h)
+                        runtimeShader.setFloatUniform("uTop", top.red, top.green, top.blue)
+                        runtimeShader.setFloatUniform("uMid", mid.red, mid.green, mid.blue)
+                        runtimeShader.setFloatUniform("uBot", bot.red, bot.green, bot.blue)
                         Paint().apply {
                             isDither = false
                             isAntiAlias = false
@@ -70,11 +83,7 @@ fun DeepOceanBackground(
                         0f,
                         0f,
                         h,
-                        intArrayOf(
-                            0xFF101414.toInt(),
-                            0xFF0C1010.toInt(),
-                            0xFF080A0A.toInt(),
-                        ),
+                        intArrayOf(top.toArgb(), mid.toArgb(), bot.toArgb()),
                         floatArrayOf(0f, 0.5f, 1f),
                         android.graphics.Shader.TileMode.CLAMP,
                     )

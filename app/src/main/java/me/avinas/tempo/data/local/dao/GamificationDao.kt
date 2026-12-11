@@ -26,6 +26,18 @@ data class DailyArtistCount(
     @ColumnInfo(name = "unique_artists") val uniqueArtists: Int,
 )
 
+data class ChallengeTrackItem(
+    @ColumnInfo(name = "track_id") val trackId: Long,
+    val title: String,
+    val artist: String,
+    val album: String?,
+    @ColumnInfo(name = "album_art_url") val albumArtUrl: String?,
+    @ColumnInfo(name = "play_count") val playCount: Int,
+    val genres: String? = null,
+    val tags: String? = null,
+    @ColumnInfo(name = "release_year") val releaseYear: Int? = null,
+)
+
 @Dao
 interface GamificationDao {
     // UserLevel
@@ -564,13 +576,22 @@ interface GamificationDao {
         LEFT JOIN enriched_metadata em ON em.track_id = le.track_id
         WHERE le.timestamp >= :startOfDayMs
           AND (le.volume_level IS NULL OR le.volume_level > 0)
-          AND REPLACE(
+          AND (
+              REPLACE(
                   REPLACE(
-                      '|||' || LOWER(COALESCE(NULLIF(em.genres, ''), NULLIF(em.tags, ''))) || '|||',
+                      '|||' || LOWER(COALESCE(NULLIF(NULLIF(em.genres, ''), '[]'), '')) || '|||',
                       ' |||', '|||'
                   ),
                   '||| ', '|||'
               ) LIKE '%|||' || LOWER(TRIM(:genre)) || '|||%'
+              OR REPLACE(
+                  REPLACE(
+                      '|||' || LOWER(COALESCE(NULLIF(NULLIF(em.tags, ''), '[]'), '')) || '|||',
+                      ' |||', '|||'
+                  ),
+                  '||| ', '|||'
+              ) LIKE '%|||' || LOWER(TRIM(:genre)) || '|||%'
+          )
     """,
     )
     suspend fun getTodayPlayCountForGenre(
@@ -819,4 +840,550 @@ interface GamificationDao {
     """,
     )
     suspend fun getTodayDistinctDayparts(startOfDayMs: Long): Int
+
+    // Challenge Inspection & Qualifying Song Queries
+
+    @Query(
+        """
+        SELECT
+            t.id AS track_id,
+            t.title,
+            t.artist,
+            t.album,
+            COALESCE(NULLIF(em.album_art_url, ''), NULLIF(t.album_art_url, '')) AS album_art_url,
+            COUNT(le.id) AS play_count,
+            em.genres,
+            em.tags,
+            em.release_year
+        FROM listening_events le
+        INNER JOIN tracks t ON t.id = le.track_id
+        LEFT JOIN enriched_metadata em ON em.track_id = t.id
+        WHERE le.timestamp >= :startOfDayMs
+          AND (le.volume_level IS NULL OR le.volume_level > 0)
+          AND (
+              REPLACE(
+                  REPLACE(
+                      '|||' || LOWER(COALESCE(NULLIF(NULLIF(em.genres, ''), '[]'), '')) || '|||',
+                      ' |||', '|||'
+                  ),
+                  '||| ', '|||'
+              ) LIKE '%|||' || LOWER(TRIM(:genre)) || '|||%'
+              OR REPLACE(
+                  REPLACE(
+                      '|||' || LOWER(COALESCE(NULLIF(NULLIF(em.tags, ''), '[]'), '')) || '|||',
+                      ' |||', '|||'
+                  ),
+                  '||| ', '|||'
+              ) LIKE '%|||' || LOWER(TRIM(:genre)) || '|||%'
+          )
+        GROUP BY t.id
+        ORDER BY play_count DESC, MAX(le.timestamp) DESC
+        LIMIT :limit
+    """,
+    )
+    suspend fun getTodayTracksForGenre(
+        startOfDayMs: Long,
+        genre: String,
+        limit: Int = 25,
+    ): List<ChallengeTrackItem>
+
+    @Query(
+        """
+        SELECT
+            t.id AS track_id,
+            t.title,
+            t.artist,
+            t.album,
+            COALESCE(NULLIF(em.album_art_url, ''), NULLIF(t.album_art_url, '')) AS album_art_url,
+            COUNT(le.id) AS play_count,
+            em.genres,
+            em.tags,
+            em.release_year
+        FROM listening_events le
+        INNER JOIN tracks t ON t.id = le.track_id
+        LEFT JOIN enriched_metadata em ON em.track_id = t.id
+        WHERE (le.volume_level IS NULL OR le.volume_level > 0)
+          AND (
+              REPLACE(
+                  REPLACE(
+                      '|||' || LOWER(COALESCE(NULLIF(NULLIF(em.genres, ''), '[]'), '')) || '|||',
+                      ' |||', '|||'
+                  ),
+                  '||| ', '|||'
+              ) LIKE '%|||' || LOWER(TRIM(:genre)) || '|||%'
+              OR REPLACE(
+                  REPLACE(
+                      '|||' || LOWER(COALESCE(NULLIF(NULLIF(em.tags, ''), '[]'), '')) || '|||',
+                      ' |||', '|||'
+                  ),
+                  '||| ', '|||'
+              ) LIKE '%|||' || LOWER(TRIM(:genre)) || '|||%'
+          )
+        GROUP BY t.id
+        ORDER BY play_count DESC, MAX(le.timestamp) DESC
+        LIMIT :limit
+    """,
+    )
+    suspend fun getHistoryTracksForGenre(
+        genre: String,
+        limit: Int = 25,
+    ): List<ChallengeTrackItem>
+
+    @Query(
+        """
+        SELECT
+            t.id AS track_id,
+            t.title,
+            t.artist,
+            t.album,
+            COALESCE(NULLIF(em.album_art_url, ''), NULLIF(t.album_art_url, '')) AS album_art_url,
+            COUNT(le.id) AS play_count,
+            em.genres,
+            em.tags,
+            em.release_year
+        FROM listening_events le
+        INNER JOIN tracks t ON t.id = le.track_id
+        INNER JOIN track_artists ta ON ta.track_id = t.id
+        INNER JOIN artists a ON a.id = ta.artist_id
+        LEFT JOIN enriched_metadata em ON em.track_id = t.id
+        WHERE le.timestamp >= :startOfDayMs
+          AND (le.volume_level IS NULL OR le.volume_level > 0)
+          AND LOWER(TRIM(a.name)) = LOWER(TRIM(:artistName))
+        GROUP BY t.id
+        ORDER BY play_count DESC, MAX(le.timestamp) DESC
+        LIMIT :limit
+    """,
+    )
+    suspend fun getTodayTracksForArtist(
+        startOfDayMs: Long,
+        artistName: String,
+        limit: Int = 25,
+    ): List<ChallengeTrackItem>
+
+    @Query(
+        """
+        SELECT
+            t.id AS track_id,
+            t.title,
+            t.artist,
+            t.album,
+            COALESCE(NULLIF(em.album_art_url, ''), NULLIF(t.album_art_url, '')) AS album_art_url,
+            COUNT(le.id) AS play_count,
+            em.genres,
+            em.tags,
+            em.release_year
+        FROM listening_events le
+        INNER JOIN tracks t ON t.id = le.track_id
+        INNER JOIN track_artists ta ON ta.track_id = t.id
+        INNER JOIN artists a ON a.id = ta.artist_id
+        LEFT JOIN enriched_metadata em ON em.track_id = t.id
+        WHERE (le.volume_level IS NULL OR le.volume_level > 0)
+          AND LOWER(TRIM(a.name)) = LOWER(TRIM(:artistName))
+        GROUP BY t.id
+        ORDER BY play_count DESC, MAX(le.timestamp) DESC
+        LIMIT :limit
+    """,
+    )
+    suspend fun getHistoryTracksForArtist(
+        artistName: String,
+        limit: Int = 25,
+    ): List<ChallengeTrackItem>
+
+    @Query(
+        """
+        SELECT
+            t.id AS track_id,
+            t.title,
+            t.artist,
+            t.album,
+            COALESCE(NULLIF(em.album_art_url, ''), NULLIF(t.album_art_url, '')) AS album_art_url,
+            COUNT(le.id) AS play_count,
+            em.genres,
+            em.tags,
+            em.release_year
+        FROM listening_events le
+        INNER JOIN tracks t ON t.id = le.track_id
+        INNER JOIN track_artists ta ON ta.track_id = t.id
+        INNER JOIN artists a ON a.id = ta.artist_id
+        LEFT JOIN enriched_metadata em ON em.track_id = t.id
+        WHERE le.timestamp < :dormantCutoffMs
+          AND (le.volume_level IS NULL OR le.volume_level > 0)
+          AND LOWER(TRIM(a.name)) = LOWER(TRIM(:artistName))
+          AND t.id NOT IN (
+              SELECT DISTINCT le_recent.track_id
+              FROM listening_events le_recent
+              WHERE le_recent.timestamp >= :dormantCutoffMs
+                AND (le_recent.volume_level IS NULL OR le_recent.volume_level > 0)
+          )
+        GROUP BY t.id
+        ORDER BY play_count DESC
+        LIMIT :limit
+    """,
+    )
+    suspend fun getHistoryDormantTracksForArtist(
+        artistName: String,
+        dormantCutoffMs: Long,
+        limit: Int = 25,
+    ): List<ChallengeTrackItem>
+
+    @Query(
+        """
+        SELECT
+            t.id AS track_id,
+            t.title,
+            t.artist,
+            t.album,
+            COALESCE(NULLIF(em.album_art_url, ''), NULLIF(t.album_art_url, '')) AS album_art_url,
+            COUNT(le.id) AS play_count,
+            em.genres,
+            em.tags,
+            em.release_year
+        FROM listening_events le
+        INNER JOIN tracks t ON t.id = le.track_id
+        LEFT JOIN enriched_metadata em ON em.track_id = t.id
+        WHERE le.timestamp >= :startOfDayMs
+          AND (le.volume_level IS NULL OR le.volume_level > 0)
+          AND (
+              LOWER(TRIM(COALESCE(t.album, ''))) = LOWER(TRIM(:albumTitle))
+              OR LOWER(TRIM(COALESCE(em.album_title, ''))) = LOWER(TRIM(:albumTitle))
+          )
+        GROUP BY t.id
+        ORDER BY play_count DESC, MAX(le.timestamp) DESC
+        LIMIT :limit
+    """,
+    )
+    suspend fun getTodayTracksForAlbum(
+        startOfDayMs: Long,
+        albumTitle: String,
+        limit: Int = 25,
+    ): List<ChallengeTrackItem>
+
+    @Query(
+        """
+        SELECT
+            t.id AS track_id,
+            t.title,
+            t.artist,
+            t.album,
+            COALESCE(NULLIF(em.album_art_url, ''), NULLIF(t.album_art_url, '')) AS album_art_url,
+            COUNT(le.id) AS play_count,
+            em.genres,
+            em.tags,
+            em.release_year
+        FROM listening_events le
+        INNER JOIN tracks t ON t.id = le.track_id
+        LEFT JOIN enriched_metadata em ON em.track_id = t.id
+        WHERE (le.volume_level IS NULL OR le.volume_level > 0)
+          AND (
+              LOWER(TRIM(COALESCE(t.album, ''))) = LOWER(TRIM(:albumTitle))
+              OR LOWER(TRIM(COALESCE(em.album_title, ''))) = LOWER(TRIM(:albumTitle))
+          )
+        GROUP BY t.id
+        ORDER BY play_count DESC, t.title ASC
+        LIMIT :limit
+    """,
+    )
+    suspend fun getHistoryTracksForAlbum(
+        albumTitle: String,
+        limit: Int = 30,
+    ): List<ChallengeTrackItem>
+
+    @Query(
+        """
+        SELECT
+            t.id AS track_id,
+            t.title,
+            t.artist,
+            t.album,
+            COALESCE(NULLIF(em.album_art_url, ''), NULLIF(t.album_art_url, '')) AS album_art_url,
+            COUNT(le.id) AS play_count,
+            em.genres,
+            em.tags,
+            em.release_year
+        FROM listening_events le
+        INNER JOIN tracks t ON t.id = le.track_id
+        LEFT JOIN enriched_metadata em ON em.track_id = t.id
+        WHERE le.timestamp >= :startOfDayMs
+          AND (le.volume_level IS NULL OR le.volume_level > 0)
+          AND le.track_id IN (
+              SELECT DISTINCT le_old.track_id
+              FROM listening_events le_old
+              WHERE le_old.timestamp < :dormantCutoffMs
+                AND (le_old.volume_level IS NULL OR le_old.volume_level > 0)
+          )
+          AND le.track_id NOT IN (
+              SELECT DISTINCT le_recent.track_id
+              FROM listening_events le_recent
+              WHERE le_recent.timestamp >= :dormantCutoffMs
+                AND le_recent.timestamp < :startOfDayMs
+          )
+        GROUP BY t.id
+        ORDER BY play_count DESC
+        LIMIT :limit
+    """,
+    )
+    suspend fun getTodayVaultTracks(
+        startOfDayMs: Long,
+        dormantCutoffMs: Long,
+        limit: Int = 25,
+    ): List<ChallengeTrackItem>
+
+    @Query(
+        """
+        SELECT
+            t.id AS track_id,
+            t.title,
+            t.artist,
+            t.album,
+            COALESCE(NULLIF(em.album_art_url, ''), NULLIF(t.album_art_url, '')) AS album_art_url,
+            COUNT(le.id) AS play_count,
+            em.genres,
+            em.tags,
+            em.release_year
+        FROM listening_events le
+        INNER JOIN tracks t ON t.id = le.track_id
+        LEFT JOIN enriched_metadata em ON em.track_id = t.id
+        WHERE le.timestamp < :dormantCutoffMs
+          AND (le.volume_level IS NULL OR le.volume_level > 0)
+          AND le.track_id NOT IN (
+              SELECT DISTINCT le_recent.track_id
+              FROM listening_events le_recent
+              WHERE le_recent.timestamp >= :dormantCutoffMs
+          )
+        GROUP BY t.id
+        ORDER BY play_count DESC, MAX(le.timestamp) DESC
+        LIMIT :limit
+    """,
+    )
+    suspend fun getHistoryVaultCandidates(
+        dormantCutoffMs: Long,
+        limit: Int = 25,
+    ): List<ChallengeTrackItem>
+
+    @Query(
+        """
+        SELECT
+            t.id AS track_id,
+            t.title,
+            t.artist,
+            t.album,
+            COALESCE(NULLIF(em.album_art_url, ''), NULLIF(t.album_art_url, '')) AS album_art_url,
+            COUNT(le.id) AS play_count,
+            em.genres,
+            em.tags,
+            em.release_year
+        FROM listening_events le
+        INNER JOIN tracks t ON t.id = le.track_id
+        LEFT JOIN enriched_metadata em ON em.track_id = t.id
+        WHERE le.timestamp >= :startOfDayMs
+          AND (le.volume_level IS NULL OR le.volume_level > 0)
+        GROUP BY t.id
+        ORDER BY MAX(le.timestamp) DESC
+        LIMIT :limit
+    """,
+    )
+    suspend fun getTodayPlayedTracksWithTags(
+        startOfDayMs: Long,
+        limit: Int = 30,
+    ): List<ChallengeTrackItem>
+
+    @Query(
+        """
+        SELECT
+            t.id AS track_id,
+            t.title,
+            t.artist,
+            t.album,
+            COALESCE(NULLIF(em.album_art_url, ''), NULLIF(t.album_art_url, '')) AS album_art_url,
+            COUNT(le.id) AS play_count,
+            em.genres,
+            em.tags,
+            em.release_year
+        FROM listening_events le
+        INNER JOIN tracks t ON t.id = le.track_id
+        LEFT JOIN enriched_metadata em ON em.track_id = t.id
+        WHERE le.timestamp >= :startOfDayMs
+          AND (le.volume_level IS NULL OR le.volume_level > 0)
+          AND le.completionPercentage >= 80
+          AND le.was_skipped = 0
+        GROUP BY t.id
+        ORDER BY play_count DESC, MAX(le.timestamp) DESC
+        LIMIT :limit
+    """,
+    )
+    suspend fun getTodayFullPlayTracks(
+        startOfDayMs: Long,
+        limit: Int = 25,
+    ): List<ChallengeTrackItem>
+
+    @Query(
+        """
+        SELECT
+            t.id AS track_id,
+            t.title,
+            t.artist,
+            t.album,
+            COALESCE(NULLIF(em.album_art_url, ''), NULLIF(t.album_art_url, '')) AS album_art_url,
+            COUNT(le.id) AS play_count,
+            em.genres,
+            em.tags,
+            em.release_year
+        FROM listening_events le
+        INNER JOIN tracks t ON t.id = le.track_id
+        LEFT JOIN enriched_metadata em ON em.track_id = t.id
+        WHERE le.timestamp >= :startOfDayMs
+          AND (le.volume_level IS NULL OR le.volume_level > 0)
+          AND le.track_id NOT IN (
+              SELECT DISTINCT le2.track_id
+              FROM listening_events le2
+              WHERE le2.timestamp < :startOfDayMs
+          )
+        GROUP BY t.id
+        ORDER BY MAX(le.timestamp) DESC
+        LIMIT :limit
+    """,
+    )
+    suspend fun getTodayNewTrackItems(
+        startOfDayMs: Long,
+        limit: Int = 25,
+    ): List<ChallengeTrackItem>
+
+    @Query(
+        """
+        SELECT
+            t.id AS track_id,
+            t.title,
+            t.artist,
+            t.album,
+            COALESCE(NULLIF(em.album_art_url, ''), NULLIF(t.album_art_url, '')) AS album_art_url,
+            COUNT(le.id) AS play_count,
+            em.genres,
+            em.tags,
+            em.release_year
+        FROM listening_events le
+        INNER JOIN tracks t ON t.id = le.track_id
+        LEFT JOIN enriched_metadata em ON em.track_id = t.id
+        WHERE le.timestamp >= :startOfDayMs
+          AND (le.volume_level IS NULL OR le.volume_level > 0)
+          AND ${LocalTimeSql.LOCAL_HOUR} >= :startHour
+          AND ${LocalTimeSql.LOCAL_HOUR} < :endHour
+        GROUP BY t.id
+        ORDER BY MAX(le.timestamp) DESC
+        LIMIT :limit
+    """,
+    )
+    suspend fun getTodayTracksBetweenHours(
+        startOfDayMs: Long,
+        startHour: Int,
+        endHour: Int,
+        limit: Int = 25,
+    ): List<ChallengeTrackItem>
+
+    @Query(
+        """
+        SELECT DISTINCT (em.release_year / 10) * 10
+        FROM listening_events le
+        INNER JOIN enriched_metadata em ON em.track_id = le.track_id
+        WHERE le.timestamp >= :startOfDayMs
+          AND (le.volume_level IS NULL OR le.volume_level > 0)
+          AND em.release_year BETWEEN 1900 AND 2100
+        ORDER BY 1 ASC
+    """,
+    )
+    suspend fun getTodayDistinctDecades(startOfDayMs: Long): List<Int>
+
+    @Query(
+        """
+        SELECT
+            t.id AS track_id,
+            t.title,
+            t.artist,
+            t.album,
+            COALESCE(NULLIF(em.album_art_url, ''), NULLIF(t.album_art_url, '')) AS album_art_url,
+            COUNT(le.id) AS play_count,
+            em.genres,
+            em.tags,
+            em.release_year
+        FROM listening_events le
+        INNER JOIN tracks t ON t.id = le.track_id
+        INNER JOIN enriched_metadata em ON em.track_id = t.id
+        WHERE (le.volume_level IS NULL OR le.volume_level > 0)
+          AND em.release_year BETWEEN 1900 AND 2100
+        GROUP BY t.id
+        ORDER BY play_count DESC
+        LIMIT :limit
+    """,
+    )
+    suspend fun getHistoryTracksWithDecade(limit: Int = 60): List<ChallengeTrackItem>
+
+    @Query(
+        """
+        SELECT
+            t.id AS track_id,
+            t.title,
+            t.artist,
+            t.album,
+            COALESCE(NULLIF(em.album_art_url, ''), NULLIF(t.album_art_url, '')) AS album_art_url,
+            COUNT(le.id) AS play_count,
+            em.genres,
+            em.tags,
+            em.release_year
+        FROM listening_events le
+        INNER JOIN tracks t ON t.id = le.track_id
+        INNER JOIN enriched_metadata em ON em.track_id = t.id
+        WHERE (le.volume_level IS NULL OR le.volume_level > 0)
+          AND (
+              (em.genres IS NOT NULL AND em.genres != '' AND em.genres != '[]')
+              OR (em.tags IS NOT NULL AND em.tags != '' AND em.tags != '[]')
+          )
+        GROUP BY t.id
+        ORDER BY play_count DESC
+        LIMIT :limit
+    """,
+    )
+    suspend fun getHistoryTracksWithGenres(limit: Int = 80): List<ChallengeTrackItem>
+
+    @Query(
+        """
+        SELECT DISTINCT
+            CASE
+                WHEN ${LocalTimeSql.LOCAL_HOUR} BETWEEN 5 AND 11 THEN 0
+                WHEN ${LocalTimeSql.LOCAL_HOUR} BETWEEN 12 AND 16 THEN 1
+                WHEN ${LocalTimeSql.LOCAL_HOUR} BETWEEN 17 AND 21 THEN 2
+                ELSE 3
+            END AS daypart_idx
+        FROM listening_events
+        WHERE timestamp >= :startOfDayMs
+          AND (volume_level IS NULL OR volume_level > 0)
+        ORDER BY daypart_idx ASC
+    """,
+    )
+    suspend fun getTodayDistinctDaypartIndices(startOfDayMs: Long): List<Int>
+
+    @Query(
+        """
+        SELECT
+            t.id AS track_id,
+            t.title,
+            t.artist,
+            t.album,
+            COALESCE(NULLIF(em.album_art_url, ''), NULLIF(t.album_art_url, '')) AS album_art_url,
+            COUNT(le.id) AS play_count,
+            em.genres,
+            em.tags,
+            em.release_year
+        FROM tracks t
+        LEFT JOIN enriched_metadata em ON em.track_id = t.id
+        LEFT JOIN listening_events le ON le.track_id = t.id AND (le.volume_level IS NULL OR le.volume_level > 0)
+        WHERE LOWER(t.title) LIKE '%' || LOWER(TRIM(:query)) || '%'
+           OR LOWER(t.artist) LIKE '%' || LOWER(TRIM(:query)) || '%'
+        GROUP BY t.id
+        ORDER BY play_count DESC, t.title ASC
+        LIMIT :limit
+    """,
+    )
+    suspend fun searchTracksForTagging(
+        query: String,
+        limit: Int = 25,
+    ): List<ChallengeTrackItem>
 }

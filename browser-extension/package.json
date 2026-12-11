@@ -1,7 +1,7 @@
 {
   "name": "tempo-stats-extension",
-  "version": "1.0.8",
-  "description": "Tempo Stats — Advanced browser music tracking extension",
+  "version": "1.0.13",
+  "description": "Tempo Stats \u2014 Advanced browser music tracking extension",
   "private": true,
   "scripts": {
     "build": "node build.mjs",
@@ -13,7 +13,7 @@
     "watch:firefox": "node build.mjs --target=firefox --watch",
     "clean": "rm -rf dist",
     "typecheck": "tsc --noEmit",
-    "smoke": "node smoke-tracker.mjs && node smoke-sync.mjs"
+    "smoke": "node smoke-tracker.mjs && node smoke-normalize.mjs && node smoke-yt-metadata.mjs && node smoke-sync.mjs && node smoke-storage.mjs && node smoke-websocket.mjs && node smoke-ytm.mjs && node smoke-discovery.mjs && node smoke-site-theme.mjs && node smoke-yt-prompt.mjs"
   },
   "devDependencies": {
     "@types/chrome": "^0.1.40",

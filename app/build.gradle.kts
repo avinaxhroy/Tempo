@@ -21,8 +21,8 @@ val localProperties =
 // Declared once so archiveReleaseMapping below names the archived mapping file after the
 // exact version it deobfuscates. Without the matching mapping.txt a release stack trace
 // cannot be read back, so these two must never drift apart.
-val appVersionCode = 4844
-val appVersionName = "4.8.44"
+val appVersionCode = 4847
+val appVersionName = "4.8.47"
 
 android {
     namespace = "me.avinas.tempo"
@@ -156,7 +156,7 @@ android {
     }
 
     androidResources {
-        localeFilters += setOf("en", "fr", "de", "hu", "pt")
+        localeFilters += setOf("en", "fr", "de", "hu", "pt", "ru", "es", "zh")
     }
 }
 
@@ -214,6 +214,9 @@ dependencies {
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
+    // Bundled modern SQLite: the framework SQLite on API 26-33 is built without
+    // JSON1, so json_each/json_extract in DAO queries fail on Android 8-13.
+    implementation(libs.sqlite.bundled)
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
@@ -270,8 +273,10 @@ dependencies {
     implementation(libs.play.review)
     implementation(libs.play.review.ktx)
 
-    // Desktop Satellite: NanoHTTPD (local HTTP server) + ZXing QR decoding + CameraX scanning
-    implementation("org.nanohttpd:nanohttpd:2.3.1")
+    // Desktop Satellite: Ktor CIO (local HTTP + WebSocket server) + ZXing QR decoding + CameraX scanning
+    implementation(libs.ktor.server.core)
+    implementation(libs.ktor.server.cio)
+    implementation(libs.ktor.server.websockets)
     implementation("com.google.zxing:core:3.5.3")
     implementation(libs.camera.camera2)
     implementation(libs.camera.lifecycle)

@@ -49,6 +49,15 @@ interface EnrichedMetadataRepository {
 
     /** Atomically clear manual artwork and mark the track for automatic selection. */
     suspend fun resetArtworkToAutomatic(trackId: Long): Long
+
+    /** Atomically persist user-edited genres/tags and lock them against automatic overwrite. */
+    suspend fun setUserSelectedGenres(trackId: Long, genres: List<String>): Long = 0L
+
+    /** Atomically clear manual genres/tags and mark the track for automatic enrichment. */
+    suspend fun resetGenresToAutomatic(trackId: Long): Long = 0L
+
+    /** Top distinct genres already present in the user's library, for tag suggestions. */
+    suspend fun getLibraryGenreSuggestions(limit: Int = 40): List<String> = emptyList()
     
     suspend fun createPendingIfNotExists(trackId: Long)
     

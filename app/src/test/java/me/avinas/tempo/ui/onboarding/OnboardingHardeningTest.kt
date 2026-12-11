@@ -9,14 +9,15 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
 import me.avinas.tempo.data.analytics.NoOpAnalyticsTracker
 import me.avinas.tempo.data.analytics.OnboardingAction
-import me.avinas.tempo.ui.permissions.PermissionScreen
 import me.avinas.tempo.ui.theme.TempoTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -63,12 +64,12 @@ class OnboardingHardeningTest {
             }
             compose.waitForIdle()
             compose.onNodeWithText("Tempo").assertIsDisplayed()
-            compose.onNodeWithText("Every listen,").assertIsDisplayed()
-            compose.onNodeWithText("a little more you").assertIsDisplayed()
+            compose.onNodeWithText("Every listen, a little more you").assertIsDisplayed()
             compose.onNodeWithText(
-                "Automatic listening stats for Spotify, YouTube Music, and 20+ apps — 100% on your device.",
+                "Automatic listening stats for Spotify, YouTube Music and 20+ other apps. Your history stays on this phone.",
             ).assertIsDisplayed()
-            compose.onNodeWithContentDescription("Step 1 of 6").assertIsDisplayed()
+            compose.onNodeWithText("Get started").assertIsDisplayed()
+            compose.onNodeWithText("Skip intro").assertIsDisplayed()
         } finally {
             Settings.Global.putFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
         }
@@ -76,68 +77,68 @@ class OnboardingHardeningTest {
 
     @Test
     fun howItWorksRendersBackAndProgressAt130PercentFontScale() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        // The now-playing scene loops forever unless motion is reduced.
+        Settings.Global.putFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+        try {
+            howItWorksAt130()
+        } finally {
+            Settings.Global.putFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        }
+    }
+
+    private fun howItWorksAt130() {
         compose.setContent {
             val base = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 1.3f)) {
                 TempoTheme {
-                    HowItWorksScreen(onNext = {}, onBack = {}, onSkip = {})
+                    HowItWorksScreen(onNext = {}, onBack = {})
                 }
             }
         }
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Back").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Step 2 of 6").assertIsDisplayed()
-        compose.onNodeWithText("Here's How It Works").assertIsDisplayed()
-        compose.onNodeWithText("Next").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Step 1 of 3").assertIsDisplayed()
+        compose.onNodeWithText("Tempo reads what's playing").assertIsDisplayed()
+        compose.onNodeWithText("Continue").assertIsDisplayed()
     }
 
     @Test
-    fun privacyScreenRendersChrome() {
+    fun setupAsksForNotificationAccessFirst() {
         compose.setContent {
             TempoTheme {
-                PrivacyExplainerScreen(onNext = {}, onBack = {}, onSkip = {})
+                SetupContent(SetupStep.Notifications, notificationsOn = false, backgroundAllowed = false, problem = null, onBack = {}, onPrimary = {}, onSecondary = {}, onTurnOnNotifications = {}, onFixProblem = {})
             }
         }
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("Back").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Step 3 of 6").assertIsDisplayed()
-        compose.onNodeWithText("Your Data Stays Here").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Step 2 of 3").assertIsDisplayed()
+        compose.onNodeWithText("Turn on notification access").assertIsDisplayed()
+        compose.onNodeWithText("Do this later").assertIsDisplayed()
+        compose.onNodeWithText("Turn on").assertDoesNotExist()
     }
 
     @Test
-    fun permissionScreenRendersChrome() {
+    fun setupKeepsSkippedNotificationAccessReachable() {
+        var turnedOn = false
         compose.setContent {
             TempoTheme {
-                PermissionScreen(onPermissionGranted = {}, onBack = {}, onSkip = {})
+                SetupContent(SetupStep.Background, notificationsOn = false, backgroundAllowed = false, problem = null, onBack = {}, onPrimary = {}, onSecondary = {}, onTurnOnNotifications = { turnedOn = true }, onFixProblem = {})
             }
         }
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("Back").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Step 4 of 6").assertIsDisplayed()
-        compose.onNodeWithText("Allow Music Detection").assertIsDisplayed()
+        compose.onNodeWithText("Allow background running").assertIsDisplayed()
+        compose.onNodeWithText("Off. Tap to turn on").assertIsDisplayed().performClick()
+        assertTrue(turnedOn)
     }
 
     @Test
-    fun batteryScreenRendersChrome() {
-        compose.setContent {
-            TempoTheme {
-                BatteryOptimizationScreen(onOptimize = {}, onSkip = {}, onBack = {})
-            }
-        }
-        compose.waitForIdle()
-        compose.onNodeWithContentDescription("Back").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Step 5 of 6").assertIsDisplayed()
-        compose.onNodeWithText("Allow Background Running").assertIsDisplayed()
-    }
-
-    @Test
-    fun animatedOpacitySkipsDelayUnderReducedMotion() {
+    fun revealShowsContentAtOnceUnderReducedMotion() {
         val context = ApplicationProvider.getApplicationContext<Application>()
         Settings.Global.putFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
         try {
             compose.setContent {
                 TempoTheme {
-                    AnimatedOpacity(delay = 2000, visible = false) {
+                    Reveal(order = 40) {
                         Text("Immediate content")
                     }
                 }

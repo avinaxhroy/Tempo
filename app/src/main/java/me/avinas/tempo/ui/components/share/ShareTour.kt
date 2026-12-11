@@ -41,6 +41,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -55,9 +57,11 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -71,7 +75,11 @@ import androidx.datastore.preferences.core.edit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import me.avinas.tempo.R
+import me.avinas.tempo.ui.components.LocalFrostedBackdrop
+import me.avinas.tempo.ui.components.drawG1BlurredBackdrop
+import me.avinas.tempo.ui.components.drawG1MachinedSurface
 import me.avinas.tempo.ui.onboarding.dataStore
+import me.avinas.tempo.ui.theme.LocalFrostedGlassPalette
 import me.avinas.tempo.ui.theme.TempoPrimary
 import me.avinas.tempo.ui.theme.TempoSurfaceDialog
 import me.avinas.tempo.ui.theme.TextOnAccent
@@ -421,15 +429,47 @@ internal fun ShareTourReplayButton(
     modifier: Modifier = Modifier,
 ) {
     val label = stringResource(R.string.stats_share_tour_replay)
+    val palette = LocalFrostedGlassPalette.current
+    val backdropState = LocalFrostedBackdrop.current
+    val blurLayer = rememberGraphicsLayer()
+    var originInRoot by remember { mutableStateOf(Offset.Unspecified) }
+
     Box(
         modifier =
             modifier
                 .size(30.dp)
+                .shadow(
+                    elevation = 3.dp,
+                    shape = CircleShape,
+                    ambientColor = Color.Black.copy(alpha = 0.16f),
+                    spotColor = Color.Black.copy(alpha = 0.24f),
+                )
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.1f))
-                // A question mark is not a description: the glyph is the visual,
-                // the label is what TalkBack reads and what makes the button's
-                // purpose ("show tips again") discoverable out loud.
+                .onGloballyPositioned { coords ->
+                    originInRoot = coords.positionInRoot()
+                }
+                .drawBehind {
+                    val hasLiveBlur = drawG1BlurredBackdrop(
+                        state = backdropState,
+                        blurLayer = blurLayer,
+                        surfaceOriginInRoot = originInRoot,
+                        blurRadius = palette.compactBlurRadius,
+                        saturation = palette.saturation,
+                        brightness = palette.brightness,
+                    )
+                    drawG1MachinedSurface(
+                        topColor = if (hasLiveBlur) palette.discTop else palette.fallbackDiscTop,
+                        midColor = if (hasLiveBlur) palette.bodyMid else palette.fallbackBodyMid,
+                        bottomColor = if (hasLiveBlur) palette.discBottom else palette.fallbackDiscBottom,
+                        cornerRadiusPx = size.height / 2f,
+                        sheenColor = palette.sheenColor,
+                        sheenAlpha = palette.sheenAlpha,
+                        topRimColor = palette.topRimColor,
+                        softBevelColor = palette.softBevelColor,
+                        bottomRimShadow = palette.bottomRimShadow,
+                        rimWidth = 0.85.dp,
+                    )
+                }
                 .semantics { contentDescription = label }
                 .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -438,7 +478,7 @@ internal fun ShareTourReplayButton(
             text = "?",
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
-            color = Color.White.copy(alpha = if (enabled) 0.85f else 0.3f),
+            color = palette.ink.copy(alpha = if (enabled) 0.92f else 0.35f),
         )
     }
 }

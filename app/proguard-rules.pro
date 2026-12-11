@@ -9,8 +9,12 @@
 -keep class me.avinas.tempo.widget.** { *; }
 -keep class me.avinas.tempo.desktop.** { *; }
 
-# NanoHTTPD - keep server class intact for R8
--keep class fi.iki.elonen.** { *; }
+# Ktor CIO & WebSockets - keep engine and plugins intact for R8
+-keep class io.ktor.** { *; }
+-keep class kotlinx.io.** { *; }
+-dontwarn io.ktor.**
+-dontwarn kotlinx.io.**
+-dontwarn org.slf4j.**
 
 # ZXing QR decoder - MultiFormatReader loads sub-readers via reflection; must not be stripped
 -keep class com.google.zxing.** { *; }

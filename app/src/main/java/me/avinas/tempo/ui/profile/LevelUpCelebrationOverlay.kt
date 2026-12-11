@@ -44,9 +44,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.avinas.tempo.R
 import me.avinas.tempo.ui.components.CelebrationParticlesCanvas
+import me.avinas.tempo.ui.components.FrostedActionPill
+import me.avinas.tempo.ui.components.FrostedCompactIconButton
+import me.avinas.tempo.ui.components.FrostedPillBadge
 import me.avinas.tempo.ui.components.GlassCard
 import me.avinas.tempo.ui.components.GlassCardVariant
 import me.avinas.tempo.ui.components.LocalHideStreaks
+import me.avinas.tempo.ui.components.frostedSemanticInk
 import me.avinas.tempo.ui.theme.*
 import java.util.Locale
 
@@ -317,7 +321,7 @@ fun LevelUpCelebrationOverlay(
                         Text(
                             text = "$level",
                             style = MaterialTheme.typography.displayLarge.copy(
-                                fontFamily = DisplayFontFamily,
+                                fontFamily = AppFontFamily,
                                 fontSize = 48.sp,
                                 letterSpacing = (-1.5).sp
                             ),
@@ -328,22 +332,19 @@ fun LevelUpCelebrationOverlay(
                 }
 
                 // Anchored Tier Badge Pill
-                Box(
+                FrostedPillBadge(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .offset(y = 12.dp)
-                        .graphicsLayer { alpha = contentAlpha.value }
-                        .clip(RoundedCornerShape(50))
-                        .background(TempoDarkSurface)
-                        .border(1.dp, tierAccent, RoundedCornerShape(50))
-                        .padding(horizontal = 14.dp, vertical = 5.dp)
-                ) {
+                        .graphicsLayer { alpha = contentAlpha.value },
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 5.dp),
+                ) { palette ->
                     Text(
                         text = stringResource(R.string.level_tier_pill, stringResource(LevelTier.of(level).label).uppercase(Locale.getDefault())),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Black,
-                        color = tierAccent,
-                        letterSpacing = 1.2.sp
+                        color = frostedSemanticInk(tierAccent, palette),
+                        letterSpacing = 1.2.sp,
                     )
                 }
             }
@@ -369,7 +370,7 @@ fun LevelUpCelebrationOverlay(
                     Text(
                         text = title.ifBlank { "Dedicated Listener" },
                         style = MaterialTheme.typography.headlineMedium.copy(
-                            fontFamily = DisplayFontFamily,
+                            fontFamily = AppFontFamily,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = (-0.5).sp
                         ),
@@ -410,21 +411,16 @@ fun LevelUpCelebrationOverlay(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .background(tierAccent.copy(alpha = 0.15f))
-                                    .border(0.8.dp, tierAccent.copy(alpha = 0.35f), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = tierAccent,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
+                            FrostedCompactIconButton(
+                                icon = Icons.Default.AutoAwesome,
+                                contentDescription = null,
+                                buttonSize = 32.dp,
+                                touchTargetSize = 32.dp,
+                                iconSize = 16.dp,
+                                iconTint = tierAccent,
+                                flat = true,
+                                onClick = null,
+                            )
                             Column {
                                 Text(
                                     text = "Listener Title: $title",
@@ -445,21 +441,16 @@ fun LevelUpCelebrationOverlay(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .background(TempoPrimary.copy(alpha = 0.15f))
-                                    .border(0.8.dp, TempoPrimary.copy(alpha = 0.35f), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MusicNote,
-                                    contentDescription = null,
-                                    tint = TempoPrimary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
+                            FrostedCompactIconButton(
+                                icon = Icons.Rounded.MusicNote,
+                                contentDescription = null,
+                                buttonSize = 32.dp,
+                                touchTargetSize = 32.dp,
+                                iconSize = 16.dp,
+                                iconTint = TempoPrimary,
+                                flat = true,
+                                onClick = null,
+                            )
                             Column {
                                 Text(
                                     text = "Profile Radiance & Aura",
@@ -538,35 +529,16 @@ fun LevelUpCelebrationOverlay(
                 ) {
                     // Share Button
                     if (onShareMilestone != null) {
-                        OutlinedButton(
+                        FrostedActionPill(
+                            label = "Share",
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onShareMilestone()
                             },
-                            shape = RoundedCornerShape(14.dp),
-                            border = androidx.compose.foundation.BorderStroke(
-                                0.8.dp,
-                                GlassBorderMedium
-                            ),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = TempoDarkSurfaceElevated.copy(alpha = 0.6f),
-                                contentColor = TextPrimary
-                            ),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Share,
-                                contentDescription = "Share",
-                                tint = TextSecondary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Share",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                            icon = Icons.Default.Share,
+                            cornerRadius = 14.dp,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        )
                     }
 
                     // Continue Button

@@ -1,27 +1,38 @@
 package me.avinas.tempo.ui.settings
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import me.avinas.tempo.R
-import me.avinas.tempo.ui.components.DeepOceanBackground
-import me.avinas.tempo.ui.components.GlassCard
-import me.avinas.tempo.ui.components.GlassCardVariant
-import me.avinas.tempo.ui.theme.*
+import me.avinas.tempo.ui.design.BodyText
+import me.avinas.tempo.ui.design.ButtonTone
+import me.avinas.tempo.ui.design.GroupStack
+import me.avinas.tempo.ui.design.HeroCard
+import me.avinas.tempo.ui.design.PrimaryButton
+import me.avinas.tempo.ui.design.ProgressLine
+import me.avinas.tempo.ui.design.RowButton
+import me.avinas.tempo.ui.design.RowGroup
+import me.avinas.tempo.ui.design.SettingsPageScaffold
+import me.avinas.tempo.ui.design.SettingsRow
+import me.avinas.tempo.ui.design.TempoCard
+import me.avinas.tempo.ui.design.TempoProgressBar
+import me.avinas.tempo.ui.design.TempoType
+import me.avinas.tempo.ui.theme.Tempo
 
 /**
  * Enrichment Report screen.
@@ -30,7 +41,6 @@ import me.avinas.tempo.ui.theme.*
  * and lets the user trigger a bulk "Enrich All" sweep that runs in the background (survives
  * leaving the screen) with a live progress bar and a cancel option.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EnrichmentReportScreen(
     onNavigateBack: () -> Unit,
@@ -58,156 +68,121 @@ fun EnrichmentReportScreen(
         }
     }
 
-    Scaffold(
-        containerColor = Color.Transparent,
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.enrichment_report_title), color = TextPrimary) },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.settings_back),
-                            tint = TextPrimary
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
-            )
-        }
-    ) { padding ->
-        DeepOceanBackground {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                // Description (non-technical)
-                GlassCard(variant = GlassCardVariant.LowProminence) {
-                    Text(
-                        text = stringResource(R.string.enrichment_report_description),
-                        color = TextSecondary,
-                        style = MaterialTheme.typography.bodyMedium
+    EnrichmentReportContent(
+        stats = stats,
+        progress = progress,
+        blockedNotFound = blockedNotFound,
+        onBack = onNavigateBack,
+        onStart = { viewModel.startEnrichAll() },
+        onCancel = { viewModel.cancelEnrichAll() },
+    )
+}
+
+@Composable
+internal fun EnrichmentReportContent(
+    stats: EnrichmentReportViewModel.Stats,
+    progress: EnrichmentReportViewModel.BulkProgress,
+    blockedNotFound: Int,
+    onBack: () -> Unit,
+    onStart: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val c = Tempo.colors
+    SettingsPageScaffold(
+        title = stringResource(R.string.enrichment_report_title),
+        onBack = onBack,
+        lead = stringResource(R.string.enrichment_report_description),
+    ) {
+        GroupStack {
+            HeroCard {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    Coverage(
+                        label = stringResource(R.string.enrichment_report_coverage),
+                        percent = stats.coveragePercent,
+                        summary = "${stats.enriched} / ${stats.totalTracks}",
+                        modifier = Modifier.weight(1f),
+                    )
+                    Coverage(
+                        label = stringResource(R.string.enrichment_report_art_coverage),
+                        percent = stats.artCoveragePercent,
+                        summary = "${stats.withAlbumArt} / ${stats.totalTracks}",
+                        modifier = Modifier.weight(1f),
                     )
                 }
+            }
 
-                // Coverage bars
-                GlassCard(variant = GlassCardVariant.LowProminence) {
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        CoverageBar(
-                            label = stringResource(R.string.enrichment_report_art_coverage),
-                            percent = stats.artCoveragePercent,
-                            summary = "${stats.withAlbumArt} / ${stats.totalTracks}"
-                        )
-                        CoverageBar(
-                            label = stringResource(R.string.enrichment_report_coverage),
-                            percent = stats.coveragePercent,
-                            summary = "${stats.enriched} / ${stats.totalTracks}"
-                        )
+            if (progress.isRunning) {
+                TempoCard {
+                    Text(
+                        text = when {
+                            progress.total > 0 ->
+                                stringResource(R.string.enrichment_report_progress, progress.processed, progress.total)
+                            progress.isWaiting -> stringResource(R.string.enrichment_report_waiting)
+                            else -> stringResource(R.string.enrichment_report_starting)
+                        },
+                        style = TempoType.bodyStrong,
+                        color = c.textPrimary,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    TempoProgressBar(
+                        progress = if (progress.total > 0) (progress.processed.toFloat() / progress.total).coerceIn(0f, 1f) else 0f,
+                        height = 6.dp,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("${progress.percent}%", style = TempoType.captionNum, color = c.textTertiary, modifier = Modifier.weight(1f))
+                        RowButton(stringResource(R.string.enrichment_report_cancel), onCancel)
                     }
                 }
-
-                // Breakdown
-                GlassCard(variant = GlassCardVariant.LowProminence) {
-                    Column {
-                        BreakdownRow(stringResource(R.string.enrichment_report_total_tracks), stats.totalTracks)
-                        Divider()
-                        BreakdownRow(stringResource(R.string.enrichment_report_with_art), stats.withAlbumArt)
-                        BreakdownRow(stringResource(R.string.enrichment_report_without_art), stats.withoutAlbumArt)
-                        Divider()
-                        BreakdownRow(stringResource(R.string.enrichment_report_enriched), stats.enriched)
-                        BreakdownRow(stringResource(R.string.enrichment_report_pending), stats.pending)
-                        BreakdownRow(stringResource(R.string.enrichment_report_failed), stats.failed)
-                        BreakdownRow(stringResource(R.string.enrichment_report_skipped), stats.skipped)
-                        BreakdownRow(stringResource(R.string.enrichment_report_not_found), stats.notFound)
-                        if (stats.notQueued > 0) {
-                            BreakdownRow(stringResource(R.string.enrichment_report_not_queued), stats.notQueued)
-                        }
-                    }
-                }
-
-                // Action / progress
-                if (progress.isRunning) {
-                    GlassCard(variant = GlassCardVariant.LowProminence) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(
-                                text = when {
-                                    progress.total > 0 ->
-                                        stringResource(R.string.enrichment_report_progress, progress.processed, progress.total)
-                                    progress.isWaiting ->
-                                        stringResource(R.string.enrichment_report_waiting)
-                                    else -> stringResource(R.string.enrichment_report_starting)
-                                },
-                                color = TextPrimary,
-                                style = MaterialTheme.typography.titleSmall
-                            )
-                            LinearProgressIndicator(
-                                progress = { if (progress.total > 0) (progress.processed.toFloat() / progress.total).coerceIn(0f, 1f) else 0f },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text(
-                                    "${progress.percent}%",
-                                    color = TextSecondary,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                OutlinedButton(onClick = { viewModel.cancelEnrichAll() }) {
-                                    Text(stringResource(R.string.enrichment_report_cancel))
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    val nothingToDo = stats.unenriched == 0
-                    GlassCard(variant = GlassCardVariant.LowProminence) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = stringResource(R.string.enrichment_report_enrich_all),
-                                color = TextPrimary,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = stringResource(R.string.enrichment_report_enrich_all_desc),
-                                color = TextSecondary,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            if (nothingToDo) {
-                                Text(
-                                    text = stringResource(R.string.enrichment_report_nothing_to_do),
-                                    color = TextTertiary,
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            } else {
-                                Button(
-                                    onClick = { viewModel.startEnrichAll() },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(stringResource(R.string.enrichment_report_enrich_all_button, stats.unenriched))
-                                }
-                            }
-                            // Songs that failed every lookup recently are skipped by the
-                            // sweep for 7 days (rate-limit / abuse guard) — tell the user
-                            // instead of leaving them wondering why the count doesn't move.
-                            if (blockedNotFound > 0) {
-                                Text(
-                                    text = stringResource(R.string.enrichment_report_blocked, blockedNotFound),
-                                    color = TextTertiary,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                        }
-                    }
-                    if (progress.isDone && stats.totalTracks > 0) {
-                        Text(
-                            text = stringResource(R.string.enrichment_report_complete),
-                            color = TextTertiary,
-                            style = MaterialTheme.typography.bodySmall
+            } else {
+                val nothingToDo = stats.unenriched == 0
+                TempoCard {
+                    Text(stringResource(R.string.enrichment_report_enrich_all), style = TempoType.bodyStrong, color = c.textPrimary)
+                    Spacer(Modifier.height(4.dp))
+                    BodyText(stringResource(R.string.enrichment_report_enrich_all_desc), color = c.textTertiary)
+                    Spacer(Modifier.height(16.dp))
+                    if (nothingToDo) {
+                        BodyText(stringResource(R.string.enrichment_report_nothing_to_do), color = c.textSecondary)
+                    } else {
+                        PrimaryButton(
+                            text = stringResource(R.string.enrichment_report_enrich_all_button, stats.unenriched),
+                            onClick = onStart,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
+                    // Songs that failed every lookup recently are skipped by the sweep for 7 days
+                    // (rate-limit / abuse guard); say so instead of leaving the count unexplained.
+                    if (blockedNotFound > 0) {
+                        Spacer(Modifier.height(12.dp))
+                        Text(stringResource(R.string.enrichment_report_blocked, blockedNotFound), style = TempoType.caption, color = c.textTertiary)
+                    }
+                }
+                if (progress.isDone && stats.totalTracks > 0) {
+                    Text(stringResource(R.string.enrichment_report_complete), style = TempoType.caption, color = c.textTertiary)
+                }
+            }
+
+            RowGroup(label = stringResource(R.string.enrichment_report_art_coverage)) {
+                Divider()
+                Count(stringResource(R.string.enrichment_report_with_art), stats.withAlbumArt)
+                Divider()
+                Count(stringResource(R.string.enrichment_report_without_art), stats.withoutAlbumArt)
+            }
+
+            RowGroup(label = stringResource(R.string.enrichment_report_coverage)) {
+                Divider()
+                Count(stringResource(R.string.enrichment_report_enriched), stats.enriched)
+                Divider()
+                Count(stringResource(R.string.enrichment_report_pending), stats.pending)
+                Divider()
+                Count(stringResource(R.string.enrichment_report_failed), stats.failed)
+                Divider()
+                Count(stringResource(R.string.enrichment_report_skipped), stats.skipped)
+                Divider()
+                Count(stringResource(R.string.enrichment_report_not_found), stats.notFound)
+                if (stats.notQueued > 0) {
+                    Divider()
+                    Count(stringResource(R.string.enrichment_report_not_queued), stats.notQueued)
                 }
             }
         }
@@ -215,31 +190,20 @@ fun EnrichmentReportScreen(
 }
 
 @Composable
-private fun CoverageBar(label: String, percent: Int, summary: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, color = TextPrimary, modifier = Modifier.weight(1f))
-            Text(summary, color = TextSecondary, style = MaterialTheme.typography.bodySmall)
-        }
-        LinearProgressIndicator(
-            progress = { (percent / 100f).coerceIn(0f, 1f) },
-            modifier = Modifier.fillMaxWidth().height(8.dp)
-        )
+private fun Coverage(label: String, percent: Int, summary: String, modifier: Modifier = Modifier) {
+    val c = Tempo.colors
+    Column(modifier) {
+        Text(label, style = TempoType.caption, color = c.textTertiary, maxLines = 2)
+        Spacer(Modifier.height(6.dp))
+        Text("$percent%", style = TempoType.numeralCompact.copy(fontSize = 44.sp, lineHeight = 48.sp), color = c.textPrimary)
+        Spacer(Modifier.height(10.dp))
+        ProgressLine(progress = percent / 100f, thickness = 4.dp)
+        Spacer(Modifier.height(6.dp))
+        Text(summary, style = TempoType.captionNum, color = c.textTertiary)
     }
 }
 
 @Composable
-private fun BreakdownRow(label: String, value: Int) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(label, color = TextPrimary)
-        Text("$value", color = TextPrimary, fontWeight = FontWeight.Medium)
-    }
-}
-
-@Composable
-private fun Divider() {
-    HorizontalDivider(color = GlassBorderSoft)
+private fun Count(label: String, value: Int) {
+    SettingsRow(title = label, value = "$value", showChevron = false)
 }

@@ -59,9 +59,9 @@
     <string name="home_lvl">SZINT</string>
 
     <string name="rate_enjoying">Tetszik a Tempo?</string>
-    <string name="rate_message">A visszajelzésed segít, hogy jobb legyen az alkalmazás, és hogy még több zeneszeretőhöz eljusson.</string>
-    <string name="rate_badge_on_play">Google Playen</string>
-    <string name="rate_cta_review">Értékelés a Play Store-ban</string>
+    <string name="rate_message">Írj egy rövid értékelést a Google Playen.</string>
+    <string name="rate_cta_review">Értékelés írása</string>
+    <string name="rate_submitting">Megnyitás…</string>
     <string name="rate_maybe_later">Talán később</string>
     <string name="rate_close">Bezárás</string>
     <!-- Gamification / Level -->
@@ -76,7 +76,7 @@
     <!-- Onboarding: Welcome screen -->
     <string name="welcome_headline_1">Minden hallgatás,</string>
     <string name="welcome_headline_2">egy kicsit több belőled</string>
-    <string name="welcome_description">A Tempo automatikusan követi, mit hallgatsz, és gyönyörű betekintést nyújt a hallgatási szokásaidba.</string>
+    <string name="welcome_description" formatted="false">A Tempo automatikusan követi, mit hallgatsz, és gyönyörű betekintést nyújt a hallgatási szokásaidba.</string>
     <string name="welcome_get_started">Kezdés</string>
     <string name="welcome_skip">Kihagyás</string>
 
@@ -134,7 +134,7 @@
     <string name="perm_we_ignore">Figyelmen kívül hagyjuk a chateket,\nOTP-ket, e-maileket, és\nminden mást</string>
     <string name="perm_enable_access">Értesítési Hozzáférés Engedélyezése</string>
     <string name="perm_do_later">Ezt később csinálom</string>
-    <string name="perm_runs_efficient">Hatékonyan fut a háttérben • Nem meríti az akkumulátort</string>
+    <string name="perm_runs_efficient" formatted="false">Hatékonyan fut a háttérben • Nem meríti az akkumulátort</string>
 
     <!-- Spotify connection bottom sheet -->
     <string name="spotify_works_any_app">✓ A Tempo bármely zenés alkalmazással működik!</string>
@@ -467,6 +467,8 @@
     <string name="settings_language_hungarian">Magyar</string>
     <string name="settings_language_portuguese">Portugál</string>
     <string name="settings_language_russian">Orosz</string>
+    <string name="settings_language_spanish">Spanyol</string>
+    <string name="settings_language_chinese">Kínai</string>
     <string name="settings_select_language">Nyelv kiválasztása</string>
     <string name="settings_daily_summary">Napi Összesítő</string>
     <string name="settings_daily_summary_desc">Kapjon összesítést a napi zenehallgatásról 20:00-kor</string>
@@ -735,4 +737,50 @@
     <string name="settings_cover_source_title">Előnyben részesített borítóforrás</string>
     <string name="settings_cover_source_description">Válassza ki, melyik szolgáltatásból próbáljon először borítót betölteni. Ha nem található borító, a Tempo automatikusan más szolgáltatásokat használ.</string>
     <string name="settings_cover_source_automatic">Automatikus (alapértelmezett)</string>
+    <string name="settings_play_store_unavailable">A Google Play vagy böngésző nem található</string>
+    <string name="details_featuring_label">feat.</string>
+    <string name="rate_watermark">Tempo · Google Play</string>
+    <string name="desktop_active_interfaces">Elérhető helyi címek</string>
+    <string name="desktop_live_browser_playing">Élőben a böngészőben</string>
+    <string name="desktop_quick_connect_button">Kód létrehozása és másolása</string>
+    <string name="desktop_quick_connect_copied">Gyorscsatlakozási kód másolva. Illessze be a Tempo böngészőbővítményébe.</string>
+    <string name="desktop_quick_connect_copy_paired">Gyorscsatlakozási kód másolása</string>
+    <string name="desktop_quick_connect_subtitle">Wi-Fi-vel, személyes hotspoton, USB internetmegosztáson és vezetékes LAN-on is működik</string>
+    <string name="desktop_quick_connect_title">Gyorscsatlakozási kód</string>
+    <string name="desktop_short_pair_code_copied">Párosítási kód másolva</string>
+    <string name="desktop_short_pair_code_hint">A böngészőbővítmény még mindig csatlakozik? Írja be ezt a kódot a bővítménybe az azonnali összekapcsoláshoz.</string>
+    <string name="desktop_short_pair_code_title">Párosítási kód</string>
+    <string name="desktop_token_copied">Token a vágólapra másolva</string>
+    <string name="fan_status_top_1" formatted="false">Top 1% előadó</string>
+    <string name="fan_status_top_5" formatted="false">Top 5% előadó</string>
+    <string name="fan_status_top_10" formatted="false">Top 10% előadó</string>
+    <string name="fan_status_top_25" formatted="false">Top 25% előadó</string>
+    <string name="fan_status_top_50" formatted="false">Top 50% előadó</string>
+    <string name="mockup_battery_prompt_body" formatted="false">A Tempo kikapcsolt képernyő mellett is követi a zenét. Naponta kevesebb mint 1% akkumulátort használ.</string>
+    <string name="settings_analytics_reset_confirm_body">Ez új véletlen azonosítót hoz létre a névtelen alkalmazás-egészségügyi statisztikákhoz, így a korábbi jelentések nem kapcsolhatók össze a jövőbeliekkel.</string>
+    <string name="settings_frosted_glass_dialog_desc">Válassza ki a lebegő sávokhoz, vezérlőkhöz és profilkártyákhoz használt mattüveg-árnyalatot.</string>
+    <string name="settings_frosted_glass_dusty_rose_smoke">Füstös hamvas rózsa</string>
+    <string name="settings_frosted_glass_dusty_rose_smoke_desc">Sötét, rózsás árnyalatú füstüveg lágy, világos szöveggel a gyenge fényű kényelemhez</string>
+    <string name="settings_frosted_glass_title">Mattüveg-stílus</string>
+    <string name="settings_frosted_glass_warm_blush_cream">Meleg krémes rózsaszín</string>
+    <string name="settings_frosted_glass_warm_blush_cream_desc">Áttetsző krémes rózsaszín selyemüveg sötét szöveggel és gyengéd tükröződéscsökkentéssel</string>
+    <string name="settings_hub_backup_auto_scheduled">Automatikus biztonsági mentés · %1$s</string>
+    <string name="settings_hub_backup_drive_manual">Google Drive · Kézi</string>
+    <string name="settings_hub_backup_drive_scheduled">Google Drive · %1$s</string>
+    <string name="settings_hub_backup_interval_daily">Naponta</string>
+    <string name="settings_hub_backup_interval_weekly">Hetente</string>
+    <string name="settings_hub_backup_interval_monthly">Havonta</string>
+    <string name="settings_hub_backup_subtitle">Google Drive, helyi exportálás és visszaállítás</string>
+    <string name="settings_hub_data_subtitle">Borítók, okos egyesítés, diagnosztika és visszaállítás</string>
+    <string name="settings_hub_data_title">Adatok és adatvédelem</string>
+    <string name="settings_search_kw_frosted_glass">mattüveg stílus téma megjelenés krém rózsa füst tükröződés sötét világos frosted glass</string>
+    <string name="settings_search_kw_language">nyelv magyar angol német francia portugál orosz spanyol kínai locale language</string>
+    <string name="settings_section_appearance">Megjelenés</string>
+    <string name="settings_section_library_diagnostics">Könyvtár és diagnosztika</string>
+    <string name="settings_section_privacy_telemetry">Adatvédelem és appállapot</string>
+    <string name="settings_status_auto">Automatikus</string>
+    <string name="settings_status_backup_failed">Sikertelen</string>
+    <string name="share_kicker_top_1_percent" formatted="false">👑 A KÖNYVTÁRAD TOP 1%-A</string>
+    <string name="share_kicker_top_5_percent" formatted="false">🌟 A KÖNYVTÁRAD TOP 5%-A</string>
+    <string name="share_kicker_top_10_percent" formatted="false">🔥 A KÖNYVTÁRAD TOP 10%-A</string>
 </resources>

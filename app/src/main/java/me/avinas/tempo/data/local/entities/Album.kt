@@ -22,4 +22,16 @@ data class Album(
     @ColumnInfo(name = "artwork_url") val artworkUrl: String?,
     @ColumnInfo(name = "musicbrainz_id") val musicbrainzId: String? = null,
     @ColumnInfo(name = "release_type") val releaseType: String? = null // Album, Single, EP, etc.
-)
+) {
+    companion object {
+        /**
+         * Release type of an album the user made (live sets, covers, uploads that belong to no
+         * official release). Tracks in it keep their album when a player later reports another.
+         * Hardcoded as 'Custom' in [me.avinas.tempo.data.local.dao.AlbumDao.isCustomAlbum].
+         */
+        const val RELEASE_TYPE_CUSTOM = "Custom"
+    }
+}
+
+/** True for an album the user made in Tempo. */
+val Album.isCustom: Boolean get() = releaseType == Album.RELEASE_TYPE_CUSTOM

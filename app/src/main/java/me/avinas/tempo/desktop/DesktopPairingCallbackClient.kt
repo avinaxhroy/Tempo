@@ -20,7 +20,8 @@ import javax.inject.Singleton
 
 @Singleton
 class DesktopPairingCallbackClient @Inject constructor(
-    private val pairingManager: DesktopPairingManager
+    private val pairingManager: DesktopPairingManager,
+    private val baseHttpClient: OkHttpClient
 ) {
     companion object {
         private const val TAG = "DesktopPairingCallback"
@@ -29,12 +30,15 @@ class DesktopPairingCallbackClient @Inject constructor(
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
     }
 
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(5, TimeUnit.SECONDS)
-        .writeTimeout(5, TimeUnit.SECONDS)
-        .followRedirects(false)
-        .build()
+    private val httpClient: OkHttpClient by lazy {
+        baseHttpClient.newBuilder()
+            .cache(null)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .writeTimeout(5, TimeUnit.SECONDS)
+            .followRedirects(false)
+            .build()
+    }
 
     suspend fun confirmDesktopPairing(
         qrData: DesktopQrData,
@@ -94,8 +98,7 @@ class DesktopPairingCallbackClient @Inject constructor(
             .header("X-Tempo-Nonce", nonce)
             .build()
 
-        val response = httpClient.newCall(request).execute()
-        return response.isSuccessful
+        return httpClient.newCall(request).execute().use { it.isSuccessful }
     }
 
     private fun resolveLocalIpv4(ip: String): Inet4Address? {

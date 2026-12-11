@@ -14,25 +14,29 @@
 
     <!-- One-time disclosure card on Home. Shown only in builds that can actually report. -->
     <string name="analytics_disclosure_title">Anonymous app-health stats</string>
-    <string name="analytics_disclosure_body">Tempo sends anonymous app-health stats — crashes, errors, and which features get used. No account, no advertising ID, and never your listening history.</string>
-    <string name="analytics_disclosure_settings_hint">You can change this any time in Settings → Your Data.</string>
+    <string name="analytics_disclosure_body">Tempo can send anonymous app-health stats — crashes, errors, and which features get used. No account, no advertising ID, and never your listening history.</string>
+    <string name="analytics_disclosure_settings_hint">You can turn this off anytime in Settings → Data &amp; privacy.</string>
     <string name="analytics_disclosure_turn_off">Turn off</string>
     <string name="analytics_disclosure_got_it">Got it</string>
 
-    <!-- Settings → Your Data -->
+    <!-- Settings → Data & privacy -->
     <string name="settings_analytics_toggle">Anonymous app-health stats</string>
-    <string name="settings_analytics_toggle_desc">Share anonymous crash, error and feature-usage data. No account, no advertising ID, never your listening history.</string>
+    <string name="settings_analytics_toggle_desc">Help improve Tempo with anonymous crash, error, and feature-usage summaries. No account, no advertising ID, never your listening history.</string>
     <string name="settings_analytics_reset_id">Reset analytics ID</string>
-    <string name="settings_analytics_reset_id_desc">Replaces the random ID used to count how many people use Tempo. Everything recorded before becomes unlinkable to anything after.</string>
+    <string name="settings_analytics_reset_id_desc">Creates a new random ID for anonymous app-health stats so past reports can\'t be linked to future ones.</string>
     <string name="settings_analytics_reset_id_done">Analytics ID replaced</string>
     <string name="settings_data_diagnostics">Data &amp; diagnostics</string>
-    <string name="settings_data_diagnostics_desc">What Tempo sends, and how it is running on this device</string>
+    <string name="settings_data_diagnostics_desc">App-health reports and on-device diagnostics</string>
 
-    <!-- Your data screen -->
-    <string name="your_data_intro">Everything Tempo records and sends, in one place. Nothing here leaves your phone unless you choose to share it.</string>
-    <string name="what_we_collect_title">What we collect</string>
-    <string name="what_we_collect_intro">This is the complete list of what Tempo sends. Events carry no account and no advertising ID, and never your listening history. The only identifier is a random install ID, used to count how many people use Tempo and whether they come back — you can reset it in Settings → Your Data.</string>
-    <string name="what_we_collect_properties">Sent with each event</string>
-    <string name="what_we_collect_footer">Nothing is collected until this notice has been shown to you, and you can turn it all off at any time in Settings → Your Data. Builds compiled from source send nothing at all.</string>
+    <!-- Data & diagnostics screen -->
+    <string name="your_data_intro">Your listening history stays on your phone. Below you can review what optional app-health reports look like or create a local diagnostics summary to share when troubleshooting.</string>
+    <string name="what_we_collect_title">Anonymous app-health stats</string>
+    <string name="what_we_collect_intro">Optional, anonymous summaries for crashes, errors, and feature usage. Never includes songs, artists, albums, accounts, advertising IDs, or location.</string>
+    <string name="what_we_collect_status_inactive">Status: Inactive in this build — source and debug builds never send reports.</string>
+    <string name="what_we_collect_status_on">Status: On — you can turn this off anytime in Settings → Data &amp; privacy.</string>
+    <string name="what_we_collect_status_off">Status: Off — nothing is queued or sent.</string>
+    <string name="what_we_collect_properties">Every report includes only the app version, Android version, language, and a random install ID (plus device model on crashes). All counts, sizes, and durations are sent as broad ranges.</string>
+    <string name="what_we_collect_fields">Fields: %1$s</string>
+    <string name="what_we_collect_footer">You can turn app-health stats off or reset your random install ID anytime in Settings → Data &amp; privacy. Turning it off deletes any unsent buffered events and resets the ID.</string>
 
 </resources>

@@ -393,7 +393,7 @@ internal fun isNotificationListenerEnabled(context: Context): Boolean {
     return flat.contains(componentName.flattenToString()) || flat.contains(packageName)
 }
 
-private fun openNotificationListenerSettings(context: Context) {
+internal fun openNotificationListenerSettings(context: Context) {
     val opened =
         runCatching {
             val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
@@ -405,7 +405,7 @@ private fun openNotificationListenerSettings(context: Context) {
     }
 }
 
-private fun openAppDetailsSettings(context: Context) {
+internal fun openAppDetailsSettings(context: Context) {
     runCatching {
         val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
         intent.data = Uri.parse("package:${context.packageName}")

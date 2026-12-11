@@ -31,11 +31,9 @@ import me.avinas.tempo.ui.components.importflow.ImportScreenScaffold
 import me.avinas.tempo.ui.components.importflow.NullableUriSaver
 import me.avinas.tempo.ui.components.importflow.formatImportCount
 import me.avinas.tempo.ui.components.importflow.rememberImportSelectionLabel
+import me.avinas.tempo.ui.design.NoticeTone
 
-private val ApplePink = Color(0xFFFA2D48)
 
-/** Amber used only for the beta importer caution, so it reads as a caution, not an error. */
-private val AppleNoticeAmber = Color(0xFFFFB020)
 
 internal val APPLE_MUSIC_IMPORT_MIME_TYPES =
     arrayOf(
@@ -72,7 +70,6 @@ fun AppleMusicImportScreen(
     ImportScreenScaffold(
         title = stringResource(R.string.settings_import_apple_music),
         serviceIcon = appleIcon,
-        serviceAccent = ApplePink,
         onNavigateBack = onNavigateBack,
         onBackOverride =
             if (isTerminalState) {
@@ -93,7 +90,6 @@ fun AppleMusicImportScreen(
                     )
                 ImportFileHeroCard(
                     serviceIcon = appleIcon,
-                    serviceAccent = ApplePink,
                     title = stringResource(R.string.apple_music_import_intro_title),
                     description = stringResource(R.string.apple_music_import_intro_desc),
                     selectLabel = stringResource(R.string.apple_music_import_select_file),
@@ -158,7 +154,6 @@ fun AppleMusicImportScreen(
 
                 ImportProgressCard(
                     serviceIcon = appleIcon,
-                    serviceAccent = ApplePink,
                     title = stringResource(R.string.apple_music_import_importing),
                     message = message,
                     progress = progress,
@@ -203,7 +198,7 @@ fun AppleMusicImportScreen(
 internal fun AppleBackupNotice(modifier: Modifier = Modifier) {
     ImportNoticeCard(
         message = stringResource(R.string.apple_music_import_backup_notice),
-        accent = AppleNoticeAmber,
+        tone = NoticeTone.Warning,
         modifier = modifier,
     )
 }

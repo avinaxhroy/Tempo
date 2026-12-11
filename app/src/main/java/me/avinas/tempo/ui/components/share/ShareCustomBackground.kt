@@ -16,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -54,6 +55,9 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.avinas.tempo.R
+import me.avinas.tempo.ui.components.FrostedActionPill
+import me.avinas.tempo.ui.components.FrostedCompactIconButton
+import me.avinas.tempo.ui.components.FrostedPillBadge
 import me.avinas.tempo.ui.components.ShareThemePalette
 
 /**
@@ -253,43 +257,38 @@ internal fun SharePhotoSlideChrome(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier =
-                    Modifier
-                        .clip(pillShape)
-                        .background(Color.Black.copy(alpha = 0.55f))
-                        .border(1.dp, Color.White.copy(alpha = 0.2f), pillShape)
-                        .clickable(enabled = active, role = Role.Button, onClick = onPick)
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (loading) {
-                    CircularProgressIndicator(modifier = Modifier.size(14.dp), color = Color.White, strokeWidth = 2.dp)
-                } else {
-                    Icon(Icons.Default.Image, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+            if (loading) {
+                FrostedPillBadge(
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                ) { palette ->
+                    CircularProgressIndicator(modifier = Modifier.size(14.dp), color = palette.ink, strokeWidth = 2.dp)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.share_background_change),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.ink,
+                    )
                 }
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = stringResource(R.string.share_background_change),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
+            } else {
+                FrostedActionPill(
+                    label = stringResource(R.string.share_background_change),
+                    onClick = onPick,
+                    icon = Icons.Default.Image,
+                    minTouchHeight = 32.dp,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    enabled = active,
                 )
             }
             val removeLabel = stringResource(R.string.share_background_remove)
-            Box(
-                modifier =
-                    Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.55f))
-                        .border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape)
-                        .clickable(enabled = active, role = Role.Button, onClick = onClear)
-                        .semantics { contentDescription = removeLabel },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Default.Close, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-            }
+            FrostedCompactIconButton(
+                icon = Icons.Default.Close,
+                contentDescription = removeLabel,
+                buttonSize = 28.dp,
+                touchTargetSize = 36.dp,
+                iconSize = 14.dp,
+                onClick = if (active) onClear else null,
+            )
         }
     }
 }

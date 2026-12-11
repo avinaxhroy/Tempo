@@ -374,13 +374,15 @@ enum class GenreSource(val priority: Int) {
     RECCOBEATS(2),      // Audio analysis based genres
     ITUNES(3),          // iTunes/Apple Music genre
     LASTFM(4),          // Last.fm user tags
-    MUSICBRAINZ(5);     // MusicBrainz community curated (highest priority)
+    MUSICBRAINZ(5),     // MusicBrainz community curated (highest automatic priority)
+    USER_SELECTED(100); // Explicit user choice; locked against automatic replacement
     
     /**
      * Check if this source should be replaced by another.
      * Returns true if the other source has higher priority.
      */
     fun shouldBeReplacedBy(other: GenreSource): Boolean {
+        if (this == USER_SELECTED || other == USER_SELECTED) return false
         return other.priority > this.priority
     }
     
@@ -424,6 +426,8 @@ enum class GenreSource(val priority: Int) {
             newGenres: List<String>,
             newSource: GenreSource
         ): Boolean {
+            if (existingSource == USER_SELECTED) return false
+
             // If no existing genres, always replace
             if (existingGenres.isEmpty()) return true
             

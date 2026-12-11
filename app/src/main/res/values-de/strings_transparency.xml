@@ -10,28 +10,35 @@
 
     <!-- Consent notice and Settings toggle -->
     <string name="analytics_disclosure_title">Anonyme App-Gesundheitsdaten</string>
-    <string name="analytics_disclosure_body">Tempo sendet anonyme App-Gesundheitsdaten – Abstürze, Fehler und welche Funktionen genutzt werden. Kein Konto, keine Kennungen und niemals dein Hörverlauf.</string>
-    <string name="analytics_disclosure_settings_hint">Du kannst das jederzeit unter Einstellungen → Deine Daten ändern.</string>
+    <string name="analytics_disclosure_body">Tempo kann anonyme App-Gesundheitsdaten senden – Abstürze, Fehler und welche Funktionen genutzt werden. Kein Konto, keine Werbe-ID und niemals dein Hörverlauf.</string>
+    <string name="analytics_disclosure_settings_hint">Du kannst das jederzeit unter Einstellungen → Data &amp; privacy ausschalten.</string>
     <string name="analytics_disclosure_turn_off">Ausschalten</string>
     <string name="analytics_disclosure_got_it">Verstanden</string>
 
     <string name="settings_analytics_toggle">Anonyme App-Gesundheitsdaten</string>
-    <string name="settings_analytics_toggle_desc">Anonyme Absturz-, Fehler- und Nutzungsdaten teilen. Kein Konto, keine Kennungen, niemals dein Hörverlauf.</string>
+    <string name="settings_analytics_toggle_desc">Hilf Tempo mit anonymen Absturz-, Fehler- und Nutzungsübersichten. Kein Konto, keine Werbe-ID, niemals dein Hörverlauf.</string>
+    <string name="settings_analytics_reset_id">Analyse-ID zurücksetzen</string>
+    <string name="settings_analytics_reset_id_desc">Erzeugt eine neue Zufalls-ID für anonyme App-Gesundheitsdaten, sodass frühere Berichte nicht mit künftigen verknüpft werden können.</string>
+    <string name="settings_analytics_reset_id_done">Analyse-ID ersetzt</string>
     <string name="settings_data_diagnostics">Daten &amp; Diagnose</string>
-    <string name="settings_data_diagnostics_desc">Was Tempo sendet und wie es auf diesem Gerät läuft</string>
+    <string name="settings_data_diagnostics_desc">App-Gesundheitsberichte und lokale Gerätediagnose</string>
 
-    <!-- Your data screen -->
-    <string name="your_data_intro">Alles, was Tempo erfasst und sendet, an einem Ort. Nichts hier verlässt dein Telefon, wenn du es nicht selbst teilst.</string>
+    <!-- Data & diagnostics screen -->
+    <string name="your_data_intro">Dein Hörverlauf bleibt auf deinem Telefon. Unten kannst du ansehen, wie optionale anonyme App-Gesundheitsberichte aussehen, oder einen lokalen Diagnosebericht zur Fehlerbehebung erstellen.</string>
 
-    <!-- What we collect screen -->
-    <string name="what_we_collect_title">Was wir erfassen</string>
-    <string name="what_we_collect_intro">Dies ist die vollständige Liste dessen, was Tempo sendet. Alles ist anonym: kein Konto, keine Kennungen und niemals dein Hörverlauf.</string>
-    <string name="what_we_collect_properties">Wird mit jedem Ereignis gesendet</string>
-    <string name="what_we_collect_footer">Nichts wird erfasst, bevor dieser Hinweis angezeigt wurde, und du kannst alles jederzeit unter Einstellungen → Deine Daten ausschalten. Aus dem Quellcode erstellte Versionen senden überhaupt nichts.</string>
+    <!-- App-health reports card -->
+    <string name="what_we_collect_title">Anonyme App-Gesundheitsdaten</string>
+    <string name="what_we_collect_intro">Optionale, anonyme Zusammenfassungen zu Abstürzen, Fehlern und Funktionsnutzung. Enthält niemals Songs, Künstler, Alben, Konten, Werbe-IDs oder Standortdaten.</string>
+    <string name="what_we_collect_status_inactive">Status: In diesem Build inaktiv – aus dem Quellcode erstellte und Debug-Builds senden keine Berichte.</string>
+    <string name="what_we_collect_status_on">Status: Ein – du kannst dies jederzeit unter Einstellungen → Data &amp; privacy ausschalten.</string>
+    <string name="what_we_collect_status_off">Status: Aus – es wird nichts eingereiht oder gesendet.</string>
+    <string name="what_we_collect_properties">Jeder Bericht enthält nur App-Version, Android-Version, Sprache und eine zufällige Installations-ID (sowie das Gerätemodell bei Abstürzen). Alle Zahlen, Größen und Zeiten werden als grobe Bereiche gesendet.</string>
+    <string name="what_we_collect_fields">Felder: %1$s</string>
+    <string name="what_we_collect_footer">Du kannst App-Gesundheitsdaten jederzeit unter Einstellungen → Data &amp; privacy ausschalten oder deine Zufalls-ID zurücksetzen. Beim Ausschalten werden zwischengespeicherte Ereignisse sofort gelöscht und die ID zurückgesetzt.</string>
 
     <!-- Diagnostics report -->
     <string name="diagnostics_title">Diagnosebericht</string>
-    <string name="diagnostics_intro">Eine Übersicht darüber, wie Tempo auf diesem Gerät läuft – Versionen, Bibliothekszahlen, Zustand der Erkennung und Hintergrundarbeit. Nichts wird hochgeladen: Der Bericht entsteht hier und verlässt dein Telefon nur, wenn du ihn teilst.</string>
+    <string name="diagnostics_intro">Erstellt eine lokale Übersicht über den Zustand von Tempo auf diesem Gerät – App-Versionen, Bibliothekszahlen, Zustand der Musikerkennung und Hintergrundaufgaben. Nichts wird hochgeladen, solange du nicht auf Bericht teilen tippst.</string>
     <string name="diagnostics_share">Bericht teilen</string>
     <string name="diagnostics_refresh">Aktualisieren</string>
     <string name="diagnostics_failed">Bericht konnte nicht erstellt werden.</string>

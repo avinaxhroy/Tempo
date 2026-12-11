@@ -1,5 +1,15 @@
 package me.avinas.tempo.ui.onboarding.restore
 
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.semantics.Role
+import me.avinas.tempo.ui.design.CardShapes
+import me.avinas.tempo.ui.design.HairlineDivider
+import me.avinas.tempo.ui.design.PrimaryButton
+import me.avinas.tempo.ui.design.ProgressLine
+import me.avinas.tempo.ui.design.SecondaryButton
+import me.avinas.tempo.ui.design.TempoShapes
+import me.avinas.tempo.ui.design.TempoType
+import me.avinas.tempo.ui.theme.Tempo
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -64,8 +74,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.avinas.tempo.R
+import me.avinas.tempo.ui.components.FrostedActionPill
+import me.avinas.tempo.ui.components.FrostedPillBadge
 import me.avinas.tempo.ui.components.GlassCard
 import me.avinas.tempo.ui.components.GlassCardVariant
+import me.avinas.tempo.ui.components.frostedSemanticInk
 import me.avinas.tempo.ui.theme.GlassBorderMedium
 import me.avinas.tempo.ui.theme.GlassBorderSoft
 import me.avinas.tempo.ui.theme.GlassBorderStrong
@@ -96,17 +109,13 @@ fun RestoreHeader(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (badge != null) {
-            Surface(
-                shape = CircleShape,
-                color = TempoPrimary.copy(alpha = 0.12f),
-                border = BorderStroke(1.dp, TempoPrimary.copy(alpha = 0.28f)),
-                tonalElevation = 0.dp,
-            ) {
+            FrostedPillBadge(
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            ) { palette ->
                 Text(
                     text = badge.uppercase(Locale.getDefault()),
                     style = KickerSmall,
-                    color = TempoPrimary,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    color = palette.accentInk,
                 )
             }
             Spacer(modifier = Modifier.height(10.dp))
@@ -150,39 +159,34 @@ fun RestoreSectionTitle(
     )
 }
 
-/** QuietGlass grouped container holding multiple restore rows with inset dividers. */
+/** One card holding several restore rows, separated by inset hairlines (the [RowGroup] surface). */
 @Composable
 fun RestoreGroupCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    GlassCard(
-        modifier = modifier.fillMaxWidth(),
-        variant = GlassCardVariant.QuietGlass,
-        shape = RoundedCornerShape(22.dp),
-        contentPadding = PaddingValues(0.dp),
-    ) {
-        Column(modifier = Modifier.fillMaxWidth(), content = content)
-    }
-}
-
-/** Hairline divider aligned past the 40dp squircle icon + spacing. */
-@Composable
-fun RestoreInsetDivider(modifier: Modifier = Modifier) {
-    HorizontalDivider(
+    val c = Tempo.colors
+    Column(
         modifier =
             modifier
                 .fillMaxWidth()
-                .padding(start = 70.dp, end = 16.dp),
-        thickness = 1.dp,
-        color = GlassBorderStrong,
+                .clip(CardShapes.card)
+                .background(c.surface1)
+                .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.07f), Color.White.copy(alpha = 0.015f))), CardShapes.card),
+        content = content,
     )
 }
 
+/** Hairline between restore rows, inset to the text start. */
+@Composable
+fun RestoreInsetDivider(modifier: Modifier = Modifier) {
+    HairlineDivider(modifier = modifier, startIndent = 56.dp)
+}
+
 /**
- * Single shared expandable card — every restore option (service, Drive,
- * local file) renders its header and body container through this so icon size,
- * squircle container, padding, status badge, and rotating chevron stay identical.
+ * One restore option (service, Drive, local file): the service's own mark in its brand colour
+ * (the only place that colour appears), title, one-line subtitle, its state as a word on the
+ * right, and a chevron. Tapping reveals [content] in place.
  */
 @Composable
 fun ExpandableRestoreCard(
@@ -196,19 +200,12 @@ fun ExpandableRestoreCard(
     interactionEnabled: Boolean = true,
     embedded: Boolean = false,
     badgeText: String? = null,
-    badgeColor: Color = accent,
     dimmed: Boolean = false,
-    iconSize: Dp = adaptiveSizeByCategory(40.dp, 38.dp, 36.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val c = Tempo.colors
     val reducedMotion = rememberReducedMotion()
     val haptic = LocalHapticFeedback.current
-
-    val activeTint by animateColorAsState(
-        targetValue = if (expanded) accent.copy(alpha = 0.035f) else Color.Transparent,
-        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 220),
-        label = "restore_card_tint",
-    )
     val contentAlpha by animateFloatAsState(
         targetValue = if (dimmed) 0.45f else 1f,
         animationSpec = tween(durationMillis = if (reducedMotion) 0 else 200),
@@ -216,107 +213,44 @@ fun ExpandableRestoreCard(
     )
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec =
-            tween(
-                durationMillis = if (reducedMotion) 0 else 240,
-                easing = FastOutSlowInEasing,
-            ),
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 240, easing = FastOutSlowInEasing),
         label = "restore_chevron_rotation",
     )
 
     val cardBody: @Composable () -> Unit = {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .background(activeTint)
-                    .alpha(contentAlpha),
-        ) {
+        Column(modifier = Modifier.fillMaxWidth().alpha(contentAlpha)) {
             Row(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 56.dp)
-                        .clickable(enabled = interactionEnabled) {
+                        .heightIn(min = 64.dp)
+                        .clickable(enabled = interactionEnabled, role = Role.Button) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onToggle()
                         }
-                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier =
-                        Modifier
-                            .size(iconSize)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(accent.copy(alpha = 0.14f))
-                            .border(1.dp, accent.copy(alpha = 0.24f), RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(20.dp),
-                    )
+                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                    Icon(imageVector = icon, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
                 }
-
-                Spacer(modifier = Modifier.width(14.dp))
-
+                Spacer(modifier = Modifier.width(16.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontSize = 12.5.sp,
-                        color = TextSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Text(text = title, style = TempoType.bodyStrong, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(text = subtitle, style = TempoType.body, color = c.textTertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-
                 if (badgeText != null) {
                     Spacer(modifier = Modifier.width(8.dp))
-                    Surface(
-                        shape = CircleShape,
-                        color = badgeColor.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.28f)),
-                        tonalElevation = 0.dp,
-                    ) {
-                        Text(
-                            text = badgeText,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = badgeColor,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
-                    }
+                    Text(text = badgeText, style = TempoType.body, color = c.textSecondary, maxLines = 1)
                 }
-
                 if (interactionEnabled) {
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
                         contentDescription =
-                            if (expanded) {
-                                stringResource(R.string.restore_collapse)
-                            } else {
-                                stringResource(R.string.restore_expand)
-                            },
-                        tint = TextTertiary,
-                        modifier =
-                            Modifier
-                                .size(20.dp)
-                                .graphicsLayer { rotationZ = chevronRotation },
+                            if (expanded) stringResource(R.string.restore_collapse) else stringResource(R.string.restore_expand),
+                        tint = c.textTertiary,
+                        modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = chevronRotation },
                     )
                 }
             }
@@ -334,133 +268,70 @@ fun ExpandableRestoreCard(
                         animationSpec = tween(if (reducedMotion) 0 else 220, easing = FastOutSlowInEasing),
                     ) + fadeOut(tween(if (reducedMotion) 0 else 160)),
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        thickness = 0.8.dp,
-                        color = Color.White.copy(alpha = 0.09f),
-                    )
-                    Column(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
-                        content = content,
-                    )
-                }
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(start = 56.dp, end = 16.dp, top = 2.dp, bottom = 18.dp),
+                    content = content,
+                )
             }
         }
     }
 
     if (embedded) {
-        Box(modifier = modifier.fillMaxWidth()) {
-            cardBody()
-        }
+        Box(modifier = modifier.fillMaxWidth()) { cardBody() }
     } else {
-        GlassCard(
-            modifier = modifier.fillMaxWidth(),
-            variant = GlassCardVariant.QuietGlass,
-            shape = RoundedCornerShape(20.dp),
-            contentPadding = PaddingValues(0.dp),
-        ) {
-            cardBody()
-        }
+        RestoreGroupCard(modifier = modifier) { cardBody() }
     }
 }
 
-/** Unified primary button inside expanded restore cards. */
+/** The action inside an expanded restore row: the app's primary button, full width. */
 @Composable
 fun RestoreActionButton(
     text: String,
     onClick: () -> Unit,
-    containerColor: Color,
-    contentColor: Color,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     icon: ImageVector? = null,
 ) {
     val haptic = LocalHapticFeedback.current
-    Button(
+    PrimaryButton(
+        text = text,
         onClick = {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onClick()
         },
+        modifier = modifier.fillMaxWidth(),
+        icon = icon,
         enabled = enabled,
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        colors =
-            ButtonDefaults.buttonColors(
-                containerColor = containerColor,
-                contentColor = contentColor,
-                disabledContainerColor = containerColor.copy(alpha = 0.35f),
-                disabledContentColor = contentColor.copy(alpha = 0.55f),
-            ),
-        shape = RoundedCornerShape(12.dp),
-    ) {
-        if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-        }
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-        )
-    }
+    )
 }
 
-/** Compact tonal pill link opening step-by-step export instructions. */
+/** A quiet row that opens step-by-step export instructions. */
 @Composable
 fun RestoreGuideRow(
-    accent: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     text: String = stringResource(R.string.restore_see_how),
 ) {
+    val c = Tempo.colors
     val haptic = LocalHapticFeedback.current
-    val shape = RoundedCornerShape(10.dp)
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
-                .clip(shape)
-                .background(accent.copy(alpha = 0.10f))
-                .border(1.dp, accent.copy(alpha = 0.20f), shape)
-                .clickable {
+                .clip(TempoShapes.full)
+                .background(c.surface2)
+                .clickable(role = Role.Button) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onClick()
                 }
-                .padding(horizontal = 12.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = Icons.Rounded.PlayCircle,
-            contentDescription = null,
-            tint = accent,
-            modifier = Modifier.size(18.dp),
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = accent,
-            modifier = Modifier.weight(1f),
-        )
-        Icon(
-            imageVector = Icons.Rounded.ChevronRight,
-            contentDescription = null,
-            tint = accent.copy(alpha = 0.75f),
-            modifier = Modifier.size(18.dp),
-        )
+        Icon(imageVector = Icons.Rounded.PlayCircle, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(text = text, style = TempoType.body.copy(fontWeight = FontWeight.SemiBold), color = c.textPrimary, modifier = Modifier.weight(1f))
+        Icon(imageVector = Icons.Rounded.ChevronRight, contentDescription = null, tint = c.textTertiary, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -469,11 +340,11 @@ fun RestoreGuideRow(
 fun RestoreProgressPanel(
     message: String,
     progress: Float,
-    accent: Color,
     modifier: Modifier = Modifier,
     onCancel: (() -> Unit)? = null,
     cancelLabel: String = stringResource(R.string.restore_cancel),
 ) {
+    val c = Tempo.colors
     val clamped = progress.coerceIn(0f, 1f)
     val animatedProgress by animateFloatAsState(
         targetValue = clamped,
@@ -482,57 +353,23 @@ fun RestoreProgressPanel(
     )
 
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = message,
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
+                style = TempoType.body,
+                color = c.textSecondary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "${(clamped * 100).toInt()}%",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = accent,
-            )
+            Text(text = "${(clamped * 100).toInt()}%", style = TempoType.bodyStrongNum, color = c.textPrimary)
         }
-
         Spacer(modifier = Modifier.height(10.dp))
-
-        LinearProgressIndicator(
-            progress = { animatedProgress },
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(CircleShape),
-            color = accent,
-            trackColor = GlassFrostSoft,
-        )
-
+        ProgressLine(progress = animatedProgress, thickness = 4.dp)
         if (onCancel != null) {
-            Spacer(modifier = Modifier.height(12.dp))
-            OutlinedButton(
-                onClick = onCancel,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, GlassBorderMedium),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = TextSecondary),
-            ) {
-                Text(
-                    text = cancelLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
+            Spacer(modifier = Modifier.height(14.dp))
+            SecondaryButton(text = cancelLabel, onClick = onCancel, modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -541,102 +378,41 @@ fun RestoreProgressPanel(
 @Composable
 fun RestoreCompletedPanel(
     summary: String,
-    accent: Color,
     onContinue: () -> Unit,
     modifier: Modifier = Modifier,
-    buttonContentColor: Color = Color.White,
     autoContinuing: Boolean = false,
     warnings: List<String> = emptyList(),
     warningNote: String? = null,
 ) {
-    Column(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            modifier =
-                Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(TempoSuccess.copy(alpha = 0.14f))
-                    .border(1.dp, TempoSuccess.copy(alpha = 0.30f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Check,
-                contentDescription = null,
-                tint = TempoSuccess,
-                modifier = Modifier.size(22.dp),
-            )
+    val c = Tempo.colors
+    Column(modifier = modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(imageVector = Icons.Rounded.Check, contentDescription = null, tint = c.positive, modifier = Modifier.size(20.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(text = stringResource(R.string.restore_import_complete), style = TempoType.bodyStrong, color = c.textPrimary)
         }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Text(
-            text = stringResource(R.string.restore_import_complete),
-            style = MaterialTheme.typography.titleSmall,
-            color = TextPrimary,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-        )
-
-        Spacer(modifier = Modifier.height(2.dp))
-
-        Text(
-            text = summary,
-            style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary,
-            textAlign = TextAlign.Center,
-        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(text = summary, style = TempoType.body, color = c.textSecondary)
 
         if (warningNote != null) {
             Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = warningNote,
-                style = MaterialTheme.typography.bodySmall,
-                color = TempoError,
-                textAlign = TextAlign.Center,
-            )
+            Text(text = warningNote, style = TempoType.body, color = c.warning)
         }
 
         if (warnings.isNotEmpty()) {
             Spacer(modifier = Modifier.height(10.dp))
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = "${warnings.size} warning(s):",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TempoWarning,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                warnings.take(3).forEach { warning ->
-                    Text(
-                        text = "• $warning",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
-                    )
-                }
-                if (warnings.size > 3) {
-                    Text(
-                        text = "...and ${warnings.size - 3} more",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextTertiary,
-                    )
-                }
+            Text(text = "${warnings.size} warning(s):", style = TempoType.body.copy(fontWeight = FontWeight.SemiBold), color = c.warning)
+            Spacer(modifier = Modifier.height(4.dp))
+            warnings.take(3).forEach { warning ->
+                Text(text = "• $warning", style = TempoType.body, color = c.textSecondary)
+            }
+            if (warnings.size > 3) {
+                Text(text = "...and ${warnings.size - 3} more", style = TempoType.body, color = c.textTertiary)
             }
         }
 
         Spacer(modifier = Modifier.height(14.dp))
-
-        RestoreActionButton(
-            text = stringResource(R.string.restore_continue),
-            onClick = onContinue,
-            containerColor = accent,
-            contentColor = buttonContentColor,
-        )
+        RestoreActionButton(text = stringResource(R.string.restore_continue), onClick = onContinue)
     }
 }
 
@@ -644,74 +420,22 @@ fun RestoreCompletedPanel(
 @Composable
 fun RestoreErrorPanel(
     message: String,
-    accent: Color,
     onRetry: () -> Unit,
     onSelectFiles: () -> Unit,
     modifier: Modifier = Modifier,
-    buttonContentColor: Color = Color.White,
     primaryLabel: String = stringResource(R.string.restore_select_files),
 ) {
-    Column(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            modifier =
-                Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(TempoError.copy(alpha = 0.14f))
-                    .border(1.dp, TempoError.copy(alpha = 0.30f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.ErrorOutline,
-                contentDescription = null,
-                tint = TempoError,
-                modifier = Modifier.size(22.dp),
-            )
+    val c = Tempo.colors
+    Column(modifier = modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(verticalAlignment = Alignment.Top) {
+            Icon(imageVector = Icons.Rounded.ErrorOutline, contentDescription = null, tint = c.negative, modifier = Modifier.padding(top = 1.dp).size(20.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(text = message, style = TempoType.body, color = c.textSecondary)
         }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary,
-            textAlign = TextAlign.Center,
-        )
-
         Spacer(modifier = Modifier.height(14.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            OutlinedButton(
-                onClick = onRetry,
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, GlassBorderMedium),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = TextSecondary),
-            ) {
-                Text(
-                    text = stringResource(R.string.restore_retry),
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
-            RestoreActionButton(
-                text = primaryLabel,
-                onClick = onSelectFiles,
-                containerColor = accent,
-                contentColor = buttonContentColor,
-                modifier = Modifier.weight(1f),
-            )
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SecondaryButton(text = stringResource(R.string.restore_retry), onClick = onRetry, modifier = Modifier.weight(1f))
+            RestoreActionButton(text = primaryLabel, onClick = onSelectFiles, modifier = Modifier.weight(1f))
         }
     }
 }

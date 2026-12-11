@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sp_p_story">Deine Story</string>
+    <string name="ln_spotlight_play">Story abspielen</string>
+    <plurals name="ln_spotlight_days_to_go">
+        <item quantity="one">Noch %d Tag</item>
+        <item quantity="other">Noch %d Tage</item>
+    </plurals>
+    <string name="ln_spotlight_findings">Was herausstach</string>
+    <string name="ln_spotlight_findings_empty">Für diesen Zeitraum sticht noch nichts heraus. Hör weiter oder wähle einen anderen Zeitraum.</string>
+    <string name="ln_spotlight_share_cd">Diese Karte teilen</string>
+    <string name="ln_spotlight_footer">Das ist, was herausstach.</string>
+
+    <string name="sp_p_hours">Deine Stunden</string>
+    <string name="sp_p_week">Deine Woche</string>
+    <string name="sp_p_weekdays">Werktage</string>
+    <string name="sp_p_weekends">Wochenende</string>
+    <string name="sp_p_lost">Vergessener Favorit</string>
+    <string name="sp_p_session">Längste Session</string>
+    <string name="sp_p_session_phrase">am Stück</string>
+    <string name="sp_p_new">Neue Obsession</string>
+    <string name="sp_p_first">Erste Entdeckung</string>
+    <string name="sp_p_depth">Tief im Katalog</string>
+    <string name="sp_p_horizon">Neu und vertraut</string>
+    <string name="sp_p_peak">Hauptzeit</string>
+    <string name="sp_s_hours_night">%1$s · %2$d %% davon nach Einbruch der Dunkelheit</string>
+    <string name="sp_s_hours_day">%1$s · %2$d %% davon bei Tageslicht</string>
+    <string name="sp_s_week_weekend">Wiedergaben pro Tag am Wochenende · %1$s</string>
+    <string name="sp_s_week_weekday">Wiedergaben pro Tag an Werktagen · %1$s</string>
+    <string name="sp_s_lost">seit du %1$s zuletzt gehört hast</string>
+    <string name="sp_s_new">Wiedergaben, seit ihr euch kennt · %1$d %% deines Hörens</string>
+    <string name="sp_s_first">dein erstes Mal mit %1$s</string>
+    <string name="sp_s_depth">Songs tief in %1$s</string>
+    <string name="sp_s_horizon">neu für dich · %1$s</string>
+    <string name="sp_s_peak">%1$s Hörzeit in diesem Zeitfenster</string>
+</resources>

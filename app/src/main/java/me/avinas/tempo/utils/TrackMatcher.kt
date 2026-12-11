@@ -16,44 +16,55 @@ object TrackMatcher {
     
     // Patterns to normalize
     // Tier 1: "Junk" suffixes that should ALWAYS be removed
-    // These describe media format, not musical content
+    // These describe media format, not musical content.
+    // All suffixes require matching delimiters ((...), [...], or trailing " - / | ...")
+    // so words inside real titles (e.g. "Video Games", "Clean") are never stripped.
     private val JUNK_SUFFIXES = listOf(
-        Regex("""\s*[\(\[]?\s*(?:official\s+)?(?:music\s+)?(?:video|audio|lyric\s+video|visualizer|hq|hd|4k|uhd|8k)\s*[\)\]]?""", RegexOption.IGNORE_CASE),
-        Regex("""\s*[\(\[]?\s*official\s*[\)\]]?""", RegexOption.IGNORE_CASE),
-        Regex("""\s*[\(\[]?\s*with\s+lyrics\s*[\)\]]?""", RegexOption.IGNORE_CASE),
-        Regex("""\s*[\(\[]?\s*(?:explicit|clean|censored)\s+version\s*[\)\]]?""", RegexOption.IGNORE_CASE),
-        Regex("""\s*[\(\[]?\s*(?:from|off)\s+(?:the\s+)?(?:album|ep|single)\s*[^\)\]]*[\)\]]?""", RegexOption.IGNORE_CASE)
+        Regex("""\s*\(\s*(?:official\s+)?(?:music\s+)?(?:video|audio|lyric\s+video|visualizer|hq|hd|4k|uhd|8k)\s*\)""", RegexOption.IGNORE_CASE),
+        Regex("""\s*\[\s*(?:official\s+)?(?:music\s+)?(?:video|audio|lyric\s+video|visualizer|hq|hd|4k|uhd|8k)\s*\]""", RegexOption.IGNORE_CASE),
+        Regex("""\s*\(\s*official\s*\)""", RegexOption.IGNORE_CASE),
+        Regex("""\s*\[\s*official\s*\]""", RegexOption.IGNORE_CASE),
+        Regex("""\s*\(\s*with\s+lyrics\s*\)""", RegexOption.IGNORE_CASE),
+        Regex("""\s*\[\s*with\s+lyrics\s*\]""", RegexOption.IGNORE_CASE),
+        Regex("""\s*\(\s*(?:explicit|clean|censored)(?:\s+version)?\s*\)""", RegexOption.IGNORE_CASE),
+        Regex("""\s*\[\s*(?:explicit|clean|censored)(?:\s+version)?\s*\]""", RegexOption.IGNORE_CASE),
+        Regex("""\s*\(\s*(?:from|off)\s+(?:the\s+)?(?:album|ep|single)\b[^)]*\)""", RegexOption.IGNORE_CASE),
+        Regex("""\s*\[\s*(?:from|off)\s+(?:the\s+)?(?:album|ep|single)\b[^\]]*\]""", RegexOption.IGNORE_CASE),
+        Regex("""\s+[-–—|]\s*(?:official\s+)?(?:music\s+)?(?:video|audio|lyric\s+video|visualizer)\s*$""", RegexOption.IGNORE_CASE),
+        Regex("""\s+[-–—|]\s*(?:with\s+lyrics|(?:explicit|clean|censored)(?:\s+version)?)\s*$""", RegexOption.IGNORE_CASE)
     )
-    
+
     // Tier 2: "Version" suffixes that are removed only if merging is enabled
     // These describe distinct musical content
     private val VERSION_SUFFIXES = listOf(
-        Regex("""\s*[\(\[]?\s*(?:live|acoustic|demo|remix|mix|cover|instrumental|radio\s+edit|extended|original|unplugged)\s*[\)\]]?""", RegexOption.IGNORE_CASE),
-        Regex("""\s*-\s*(?:live|acoustic|demo|remix|mix|cover|instrumental|radio\s+edit|unplugged).*$""", RegexOption.IGNORE_CASE),
-        Regex("""\s*\d{4}\s*(?:remaster(?:ed)?|version).*$""", RegexOption.IGNORE_CASE),
-        Regex("""\s*[\(\[]?\s*remaster(?:ed)?\s*[\)\]]?""", RegexOption.IGNORE_CASE),
-        Regex("""\s*[\(\[]?\s*(?:mtv|bbc|live\s+at|recorded\s+at)\s+[^\)\]]+[\)\]]?""", RegexOption.IGNORE_CASE),
-        Regex("""\s*[\(\[]?\s*(?:session|performance|concert|tour)\s*[\)\]]?""", RegexOption.IGNORE_CASE)
+        Regex("""\s*\(\s*(?:live(?:\b[^)]*)?|acoustic(?:\s+(?:version|mix))?|demo(?:\s+version)?|(?:[^)]*\s+)?remix|extended(?:\s+(?:mix|version))?|radio\s+edit|original(?:\s+(?:mix|version))?|unplugged|instrumental(?:\s+version)?|cover(?:\s+version)?|(?:\d{4}\s+)?remaster(?:ed)?(?:\s+\d{4})?(?:\s+version)?|(?:mtv|bbc|recorded\s+at)\s+[^)]+|(?:live\s+)?(?:session|performance|concert|tour)(?:\s+version)?)\s*\)""", RegexOption.IGNORE_CASE),
+        Regex("""\s*\[\s*(?:live(?:\b[^\]]*)?|acoustic(?:\s+(?:version|mix))?|demo(?:\s+version)?|(?:[^\]]*\s+)?remix|extended(?:\s+(?:mix|version))?|radio\s+edit|original(?:\s+(?:mix|version))?|unplugged|instrumental(?:\s+version)?|cover(?:\s+version)?|(?:\d{4}\s+)?remaster(?:ed)?(?:\s+\d{4})?(?:\s+version)?|(?:mtv|bbc|recorded\s+at)\s+[^\]]+|(?:live\s+)?(?:session|performance|concert|tour)(?:\s+version)?)\s*\]""", RegexOption.IGNORE_CASE),
+        Regex("""\s+[-–—]\s*(?:live(?:\b.*)?|acoustic(?:\b.*)?|demo(?:\b.*)?|(?:[^-–—]*\s+)?remix(?:\b.*)?|instrumental(?:\b.*)?|radio\s+edit(?:\b.*)?|extended(?:\b.*)?|original(?:\b.*)?|unplugged(?:\b.*)?|(?:\d{4}\s+)?remaster(?:ed)?(?:\b.*)?)$""", RegexOption.IGNORE_CASE)
     )
-    
+
     // Feature artist patterns: removes "feat. X", "ft. X" etc. from titles
-    // Used in both title and artist normalization
+    // Used in both title and artist normalization (delimited so "ft"/"feat" inside words like "After" is untouched)
     private val FEATURING_PATTERNS = listOf(
-        Regex("""\s*[\(\[]?\s*(?:feat\.?|ft\.?|featuring|w/)\s*[^\)\]]*[\)\]]?""", RegexOption.IGNORE_CASE)
+        Regex("""\s*\(\s*(?:feat\.?|ft\.?|featuring|w/)\s+[^)]*\)""", RegexOption.IGNORE_CASE),
+        Regex("""\s*\[\s*(?:feat\.?|ft\.?|featuring|w/)\s+[^\]]*\]""", RegexOption.IGNORE_CASE),
+        Regex("""\s+(?:feat\.?|ft\.?|featuring|w/)\s+.*?(?=\s*[\(\[]|\s+[-–—]\s+|$)""", RegexOption.IGNORE_CASE)
     )
-    
+
+    // Bracketed collaborator tags removed completely during artist normalization
+    private val ARTIST_WITH_BRACKET_PATTERNS = listOf(
+        Regex("""\s*\(\s*with\s+[^)]*\)""", RegexOption.IGNORE_CASE),
+        Regex("""\s*\[\s*with\s+[^\]]*\]""", RegexOption.IGNORE_CASE)
+    )
+
     // Artist-only separator patterns: converts multi-artist separators to spaces
     // Only used in artist normalization (not titles, where "&" may be part of the name)
     private val ARTIST_SEPARATOR_PATTERNS = listOf(
-        Regex("""\s*[\(\[]?\s*(?:with)\s*[^\)\]]*[\)\]]?""", RegexOption.IGNORE_CASE),
+        Regex("""\s+with\s+""", RegexOption.IGNORE_CASE),
         Regex("""\s*&\s*"""),
         Regex("""\s+x\s+""", RegexOption.IGNORE_CASE)
     )
-    
-    // Explicit content markers are always removed for matching
-    private val EXPLICIT_PATTERNS = listOf(
-        Regex("""\s*[\(\[]?\s*(?:explicit|clean|censored)\s*[\)\]]?""", RegexOption.IGNORE_CASE)
-    )
+
+    private val APOSTROPHE_REGEX = Regex("""['\u2018\u2019\u02BC]""")
     
     // Keep combining marks (\p{M}) — after foldForMatching they belong to
     // non-Latin scripts (Thai vowels, Devanagari matras, Arabic harakat)
@@ -100,24 +111,30 @@ object TrackMatcher {
         val normTitle2 = normalizeTitle(title2, strictMatching)
         val normArtist1 = normalizeArtist(artist1)
         val normArtist2 = normalizeArtist(artist2)
-        
+
         val titleSimilarity = calculateSimilarity(normTitle1, normTitle2)
         val artistSimilarity = calculateArtistSimilarity(normArtist1, normArtist2, artist1, artist2)
-        
-        // Combined score (title weighted more heavily)
-        val overallScore = (titleSimilarity * 0.6 + artistSimilarity * 0.4)
-        
-        val matchType = when {
-            overallScore >= EXACT_MATCH_THRESHOLD -> MatchType.EXACT
-            overallScore >= HIGH_MATCH_THRESHOLD -> MatchType.HIGH
-            overallScore >= MEDIUM_MATCH_THRESHOLD -> MatchType.MEDIUM
-            else -> MatchType.NONE
+
+        // Require exact normalized title equality so distinct songs (e.g. "Christmas Eve" vs
+        // "Christmas Love") or un-stripped version tags when strictMatching=true never merge.
+        if (normTitle1.isEmpty() || normTitle1 != normTitle2 || artistSimilarity < HIGH_MATCH_THRESHOLD) {
+            return MatchResult(
+                isMatch = false,
+                matchType = MatchType.NONE,
+                titleSimilarity = titleSimilarity,
+                artistSimilarity = artistSimilarity,
+                overallScore = 0.0
+            )
         }
-        
+
+        // Combined score (title is an exact normalized match = 1.0)
+        val overallScore = (0.6 + artistSimilarity * 0.4)
+        val matchType = if (overallScore >= EXACT_MATCH_THRESHOLD) MatchType.EXACT else MatchType.HIGH
+
         return MatchResult(
-            isMatch = matchType != MatchType.NONE,
+            isMatch = true,
             matchType = matchType,
-            titleSimilarity = titleSimilarity,
+            titleSimilarity = 1.0,
             artistSimilarity = artistSimilarity,
             overallScore = overallScore
         )
@@ -180,55 +197,47 @@ object TrackMatcher {
         
         // Pre-normalize target once to avoid repeated regex operations
         val normTargetTitle = normalizeTitle(targetTitle, strictMatching)
+        if (normTargetTitle.isEmpty()) return null
         val normTargetArtist = normalizeArtist(targetArtist)
-        
+
         var bestMatch: TrackCandidate? = null
         var bestResult: MatchResult? = null
-        
+
         for (candidate in filteredCandidates) {
             val normCandTitle = normalizeTitle(candidate.title, strictMatching)
+
+            // Normalized titles must match exactly so distinct songs by the same artist
+            // or separate versions when strictMatching=true are never merged.
+            if (normCandTitle != normTargetTitle) continue
+
             val normCandArtist = normalizeArtist(candidate.artist)
-            
-            // Calculate similarities using pre-normalized strings
-            val titleSimilarity = calculateSimilarity(normTargetTitle, normCandTitle)
-            
-            // Early skip: if title similarity is too low, no point checking artist
-            if (titleSimilarity < 0.4) continue
-            
             val artistSimilarity = calculateArtistSimilarity(
                 normTargetArtist, normCandArtist, targetArtist, candidate.artist
             )
-            
-            val overallScore = (titleSimilarity * 0.6 + artistSimilarity * 0.4)
-            
+            if (artistSimilarity < HIGH_MATCH_THRESHOLD) continue
+
+            val overallScore = (0.6 + artistSimilarity * 0.4)
+
             // Early exit on perfect match
             if (overallScore >= EXACT_MATCH_THRESHOLD) {
                 return Pair(candidate, MatchResult(
                     isMatch = true,
                     matchType = MatchType.EXACT,
-                    titleSimilarity = titleSimilarity,
+                    titleSimilarity = 1.0,
                     artistSimilarity = artistSimilarity,
                     overallScore = overallScore
                 ))
             }
-            
-            val matchType = when {
-                overallScore >= HIGH_MATCH_THRESHOLD -> MatchType.HIGH
-                overallScore >= MEDIUM_MATCH_THRESHOLD -> MatchType.MEDIUM
-                else -> MatchType.NONE
-            }
-            
-            if (matchType != MatchType.NONE) {
-                if (bestResult == null || overallScore > bestResult.overallScore) {
-                    bestMatch = candidate
-                    bestResult = MatchResult(
-                        isMatch = true,
-                        matchType = matchType,
-                        titleSimilarity = titleSimilarity,
-                        artistSimilarity = artistSimilarity,
-                        overallScore = overallScore
-                    )
-                }
+
+            if (bestResult == null || overallScore > bestResult.overallScore) {
+                bestMatch = candidate
+                bestResult = MatchResult(
+                    isMatch = true,
+                    matchType = MatchType.HIGH,
+                    titleSimilarity = 1.0,
+                    artistSimilarity = artistSimilarity,
+                    overallScore = overallScore
+                )
             }
         }
         
@@ -243,17 +252,12 @@ object TrackMatcher {
      */
     fun normalizeTitle(title: String, strictMatching: Boolean = false): String {
         var normalized = title.trim()
-        
-        // Tier 1: Always remove "Junk" suffixes (Audio, Video, etc.)
+
+        // Tier 1: Always remove "Junk" suffixes (Audio, Video, Explicit, etc.)
         JUNK_SUFFIXES.forEach { pattern ->
             normalized = pattern.replace(normalized, "")
         }
-        
-        // Remove explicit/clean tags (always do this)
-        EXPLICIT_PATTERNS.forEach { pattern ->
-            normalized = pattern.replace(normalized, "")
-        }
-        
+
         // Tier 2: Remove "Version" suffixes ONLY if strict matching is DISABLED (i.e. we want to merge)
         // If strictMatching is TRUE, we KEEP "Live", "Remix" etc. so they remain distinct
         if (!strictMatching) {
@@ -261,14 +265,19 @@ object TrackMatcher {
                 normalized = pattern.replace(normalized, "")
             }
         }
-        
+
         // Remove feature artists from title (they are checked in artist match).
         // Only use FEATURING_PATTERNS here, not ARTIST_SEPARATOR_PATTERNS,
         // because "&" and "x" may be part of the actual title (e.g., "Jack & Diane")
         FEATURING_PATTERNS.forEach { pattern ->
             normalized = pattern.replace(normalized, "")
         }
-        
+
+        // Guard against stripping the entire title (e.g., a song literally titled "(Live)")
+        if (normalized.isBlank()) {
+            normalized = title.trim()
+        }
+
         // Unicode normalization: fold Latin/Greek/Cyrillic diacritics (é -> e)
         // while preserving marks of other scripts (Hangul jamo, Devanagari
         // matras, Thai vowels, Arabic harakat). NFKC inside also folds
@@ -276,25 +285,38 @@ object TrackMatcher {
         normalized = UnicodeUtils.foldForMatching(
             UnicodeUtils.stripInvisibleChars(normalized)
         )
-        
+
+        // Strip apostrophes before punctuation-to-space replacement so straight,
+        // curly, and omitted apostrophes normalize identically.
+        normalized = APOSTROPHE_REGEX.replace(normalized, "")
+
         // Normalize punctuation and whitespace
         normalized = PUNCTUATION_REGEX.replace(normalized, " ")
         normalized = WHITESPACE_REGEX.replace(normalized, " ")
-        
+
         return normalized.trim().lowercase()
     }
-    
+
     fun normalizeArtist(artist: String): String {
         var normalized = artist.trim()
         if (normalized.isBlank()) return ""
-        
+
         // Remove feature artists (they'll be compared separately)
         FEATURING_PATTERNS.forEach { pattern ->
+            normalized = pattern.replace(normalized, "")
+        }
+        // Strip bracketed "(with ...)" / "[with ...]" tags
+        ARTIST_WITH_BRACKET_PATTERNS.forEach { pattern ->
             normalized = pattern.replace(normalized, "")
         }
         // Normalize multi-artist separators to spaces
         ARTIST_SEPARATOR_PATTERNS.forEach { pattern ->
             normalized = pattern.replace(normalized, " ")
+        }
+
+        // Guard against stripping the entire artist string
+        if (normalized.isBlank()) {
+            normalized = artist.trim()
         }
         
         // Same script-aware Unicode folding as normalizeTitle: strips Latin

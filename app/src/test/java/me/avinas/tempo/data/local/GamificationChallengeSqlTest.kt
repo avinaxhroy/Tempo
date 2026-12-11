@@ -24,10 +24,10 @@ class GamificationChallengeSqlTest {
     fun setUp() {
         connection = DriverManager.getConnection("jdbc:sqlite::memory:")
         connection.createStatement().use { stmt ->
-            stmt.execute("CREATE TABLE tracks (id INTEGER PRIMARY KEY, title TEXT, artist TEXT, album TEXT, primary_artist_id INTEGER)")
+            stmt.execute("CREATE TABLE tracks (id INTEGER PRIMARY KEY, title TEXT, artist TEXT, album TEXT, album_art_url TEXT, primary_artist_id INTEGER)")
             stmt.execute("CREATE TABLE artists (id INTEGER PRIMARY KEY, name TEXT, normalized_name TEXT)")
             stmt.execute("CREATE TABLE track_artists (track_id INTEGER, artist_id INTEGER, role TEXT, credit_order INTEGER, PRIMARY KEY (track_id, artist_id))")
-            stmt.execute("CREATE TABLE enriched_metadata (track_id INTEGER PRIMARY KEY, album_title TEXT, release_year INTEGER, genres TEXT, tags TEXT)")
+            stmt.execute("CREATE TABLE enriched_metadata (track_id INTEGER PRIMARY KEY, album_title TEXT, album_art_url TEXT, release_year INTEGER, genres TEXT, tags TEXT)")
             stmt.execute(
                 """
                 CREATE TABLE listening_events (
@@ -204,6 +204,56 @@ class GamificationChallengeSqlTest {
         assertEquals(timestamps.sorted(), timestamps)
     }
 
+    @Test
+    fun `challenge inspection and quick-tag SQL queries execute accurately`() {
+        fun queryTrackIds(funName: String, params: Map<String, String>): List<Long> {
+            val sql = bind(daoQuery(funName), params)
+            val ids = mutableListOf<Long>()
+            connection.createStatement().executeQuery(sql).use { rs ->
+                while (rs.next()) ids.add(rs.getLong("track_id"))
+            }
+            return ids
+        }
+
+        // Genre queries
+        assertEquals(listOf(1L, 2L), queryTrackIds("getTodayTracksForGenre", mapOf("startOfDayMs" to "$dayStartMs", "genre" to "'Rock'", "limit" to "25")).sorted())
+        assertEquals(listOf(1L, 2L), queryTrackIds("getHistoryTracksForGenre", mapOf("genre" to "'Rock'", "limit" to "25")).sorted())
+
+        // Artist queries
+        assertEquals(listOf(1L, 2L, 3L), queryTrackIds("getTodayTracksForArtist", mapOf("startOfDayMs" to "$dayStartMs", "artistName" to "'Current Artist'", "limit" to "25")).sorted())
+        assertEquals(listOf(1L, 2L, 3L), queryTrackIds("getHistoryTracksForArtist", mapOf("artistName" to "'Current Artist'", "limit" to "25")).sorted())
+        assertEquals(emptyList<Long>(), queryTrackIds("getHistoryDormantTracksForArtist", mapOf("artistName" to "'Dormant Favorite'", "dormantCutoffMs" to "$dormantCutoffMs", "limit" to "25")))
+
+        // Album queries
+        assertEquals(listOf(1L, 2L), queryTrackIds("getTodayTracksForAlbum", mapOf("startOfDayMs" to "$dayStartMs", "albumTitle" to "'Album Alpha'", "limit" to "25")).sorted())
+        assertEquals(listOf(1L, 2L), queryTrackIds("getHistoryTracksForAlbum", mapOf("albumTitle" to "'Album Alpha'", "limit" to "25")).sorted())
+
+        // Vault queries
+        assertEquals(listOf(4L), queryTrackIds("getTodayVaultTracks", mapOf("startOfDayMs" to "$dayStartMs", "dormantCutoffMs" to "$dormantCutoffMs", "limit" to "25")))
+        assertEquals(emptyList<Long>(), queryTrackIds("getHistoryVaultCandidates", mapOf("dormantCutoffMs" to "$dormantCutoffMs", "limit" to "25")))
+
+        // Today / Full / New / Time / Decades / Dayparts / Tagging search
+        assertEquals(4, queryTrackIds("getTodayPlayedTracksWithTags", mapOf("startOfDayMs" to "$dayStartMs", "limit" to "30")).size)
+        assertEquals(listOf(1L, 2L, 4L), queryTrackIds("getTodayFullPlayTracks", mapOf("startOfDayMs" to "$dayStartMs", "limit" to "25")).sorted())
+        assertEquals(listOf(3L), queryTrackIds("getTodayNewTrackItems", mapOf("startOfDayMs" to "$dayStartMs", "limit" to "25")))
+        assertEquals(listOf(1L), queryTrackIds("getTodayTracksBetweenHours", mapOf("startOfDayMs" to "$dayStartMs", "startHour" to "5", "endHour" to "9", "limit" to "25")))
+        assertEquals(4, queryTrackIds("getHistoryTracksWithDecade", mapOf("limit" to "60")).size)
+        assertEquals(4, queryTrackIds("getHistoryTracksWithGenres", mapOf("limit" to "80")).size)
+        assertEquals(listOf(3L), queryTrackIds("searchTracksForTagging", mapOf("query" to "'Brand'", "limit" to "25")))
+
+        val decades = mutableListOf<Int>()
+        connection.createStatement().executeQuery(bind(daoQuery("getTodayDistinctDecades"), mapOf("startOfDayMs" to "$dayStartMs"))).use { rs ->
+            while (rs.next()) decades.add(rs.getInt(1))
+        }
+        assertEquals(listOf(1980, 1990, 2000, 2020), decades)
+
+        val dayparts = mutableListOf<Int>()
+        connection.createStatement().executeQuery(bind(daoQuery("getTodayDistinctDaypartIndices"), mapOf("startOfDayMs" to "$dayStartMs"))).use { rs ->
+            while (rs.next()) dayparts.add(rs.getInt(1))
+        }
+        assertEquals(listOf(0, 1, 2), dayparts)
+    }
+
     private fun daoQuery(funName: String): String {
         val source = File("src/main/java/me/avinas/tempo/data/local/dao/GamificationDao.kt")
         check(source.isFile) { "GamificationDao.kt not found at ${source.absolutePath}" }
@@ -264,7 +314,7 @@ class GamificationChallengeSqlTest {
         artist: String,
         album: String,
     ) {
-        connection.prepareStatement("INSERT INTO tracks VALUES (?,?,?,?,NULL)").use { ps ->
+        connection.prepareStatement("INSERT INTO tracks VALUES (?,?,?,?,NULL,NULL)").use { ps ->
             ps.setInt(1, id)
             ps.setString(2, title)
             ps.setString(3, artist)
@@ -291,7 +341,7 @@ class GamificationChallengeSqlTest {
         genres: String?,
         tags: String?,
     ) {
-        connection.prepareStatement("INSERT INTO enriched_metadata VALUES (?,?,?,?,?)").use { ps ->
+        connection.prepareStatement("INSERT INTO enriched_metadata VALUES (?,?,NULL,?,?,?)").use { ps ->
             ps.setInt(1, trackId)
             ps.setString(2, albumTitle)
             if (releaseYear != null) ps.setInt(3, releaseYear) else ps.setNull(3, java.sql.Types.INTEGER)

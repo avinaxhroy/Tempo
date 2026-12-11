@@ -49,6 +49,38 @@ class RoomEnrichedMetadataRepository @Inject constructor(
             trackId = trackId,
             timestamp = System.currentTimeMillis(),
         )
+
+    override suspend fun setUserSelectedGenres(trackId: Long, genres: List<String>): Long =
+        dao.setUserSelectedGenres(
+            trackId = trackId,
+            genres = genres,
+            timestamp = System.currentTimeMillis(),
+        )
+
+    override suspend fun resetGenresToAutomatic(trackId: Long): Long =
+        dao.resetGenresToAutomatic(
+            trackId = trackId,
+            timestamp = System.currentTimeMillis(),
+        )
+
+    override suspend fun getLibraryGenreSuggestions(limit: Int): List<String> {
+        val counts = LinkedHashMap<String, Pair<String, Int>>()
+        for (raw in dao.getRawGenreValues()) {
+            for (item in me.avinas.tempo.data.local.Converters.repairListColumnValue(raw)) {
+                val key = item.lowercase()
+                val existing = counts[key]
+                if (existing == null) {
+                    counts[key] = item to 1
+                } else {
+                    counts[key] = existing.first to (existing.second + 1)
+                }
+            }
+        }
+        return counts.values
+            .sortedByDescending { it.second }
+            .take(limit)
+            .map { it.first }
+    }
     
     override suspend fun createPendingIfNotExists(trackId: Long) {
         val pending = EnrichedMetadata(

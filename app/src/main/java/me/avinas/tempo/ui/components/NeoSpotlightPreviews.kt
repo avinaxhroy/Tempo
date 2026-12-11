@@ -13,7 +13,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import me.avinas.tempo.ui.home.components.SpotlightStoryCard
-import me.avinas.tempo.ui.spotlight.SpotlightStoryHeroCard
 import me.avinas.tempo.ui.theme.TempoTheme
 
 /**
@@ -26,40 +25,6 @@ private fun HomeSpotlightCardPreview() {
     TempoTheme {
         Column(Modifier.padding(14.dp)) {
             SpotlightStoryCard(onClick = {}, onRingClick = {}, albumArtUrl = null)
-        }
-    }
-}
-
-@Preview(name = "Hero card", showBackground = true, backgroundColor = 0xFF050808, widthDp = 380)
-@Composable
-private fun SpotlightHeroPreview() {
-    TempoTheme {
-        Column(Modifier.padding(14.dp)) {
-            SpotlightStoryHeroCard(
-                onClick = {},
-                buttonText = "View the story for Nov 9 — 15",
-                isLocked = false,
-                lockMessage = "",
-                leadArtUrl = null,
-                storyLoading = false
-            )
-        }
-    }
-}
-
-@Preview(name = "Hero card locked", showBackground = true, backgroundColor = 0xFF050808, widthDp = 380)
-@Composable
-private fun SpotlightHeroLockedPreview() {
-    TempoTheme {
-        Column(Modifier.padding(14.dp)) {
-            SpotlightStoryHeroCard(
-                onClick = {},
-                buttonText = "View the story for Nov 9 — 15",
-                isLocked = true,
-                lockMessage = "Unlocks at the end of the period",
-                leadArtUrl = null,
-                storyLoading = false
-            )
         }
     }
 }

@@ -61,6 +61,7 @@ class ExtensionPlaysImportService @Inject constructor(
         private const val MAX_TRACK_CACHE = 20_000
 
         private const val EVENT_FLUSH_SIZE = 500
+        private const val TRACK_LINK_FLUSH_SIZE = 2_000
         private const val PROGRESS_STEP = 100
 
         // Threshold above which enrichment is handed to the background post-import worker.
@@ -220,6 +221,10 @@ class ExtensionPlaysImportService @Inject constructor(
                                     unresolved++
                                 } else {
                                     if (resolved.isNewTrack) tracksCreated++
+                                    if (newTracks.size >= TRACK_LINK_FLUSH_SIZE) {
+                                        linkDeferredTracks(newTracks.values)
+                                        newTracks.clear()
+                                    }
                                     pendingBuffer.add(resolved.event)
                                     if (pendingBuffer.size >= EVENT_FLUSH_SIZE) flush()
                                 }
@@ -244,7 +249,10 @@ class ExtensionPlaysImportService @Inject constructor(
 
         flush()
 
-        linkDeferredTracks(newTracks.values)
+        if (newTracks.isNotEmpty()) {
+            linkDeferredTracks(newTracks.values)
+            newTracks.clear()
+        }
 
         if (unresolved > 0) {
             addCappedError(errors, "$unresolved plays could not be saved")

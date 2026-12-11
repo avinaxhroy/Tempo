@@ -6,7 +6,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.avinas.tempo.R
+import me.avinas.tempo.ui.design.TempoType
+import me.avinas.tempo.ui.theme.Tempo
 import me.avinas.tempo.data.deezer.DeezerDataImportService
 import me.avinas.tempo.ui.components.importflow.ImportCompletedCard
 import me.avinas.tempo.ui.components.importflow.ImportErrorCard
@@ -39,10 +40,7 @@ import me.avinas.tempo.ui.components.importflow.ImportScreenScaffold
 import me.avinas.tempo.ui.components.importflow.UriListSaver
 import me.avinas.tempo.ui.components.importflow.formatImportCount
 import me.avinas.tempo.ui.components.importflow.rememberImportSelectionLabel
-import me.avinas.tempo.ui.theme.TempoPrimary
-import me.avinas.tempo.ui.theme.TextSecondary
 
-private val DeezerPurple = Color(0xFFA238FF)
 
 internal val DEEZER_IMPORT_MIME_TYPES =
     arrayOf(
@@ -79,7 +77,6 @@ fun DeezerImportScreen(
     ImportScreenScaffold(
         title = stringResource(R.string.settings_import_deezer),
         serviceIcon = deezerIcon,
-        serviceAccent = DeezerPurple,
         onNavigateBack = onNavigateBack,
         onBackOverride =
             if (isTerminalState) {
@@ -96,7 +93,6 @@ fun DeezerImportScreen(
                 val selectionLabel = rememberImportSelectionLabel(context = context, uris = selectedUris)
                 ImportFileHeroCard(
                     serviceIcon = deezerIcon,
-                    serviceAccent = DeezerPurple,
                     title = stringResource(R.string.deezer_import_intro_title),
                     description = stringResource(R.string.deezer_import_intro_desc),
                     selectLabel = stringResource(R.string.deezer_import_select_file),
@@ -119,7 +115,6 @@ fun DeezerImportScreen(
             DeezerImportUiState.Staging -> {
                 ImportProgressCard(
                     serviceIcon = deezerIcon,
-                    serviceAccent = DeezerPurple,
                     title = stringResource(R.string.deezer_import_preparing),
                     message = stringResource(R.string.deezer_import_staging_hint),
                     progress = null,
@@ -163,7 +158,6 @@ fun DeezerImportScreen(
 
                 ImportProgressCard(
                     serviceIcon = deezerIcon,
-                    serviceAccent = DeezerPurple,
                     title = stringResource(R.string.deezer_import_importing),
                     message = message,
                     progress = progress,
@@ -219,7 +213,7 @@ private fun DeezerHowToCard() {
                         TextLinkStyles(
                             style =
                                 SpanStyle(
-                                    color = TempoPrimary,
+                                    color = Tempo.colors.textPrimary,
                                     textDecoration = TextDecoration.Underline,
                                 ),
                         ),
@@ -236,8 +230,8 @@ private fun DeezerHowToCard() {
     ) {
         Text(
             text = step1,
-            style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary,
+            style = TempoType.body,
+            color = Tempo.colors.textSecondary,
             modifier = Modifier.padding(vertical = 2.dp),
         )
         listOf(
@@ -248,8 +242,8 @@ private fun DeezerHowToCard() {
         ).forEach { step ->
             Text(
                 text = step,
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
+                style = TempoType.body,
+                color = Tempo.colors.textSecondary,
                 modifier = Modifier.padding(vertical = 2.dp),
             )
         }

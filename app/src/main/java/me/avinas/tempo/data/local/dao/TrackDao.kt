@@ -314,6 +314,19 @@ interface TrackDao {
         LIMIT 1
     """)
     suspend fun findByTitleAndArtist(title: String, artist: String): Track?
+
+    /** Another track with the same title and artist text as [excludeId]: an exact duplicate. */
+    @Query("""
+        SELECT * FROM tracks
+        WHERE id != :excludeId
+        AND title = :title COLLATE NOCASE
+        AND artist = :artist COLLATE NOCASE
+        LIMIT 1
+    """)
+    suspend fun findDuplicateOf(excludeId: Long, title: String, artist: String): Track?
+
+    @Query("SELECT * FROM tracks WHERE id IN (:ids)")
+    suspend fun getTracksByIdsRaw(ids: List<Long>): List<Track>
     
     /**
      * Find track by title with fuzzy artist match.

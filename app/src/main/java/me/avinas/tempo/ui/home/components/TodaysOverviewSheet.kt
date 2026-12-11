@@ -129,16 +129,27 @@ import me.avinas.tempo.data.stats.TopTrack
 import me.avinas.tempo.ui.components.ArtAtmosphereLayer
 import me.avinas.tempo.ui.components.CachedAsyncImage
 import me.avinas.tempo.ui.components.DeepOceanBackground
+import me.avinas.tempo.ui.components.FrostedActionPill
 import me.avinas.tempo.ui.components.FrostedIconButton
+import me.avinas.tempo.ui.components.FrostedPillBadge
+import me.avinas.tempo.ui.components.FrostedSegmentedRail
 import me.avinas.tempo.ui.components.GlassCard
 import me.avinas.tempo.ui.components.GlassCardVariant
+import me.avinas.tempo.ui.components.LocalFrostedBackdrop
+import me.avinas.tempo.ui.components.frostedBackdropSource
+import me.avinas.tempo.ui.components.frostedSemanticInk
+import me.avinas.tempo.ui.components.rememberFrostedBackdropState
 import me.avinas.tempo.ui.details.conditionedAccent
+import me.avinas.tempo.ui.design.PillBarAction
+import me.avinas.tempo.ui.design.PillBarTitle
+import me.avinas.tempo.ui.design.StickyPillBar
 import me.avinas.tempo.ui.home.TodaysOverviewUiState
 import me.avinas.tempo.ui.home.TodaysOverviewViewModel
 import me.avinas.tempo.ui.stats.StatsShareDialog
 import me.avinas.tempo.ui.stats.StatsTab
+import me.avinas.tempo.ui.design.localizedDateFormatter
 import me.avinas.tempo.ui.theme.CaptionSmall
-import me.avinas.tempo.ui.theme.DisplayFontFamily
+import me.avinas.tempo.ui.theme.AppFontFamily
 import me.avinas.tempo.ui.theme.GlassBorderMedium
 import me.avinas.tempo.ui.theme.GlassBorderSoft
 import me.avinas.tempo.ui.theme.GlassBorderStrong
@@ -251,10 +262,10 @@ fun TodaysOverviewContent(
 
     val locale = Locale.getDefault()
     val dateLabel = remember(currentDate, locale) {
-        currentDate.format(DateTimeFormatter.ofPattern("MMMM d", locale))
+        currentDate.format(localizedDateFormatter("MMMM d", locale))
     }
     val shortDateLabel = remember(currentDate, locale) {
-        currentDate.format(DateTimeFormatter.ofPattern("MMM d", locale)).uppercase(locale)
+        currentDate.format(localizedDateFormatter("MMM d", locale)).uppercase(locale)
     }
 
     val statusTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -278,13 +289,19 @@ fun TodaysOverviewContent(
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isExpanded = maxWidth >= 840.dp
             val maxContentWidth = if (isExpanded) 1040.dp else 640.dp
+            val backdropState = rememberFrostedBackdropState()
 
-            ArtAtmosphereLayer(
-                artUrl = topArtUrl,
-                tint = accent,
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .frostedBackdropSource(backdropState),
+            ) {
+                ArtAtmosphereLayer(
+                    artUrl = topArtUrl,
+                    tint = accent,
+                )
 
-            PullToRefreshBox(
+                PullToRefreshBox(
                 isRefreshing = uiState.isRefreshing,
                 onRefresh = onRefresh,
                 state = pullToRefreshState,
@@ -452,43 +469,46 @@ fun TodaysOverviewContent(
                                 )
                             }
 
+                            // One list at a time (DESIGN.md §7.7): a toggle instead of two long sections.
                             if (uiState.topTracks.isNotEmpty() || uiState.topArtists.isNotEmpty()) {
+                                var showArtists by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(uiState.topTracks.isEmpty()) }
+                                me.avinas.tempo.ui.design.SegmentedToggle(
+                                    options = listOf(false, true),
+                                    selected = showArtists,
+                                    label = { stringResource(if (it) R.string.stats_tab_artists else R.string.stats_tab_songs) },
+                                    onSelect = { showArtists = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
                                 TodaySortControlRow(
                                     sortBy = uiState.sortBy,
                                     accent = accent,
                                     onSortBySelected = onSortBySelected,
                                 )
-                            }
-
-                            if (uiState.topTracks.isNotEmpty()) {
-                                TopTracksSection(
-                                    tracks = uiState.topTracks,
-                                    totalCount = uiState.totalTracksCount.coerceAtLeast(uiState.topTracks.size),
-                                    sortBy = uiState.sortBy,
-                                    expanded = uiState.showAllTracks,
-                                    accent = accent,
-                                    onToggleExpand = onToggleShowAllTracks,
-                                    onTrackClick = { onNavigateToTrack(it.trackId) },
-                                )
-                            }
-
-                            if (uiState.topArtists.isNotEmpty()) {
-                                TopArtistsSection(
-                                    artists = uiState.topArtists,
-                                    totalCount = uiState.totalArtistsCount.coerceAtLeast(uiState.topArtists.size),
-                                    sortBy = uiState.sortBy,
-                                    expanded = uiState.showAllArtists,
-                                    accent = accent,
-                                    onToggleExpand = onToggleShowAllArtists,
-                                    onArtistClick = { artist ->
-                                        val id = artist.artistId
-                                        if (id != null && id > 0) {
-                                            onNavigateToArtist("id:$id")
-                                        } else {
-                                            onNavigateToArtist(artist.artist)
-                                        }
-                                    },
-                                )
+                                if (!showArtists && uiState.topTracks.isNotEmpty()) {
+                                    TopTracksSection(
+                                        tracks = uiState.topTracks,
+                                        totalCount = uiState.totalTracksCount.coerceAtLeast(uiState.topTracks.size),
+                                        sortBy = uiState.sortBy,
+                                        expanded = uiState.showAllTracks,
+                                        accent = accent,
+                                        onToggleExpand = onToggleShowAllTracks,
+                                        onTrackClick = { onNavigateToTrack(it.trackId) },
+                                    )
+                                }
+                                if (showArtists && uiState.topArtists.isNotEmpty()) {
+                                    TopArtistsSection(
+                                        artists = uiState.topArtists,
+                                        totalCount = uiState.totalArtistsCount.coerceAtLeast(uiState.topArtists.size),
+                                        sortBy = uiState.sortBy,
+                                        expanded = uiState.showAllArtists,
+                                        accent = accent,
+                                        onToggleExpand = onToggleShowAllArtists,
+                                        onArtistClick = { artist ->
+                                            val id = artist.artistId
+                                            if (id != null && id > 0) onNavigateToArtist("id:$id") else onNavigateToArtist(artist.artist)
+                                        },
+                                    )
+                                }
                             }
 
                             FooterActions(
@@ -503,40 +523,25 @@ fun TodaysOverviewContent(
                     }
                 }
             }
-
-            // Opaque top bar plateau + smooth fade below, preventing scrolled text bleed-through.
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(statusTopDp + 100.dp)
-                    .graphicsLayer { alpha = headerScrimAlpha }
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to TempoDarkBackground,
-                            0.68f to TempoDarkBackground,
-                            0.85f to TempoDarkBackground.copy(alpha = 0.72f),
-                            1.0f to Color.Transparent,
-                        ),
-                    ),
-            )
+            }
 
             // Fixed top navigation constrained to content width
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .widthIn(max = maxContentWidth)
-                    .fillMaxWidth(),
-            ) {
-                TodaysTopBarNavigation(
-                    showCollapsedTitle = showCollapsedTitle,
-                    dateLabel = dateLabel,
-                    locale = locale,
-                    accent = accent,
-                    canShare = hasPlays,
-                    onBack = onNavigateBack,
-                    onShare = { showShareDialog = true },
-                )
+            androidx.compose.runtime.CompositionLocalProvider(LocalFrostedBackdrop provides backdropState) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .widthIn(max = maxContentWidth)
+                        .fillMaxWidth(),
+                ) {
+                    TodaysTopBarNavigation(
+                        collapseProgressProvider = { headerScrimAlpha },
+                        dateLabel = dateLabel,
+                        locale = locale,
+                        canShare = hasPlays,
+                        onBack = onNavigateBack,
+                        onShare = { showShareDialog = true },
+                    )
+                }
             }
         }
 
@@ -558,69 +563,23 @@ fun TodaysOverviewContent(
 
 @Composable
 private fun TodaysTopBarNavigation(
-    showCollapsedTitle: Boolean,
+    collapseProgressProvider: () -> Float,
     dateLabel: String,
     locale: Locale,
-    accent: Color,
     canShare: Boolean,
     onBack: () -> Unit,
     onShare: () -> Unit,
 ) {
-    val reducedMotion = rememberReducedMotion()
-    val enterAnim = if (reducedMotion) fadeIn(tween(0)) else fadeIn(tween(180)) + slideInVertically(tween(180)) { -10 }
-    val exitAnim = if (reducedMotion) fadeOut(tween(0)) else fadeOut(tween(140)) + slideOutVertically(tween(140)) { -10 }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        FrostedIconButton(
-            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-            contentDescription = stringResource(R.string.details_action_back),
-            onClick = onBack,
-            iconTint = TextPrimary,
+    StickyPillBar(collapseProgressProvider) {
+        PillBarAction(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.details_action_back), collapseProgressProvider, onBack)
+        PillBarTitle(
+            title = stringResource(R.string.today_title),
+            collapseProgressProvider = collapseProgressProvider,
+            subtitle = stringResource(R.string.today_kicker_date, dateLabel.uppercase(locale)),
+            centered = true,
         )
-
-        AnimatedVisibility(
-            visible = showCollapsedTitle,
-            enter = enterAnim,
-            exit = exitAnim,
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 12.dp),
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = stringResource(R.string.today_kicker_date, dateLabel.uppercase(locale)),
-                    style = KickerSmall,
-                    letterSpacing = 1.1.sp,
-                    color = accent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = stringResource(R.string.today_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        }
-
         if (canShare) {
-            FrostedIconButton(
-                icon = Icons.Rounded.Share,
-                contentDescription = stringResource(R.string.today_action_share_cd),
-                onClick = onShare,
-                iconTint = TextPrimary,
-            )
+            PillBarAction(Icons.Rounded.Share, stringResource(R.string.today_action_share_cd), collapseProgressProvider, onShare)
         } else {
             Spacer(modifier = Modifier.size(48.dp))
         }
@@ -650,7 +609,7 @@ private fun TodaysEditorialHeader(
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = stringResource(R.string.today_title),
-            fontFamily = DisplayFontFamily,
+            fontFamily = AppFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 32.sp,
             lineHeight = 36.sp,
@@ -711,7 +670,7 @@ private fun HeroListeningCard(
                 Text(
                     text = formatListeningDuration(overview.totalListeningTimeMs),
                     style = MaterialTheme.typography.displayMedium.copy(
-                        fontFamily = DisplayFontFamily,
+                        fontFamily = AppFontFamily,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-1).sp,
                     ),
@@ -842,7 +801,7 @@ private fun MastheadSecondaryStat(
         Text(
             text = value,
             style = MaterialTheme.typography.titleMedium.copy(
-                fontFamily = DisplayFontFamily,
+                fontFamily = AppFontFamily,
                 fontWeight = FontWeight.Bold,
             ),
             color = valueColor,
@@ -935,53 +894,48 @@ private fun DayOverDayChip(
         previousMs <= 0L && currentMs > 0L -> TrendChip(
             iconVector = Icons.AutoMirrored.Rounded.TrendingUp,
             text = stringResource(R.string.today_vs_yesterday_none),
-            color = accent,
+            isPositive = true,
         )
         previousMs <= 0L -> TrendChip(
             iconVector = Icons.AutoMirrored.Rounded.TrendingFlat,
             text = stringResource(R.string.today_vs_yesterday_even),
-            color = TextSecondary,
+            isPositive = false,
         )
         change > 0.5 -> TrendChip(
             iconVector = Icons.AutoMirrored.Rounded.TrendingUp,
             text = stringResource(R.string.today_vs_yesterday_up, change.roundToInt()),
-            color = accent,
+            isPositive = true,
         )
         change < -0.5 -> TrendChip(
             iconVector = Icons.AutoMirrored.Rounded.TrendingDown,
             text = stringResource(R.string.today_vs_yesterday_down, abs(change.roundToInt())),
-            color = TextSecondary,
+            isPositive = false,
         )
         else -> TrendChip(
             iconVector = Icons.AutoMirrored.Rounded.TrendingFlat,
             text = stringResource(R.string.today_vs_yesterday_even),
-            color = TextSecondary,
+            isPositive = false,
         )
     }
 }
 
 @Composable
-private fun TrendChip(iconVector: ImageVector, text: String, color: Color) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier
-            .clip(RoundedCornerShape(100.dp))
-            .background(GlassFrostSoft)
-            .border(0.5.dp, GlassBorderSoft, RoundedCornerShape(100.dp))
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-    ) {
+private fun TrendChip(iconVector: ImageVector, text: String, isPositive: Boolean) {
+    FrostedPillBadge(
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+    ) { palette ->
+        val inkColor = if (isPositive) palette.successInk else palette.inkSecondary
         Icon(
             imageVector = iconVector,
             contentDescription = null,
-            tint = color,
+            tint = inkColor,
             modifier = Modifier.size(13.dp),
         )
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Medium,
-            color = color,
+            color = inkColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -1036,19 +990,15 @@ private fun PeakHoursCard(
                 )
 
                 if (peak != null && peakPlaysText != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(100.dp))
-                            .background(accent.copy(alpha = 0.14f))
-                            .border(0.6.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(100.dp))
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
-                    ) {
+                    FrostedPillBadge(
+                        flat = true,
+                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                    ) { palette ->
+                        val pillInk = frostedSemanticInk(accent, palette)
                         Icon(
                             imageVector = if (isDay) Icons.Rounded.WbSunny else Icons.Rounded.NightsStay,
                             contentDescription = null,
-                            tint = accent,
+                            tint = pillInk,
                             modifier = Modifier.size(12.dp),
                         )
                         Text(
@@ -1059,7 +1009,7 @@ private fun PeakHoursCard(
                             ),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = accent,
+                            color = pillInk,
                             maxLines = 1,
                         )
                     }
@@ -1147,117 +1097,33 @@ private fun TodaysHoursChart(
     onSelectHour: (Int) -> Unit,
     accent: Color,
 ) {
-    val maxPlays = remember(hourlyDistribution) {
-        hourlyDistribution.maxOfOrNull { it.playCount }?.coerceAtLeast(1) ?: 1
-    }
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(68.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            (0..23).forEach { hour ->
-                val playCount = hourlyDistribution.find { it.hour == hour }?.playCount ?: 0
-                val heightPercent = (playCount.toFloat() / maxPlays).coerceIn(0.08f, 1f)
-                val isCurrentHour = hour == currentHour
-                val isPeak = peakHour != null && hour == peakHour && playCount > 0
-                val isSelected = selectedHour == hour
-
-                val hourLabel = formatHourLabel(hour, is24Hour)
-                val playsText = pluralStringResource(R.plurals.today_plays_count, playCount, playCount)
-                val barCd = when {
-                    isPeak -> stringResource(R.string.today_chart_bar_peak_cd, hourLabel, playsText)
-                    isCurrentHour -> stringResource(R.string.today_chart_bar_now_cd, hourLabel, playsText)
-                    else -> stringResource(R.string.today_chart_bar_cd, hourLabel, playsText)
-                }
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clearAndSetSemantics {
-                            role = Role.Button
-                            selected = isSelected
-                            contentDescription = barCd
-                        }
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { onSelectHour(hour) },
-                    contentAlignment = Alignment.BottomCenter,
-                ) {
-                    val barColor = when {
-                        isSelected -> TextPrimary
-                        isPeak -> accent
-                        isCurrentHour && playCount > 0 -> TextPrimary.copy(alpha = 0.92f)
-                        isCurrentHour -> accent.copy(alpha = 0.50f)
-                        playCount > 0 -> {
-                            val alpha = 0.42f + (0.42f * (playCount.toFloat() / maxPlays))
-                            accent.copy(alpha = alpha)
-                        }
-                        else -> Color.White.copy(alpha = 0.12f)
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(
-                                if (playCount > 0) Modifier.fillMaxHeight(heightPercent)
-                                else Modifier.height(3.dp),
-                            )
-                            .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
-                            .background(barColor)
-                            .then(
-                                if (isCurrentHour) {
-                                    Modifier.border(
-                                        width = 0.8.dp,
-                                        color = TextPrimary.copy(alpha = 0.7f),
-                                        shape = RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp),
-                                    )
-                                } else {
-                                    Modifier
-                                },
-                            ),
-                    )
-                }
-            }
-        }
-
-        // Exact 6-hour aligned ticks: Start-aligned inside 4 equal 6-hour buckets (bars 0, 6, 12, 18)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            val axisLabels = if (is24Hour) {
-                listOf("00:00", "06:00", "12:00", "18:00")
-            } else {
-                listOf(
-                    stringResource(R.string.today_axis_12am),
-                    stringResource(R.string.today_axis_6am),
-                    stringResource(R.string.today_axis_12pm),
-                    stringResource(R.string.today_axis_6pm),
-                )
-            }
-            axisLabels.forEach { label ->
-                Text(
-                    text = label,
-                    style = CaptionSmall,
-                    fontWeight = FontWeight.Medium,
-                    color = TextTertiary,
-                    textAlign = TextAlign.Start,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+    val c = me.avinas.tempo.ui.theme.Tempo.colors
+    val byHour = remember(hourlyDistribution) { hourlyDistribution.associate { it.hour to it.playCount.toFloat() } }
+    val labelFor = { h: Int ->
+        if (is24Hour) "%02d:00".format(h) else when {
+            h == 0 -> "12 AM"
+            h < 12 -> "$h AM"
+            h == 12 -> "12 PM"
+            else -> "${h - 12} PM"
         }
     }
+    val points = remember(byHour, currentHour, is24Hour) {
+        (0 until 24).map { h ->
+            me.avinas.tempo.ui.design.BarDatum(
+                value = byHour[h] ?: 0f,
+                label = if (h % 6 == 0) labelFor(h) else null,
+                description = labelFor(h),
+                isCurrent = h == currentHour,
+                isFuture = h > currentHour && (byHour[h] ?: 0f) == 0f,
+            )
+        }
+    }
+    me.avinas.tempo.ui.design.AreaChart(
+        points = points,
+        summary = peakHour?.let { labelFor(it) } ?: "",
+        height = 96.dp,
+        onScrub = { it?.let(onSelectHour) },
+    )
 }
 
 @Composable
@@ -1335,7 +1201,7 @@ private fun DayQuadrantGrid(
                         Text(
                             text = pluralStringResource(R.plurals.today_plays_count, q.plays, q.plays),
                             style = MaterialTheme.typography.titleSmall.copy(
-                                fontFamily = DisplayFontFamily,
+                                fontFamily = AppFontFamily,
                                 fontWeight = FontWeight.Bold,
                             ),
                             color = if (q.plays > 0) TextPrimary else TextTertiary,
@@ -1369,49 +1235,15 @@ private fun TodaySortControlRow(
     onSortBySelected: (SortBy) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(TempoDarkSurfaceSunken)
-            .border(0.8.dp, GlassBorderSoft, RoundedCornerShape(16.dp))
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        val options = listOf(
-            SortBy.PLAY_COUNT to stringResource(R.string.today_sort_plays),
-            SortBy.TOTAL_TIME to stringResource(R.string.today_sort_time),
-        )
-        options.forEach { (option, label) ->
-            val isSelected = sortBy == option
-            val contentColor = if (isSelected) accessibleOnFill(accent) else TextSecondary
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .then(
-                        if (isSelected) Modifier.background(accent)
-                        else Modifier,
-                    )
-                    .semantics {
-                        selected = isSelected
-                    }
-                    .premiumClickable(
-                        onClick = { onSortBySelected(option) },
-                        role = Role.Tab,
-                    )
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    color = contentColor,
-                    maxLines = 1,
-                )
-            }
+    // Sorting is secondary to the Songs | Artists toggle above it, so it is a small chip pair,
+    // not a second toggle of the same design.
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+        listOf(SortBy.PLAY_COUNT to R.string.today_sort_plays, SortBy.TOTAL_TIME to R.string.today_sort_time).forEach { (option, label) ->
+            me.avinas.tempo.ui.design.TempoChip(
+                text = stringResource(label),
+                selected = sortBy == option || (option == SortBy.TOTAL_TIME && sortBy == SortBy.COMBINED_SCORE),
+                onClick = { onSortBySelected(option) },
+            )
         }
     }
 }
@@ -1615,7 +1447,7 @@ private fun FeaturedAnthemRow(
 
             Text(
                 text = track.title,
-                fontFamily = DisplayFontFamily,
+                fontFamily = AppFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 16.sp,
                 lineHeight = 20.sp,
@@ -1639,7 +1471,7 @@ private fun FeaturedAnthemRow(
         ) {
             Text(
                 text = if (sortBy == SortBy.TOTAL_TIME) durationText else playsText,
-                style = MaterialTheme.typography.titleSmall.copy(fontFamily = DisplayFontFamily),
+                style = MaterialTheme.typography.titleSmall.copy(fontFamily = AppFontFamily),
                 fontWeight = FontWeight.Bold,
                 color = accent,
                 maxLines = 1,
@@ -1751,7 +1583,7 @@ private fun TrackRankRow(
         ) {
             Text(
                 text = if (sortBy == SortBy.TOTAL_TIME) durationText else playsText,
-                style = MaterialTheme.typography.titleSmall.copy(fontFamily = DisplayFontFamily),
+                style = MaterialTheme.typography.titleSmall.copy(fontFamily = AppFontFamily),
                 fontWeight = FontWeight.Bold,
                 color = TextPrimary,
                 maxLines = 1,
@@ -1914,7 +1746,7 @@ private fun ArtistRankRow(
                     ) {
                         Text(
                             text = artist.artist.firstOrNull()?.uppercase() ?: "?",
-                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = DisplayFontFamily),
+                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = AppFontFamily),
                             fontWeight = FontWeight.Bold,
                             color = accent,
                         )
@@ -1950,7 +1782,7 @@ private fun ArtistRankRow(
         ) {
             Text(
                 text = if (sortBy == SortBy.TOTAL_TIME) durationText else playsText,
-                style = MaterialTheme.typography.titleSmall.copy(fontFamily = DisplayFontFamily),
+                style = MaterialTheme.typography.titleSmall.copy(fontFamily = AppFontFamily),
                 fontWeight = FontWeight.Bold,
                 color = if (rank == 1) accent else TextPrimary,
                 maxLines = 1,
@@ -2009,37 +1841,15 @@ private fun ExpandListButton(
 
 @Composable
 private fun RankMedalOrNumeral(rank: Int) {
-    if (rank <= 3) {
-        val medalColor = when (rank) {
-            1 -> RankGold
-            2 -> RankSilver
-            else -> RankBronze
-        }
-        Box(
-            modifier = Modifier
-                .size(24.dp)
-                .background(medalColor.copy(alpha = 0.16f), CircleShape)
-                .border(1.dp, medalColor.copy(alpha = 0.65f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "$rank",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = medalColor,
-            )
-        }
-    } else {
-        Text(
-            text = "$rank",
-            style = MaterialTheme.typography.titleSmall.copy(fontFamily = DisplayFontFamily),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            color = TextTertiary,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.width(24.dp),
-        )
-    }
+    // No gold/silver/bronze (DESIGN.md): ranks 1–3 are just set brighter.
+    val c = me.avinas.tempo.ui.theme.Tempo.colors
+    Text(
+        text = "$rank",
+        style = me.avinas.tempo.ui.design.TempoType.ledgerValue.copy(fontSize = 16.sp),
+        color = if (rank <= 3) c.textPrimary else c.textTertiary,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.width(24.dp),
+    )
 }
 
 // ──────────────────────────────────────────────────────────────
@@ -2114,7 +1924,7 @@ private fun TodaysEmptyCard(
             Text(
                 text = stringResource(R.string.today_empty_title),
                 style = MaterialTheme.typography.titleMedium.copy(
-                    fontFamily = DisplayFontFamily,
+                    fontFamily = AppFontFamily,
                     fontWeight = FontWeight.Bold,
                 ),
                 color = TextPrimary,
@@ -2188,33 +1998,15 @@ private fun FooterActions(
         }
 
         if (canShare) {
-            OutlinedButton(
+            FrostedActionPill(
+                label = stringResource(R.string.today_cta_share),
                 onClick = onShare,
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = GlassFrostSoft,
-                    contentColor = TextPrimary,
-                ),
-                border = BorderStroke(0.8.dp, GlassBorderMedium),
-                shape = RoundedCornerShape(25.dp),
+                icon = Icons.Rounded.Share,
+                minTouchHeight = 50.dp,
+                cornerRadius = 25.dp,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 50.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Share,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = stringResource(R.string.today_cta_share),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }

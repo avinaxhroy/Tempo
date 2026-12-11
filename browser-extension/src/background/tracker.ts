@@ -50,7 +50,32 @@ const MIN_COMPLETION_FRACTION = 0.50;
  */
 const FINALIZE_WALL_CLOCK_GRACE_MS = 15_000;
 
+/** Max time to wait for <video> position reset after an early metadata switch. */
+const MEDIA_RESET_WAIT_TIMEOUT_MS = 6_000;
+
+/** Near-end tolerance for wrap-around detection when throttled polls skip past 3s. */
+const WRAP_AROUND_END_TOLERANCE_MS = 5_000;
+
+/** Floor for maximum post-wrap-around position on fast foreground transitions. */
+const WRAP_AROUND_MAX_POS_FLOOR_MS = 15_000;
+
+/** Minimum previous position to arm awaitingMediaReset when metadata leads <video>. */
+const AWAITING_RESET_MIN_PREV_POS_MS = 15_000;
+
+/** Max wall-clock listen increment credited in a single poll for positionless/stuck tabs. */
+const MAX_WALL_CLOCK_POLL_INCREMENT_MS = 120_000;
+
+/** Wall-clock gap larger than this indicates laptop sleep / hibernation rather than continuous play. */
+const SLEEP_GAP_THRESHOLD_MS = 180_000;
+
+/** Max wall-clock gap allowed for end-of-track wrap-around unless already near track end. */
+const MAX_WRAP_AROUND_WALL_DELTA_MS = 180_000;
+
 // Helper
+
+function normKeyPart(s: string): string {
+  return s.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
+}
 
 function generateSessionId(): string {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
@@ -66,6 +91,28 @@ function generateSessionId(): string {
 
 function isMuted(raw: RawMediaState): boolean {
   return raw.isMuted || (raw.volume >= 0 && raw.volume < MUTE_VOLUME_THRESHOLD);
+}
+
+/**
+ * Strip transient metadata objects (`ytDescriptionMetadata`, `ytMusicTagMetadata`,
+ * expando `channelName`, etc.) before retaining `lastRaw` on a TabTracker.
+ */
+function stripTransientRawFields(raw: RawMediaState): RawMediaState {
+  return {
+    url: raw.url,
+    title: raw.title,
+    artist: raw.artist,
+    album: raw.album,
+    duration: raw.duration,
+    position: raw.position,
+    isPlaying: raw.isPlaying,
+    volume: raw.volume,
+    isMuted: raw.isMuted,
+    playbackRate: raw.playbackRate,
+    tabId: raw.tabId,
+    timestamp: raw.timestamp,
+    mediaId: raw.mediaId,
+  };
 }
 
 // Single-tab tracker state
@@ -92,12 +139,18 @@ class TabTracker {
   totalPauseDurationMs = 0;
   positionUpdatesCount = 0;
   lastStateChangeTime = 0;
-  _isPaused = false;
+  pausedSince = 0;
+  hasAdvancingPosition = false;
+  startedAt = 0;
   /** Track has met the MIN_LISTEN_TIME_MS threshold — eligible for logging at track end. */
   eligible = false;
+  mediaId: string | null = null;
+  awaitingMediaReset = false;
+  awaitingMediaResetSince = 0;
 
   /** Serialize for session storage persistence. */
   serialize(tabId: number): TabTrackState {
+    const url = this.lastRaw ? this.lastRaw.url : '';
     return {
       tabId,
       trackKey: this.currentTrackKey ?? '',
@@ -116,7 +169,8 @@ class TabTracker {
       lastVolume: this.lastVolume,
       hasPositionData: this.hasPositionData,
       consecutiveStuckPolls: this.consecutiveStuckPolls,
-      sourceApp: this.lastRaw ? this.lastRaw.url : '',
+      url,
+      sourceApp: url,
       title: this.lastRaw ? this.lastRaw.title : '',
       artist: this.lastRaw ? this.lastRaw.artist : '',
       album: this.lastRaw ? this.lastRaw.album : '',
@@ -124,7 +178,13 @@ class TabTracker {
       totalPauseDurationMs: this.totalPauseDurationMs,
       positionUpdatesCount: this.positionUpdatesCount,
       lastStateChangeTime: this.lastStateChangeTime,
+      pausedSince: this.pausedSince,
+      hasAdvancingPosition: this.hasAdvancingPosition,
+      startedAt: this.startedAt,
       eligible: this.eligible,
+      mediaId: this.mediaId ?? undefined,
+      awaitingMediaReset: this.awaitingMediaReset || undefined,
+      awaitingMediaResetSince: this.awaitingMediaResetSince || undefined,
     };
   }
 
@@ -151,7 +211,13 @@ class TabTracker {
     t.totalPauseDurationMs = state.totalPauseDurationMs || 0;
     t.positionUpdatesCount = state.positionUpdatesCount || 0;
     t.lastStateChangeTime = state.lastStateChangeTime || 0;
+    t.pausedSince = typeof state.pausedSince === 'number' ? state.pausedSince : 0;
+    t.hasAdvancingPosition = state.hasAdvancingPosition === true || (state.hasPositionData && state.lastPositionMs > 0);
+    t.startedAt = typeof state.startedAt === 'number' ? state.startedAt : state.lastPollTime;
     t.eligible = state.eligible || false;
+    t.mediaId = state.mediaId || null;
+    t.awaitingMediaReset = state.awaitingMediaReset === true;
+    t.awaitingMediaResetSince = typeof state.awaitingMediaResetSince === 'number' ? state.awaitingMediaResetSince : 0;
     return t;
   }
 }
@@ -169,17 +235,60 @@ export class PlaybackTracker {
     return this.trackers.get(tabId)!;
   }
 
-  /** Get the "best" tab — the one most recently playing. */
+  /** Get the "best" tab — prefers actively playing tabs, then most recently active. */
   getBestTabId(): number | null {
-    let bestTabId: number | null = null;
-    let bestTime = 0;
+    let bestPlayingId: number | null = null;
+    let bestPlayingTime = 0;
+    let bestPausedId: number | null = null;
+    let bestPausedTime = 0;
     for (const [tabId, tracker] of this.trackers) {
-      if (tracker.lastPollTime > bestTime && tracker.currentTrackKey !== null) {
-        bestTime = tracker.lastPollTime;
-        bestTabId = tabId;
+      if (tracker.currentTrackKey === null) continue;
+      if (tracker.wasPlaying) {
+        if (tracker.lastPollTime >= bestPlayingTime) {
+          bestPlayingTime = tracker.lastPollTime;
+          bestPlayingId = tabId;
+        }
+      } else {
+        if (tracker.lastPollTime >= bestPausedTime) {
+          bestPausedTime = tracker.lastPollTime;
+          bestPausedId = tabId;
+        }
       }
     }
-    return bestTabId;
+    return bestPlayingId ?? bestPausedId;
+  }
+
+  hasTab(tabId: number): boolean {
+    const tracker = this.trackers.get(tabId);
+    return Boolean(tracker && tracker.currentTrackKey !== null);
+  }
+
+  hasActivePlayback(): boolean {
+    for (const tracker of this.trackers.values()) {
+      if (tracker.currentTrackKey !== null && tracker.wasPlaying) return true;
+    }
+    return false;
+  }
+
+  getTabUrl(tabId: number): string | null {
+    const tracker = this.trackers.get(tabId);
+    if (!tracker || tracker.currentTrackKey === null) return null;
+    return tracker.lastRaw?.url ?? null;
+  }
+
+  setTabMuted(tabId: number, muted: boolean): void {
+    const tracker = this.trackers.get(tabId);
+    if (!tracker || tracker.currentTrackKey === null) return;
+    const now = Date.now();
+    if (!tracker._isMuted && muted) {
+      this.accruePendingListenTime(tracker, now);
+    } else {
+      tracker.lastPollTime = now;
+    }
+    tracker._isMuted = muted;
+    if (tracker.lastRaw) {
+      tracker.lastRaw = { ...tracker.lastRaw, isMuted: muted };
+    }
   }
 
   /** Serialize all tracker states for persistence. */
@@ -199,7 +308,7 @@ export class PlaybackTracker {
       const tracker = TabTracker.deserialize(state);
       // Reconstruct a minimal lastRaw for buildNowPlaying
       tracker.lastRaw = {
-        url: state.sourceApp,
+        url: state.url || state.sourceApp,
         title: state.title,
         artist: state.artist,
         album: state.album,
@@ -211,6 +320,7 @@ export class PlaybackTracker {
         playbackRate: 1.0,
         tabId: state.tabId,
         timestamp: state.lastPollTime,
+        mediaId: state.mediaId,
       };
       this.trackers.set(state.tabId, tracker);
     }
@@ -219,6 +329,32 @@ export class PlaybackTracker {
   /** Remove tracker for a closed tab. */
   removeTab(tabId: number): void {
     this.trackers.delete(tabId);
+  }
+
+  /** Clear all tracked tab sessions. */
+  clearAll(): void {
+    this.trackers.clear();
+  }
+
+  /** Get active tab ids without serializing TabTrackState objects. */
+  getTabIds(): number[] {
+    const ids: number[] = [];
+    for (const [tabId, tracker] of this.trackers) {
+      if (tracker.currentTrackKey !== null) ids.push(tabId);
+    }
+    return ids;
+  }
+
+  /** Earliest lastPollTime among actively playing tabs, or null if none. */
+  getEarliestPlayingLastPollTime(): number | null {
+    let earliest: number | null = null;
+    for (const tracker of this.trackers.values()) {
+      if (tracker.currentTrackKey === null || !tracker.wasPlaying) continue;
+      if (earliest === null || tracker.lastPollTime < earliest) {
+        earliest = tracker.lastPollTime;
+      }
+    }
+    return earliest;
   }
 
   /** Get tracker count. */
@@ -255,41 +391,200 @@ export class PlaybackTracker {
     const positionMs = isFinite(raw.position) ? Math.round(raw.position * 1000) : -1;
     const durationMs = isFinite(raw.duration) && raw.duration > 0 ? Math.round(raw.duration * 1000) : 0;
     const trackKey = `${raw.title}|${raw.artist}|${raw.album}`;
+    const incomingMediaId = raw.mediaId || null;
+    const mediaIdChanged =
+      tracker.mediaId !== null &&
+      incomingMediaId !== null &&
+      tracker.mediaId !== incomingMediaId;
+
+    let effectiveRaw = raw;
+    let effectiveTrackKey = trackKey;
+
+    // Freeze session during active ad playback without finalizing or accruing ad time
+    if (raw.isAd === true) {
+      if (tracker.currentTrackKey === null) {
+        return { type: TrackEventType.NoAction };
+      }
+      tracker.lastPollTime = now;
+      return { type: TrackEventType.StillPlaying };
+    }
+
+    // Freeze session during buffering on the same track (no phantom accrual, pause count, or lastRaw clobber)
+    if (
+      raw.isBuffering === true &&
+      tracker.currentTrackKey !== null &&
+      tracker.currentTrackKey === trackKey &&
+      !mediaIdChanged
+    ) {
+      tracker.lastPollTime = now;
+      return { type: TrackEventType.StillPlaying };
+    }
 
     // Track change detection
-    if (tracker.currentTrackKey !== trackKey) {
+    if (tracker.currentTrackKey !== trackKey || mediaIdChanged) {
       // Detect metadata updates vs real track changes.
-      // When a YouTube music tag is found on a retry, the parsed title/artist
-      // changes mid-playback, producing a different trackKey for the same video.
-      // Real track changes always reset position to ~0, so if position is well
-      // past the start and duration is similar, it's a metadata update.
-      const positionWellPastStart = positionMs > 3000;
+      // When a plain YouTube music tag is found on a retry, or when a player
+      // lazily hydrates album/artist metadata mid-playback, keep accumulated state.
+      const isSamePlainYouTubeVideo =
+        !mediaIdChanged &&
+        (site === 'YouTube' || tracker.detectedSite === 'YouTube') &&
+        (
+          raw.isMetadataRefinement === true ||
+          (tracker.mediaId !== null && incomingMediaId !== null && tracker.mediaId === incomingMediaId)
+        );
+      const positionWellPastStart = positionMs > REPLAY_POSITION_THRESHOLD_MS;
       const positionNotReset = tracker.lastPositionMs >= 0 && positionMs >= tracker.lastPositionMs - 1000;
-      const durationSimilar = tracker.trackDurationMs <= 0
-        || durationMs <= 0
-        || Math.abs(durationMs - tracker.trackDurationMs) < 5000;
+      const positionDidNotReset =
+        positionMs < 0 ||
+        tracker.lastPositionMs < 0 ||
+        positionMs >= tracker.lastPositionMs - 1000;
+      const durationMatches =
+        tracker.trackDurationMs > 0 &&
+        durationMs > 0 &&
+        Math.abs(durationMs - tracker.trackDurationMs) < 5000;
+      const durationMatchesOrUnknown =
+        tracker.trackDurationMs === 0 ||
+        durationMs === 0 ||
+        Math.abs(durationMs - tracker.trackDurationMs) < 5000;
 
-      if (positionWellPastStart && positionNotReset && durationSimilar && !tracker.logged) {
-        // Metadata update — keep accumulated state, just update key and raw data
-        tracker.currentTrackKey = trackKey;
-        tracker.lastRaw = raw;
+      const sameMediaId =
+        tracker.mediaId !== null &&
+        incomingMediaId !== null &&
+        tracker.mediaId === incomingMediaId;
+      const sameNormalizedTitle =
+        tracker.lastRaw !== null &&
+        normKeyPart(raw.title).length > 0 &&
+        normKeyPart(raw.title) === normKeyPart(tracker.lastRaw.title);
+      const prevArtistEmpty = !tracker.lastRaw?.artist.trim();
+      const artistsCompatible =
+        tracker.lastRaw !== null &&
+        (
+          normKeyPart(raw.artist) === normKeyPart(tracker.lastRaw.artist) ||
+          (prevArtistEmpty && raw.artist.trim().length > 0 && tracker.accumulatedListenMs < 30_000) ||
+          (sameMediaId && raw.artist.trim().length > 0)
+        );
+      const albumsCompatible =
+        tracker.lastRaw !== null &&
+        (
+          !tracker.lastRaw.album.trim() ||
+          !raw.album.trim() ||
+          normKeyPart(raw.album) === normKeyPart(tracker.lastRaw.album)
+        );
+      const isSameTitleHydration = sameNormalizedTitle && artistsCompatible && albumsCompatible;
+
+      const needsEarlySplitCheck =
+        tracker.lastRaw !== null &&
+        !tracker.lastRaw.artist.trim() &&
+        raw.artist.trim().length > 0 &&
+        tracker.accumulatedListenMs < MIN_LISTEN_TIME_MS;
+      let isEarlyTitleSplitHydration = false;
+      if (needsEarlySplitCheck) {
+        const normNewTitle = normKeyPart(raw.title);
+        const normPrevTitle = tracker.lastRaw ? normKeyPart(tracker.lastRaw.title) : '';
+        const escapedNewTitle = normNewTitle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        isEarlyTitleSplitHydration =
+          normNewTitle.length >= 2 &&
+          normPrevTitle.length > 0 &&
+          new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapedNewTitle}(?:$|[^\\p{L}\\p{N}])`, 'iu').test(normPrevTitle);
+      }
+
+      const isPlainYtRefinement =
+        isSamePlainYouTubeVideo &&
+        (positionWellPastStart || raw.isMetadataRefinement === true) &&
+        positionNotReset &&
+        (durationMatches || (raw.isMetadataRefinement === true && durationMatchesOrUnknown)) &&
+        !tracker.logged;
+      const isMetadataHydration =
+        !mediaIdChanged &&
+        !tracker.logged &&
+        positionDidNotReset &&
+        durationMatchesOrUnknown &&
+        (isSameTitleHydration || isEarlyTitleSplitHydration);
+
+      if (isPlainYtRefinement || isMetadataHydration) {
+        // Preserve existing album across transient empty-album flickers
+        if (isMetadataHydration && !raw.album.trim() && tracker.lastRaw?.album.trim()) {
+          effectiveRaw = { ...raw, album: tracker.lastRaw.album };
+          effectiveTrackKey = `${effectiveRaw.title}|${effectiveRaw.artist}|${effectiveRaw.album}`;
+        }
+        // Metadata update — keep accumulated state, update key, and fall through
+        // into normal same-track accrual so no listen time is dropped.
+        tracker.currentTrackKey = effectiveTrackKey;
         tracker.detectedSite = site;
+        if (incomingMediaId) tracker.mediaId = incomingMediaId;
         if (durationMs > 0 && tracker.trackDurationMs === 0) {
           tracker.trackDurationMs = durationMs;
         }
+      } else {
+        const prevHadTrack = tracker.currentTrackKey !== null;
+        const prevLastPositionMs = tracker.lastPositionMs;
+        const prevEligible = tracker.eligible;
+
+        this.accruePendingListenTime(tracker, now);
+        const prevEvent = this.finalizeTab(tracker);
+        this.startNewSession(tracker, raw, site, trackKey, positionMs, durationMs, now, incomingMediaId);
+
+        // If metadata switched to the next song while <video> was still near the
+        // previous song's end, absorb the 1-2s tail and transition transients
+        // until <video> actually resets to the new song's start.
+        if (
+          prevHadTrack &&
+          (prevEligible || prevLastPositionMs >= AWAITING_RESET_MIN_PREV_POS_MS) &&
+          prevLastPositionMs > REPLAY_POSITION_THRESHOLD_MS &&
+          positionMs > REPLAY_POSITION_THRESHOLD_MS &&
+          positionMs >= prevLastPositionMs - 2000
+        ) {
+          tracker.awaitingMediaReset = true;
+          tracker.awaitingMediaResetSince = now;
+        }
+
+        return prevEvent;
+      }
+    }
+
+    // Absorb post-track-switch <video> reset transients before accruing listen time
+    // or counting pauses/seeks/replays on the new session.
+    if (tracker.awaitingMediaReset) {
+      if (positionMs >= 0 && positionMs < tracker.lastPositionMs - SKIP_THRESHOLD_MS) {
+        tracker.awaitingMediaReset = false;
+        tracker.awaitingMediaResetSince = 0;
+        tracker.lastPositionMs = positionMs;
+        tracker.lastPollTime = now;
+        tracker.wasPlaying = effectiveRaw.isPlaying;
+        tracker.pausedSince = effectiveRaw.isPlaying ? 0 : now;
+        tracker.lastRaw = stripTransientRawFields(effectiveRaw);
+        tracker.hasPositionData = true;
+        tracker.positionUpdatesCount = 1;
+        tracker.trackDurationMs = durationMs;
+        tracker._isMuted = isMuted(effectiveRaw);
+        tracker.lastVolume = effectiveRaw.volume;
+        if (incomingMediaId) tracker.mediaId = incomingMediaId;
         return { type: TrackEventType.StillPlaying };
       }
-
-      this.accruePendingListenTime(tracker, now);
-      const prevEvent = this.finalizeTab(tracker);
-      this.startNewSession(tracker, raw, site, trackKey, positionMs, durationMs, now);
-
-      return prevEvent;
+      if (now - tracker.awaitingMediaResetSince < MEDIA_RESET_WAIT_TIMEOUT_MS) {
+        tracker.lastPollTime = now;
+        tracker.wasPlaying = effectiveRaw.isPlaying;
+        tracker.lastRaw = stripTransientRawFields(effectiveRaw);
+        if (incomingMediaId) tracker.mediaId = incomingMediaId;
+        return { type: TrackEventType.StillPlaying };
+      }
+      tracker.awaitingMediaReset = false;
+      tracker.awaitingMediaResetSince = 0;
     }
 
     // Same track, update state
+    // Transient NaN position (e.g. <video> emptied during track swap) on a player
+    // that normally reports position: ignore without clobbering wasPlaying,
+    // lastPollTime, lastPositionMs, or pauseCount.
+    if (positionMs < 0 && tracker.hasPositionData) {
+      return { type: TrackEventType.StillPlaying };
+    }
+
     const wallDelta = Math.max(now - tracker.lastPollTime, 0);
-    const posDelta = positionMs - tracker.lastPositionMs;
+    const posDelta = positionMs >= 0 && tracker.lastPositionMs >= 0
+      ? positionMs - tracker.lastPositionMs
+      : 0;
+    const effectiveRate = effectiveRaw.playbackRate > 0 ? effectiveRaw.playbackRate : 1.0;
 
     // Track position updates
     if (positionMs >= 0) {
@@ -297,100 +592,127 @@ export class PlaybackTracker {
       tracker.positionUpdatesCount++;
     }
 
-    // Detect pause: was playing → now not playing
-    if (tracker.wasPlaying && !raw.isPlaying) {
-      tracker.pauseCount++;
-      // Track pause duration
-      if (tracker.lastStateChangeTime > 0) {
-        tracker.totalPauseDurationMs += wallDelta;
-      }
-      tracker._isPaused = true;
-      tracker.lastStateChangeTime = now;
-    }
-
-    // Detect resume: was paused → now playing
-    if (!tracker.wasPlaying && raw.isPlaying && tracker._isPaused) {
-      tracker._isPaused = false;
-      tracker.lastStateChangeTime = now;
-    }
-
-    // Detect replay / position reset: position jumped back to ~0 while playing.
-    //
-    // This is the crux of the "3-minute song shows as 15 minutes" bug. On
-    // YTMusic (and other auto-advancing players) the metadata can lag, so the
-    // next song arrives with the SAME title|artist|album key. The position
-    // resets to ~0 but the trackKey doesn't change, so without intervention the
-    // tracker keeps accruing listen time across many songs into one record.
-    //
-    // Fix: once this session has accrued enough listen time to be eligible for
-    // logging, a position reset means the previous playback has effectively
-    // ended. Finalize it (which logs it if it meets the completion threshold)
-    // and start a fresh session — exactly like a track change. Genuine replays
-    // are also handled correctly: each full listen becomes its own play.
-    const isPositionReset =
-      tracker.lastPositionMs > REPLAY_POSITION_THRESHOLD_MS &&
+    // Detect replay / position reset / end-of-track wrap-around BEFORE pause detection
+    // so track-end resets (including paused/loading frames at pos=0) finalize cleanly
+    // without incrementing pauseCount on the ending track.
+    const isClassicPositionReset =
       positionMs >= 0 &&
-      positionMs < REPLAY_POSITION_THRESHOLD_MS &&
-      raw.isPlaying;
+      tracker.lastPositionMs > REPLAY_POSITION_THRESHOLD_MS &&
+      positionMs < REPLAY_POSITION_THRESHOLD_MS;
 
-    if (isPositionReset) {
+    const isDurationChangedReset =
+      tracker.eligible &&
+      positionMs >= 0 &&
+      tracker.lastPositionMs >= 0 &&
+      tracker.trackDurationMs > 0 &&
+      durationMs > 0 &&
+      Math.abs(durationMs - tracker.trackDurationMs) > 5_000 &&
+      positionMs < tracker.lastPositionMs - SKIP_THRESHOLD_MS;
+
+    const expectedAdvance = wallDelta * effectiveRate;
+    const wrapAroundNearEnd =
+      tracker.trackDurationMs > 0 &&
+      tracker.lastPositionMs >= tracker.trackDurationMs - 20_000;
+    const isEndOfTrackWrapAround =
+      tracker.eligible &&
+      tracker.wasPlaying &&
+      positionMs >= 0 &&
+      tracker.lastPositionMs >= 0 &&
+      tracker.trackDurationMs > 0 &&
+      (wallDelta <= MAX_WRAP_AROUND_WALL_DELTA_MS || wrapAroundNearEnd) &&
+      tracker.lastPositionMs + expectedAdvance >= tracker.trackDurationMs - WRAP_AROUND_END_TOLERANCE_MS &&
+      positionMs < tracker.lastPositionMs - SKIP_THRESHOLD_MS &&
+      positionMs <= Math.max(WRAP_AROUND_MAX_POS_FLOOR_MS, expectedAdvance + 5_000);
+
+    if (isClassicPositionReset || isDurationChangedReset || isEndOfTrackWrapAround) {
       if (tracker.eligible) {
         // Track boundary — commit the previous session, start clean.
         this.accruePendingListenTime(tracker, now);
         const prevEvent = this.finalizeTab(tracker);
-        this.startNewSession(tracker, raw, site, trackKey, positionMs, durationMs, now);
+        this.startNewSession(tracker, effectiveRaw, site, effectiveTrackKey, positionMs, durationMs, now, incomingMediaId);
         return prevEvent;
       }
       // Too early to be a real boundary (likely a glitch or instant replay) —
       // just count it and keep accumulating.
-      tracker.replayCount++;
+      if (isClassicPositionReset && effectiveRaw.isPlaying) {
+        tracker.replayCount++;
+      }
     }
 
-    // Detect seek: position jumped forward significantly
-    const expectedAdvance = wallDelta;
-    if (posDelta > expectedAdvance + SKIP_THRESHOLD_MS && raw.isPlaying) {
+    // Detect pause: was playing → now not playing
+    if (tracker.wasPlaying && !effectiveRaw.isPlaying) {
+      tracker.pauseCount++;
+      tracker.pausedSince = now;
+      tracker.lastStateChangeTime = now;
+    }
+
+    // Detect resume: was paused → now playing
+    if (!tracker.wasPlaying && effectiveRaw.isPlaying) {
+      if (tracker.pausedSince > 0) {
+        tracker.totalPauseDurationMs += Math.max(now - tracker.pausedSince, 0);
+        tracker.pausedSince = 0;
+      }
+      tracker.lastStateChangeTime = now;
+    }
+
+    // Detect seek: position jumped forward significantly (scaled by playback rate)
+    if (positionMs >= 0 && tracker.lastPositionMs >= 0 && posDelta > expectedAdvance + SKIP_THRESHOLD_MS && effectiveRaw.isPlaying) {
       tracker.seekCount++;
     }
 
     // Detect backward seek (not replay — position went back but not to start)
     if (
+      positionMs >= 0 &&
+      tracker.lastPositionMs >= 0 &&
       posDelta < -SKIP_THRESHOLD_MS &&
       positionMs >= REPLAY_POSITION_THRESHOLD_MS &&
-      raw.isPlaying
+      effectiveRaw.isPlaying
     ) {
       tracker.seekCount++;
     }
 
     // Update mute state
-    tracker._isMuted = isMuted(raw);
-    tracker.lastVolume = raw.volume;
+    tracker._isMuted = isMuted(effectiveRaw);
+    tracker.lastVolume = effectiveRaw.volume;
 
     // Accumulate listen time only when:
     // 1. Actively playing
     // 2. Not muted
     // 3. Normal playback rate (0.5–2.0)
-    const rateOk = raw.playbackRate < 0 || (raw.playbackRate >= 0.5 && raw.playbackRate <= 2.0);
-    if (raw.isPlaying && !tracker._isMuted && rateOk) {
+    const rateOk = effectiveRaw.playbackRate < 0 || (effectiveRaw.playbackRate >= 0.5 && effectiveRaw.playbackRate <= 2.0);
+    if (effectiveRaw.isPlaying && !tracker._isMuted && rateOk) {
       let listenIncrement: number;
 
       if (positionMs >= 0 && tracker.lastPositionMs >= 0) {
         if (posDelta > 0) {
+          tracker.hasAdvancingPosition = true;
           tracker.consecutiveStuckPolls = 0;
           listenIncrement = Math.max(Math.min(posDelta, wallDelta), 0);
         } else if (posDelta === 0) {
-          tracker.consecutiveStuckPolls++;
-          if (tracker.consecutiveStuckPolls > 2) {
-            listenIncrement = wallDelta;
-          } else {
+          if (tracker.hasAdvancingPosition) {
+            // Player normally reports advancing position; posDelta === 0 means frozen/stalled.
             listenIncrement = 0;
+          } else {
+            tracker.consecutiveStuckPolls++;
+            if (tracker.consecutiveStuckPolls > 2) {
+              listenIncrement = wallDelta > SLEEP_GAP_THRESHOLD_MS
+                ? FINALIZE_WALL_CLOCK_GRACE_MS
+                : Math.min(wallDelta, MAX_WALL_CLOCK_POLL_INCREMENT_MS);
+            } else {
+              listenIncrement = 0;
+            }
           }
         } else {
           tracker.consecutiveStuckPolls = 0;
           listenIncrement = 0;
         }
-      } else {
+      } else if (!tracker.hasPositionData) {
         tracker.consecutiveStuckPolls = 0;
-        listenIncrement = wallDelta;
+        listenIncrement = wallDelta > SLEEP_GAP_THRESHOLD_MS
+          ? FINALIZE_WALL_CLOCK_GRACE_MS
+          : Math.min(wallDelta, MAX_WALL_CLOCK_POLL_INCREMENT_MS);
+      } else {
+        listenIncrement = 0;
       }
 
       const cappedIncrement = this.applyDurationCap(tracker, listenIncrement);
@@ -398,10 +720,15 @@ export class PlaybackTracker {
     }
 
     // Update state
-    tracker.wasPlaying = raw.isPlaying;
-    tracker.lastPositionMs = positionMs;
+    tracker.wasPlaying = effectiveRaw.isPlaying;
+    if (positionMs >= 0) {
+      tracker.lastPositionMs = positionMs;
+    }
     tracker.lastPollTime = now;
-    tracker.lastRaw = raw;
+    tracker.lastRaw = stripTransientRawFields(effectiveRaw);
+    if (incomingMediaId) {
+      tracker.mediaId = incomingMediaId;
+    }
 
     // Update duration if we get better data
     if (durationMs > 0 && (tracker.trackDurationMs === 0 || Math.abs(durationMs - tracker.trackDurationMs) > 1000)) {
@@ -488,8 +815,10 @@ export class PlaybackTracker {
       if (now - tracker.lastPollTime < staleAfterMs) continue;
       if (excludeTabIds?.has(tabId)) continue;
 
+      const lastObservedAt = tracker.lastPollTime;
       this.accruePendingListenTime(tracker, now);
-      const event = this.finalizeTab(tracker);
+      const endedAtMs = Math.min(now, lastObservedAt + FINALIZE_WALL_CLOCK_GRACE_MS);
+      const event = this.finalizeTab(tracker, endedAtMs);
       this.trackers.delete(tabId);
       results.push({ tabId, event });
     }
@@ -506,7 +835,26 @@ export class PlaybackTracker {
   buildLiveSnapshotForTab(tabId: number): NowPlaying | null {
     const tracker = this.trackers.get(tabId);
     if (!tracker || !tracker.lastRaw) return null;
-    return this.buildNowPlaying(tracker, tracker.lastRaw, tracker.detectedSite, false);
+    let displayListenMs = tracker.accumulatedListenMs;
+    if (
+      tracker.wasPlaying &&
+      !tracker._isMuted &&
+      !tracker.awaitingMediaReset &&
+      tracker.lastPollTime > 0
+    ) {
+      const rate = tracker.lastRaw.playbackRate;
+      const rateOk = rate < 0 || (rate >= 0.5 && rate <= 2.0);
+      if (rateOk) {
+        const now = Date.now();
+        let liveElapsed = Math.min(Math.max(now - tracker.lastPollTime, 0), 60_000);
+        if (tracker.hasAdvancingPosition && tracker.trackDurationMs > 0 && tracker.lastPositionMs >= 0) {
+          const remainingMs = Math.max(tracker.trackDurationMs - tracker.lastPositionMs, 0);
+          liveElapsed = Math.min(liveElapsed, remainingMs);
+        }
+        displayListenMs += this.applyDurationCap(tracker, liveElapsed);
+      }
+    }
+    return this.buildNowPlaying(tracker, tracker.lastRaw, tracker.detectedSite, false, displayListenMs);
   }
 
 
@@ -518,7 +866,7 @@ export class PlaybackTracker {
     }
 
     if (tracker.trackDurationMs > 0) {
-      const multiplier = tracker.hasPositionData ? MAX_DURATION_MULTIPLIER : WALL_CLOCK_DURATION_MULTIPLIER;
+      const multiplier = tracker.hasAdvancingPosition ? MAX_DURATION_MULTIPLIER : WALL_CLOCK_DURATION_MULTIPLIER;
       const maxByDuration = tracker.trackDurationMs * multiplier;
       if (newTotal > maxByDuration) {
         return Math.max(maxByDuration - tracker.accumulatedListenMs, 0);
@@ -537,7 +885,11 @@ export class PlaybackTracker {
     if (!rateOk) return;
 
     const wallDelta = Math.max(now - tracker.lastPollTime, 0);
-    const pendingMs = Math.min(wallDelta, FINALIZE_WALL_CLOCK_GRACE_MS);
+    let pendingMs = Math.min(wallDelta, FINALIZE_WALL_CLOCK_GRACE_MS);
+    if (tracker.hasAdvancingPosition && tracker.trackDurationMs > 0 && tracker.lastPositionMs >= 0) {
+      const remainingMs = Math.max(tracker.trackDurationMs - tracker.lastPositionMs, 0);
+      pendingMs = Math.min(pendingMs, remainingMs + 1_000);
+    }
     if (pendingMs <= 0) return;
 
     tracker.accumulatedListenMs += this.applyDurationCap(tracker, pendingMs);
@@ -558,6 +910,7 @@ export class PlaybackTracker {
     positionMs: number,
     durationMs: number,
     now: number,
+    mediaId: string | null,
   ): void {
     tracker.currentTrackKey = trackKey;
     tracker.accumulatedListenMs = 0;
@@ -574,21 +927,26 @@ export class PlaybackTracker {
     tracker._sessionId = generateSessionId();
     tracker.lastVolume = raw.volume;
     tracker.hasPositionData = positionMs >= 0;
-    tracker.lastRaw = raw;
+    tracker.lastRaw = stripTransientRawFields(raw);
     tracker.consecutiveStuckPolls = 0;
     tracker.eligible = false;
     tracker.totalPauseDurationMs = 0;
     tracker.positionUpdatesCount = positionMs >= 0 ? 1 : 0;
     tracker.lastStateChangeTime = 0;
-    tracker._isPaused = false;
+    tracker.pausedSince = raw.isPlaying ? 0 : now;
+    tracker.hasAdvancingPosition = false;
+    tracker.startedAt = now;
+    tracker.mediaId = mediaId;
+    tracker.awaitingMediaReset = false;
+    tracker.awaitingMediaResetSince = 0;
   }
 
-  private computeCompletionPercentage(tracker: TabTracker): number {
+  private computeCompletionPercentage(tracker: TabTracker, listenMs = tracker.accumulatedListenMs): number {
     if (tracker.trackDurationMs > 0) {
-      const pct = (tracker.accumulatedListenMs / tracker.trackDurationMs) * 100;
+      const pct = (listenMs / tracker.trackDurationMs) * 100;
       return Math.min(Math.max(pct, 0), 100);
     }
-    return tracker.accumulatedListenMs >= MIN_LISTEN_TIME_MS ? 90 : 0;
+    return listenMs >= MIN_LISTEN_TIME_MS ? 90 : 0;
   }
 
   private isTrackSkipped(tracker: TabTracker): boolean {
@@ -637,7 +995,13 @@ export class PlaybackTracker {
     return anomalies;
   }
 
-  private buildNowPlaying(tracker: TabTracker, raw: RawMediaState, site: string | null, computeAnomalies: boolean): NowPlaying {
+  private buildNowPlaying(
+    tracker: TabTracker,
+    raw: RawMediaState,
+    site: string | null,
+    computeAnomalies: boolean,
+    displayListenMs = tracker.accumulatedListenMs,
+  ): NowPlaying {
     return {
       title: raw.title,
       artist: raw.artist,
@@ -645,12 +1009,12 @@ export class PlaybackTracker {
       durationMs: tracker.trackDurationMs,
       sourceApp: `Browser Extension`,
       isPlaying: raw.isPlaying,
-      listenedMs: tracker.accumulatedListenMs,
+      listenedMs: displayListenMs,
       site: site ?? tracker.detectedSite,
       skipped: this.isTrackSkipped(tracker),
       replayCount: tracker.replayCount,
       isMuted: tracker._isMuted,
-      completionPercentage: this.computeCompletionPercentage(tracker),
+      completionPercentage: this.computeCompletionPercentage(tracker, displayListenMs),
       pauseCount: tracker.pauseCount,
       seekCount: tracker.seekCount,
       contentType: 'MUSIC',
@@ -662,7 +1026,7 @@ export class PlaybackTracker {
     };
   }
 
-  private finalizeTab(tracker: TabTracker): TrackEvent {
+  private finalizeTab(tracker: TabTracker, endedAtMs?: number): TrackEvent {
     if (
       tracker.currentTrackKey !== null &&
       !tracker.logged &&
@@ -683,6 +1047,7 @@ export class PlaybackTracker {
         return {
           type: TrackEventType.ReadyToLog,
           nowPlaying: this.buildNowPlaying(tracker, tracker.lastRaw, tracker.detectedSite, true),
+          ...(endedAtMs !== undefined ? { endedAtMs } : {}),
         };
       }
 

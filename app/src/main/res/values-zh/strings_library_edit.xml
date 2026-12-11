@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="le_select">选择</string>
+    <string name="le_select_all">全选</string>
+    <string name="le_clear_all">清除</string>
+    <string name="le_done">完成</string>
+    <string name="le_back">返回</string>
+    <string name="le_select_hint">点按歌曲以添加</string>
+    <string name="le_action_move">设置艺人</string>
+    <string name="le_action_album">添加到专辑</string>
+    <string name="le_action_merge">合并</string>
+    <string name="le_clear_search">清除搜索</string>
+    <string name="le_edit_failed">操作未能完成。曲库未做任何更改，你可以重试。</string>
+    <string name="le_merge_artists_title">合并艺人</string>
+    <string name="le_merge_artists_body">勾选所有实际属于 %1$s 的艺人条目，可多选。</string>
+    <string name="le_search_artists_hint">搜索你的艺人</string>
+    <string name="le_merge_search_empty">输入名称即可搜索，重音符号与标点不影响匹配。</string>
+    <string name="le_no_artists_found">曲库中没有与“%1$s”匹配的艺人。</string>
+    <string name="le_merge_pick_hint">勾选重复条目</string>
+    <string name="le_merge_keep_title">保留哪个名称？</string>
+    <string name="le_merge_keep_body">所有播放记录、歌曲和专辑都将归入此艺人名下。其余名称会成为别名，之后的播放也会自动归并到这里。此操作无法撤销。</string>
+    <string name="le_merging_artists">正在合并艺人…</string>
+    <string name="le_merge_failed">合并中途停止。列表已刷新，请重新选择艺人以完成合并。</string>
+    <string name="le_artist_not_saved">该艺人尚未保存到你的曲库中，因此无法合并。请改从榜单中打开。</string>
+    <string name="le_move_to_artist_title">移至艺人</string>
+    <string name="le_move_to_artist_body">选择这些歌曲所属的艺人，或输入新名称。客串艺人将保持不变。</string>
+    <string name="le_search_or_new_artist_hint">搜索或输入新艺人</string>
+    <string name="le_move_search_empty">开始输入。如果曲库中还没有这位艺人，你可以在此直接创建。</string>
+    <string name="le_create_artist">创建“%1$s”</string>
+    <string name="le_move_pick_hint">选择一位艺人</string>
+    <string name="le_add_to_album_title">添加到专辑</string>
+    <string name="le_new_album_label">新建专辑</string>
+    <string name="le_new_album_placeholder">现场版、翻唱集…</string>
+    <string name="le_new_album_supporting">由你创建，归属于 %1$s。播放器不会将这些歌曲移出该专辑。</string>
+    <string name="le_existing_albums">或选择 %1$s 的现有专辑</string>
+    <string name="le_custom_album">你的专辑</string>
+    <string name="le_album_pick_hint">输入新专辑名称或选择一个已有专辑</string>
+    <string name="le_merge_songs_title">合并为同一首歌</string>
+    <string name="le_merge_songs_body">选择要保留的版本。其他版本的播放记录将合并到此版本名下，其歌名会成为别名。此操作无法撤销。</string>
+    <string name="le_preview_unavailable">这首歌的试听片段已不可用。</string>
+    <string name="le_label_youtube_music">YouTube Music</string>
+    <string name="le_open_youtube_music">在 YouTube Music 中打开</string>
+    <string name="le_youtube_not_found">没有找到可打开 YouTube Music 的应用或浏览器。</string>
+    <string name="le_split_single_group_info">这里的每首歌都带有相同的艺人名称，无法按名称拆分。如需将歌曲归入不同艺人，请打开「全部歌曲」，点按「选择」，然后使用「设置艺人」。</string>
+    <string name="le_fix_notice_title">这不是一位真实艺人</string>
+    <string name="le_fix_notice_body">“%1$s”是导入记录中的标签，并非真实艺人。Tempo 可以帮你查找每首歌的真正演唱者。</string>
+    <string name="le_fix_notice_action">查找真实艺人</string>
+    <string name="le_fix_title">查找真实艺人</string>
+    <string name="le_fix_privacy">仅将每首歌的 YouTube 视频 ID 发送至 YouTube，不会有其他数据离开你的手机。</string>
+    <string name="le_fix_progress">已检查 %1$d / %2$d</string>
+    <string name="le_fix_apply_note">未勾选的歌曲将保持原位，你仍可随时手动移动。</string>
+    <string name="le_fix_no_videos">“%1$s”名下没有保存任何 YouTube 视频 ID，因此无法查询。请打开「全部歌曲」，点按「选择」并使用「设置艺人」手动移动。</string>
+    <string name="le_fix_suggestion">→ %1$s · %2$s</string>
+    <string name="le_fix_source_channel">艺人频道</string>
+    <string name="le_fix_source_title">来自视频标题</string>
+    <string name="le_fix_source_uploader">上传者，请核对</string>
+    <string name="le_fix_looking">正在查询…</string>
+    <string name="le_fix_not_found">未找到匹配项。打开收听以确认</string>
+    <string name="le_fix_no_video">未保存视频。搜索收听以确认</string>
+    <plurals name="le_play_count">
+        <item quantity="other">%d 次播放</item>
+    </plurals>
+    <plurals name="le_selected_songs">
+        <item quantity="other">已选 %d 首歌</item>
+    </plurals>
+    <plurals name="le_n_selected">
+        <item quantity="other">已选 %d 项</item>
+    </plurals>
+    <plurals name="le_merge_n_artists">
+        <item quantity="other">合并 %d 位艺人</item>
+    </plurals>
+    <plurals name="le_move_n_songs_to">
+        <item quantity="other">将 %1$d 首歌移至 %2$s</item>
+    </plurals>
+    <plurals name="le_add_n_songs_to">
+        <item quantity="other">将 %1$d 首歌添加到 %2$s</item>
+    </plurals>
+    <plurals name="le_create_album_with_n_songs">
+        <item quantity="other">创建「%2$s」并加入 %1$d 首歌</item>
+    </plurals>
+    <plurals name="le_merge_n_songs">
+        <item quantity="other">合并 %d 首歌</item>
+    </plurals>
+    <plurals name="le_moved_songs">
+        <item quantity="other">已将 %1$d 首歌移至 %2$s。</item>
+    </plurals>
+    <plurals name="le_moved_songs_to_artists">
+        <item quantity="other">已将 %1$d 首歌移至 %2$d 位艺人。</item>
+    </plurals>
+    <plurals name="le_merged_duplicates">
+        <item quantity="other">其中 %d 首已存在并已自动合并。</item>
+    </plurals>
+    <plurals name="le_failed_songs">
+        <item quantity="other">有 %d 首歌未能移动。</item>
+    </plurals>
+    <plurals name="le_added_to_album">
+        <item quantity="other">已将 %1$d 首歌添加到 %2$s。</item>
+    </plurals>
+    <plurals name="le_merged_songs">
+        <item quantity="other">已将 %d 首歌合并为一首。</item>
+    </plurals>
+    <plurals name="le_fix_lookup_n">
+        <item quantity="other">查询 %d 首歌</item>
+    </plurals>
+    <plurals name="le_fix_apply_n">
+        <item quantity="other">移动 %d 首歌</item>
+    </plurals>
+    <plurals name="le_fix_intro">
+        <item quantity="other">有 %1$d 首歌归在“%2$s”名下。Tempo 可以向 YouTube 查询每首歌的上传者并推荐真实艺人。移动前每条建议都会由你确认。</item>
+    </plurals>
+    <string name="le_action_merge_albums">合并专辑</string>
+    <string name="le_action_merge_artists">合并艺人</string>
+    <string name="le_merge_albums_title">保留哪张专辑？</string>
+    <string name="le_merge_albums_body">其他专辑中的歌曲将移至这张专辑。同时存在于两张专辑中的歌曲会被合并。此操作无法撤销。</string>
+    <string name="le_stats_select_hint">点按行进行选择。选择两项或更多即可合并。</string>
+    <plurals name="le_merge_n_albums">
+        <item quantity="other">合并 %d 张专辑</item>
+    </plurals>
+    <plurals name="le_merged_albums">
+        <item quantity="other">已将 %1$d 张专辑合并到 %2$s。</item>
+    </plurals>
+    <plurals name="le_merged_artists">
+        <item quantity="other">已将 %d 位艺人合并为一位。</item>
+    </plurals>
+    <plurals name="le_selected_albums">
+        <item quantity="other">已选 %d 张专辑</item>
+    </plurals>
+</resources>

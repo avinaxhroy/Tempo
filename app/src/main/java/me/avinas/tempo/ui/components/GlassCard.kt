@@ -11,23 +11,31 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
-import me.avinas.tempo.ui.theme.DisplayFontFamily
+import me.avinas.tempo.ui.theme.AppFontFamily
 import me.avinas.tempo.ui.theme.KickerSmall
 import me.avinas.tempo.ui.theme.TextTertiary
 import java.util.Locale
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -41,6 +49,7 @@ import me.avinas.tempo.ui.theme.GlassFrostSoft
 import me.avinas.tempo.ui.theme.GlassHighlightTop
 import me.avinas.tempo.ui.theme.GlassShadowTeal
 import me.avinas.tempo.ui.theme.GlassTintTeal
+import me.avinas.tempo.ui.theme.LocalFrostedGlassPalette
 import me.avinas.tempo.ui.theme.TextPrimary
 import me.avinas.tempo.ui.theme.premiumClickable
 import me.avinas.tempo.ui.theme.TempoDarkSurface
@@ -81,6 +90,22 @@ fun GlassCard(
     fillMaxWidth: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    if (!me.avinas.tempo.ui.theme.Tempo.colors.isFrosted) {
+        // Night Studio: one card treatment everywhere (DESIGN.md §6.6). Accent tints are dropped:
+        // one accent per screen.
+        val c = me.avinas.tempo.ui.theme.Tempo.colors
+        val edge = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.07f), Color.White.copy(alpha = 0.015f)))
+        androidx.compose.foundation.layout.Box(
+            modifier = modifier
+                .then(if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier)
+                .clip(shape)
+                .background(if (variant == GlassCardVariant.Obsidian) c.surface1 else c.surface1)
+                .border(1.dp, edge, shape)
+                .padding(contentPadding),
+            contentAlignment = contentAlignment,
+        ) { content() }
+        return
+    }
     val accent = accentColor ?: TempoPrimary
 
     val surface =
@@ -224,9 +249,9 @@ fun GlassCard(
 }
 
 /**
- * Shared frosted-glass circular icon button for top bars — the single spec
- * every screen floating over artwork/scrolling content must use:
- * 40dp circle, GlassFrostMedium fill, 0.8dp GlassBorderSoft border, 18dp icon.
+ * Shared G1 · Machined Frosted Glass circular icon button for top bars —
+ * 48dp touch target, 40dp convex frosted alabaster disc with specular sheen,
+ * top catch-light, and high-contrast dark ink (18dp icon).
  */
 @Composable
 fun FrostedIconButton(
@@ -234,10 +259,17 @@ fun FrostedIconButton(
     contentDescription: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    iconTint: Color = TextPrimary,
-    containerColor: Color = GlassFrostMedium,
-    borderColor: Color = GlassBorderSoft,
+    iconTint: Color? = null,
+    isActive: Boolean = false,
+    containerColor: Color? = null,
+    borderColor: Color? = null,
 ) {
+    val palette = LocalFrostedGlassPalette.current
+    val resolvedTint = iconTint ?: if (isActive) palette.accentInk else palette.ink
+    val backdropState = LocalFrostedBackdrop.current
+    val blurLayer = rememberGraphicsLayer()
+    var surfaceOriginInRoot by remember { mutableStateOf(Offset.Unspecified) }
+
     Box(
         modifier = modifier
             .size(48.dp)
@@ -254,15 +286,88 @@ fun FrostedIconButton(
         Box(
             modifier = Modifier
                 .size(40.dp)
+                .shadow(
+                    elevation = 4.dp,
+                    shape = CircleShape,
+                    ambientColor = Color.Black.copy(alpha = 0.20f),
+                    spotColor = Color.Black.copy(alpha = 0.30f),
+                )
                 .clip(CircleShape)
-                .background(containerColor)
-                .border(0.8.dp, borderColor, CircleShape),
+                .onGloballyPositioned { coords ->
+                    surfaceOriginInRoot = coords.positionInRoot()
+                }
+                .drawBehind {
+                    val w = size.width
+                    val h = size.height
+                    val radius = size.minDimension / 2f
+
+                    val hasLiveBlur = drawG1BlurredBackdrop(
+                        state = backdropState,
+                        blurLayer = blurLayer,
+                        surfaceOriginInRoot = surfaceOriginInRoot,
+                        blurRadius = palette.compactBlurRadius,
+                        saturation = palette.saturation,
+                        brightness = palette.brightness,
+                    )
+
+                    if (containerColor != null) {
+                        drawCircle(color = containerColor)
+                    } else {
+                        val top = when {
+                            isActive -> palette.discActiveTop
+                            hasLiveBlur -> palette.discTop
+                            else -> palette.fallbackDiscTop
+                        }
+                        val bottom = when {
+                            isActive -> palette.discActiveBottom
+                            hasLiveBlur -> palette.discBottom
+                            else -> palette.fallbackDiscBottom
+                        }
+                        drawCircle(
+                            brush = Brush.verticalGradient(
+                                0.0f to top,
+                                1.0f to bottom,
+                            ),
+                        )
+                    }
+
+                    // Restrained diagonal glass sheen.
+                    drawCircle(
+                        brush = Brush.linearGradient(
+                            0.0f to palette.sheenColor.copy(alpha = palette.sheenAlpha),
+                            0.45f to palette.sheenColor.copy(alpha = palette.sheenAlpha * 0.14f),
+                            1.0f to palette.sheenColor.copy(alpha = palette.sheenAlpha * 0.42f),
+                            start = Offset.Zero,
+                            end = Offset(w, h),
+                        ),
+                    )
+
+                    // Low-glare top inner catch-light & bottom shadow rim.
+                    val strokeInset = 0.45.dp.toPx()
+                    if (borderColor != null) {
+                        drawCircle(
+                            color = borderColor,
+                            radius = radius - strokeInset,
+                            style = Stroke(width = 0.85.dp.toPx()),
+                        )
+                    } else {
+                        drawCircle(
+                            brush = Brush.verticalGradient(
+                                0.0f to palette.topRimColor,
+                                0.48f to Color.Transparent,
+                                1.0f to palette.bottomRimShadow,
+                            ),
+                            radius = radius - strokeInset,
+                            style = Stroke(width = 0.9.dp.toPx()),
+                        )
+                    }
+                },
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = iconTint,
+                tint = resolvedTint,
                 modifier = Modifier.size(18.dp),
             )
         }
@@ -275,36 +380,19 @@ fun FrostedIconButton(
  */
 @Composable
 fun SectionCatalogKicker(
-    number: String,
+    @Suppress("UNUSED_PARAMETER") number: String,
     label: String,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    // Numbered markers were retired in DESIGN.md revision 2; cards carry a plain caps heading.
+    Text(
+        text = label.uppercase(me.avinas.tempo.ui.design.currentLocale()),
+        style = me.avinas.tempo.ui.design.TempoType.section,
+        color = me.avinas.tempo.ui.theme.Tempo.colors.textTertiary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            text = number,
-            style = KickerSmall,
-            fontWeight = FontWeight.Bold,
-            color = TextPrimary,
-        )
-        Box(
-            modifier = Modifier
-                .width(10.dp)
-                .height(0.8.dp)
-                .background(GlassBorderMedium),
-        )
-        Text(
-            text = label.uppercase(Locale.getDefault()),
-            style = KickerSmall,
-            color = TextTertiary,
-            letterSpacing = 1.2.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+    )
 }
 
 /**
@@ -323,7 +411,7 @@ fun TelemetryMiniCell(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            text = label.uppercase(Locale.getDefault()),
+            text = label.uppercase(me.avinas.tempo.ui.design.currentLocale()),
             style = KickerSmall,
             color = TextTertiary,
             maxLines = 1,
@@ -333,7 +421,7 @@ fun TelemetryMiniCell(
         Text(
             text = value,
             style = androidx.compose.material3.MaterialTheme.typography.titleMedium.copy(
-                fontFamily = DisplayFontFamily,
+                fontFamily = AppFontFamily,
                 fontWeight = FontWeight.Bold,
             ),
             color = valueColor,

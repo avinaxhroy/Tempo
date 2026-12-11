@@ -146,7 +146,9 @@ fun CachedAsyncImage(
         contentScale = contentScale
     )
     
-    val painterState = painter.state.value
+    val painterState = painter.state.collectAsState().value
+    val currentOnSuccess by rememberUpdatedState(onSuccess)
+    val currentOnError by rememberUpdatedState(onError)
 
     // A capture view is drawn once and reused for the whole export, so the
     // exporter has to know when this cover has landed rather than racing it
@@ -167,7 +169,7 @@ fun CachedAsyncImage(
         when (painterState) {
             is AsyncImagePainter.State.Success -> {
                 Log.d(TAG, "Image loaded successfully: $cacheKey")
-                onSuccess?.invoke(painterState)
+                currentOnSuccess?.invoke(painterState)
             }
             is AsyncImagePainter.State.Error -> {
                 // Spotify content:// URIs are transient - only work when Spotify is running
@@ -177,7 +179,7 @@ fun CachedAsyncImage(
                 } else {
                     Log.w(TAG, "Image failed to load: $cacheKey - ${painterState.result.throwable.message}")
                 }
-                onError?.invoke(painterState)
+                currentOnError?.invoke(painterState)
             }
             else -> { /* Loading or Empty */ }
         }

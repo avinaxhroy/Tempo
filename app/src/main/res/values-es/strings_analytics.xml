@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Spanish translations for anonymous app-health reporting copy.
+-->
+<resources>
+
+    <!-- One-time disclosure card on Home. Shown only in builds that can actually report. -->
+    <string name="analytics_disclosure_title">Estadísticas anónimas de salud de la app</string>
+    <string name="analytics_disclosure_body">Tempo puede enviar estadísticas anónimas sobre la salud de la app: fallos, errores y funciones utilizadas. Sin cuenta, sin ID de publicidad y nunca tu historial de escucha.</string>
+    <string name="analytics_disclosure_settings_hint">Puedes desactivar esto en cualquier momento en Ajustes → Datos y privacidad.</string>
+    <string name="analytics_disclosure_turn_off">Desactivar</string>
+    <string name="analytics_disclosure_got_it">Entendido</string>
+
+    <!-- Settings → Data & privacy -->
+    <string name="settings_analytics_toggle">Estadísticas anónimas de salud de la app</string>
+    <string name="settings_analytics_toggle_desc">Ayuda a mejorar Tempo con resúmenes anónimos de fallos, errores y uso de funciones. Sin cuenta, sin ID de publicidad y nunca tu historial de escucha.</string>
+    <string name="settings_analytics_reset_id">Restablecer ID de analíticas</string>
+    <string name="settings_analytics_reset_id_desc">Crea un nuevo ID aleatorio para las estadísticas anónimas de salud de la app para que los informes anteriores no puedan vincularse con los futuros.</string>
+    <string name="settings_analytics_reset_id_done">ID de analíticas reemplazado</string>
+    <string name="settings_data_diagnostics">Datos y diagnóstico</string>
+    <string name="settings_data_diagnostics_desc">Informes de salud de la app y diagnóstico en el dispositivo</string>
+
+    <!-- Data & diagnostics screen -->
+    <string name="your_data_intro">Tu historial de escucha permanece en tu teléfono. A continuación puedes revisar cómo son los informes opcionales de salud de la app o crear un resumen de diagnóstico local para compartir al solucionar problemas.</string>
+    <string name="what_we_collect_title">Estadísticas anónimas de salud de la app</string>
+    <string name="what_we_collect_intro">Resúmenes opcionales y anónimos de fallos, errores y uso de funciones. Nunca incluye canciones, artistas, álbumes, cuentas, ID de publicidad ni ubicación.</string>
+    <string name="what_we_collect_status_inactive">Estado: Inactivo en esta compilación — las compilaciones de origen y de depuración nunca envían informes.</string>
+    <string name="what_we_collect_status_on">Estado: Activado — puedes desactivarlo en cualquier momento en Ajustes → Datos y privacidad.</string>
+    <string name="what_we_collect_status_off">Estado: Desactivado — no se pone en cola ni se envía nada.</string>
+    <string name="what_we_collect_properties">Cada informe incluye únicamente la versión de la app, la versión de Android, el idioma y un ID de instalación aleatorio (además del modelo del dispositivo en caso de fallos). Todos los recuentos, tamaños y duraciones se envían en rangos amplios.</string>
+    <string name="what_we_collect_fields">Campos: %1$s</string>
+    <string name="what_we_collect_footer">Puedes desactivar las estadísticas de salud de la app o restablecer tu ID de instalación aleatorio en cualquier momento en Ajustes → Datos y privacidad. Al desactivarlo se eliminan los eventos pendientes en búfer y se restablece el ID.</string>
+
+</resources>

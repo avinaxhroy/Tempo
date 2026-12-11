@@ -4,9 +4,29 @@
  * rate-limit cooldowns, and alarm-based retries across worker hibernations.
  */
 
-import type { Play, SyncPayload, SyncPlay, SyncResponse, PairingInfo, ConnectionHistoryEntry } from '../shared/types';
+import type { Play, SyncPayload, SyncPlay, SyncResponse, PairingInfo, ConnectionHistoryEntry, ProbeOutcome } from '../shared/types';
 import * as storage from './storage';
-import { signRequest, buildJsonHeaders, encryptBody, decryptBody } from '../shared/security';
+import {
+  signRequest,
+  encryptBody,
+  decryptBody,
+  clearKeyCaches,
+  resetClockOffset,
+  setClockOffsetSec,
+  parseHttpDateToEpochSec,
+} from '../shared/security';
+import {
+  probePhoneEndpoint,
+  scanCandidates,
+  buildPrioritySubnetHosts,
+  buildSubnetSniperCandidates,
+  getPrivateIpv4Subnet,
+  sanitizeLocalIpHints,
+  hostOriginPattern,
+  HOTSPOT_GATEWAY_IPS,
+  MDNS_HOSTNAME,
+} from './discovery';
+import { getBackgroundLocalIps, resetBackgroundLocalIpsCache } from './subnet-probe';
 
 const IS_FIREFOX = typeof navigator !== 'undefined' && navigator.userAgent.includes('Firefox');
 
@@ -25,9 +45,10 @@ const FULL_RECOVERY_COOLDOWN_MS = 5 * 60 * 1000;
 const SYNC_ALARM_NAME = 'tempo-stats-auto-sync';
 const RETRY_ALARM_NAME = 'tempo-stats-retry-sync';
 const HEARTBEAT_ALARM_NAME = 'tempo-pairing-heartbeat';
-const HEARTBEAT_INTERVAL_MINUTES = 5;
+const HEARTBEAT_INTERVAL_MINUTES = 30;
+const HEARTBEAT_UNREACHABLE_BACKOFF_MS = 2 * 60 * 60_000;
 const TOKEN_REFRESH_ALARM_NAME = 'tempo-token-refresh';
-const TOKEN_REFRESH_INTERVAL_MINUTES = 60;
+const TOKEN_REFRESH_INTERVAL_MINUTES = 360;
 const AUTH_FAILURE_THRESHOLD = 3;
 
 /** Default cooldown when the phone rate-limits us and gives no Retry-After. */
@@ -203,8 +224,41 @@ export async function restoreBackoffState(): Promise<void> {
   } catch { /* best-effort */ }
 }
 
+const REFRESH_UNSUPPORTED_KEY = 'tempoRefreshEndpointUnsupported';
+const REFRESH_UNSUPPORTED_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** Reset in-memory and persisted sync backoff/checkpoint state (e.g., on unpair or pairing change). */
+export async function resetSyncState(): Promise<void> {
+  _lastErrorKind = null;
+  _lastErrorStatus = null;
+  _consecutiveFailures = 0;
+  _rateLimitedUntil = null;
+  _nextRetryAt = null;
+  _lastSyncTime = null;
+  _lastSyncResult = null;
+  clearKeyCaches();
+  resetClockOffset();
+  resetRecoveryCooldown();
+  try {
+    await chrome?.storage?.session?.remove(REFRESH_UNSUPPORTED_KEY);
+  } catch { /* best-effort */ }
+  try {
+    await storage.clearSyncBackoff();
+  } catch { /* best-effort */ }
+  try {
+    await storage.clearSyncCheckpoint();
+  } catch { /* best-effort */ }
+}
+
+export function resetRecoveryCooldown(): void {
+  _lastFullRecoveryAt = 0;
+  _lastSubnetScanAt = 0;
+  resetBackgroundLocalIpsCache();
+}
+
 export interface SyncOptions {
   forceDiscovery?: boolean;
+  localIpHints?: string[];
 }
 
 export function getSyncStatus(queueCount: number): SyncStatus {
@@ -234,8 +288,8 @@ export function getSyncStatus(queueCount: number): SyncStatus {
  */
 export async function hasHostPermission(origin: string): Promise<boolean> {
   try {
-    // Firefox: <all_urls> grants access to all origins, but permissions.contains()
-    // doesn't recognize this. Skip the check on Firefox.
+    // Firefox doesn't support port numbers in match patterns (e.g. :8765), so
+    // permissions.contains() for ip:port origins is skipped there.
     if (IS_FIREFOX) {
       return true;
     }
@@ -280,68 +334,30 @@ async function pingPhone(
   port: number,
   authToken?: string,
   timeoutMs = 3_000,
-): Promise<{ ok: boolean; authFailed: boolean }> {
-  try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
-    const headers: Record<string, string> = authToken
-      ? await signRequest(authToken)
-      : {};
-    const response = await fetch(`http://${ip}:${port}/api/ping`, {
-      signal: controller.signal,
-      headers,
-    });
-    clearTimeout(timeout);
-    return { ok: response.ok, authFailed: response.status === 401 || response.status === 403 };
-  } catch {
-    return { ok: false, authFailed: false };
-  }
+): Promise<{
+  ok: boolean;
+  authFailed: boolean;
+  batteryCritical: boolean;
+  outcome: ProbeOutcome;
+  addresses?: string[];
+  batteryKnownOk?: boolean;
+}> {
+  const result = await probePhoneEndpoint(ip, port, authToken, { timeoutMs });
+  return {
+    ok: result.outcome === 'ok',
+    authFailed: result.outcome === 'auth_mismatch',
+    batteryCritical: result.outcome === 'battery_critical' || result.batteryCritical === true,
+    outcome: result.outcome,
+    addresses: result.addresses,
+    batteryKnownOk: result.outcome === 'ok' && result.batteryCritical === false,
+  };
 }
 
-function getPrivateIpv4Subnet(ip: string): string | null {
-  const parts = ip.split('.').map(Number);
-  if (
-    parts.length !== 4 ||
-    parts.some(part => !Number.isInteger(part) || part < 0 || part > 255)
-  ) {
-    return null;
-  }
-
-  const isPrivate =
-    parts[0] === 10 ||
-    (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) ||
-    (parts[0] === 192 && parts[1] === 168);
-
-  return isPrivate ? `${parts[0]}.${parts[1]}.${parts[2]}` : null;
-}
-
-function buildPriorityOrderedCandidates(subnet: string, excludeIp?: string): string[] {
-  const priorityRanges = [
-    [100, 200],
-    [2, 100],
-    [200, 255],
-  ];
-
-  const candidates: string[] = [];
-  const seen = new Set<string>();
-
-  for (const [start, end] of priorityRanges) {
-    for (let i = start; i <= end; i++) {
-      const ip = `${subnet}.${i}`;
-      if (ip !== excludeIp && !seen.has(ip)) {
-        seen.add(ip);
-        candidates.push(ip);
-      }
-    }
-  }
-
-  return candidates;
-}
-
-async function findPhoneOnStoredSubnet(pairing: PairingInfo, forceDiscovery = false): Promise<string | null> {
-  const subnet = getPrivateIpv4Subnet(pairing.phoneIp);
-  if (!subnet) return null;
-
+async function findPhoneOnStoredSubnet(
+  pairing: PairingInfo,
+  forceDiscovery = false,
+  localIpHints: string[] = [],
+): Promise<string | null> {
   const now = Date.now();
   if (!forceDiscovery && now - _lastSubnetScanAt < SUBNET_RESCAN_COOLDOWN_MS) {
     console.log('[Tempo] Skipping same-subnet phone scan; recent recovery scan already ran');
@@ -349,30 +365,60 @@ async function findPhoneOnStoredSubnet(pairing: PairingInfo, forceDiscovery = fa
   }
   _lastSubnetScanAt = now;
 
-  const candidates = buildPriorityOrderedCandidates(subnet, pairing.phoneIp);
+  const subnets: string[] = [];
+  const seenSubnets = new Set<string>();
+  const addSubnet = (ip: string | undefined) => {
+    if (!ip) return;
+    const sub = getPrivateIpv4Subnet(ip);
+    if (sub && !seenSubnets.has(sub)) {
+      seenSubnets.add(sub);
+      subnets.push(sub);
+    }
+  };
 
-  console.log(`[Tempo] Scanning ${subnet}.x for phone after stored IP failed (priority-ordered)`);
+  for (const ip of localIpHints) addSubnet(ip);
+  addSubnet(pairing.phoneIp);
 
-  for (let start = 0; start < candidates.length; start += SUBNET_SCAN_BATCH_SIZE) {
-    const batch = candidates.slice(start, start + SUBNET_SCAN_BATCH_SIZE);
-    const results = await Promise.all(
-      batch.map(async ip => ({
-        ip,
-        reachable: (await pingPhone(ip, pairing.phonePort, pairing.authToken, DISCOVERY_PING_TIMEOUT_MS)).ok,
-      }))
-    );
-    const found = results.find(result => result.reachable);
-    if (found) return found.ip;
+  if (forceDiscovery) {
+    try {
+      const history = await storage.getConnectionHistory();
+      for (const entry of history) {
+        addSubnet(entry.ip);
+      }
+    } catch { /* best-effort */ }
   }
 
-  return null;
+  if (subnets.length === 0) return null;
+
+  const sniperChecked = buildSubnetSniperCandidates(localIpHints);
+  const excludeIps = new Set<string>([
+    ...(pairing.phoneIp ? [pairing.phoneIp] : []),
+    ...localIpHints,
+    ...sniperChecked,
+  ]);
+  const candidates: string[] = [];
+  for (const subnet of subnets) {
+    const localOnSubnet = localIpHints.find(ip => getPrivateIpv4Subnet(ip) === subnet);
+    const nearOctet = localOnSubnet ? Number(localOnSubnet.split('.')[3]) : undefined;
+    candidates.push(...buildPrioritySubnetHosts(subnet, { excludeIps, nearHostOctet: nearOctet }));
+  }
+
+  console.log(`[Tempo] Scanning ${subnets.join(', ')}.x for phone after fast recovery missed (priority-ordered)`);
+
+  const scan = await scanCandidates(candidates, pairing.authToken, {
+    port: pairing.phonePort,
+    concurrency: SUBNET_SCAN_BATCH_SIZE,
+    timeoutMs: DISCOVERY_PING_TIMEOUT_MS,
+  });
+
+  return scan.winner ? scan.winner.ip : null;
 }
 
 
 async function checkPhoneBattery(ip: string, port: number, authToken?: string): Promise<boolean> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 3_000);
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 3_000);
     const headers: Record<string, string> = authToken
       ? await signRequest(authToken)
       : {};
@@ -380,9 +426,11 @@ async function checkPhoneBattery(ip: string, port: number, authToken?: string): 
       signal: controller.signal,
       headers,
     });
-    clearTimeout(timeout);
 
-    if (!response.ok) return true;
+    if (!response.ok) {
+      void response.body?.cancel?.().catch(() => {});
+      return true;
+    }
 
     const data = await response.json();
     if (data.critical) {
@@ -392,30 +440,19 @@ async function checkPhoneBattery(ip: string, port: number, authToken?: string): 
     return true;
   } catch {
     return true;
+  } finally {
+    clearTimeout(timeout);
   }
 }
-
-/** Fast-path IPs for when the phone IS the hotspot gateway */
-const HOTSPOT_GATEWAY_IPS = [
-  '192.168.43.1',   // Android hotspot
-  '172.20.10.1',    // iOS hotspot
-  '192.168.49.1',   // Android WiFi Direct
-];
-
-/**
- * Best-effort .local hostname. Android advertises a DNS-SD service; some
- * networks/OSes also make a stable host name reachable, but many do not.
- */
-const MDNS_HOSTNAME = 'tempo-phone.local';
 
 /**
  * Try to reach the phone via its best-effort mDNS hostname.
  * Returns the hostname if reachable.
  */
 async function pingPhoneViaMdns(port: number, authToken?: string): Promise<string | null> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 4_000);
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 4_000);
     const headers: Record<string, string> = authToken
       ? await signRequest(authToken)
       : {};
@@ -423,7 +460,7 @@ async function pingPhoneViaMdns(port: number, authToken?: string): Promise<strin
       signal: controller.signal,
       headers,
     });
-    clearTimeout(timeout);
+    void response.body?.cancel?.().catch(() => {});
     if (!response.ok) return null;
 
     // Chrome resolves the hostname transparently — we can't get the resolved IP
@@ -433,6 +470,8 @@ async function pingPhoneViaMdns(port: number, authToken?: string): Promise<strin
     return MDNS_HOSTNAME;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
@@ -484,15 +523,131 @@ async function findPhoneViaHotspotGateway(pairing: PairingInfo): Promise<string 
   return found ? found.ip : null;
 }
 
-async function resolvePhoneAddress(pairing: PairingInfo, options: SyncOptions = {}): Promise<{ ip: string; port: number } | null> {
+async function recordAllAdvertisedAddresses(
+  primaryIp: string,
+  port: number,
+  addresses: string[] | undefined,
+  fingerprint: string,
+): Promise<void> {
+  await storage.recordConnectionSuccess(primaryIp, port, fingerprint);
+  if (!addresses || addresses.length === 0) return;
+  for (const altIp of addresses) {
+    if (altIp && altIp !== primaryIp) {
+      await storage.recordConnectionSuccess(altIp, port, `${fingerprint}-alt`).catch(() => {});
+    }
+  }
+}
+
+/**
+ * 2-IP sniper check against current local subnets (`.1` gateway / hotspot + `.129` USB tether).
+ */
+async function findPhoneViaSniperCheck(
+  pairing: PairingInfo,
+  localIps: string[],
+): Promise<{
+  ip: string | null;
+  addresses?: string[];
+  batteryKnownOk?: boolean;
+  batteryCritical?: boolean;
+  authFailed?: boolean;
+}> {
+  const candidates = buildSubnetSniperCandidates(
+    localIps,
+    new Set(pairing.phoneIp ? [pairing.phoneIp] : []),
+  );
+  if (candidates.length === 0) return { ip: null };
+
+  const results = await Promise.all(
+    candidates.map(async ip => ({
+      ip,
+      probe: await pingPhone(ip, pairing.phonePort, pairing.authToken, 2_000),
+    })),
+  );
+
+  const ok = results.find(r => r.probe.ok);
+  if (ok) {
+    console.log(`[Tempo] Sniper check found phone on ${ok.ip}`);
+    return {
+      ip: ok.ip,
+      addresses: ok.probe.addresses,
+      batteryKnownOk: ok.probe.batteryKnownOk,
+    };
+  }
+  const batteryHit = results.find(r => r.probe.batteryCritical);
+  if (batteryHit) return { ip: null, batteryCritical: true };
+  const authHit = results.find(r => r.probe.authFailed);
+  if (authHit) return { ip: null, authFailed: true };
+  return { ip: null };
+}
+
+/**
+ * Lightweight zero-scan connection heal for network transitions or popup open.
+ * Checks history, current subnet `.1`/`.129` (via ephemeral offscreen/WebRTC),
+ * static hotspot seeds, and mDNS in ~250-500ms without scanning 254 hosts.
+ */
+export async function quickHealPhoneAddress(
+  pairing: PairingInfo,
+  options?: { localIpHints?: string[]; forceLocalProbe?: boolean },
+): Promise<{ ip: string; port: number; addresses?: string[]; batteryKnownOk?: boolean } | null> {
+  if (!pairing.authToken) return null;
+
+  const cleanHints = sanitizeLocalIpHints(options?.localIpHints ?? []);
+  const localIpsPromise = cleanHints.length > 0
+    ? Promise.resolve(cleanHints)
+    : getBackgroundLocalIps({ forceRefresh: options?.forceLocalProbe !== false });
+
+  const [historyProbe, sniperResult, gatewayIp, mdnsResult] = await Promise.all([
+    probeConnectionHistory(pairing),
+    localIpsPromise.then(ips => findPhoneViaSniperCheck(pairing, ips)),
+    findPhoneViaHotspotGateway(pairing),
+    pingPhoneViaMdns(pairing.phonePort, pairing.authToken),
+  ]);
+
+  if (historyProbe.misses.length > 0) {
+    await storage.recordConnectionFailures(historyProbe.misses).catch(() => {});
+  }
+
+  const chosen =
+    historyProbe.winner
+      ? { ip: historyProbe.winner, addresses: undefined as string[] | undefined, batteryKnownOk: undefined as boolean | undefined }
+      : sniperResult.ip
+        ? { ip: sniperResult.ip, addresses: sniperResult.addresses, batteryKnownOk: sniperResult.batteryKnownOk }
+        : gatewayIp
+          ? { ip: gatewayIp, addresses: undefined, batteryKnownOk: undefined }
+          : mdnsResult
+            ? { ip: MDNS_HOSTNAME, addresses: undefined, batteryKnownOk: undefined }
+            : null;
+
+  if (!chosen) return null;
+
+  const fingerprint = getNetworkFingerprint();
+  if (chosen.ip !== pairing.phoneIp) {
+    await storage.updatePairing(curr => curr ? { ...curr, phoneIp: chosen.ip } : null);
+  }
+  await recordAllAdvertisedAddresses(chosen.ip, pairing.phonePort, chosen.addresses, fingerprint);
+  storage.recordHealthPing(true).catch(() => {});
+  return { ip: chosen.ip, port: pairing.phonePort, addresses: chosen.addresses, batteryKnownOk: chosen.batteryKnownOk };
+}
+
+async function resolvePhoneAddress(
+  pairing: PairingInfo,
+  options: SyncOptions = {},
+): Promise<{ ip: string; port: number; batteryKnownOk?: boolean } | null> {
   const fingerprint = getNetworkFingerprint();
 
   // Fast path — stored address stays first and unchanged.
   if (pairing.phoneIp) {
-    const reachable = (await pingPhone(pairing.phoneIp, pairing.phonePort, pairing.authToken)).ok;
-    if (reachable) {
-      await storage.recordConnectionSuccess(pairing.phoneIp, pairing.phonePort, fingerprint);
-      return { ip: pairing.phoneIp, port: pairing.phonePort };
+    const ping = await pingPhone(pairing.phoneIp, pairing.phonePort, pairing.authToken);
+    if (ping.ok) {
+      await recordAllAdvertisedAddresses(pairing.phoneIp, pairing.phonePort, ping.addresses, fingerprint);
+      storage.recordHealthPing(true).catch(() => {});
+      return { ip: pairing.phoneIp, port: pairing.phonePort, batteryKnownOk: ping.batteryKnownOk };
+    }
+    if (ping.batteryCritical) {
+      throw new SyncError('Phone battery is critically low, sync postponed', 'battery', 503);
+    }
+    if (ping.authFailed) {
+      throw new SyncError('Phone rejected auth (HTTP 401) — token may be stale', 'auth', 401);
     }
     await storage.recordConnectionFailure(pairing.phoneIp, pairing.phonePort);
     console.log(`[Tempo] Stored address ${pairing.phoneIp} unreachable, trying recovery paths...`);
@@ -508,13 +663,16 @@ async function resolvePhoneAddress(pairing: PairingInfo, options: SyncOptions = 
   }
   _lastFullRecoveryAt = Date.now();
 
-  // Run every recovery path concurrently, then pick the winner AFTER all
-  // settle, in the existing priority order:
-  //   connection history > hotspot gateway > same-subnet scan > mDNS.
-  const [historyProbe, gatewayIp, subnetIp, mdnsResult] = await Promise.all([
+  const providedHints = sanitizeLocalIpHints(options.localIpHints ?? []);
+  const localIps = providedHints.length > 0
+    ? providedHints
+    : await getBackgroundLocalIps({ forceRefresh: forceDiscovery });
+
+  // Phase A: Fast, battery-safe probes first (history, 2-IP sniper on current subnet, gateways, mDNS)
+  const [historyProbe, sniperResult, gatewayIp, mdnsResult] = await Promise.all([
     probeConnectionHistory(pairing),
+    findPhoneViaSniperCheck(pairing, localIps),
     findPhoneViaHotspotGateway(pairing),
-    findPhoneOnStoredSubnet(pairing, forceDiscovery),
     pingPhoneViaMdns(pairing.phonePort, pairing.authToken),
   ]);
 
@@ -523,33 +681,42 @@ async function resolvePhoneAddress(pairing: PairingInfo, options: SyncOptions = 
     await storage.recordConnectionFailures(historyProbe.misses);
   }
 
-  if (historyProbe.winner) {
-    await storage.savePairing({ ...pairing, phoneIp: historyProbe.winner });
-    await storage.recordConnectionSuccess(historyProbe.winner, pairing.phonePort, fingerprint);
-    return { ip: historyProbe.winner, port: pairing.phonePort };
+  const fastWinner =
+    historyProbe.winner
+      ? { ip: historyProbe.winner, addresses: undefined as string[] | undefined, batteryKnownOk: undefined as boolean | undefined }
+      : sniperResult.ip
+        ? { ip: sniperResult.ip, addresses: sniperResult.addresses, batteryKnownOk: sniperResult.batteryKnownOk }
+        : gatewayIp
+          ? { ip: gatewayIp, addresses: undefined, batteryKnownOk: undefined }
+          : mdnsResult
+            ? { ip: MDNS_HOSTNAME, addresses: undefined, batteryKnownOk: undefined }
+            : null;
+
+  if (fastWinner) {
+    await storage.updatePairing(curr => curr ? { ...curr, phoneIp: fastWinner.ip } : null);
+    await recordAllAdvertisedAddresses(fastWinner.ip, pairing.phonePort, fastWinner.addresses, fingerprint);
+    storage.recordHealthPing(true).catch(() => {});
+    return { ip: fastWinner.ip, port: pairing.phonePort, batteryKnownOk: fastWinner.batteryKnownOk };
   }
 
-  if (gatewayIp) {
-    await storage.savePairing({ ...pairing, phoneIp: gatewayIp });
-    await storage.recordConnectionSuccess(gatewayIp, pairing.phonePort, fingerprint);
-    return { ip: gatewayIp, port: pairing.phonePort };
+  if (sniperResult.batteryCritical) {
+    throw new SyncError('Phone battery is critically low, sync postponed', 'battery', 503);
+  }
+  if (sniperResult.authFailed) {
+    throw new SyncError('Phone rejected auth (HTTP 401) — token may be stale', 'auth', 401);
   }
 
+  // Phase B: One-shot smart subnet scan fallback (only if fast probes missed, e.g. brand-new Wi-Fi router)
+  const subnetIp = await findPhoneOnStoredSubnet(pairing, forceDiscovery, localIps);
   if (subnetIp) {
-    console.log(`[Tempo] Found phone at new same-subnet address ${subnetIp}`);
-    await storage.savePairing({ ...pairing, phoneIp: subnetIp });
+    console.log(`[Tempo] Found phone at new subnet address ${subnetIp}`);
+    await storage.updatePairing(curr => curr ? { ...curr, phoneIp: subnetIp } : null);
     await storage.recordConnectionSuccess(subnetIp, pairing.phonePort, fingerprint);
+    storage.recordHealthPing(true).catch(() => {});
     return { ip: subnetIp, port: pairing.phonePort };
   }
 
-  if (mdnsResult) {
-    console.log(`[Tempo] Found phone via mDNS (${MDNS_HOSTNAME}) — updating stored address`);
-    await storage.savePairing({ ...pairing, phoneIp: MDNS_HOSTNAME });
-    await storage.recordConnectionSuccess(MDNS_HOSTNAME, pairing.phonePort, fingerprint);
-    return { ip: MDNS_HOSTNAME, port: pairing.phonePort };
-  }
-
-  console.warn('[Tempo] Phone not reachable via stored IP, connection history, mDNS, hotspot seeds, or stored subnet scan. Open popup to re-discover.');
+  console.warn('[Tempo] Phone not reachable via stored IP, connection history, mDNS, hotspot/USB sniper, or subnet scan.');
   return null;
 }
 
@@ -613,10 +780,9 @@ export async function syncToPhone(options: SyncOptions = {}): Promise<number> {
       console.log(`[Tempo] Retrying ${retried} previously failed plays`);
     }
 
-    // 3. Get queued plays (includes retried ones)
-    const allPlays = await storage.getQueuedPlays();
-    queuedIdsForFailure = allPlays.filter(p => p.id != null).map(p => p.id!);
-    if (allPlays.length === 0) {
+    // 3. Check queued play count without loading all plays into memory
+    const initialQueueCount = await storage.getQueueCount();
+    if (initialQueueCount === 0) {
       _lastSyncResult = 'No plays to sync';
       _lastSyncTime = new Date().toISOString();
       return 0;
@@ -638,7 +804,7 @@ export async function syncToPhone(options: SyncOptions = {}): Promise<number> {
     }
 
     // 4b. Verify host permission exists for this origin
-    const origin = `http://${address.ip}:${address.port}/`;
+    const origin = hostOriginPattern(address.ip, address.port);
     const hasPermission = await hasHostPermission(origin);
     if (!hasPermission) {
       console.warn(`[Tempo] Missing host permission for ${origin} — re-pair from popup to grant it`);
@@ -648,29 +814,54 @@ export async function syncToPhone(options: SyncOptions = {}): Promise<number> {
       );
     }
 
-    // 5. Check phone battery
-    const batteryOk = await checkPhoneBattery(address.ip, address.port, pairing.authToken);
-    if (!batteryOk) {
-      throw new SyncError('Phone battery is critically low, sync postponed', 'battery');
+    // 5. Check phone battery (skip redundant round-trip when enriched /api/ping already confirmed OK)
+    if (!address.batteryKnownOk) {
+      const batteryOk = await checkPhoneBattery(address.ip, address.port, pairing.authToken);
+      if (!batteryOk) {
+        throw new SyncError('Phone battery is critically low, sync postponed', 'battery');
+      }
     }
 
     // 6. Check for stale checkpoint from previous hibernation
     const checkpoint = await storage.getSyncCheckpoint();
-    if (checkpoint && Date.now() - checkpoint.lastAttempt < 120_000) {
-      console.warn(
-        `[Tempo] Resuming from sync checkpoint (batch ${checkpoint.batchIndex + 1}/${checkpoint.totalBatches}). ` +
-        `${checkpoint.batchIds.length} plays from previous batch may duplicate — phone dedup handles this.`,
-      );
+    if (checkpoint) {
+      if (Date.now() - checkpoint.lastAttempt < 120_000) {
+        console.warn(
+          `[Tempo] Resuming from sync checkpoint (batch ${checkpoint.batchIndex + 1}/${checkpoint.totalBatches}). ` +
+          `${checkpoint.batchIds.length} plays from previous batch may duplicate — phone dedup handles this.`,
+        );
+      }
       await storage.clearSyncCheckpoint();
     }
 
-    // 7. Batch sync — adaptive batch size based on network conditions
+    // 7. Streaming batch sync — keeps peak RAM O(batchSize) instead of loading up to 5000 plays
     const batchSize = getAdaptiveBatchSize();
+    const hasStreamingBatch = typeof storage.getQueuedPlaysBatch === 'function';
+    let fallbackPlays: Play[] | null = null;
+    let fallbackOffset = 0;
+    const estimatedBatches = Math.max(1, Math.ceil(initialQueueCount / batchSize));
+    const maxBatches = Math.ceil(5000 / batchSize) + 2;
     let totalSynced = 0;
-    const batches = Math.ceil(allPlays.length / batchSize);
+    let prevBatchSignature = '';
 
-    for (let i = 0; i < batches; i++) {
-      const batch = allPlays.slice(i * batchSize, (i + 1) * batchSize);
+    for (let i = 0; i < maxBatches; i++) {
+      let batch: Play[];
+      if (hasStreamingBatch) {
+        batch = await storage.getQueuedPlaysBatch(batchSize);
+      } else {
+        if (fallbackPlays === null) {
+          fallbackPlays = await storage.getQueuedPlays();
+        }
+        batch = fallbackPlays.slice(fallbackOffset, fallbackOffset + batchSize);
+        fallbackOffset += batch.length;
+      }
+      if (batch.length === 0) break;
+
+      const batchIds = batch.filter(p => p.id != null).map(p => p.id!);
+      queuedIdsForFailure = batchIds;
+      const batchSignature = batchIds.length > 0 ? `${batchIds[0]}:${batchIds[batchIds.length - 1]}:${batch.length}` : `len:${batch.length}`;
+      if (batchSignature === prevBatchSignature && i > 0) break;
+      prevBatchSignature = batchSignature;
 
       const deviceName = 'Tempo Stats (Browser)';
       const payload: SyncPayload = {
@@ -702,13 +893,13 @@ export async function syncToPhone(options: SyncOptions = {}): Promise<number> {
       };
 
       const url = `http://${address.ip}:${address.port}/api/plays`;
-      console.log(`[Tempo] Syncing batch ${i + 1}/${batches} (${batch.length} plays) to ${url}`);
+      const displayBatches = Math.max(estimatedBatches, i + 1);
+      console.log(`[Tempo] Syncing batch ${i + 1}/${displayBatches} (${batch.length} plays) to ${url}`);
 
-      const batchIds = batch.filter(p => p.id != null).map(p => p.id!);
       await storage.saveSyncCheckpoint({
         batchIds,
         batchIndex: i,
-        totalBatches: batches,
+        totalBatches: displayBatches,
         lastAttempt: Date.now(),
         retryCount: 0,
       });
@@ -716,23 +907,22 @@ export async function syncToPhone(options: SyncOptions = {}): Promise<number> {
       const response = await sendWithRetry(url, payload, pairing.authToken);
 
       // Token rotation: if the phone sent a next_token, update stored pairing
-      // Uses token lock to prevent race with concurrent refreshToken()
+      // Uses token lock + serialized updatePairing to prevent race with concurrent refreshToken()
       const nextToken = response?.next_token;
       if (nextToken && pairing) {
-        const currentPairing = pairing;
         await withTokenLock(async () => {
           console.log('[Tempo] Auth token rotated by phone');
-          const updated = { ...currentPairing, authToken: nextToken };
-          await storage.savePairing(updated);
+          const updated = await storage.updatePairing(curr => curr ? { ...curr, authToken: nextToken } : null);
+          if (updated) {
+            pairing = updated;
+          }
         });
-        pairing = { ...pairing, authToken: nextToken };
       }
 
       if (response && response.ok !== false) {
         await storage.clearSyncCheckpoint();
         await storage.markPlaysSynced(batchIds);
-        const syncedSet = new Set(batchIds);
-        queuedIdsForFailure = queuedIdsForFailure.filter(id => !syncedSet.has(id));
+        queuedIdsForFailure = [];
         totalSynced += batch.length;
       } else {
         throw new SyncError(`Phone rejected batch ${i + 1}: server returned ok=false`, 'rejected');
@@ -786,7 +976,7 @@ export async function syncToPhone(options: SyncOptions = {}): Promise<number> {
         console.warn(`[Tempo] Rate limited — cooling down ${Math.round(cooldownMs / 1000)}s, plays stay queued`);
       } else if (kind === 'auth') {
         // Stale token: try refreshing once, then retry soon. Plays stay queued.
-        await refreshToken();
+        await refreshToken(true);
         await scheduleRetryAlarm(2);
         console.warn('[Tempo] Auth failure — token refreshed, retry scheduled');
       } else if (transient) {
@@ -795,20 +985,24 @@ export async function syncToPhone(options: SyncOptions = {}): Promise<number> {
         await scheduleRetryAlarm(delayMin);
         console.warn(`[Tempo] Transient sync failure (${kind}) — retry in ${delayMin} min, plays stay queued`);
       } else {
-        // Fatal (rejected/unknown): mark plays failed so the user can act.
-        // Reuse the pre-batch id snapshot (already-synced ids removed); only
-        // fall back to a fresh collection read when the snapshot is empty.
-        const ids = queuedIdsForFailure.length > 0
-          ? queuedIdsForFailure
-          : (await storage.getQueuedPlays()).filter(p => p.id != null).map(p => p.id!);
-        await storage.markPlaysFailed(ids);
+        // Fatal (rejected/unknown): mark remaining queued plays failed so the user can act.
+        if (typeof storage.markAllQueuedPlaysFailed === 'function') {
+          await storage.markAllQueuedPlaysFailed();
+        } else {
+          const ids = queuedIdsForFailure.length > 0
+            ? queuedIdsForFailure
+            : (await storage.getQueuedPlays()).filter(p => p.id != null).map(p => p.id!);
+          await storage.markPlaysFailed(ids);
+        }
         await scheduleRetryAlarm(10);
       }
     } catch { /* ignore — status already recorded */ }
 
     await persistBackoffState();
 
-    await storage.recordSync(0, 'failed', msg);
+    try {
+      await storage.recordSync(0, 'failed', msg);
+    } catch { /* non-critical — preserve original sync error */ }
     console.error(`[Tempo] Sync failed (${kind}): ${msg}`);
     throw error;
   } finally {
@@ -824,10 +1018,9 @@ async function sendWithRetry(url: string, payload: SyncPayload, authToken: strin
   let lastError: SyncError | null = null;
 
   for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-
       const signatureHeaders = await signRequest(authToken, encryptedBody);
 
       const headers: Record<string, string> = {
@@ -843,8 +1036,6 @@ async function sendWithRetry(url: string, payload: SyncPayload, authToken: strin
         body: encryptedBody,
         signal: controller.signal,
       });
-
-      clearTimeout(timeout);
 
       if (response.ok) {
         try {
@@ -913,6 +1104,8 @@ async function sendWithRetry(url: string, payload: SyncPayload, authToken: strin
         isAbort ? 'Request timed out' : msg,
         isAbort ? 'unreachable' : 'network',
       );
+    } finally {
+      clearTimeout(timeout);
     }
 
     if (attempt < MAX_RETRIES) {
@@ -988,6 +1181,12 @@ export async function initAutoSync(): Promise<void> {
 
 
   const queueCount = await storage.getQueueCount();
+  if (queueCount === 0) {
+    await chrome.alarms.clear(SYNC_ALARM_NAME);
+    console.log('[Tempo] Auto-sync idle — queue empty');
+    return;
+  }
+
   const interval = getAdaptiveSyncInterval(queueCount, settings.syncIntervalMinutes);
 
   await ensurePeriodicAlarm(SYNC_ALARM_NAME, interval);
@@ -997,12 +1196,19 @@ export async function initAutoSync(): Promise<void> {
 
 /**
  * Re-adjust the sync alarm interval based on current queue size.
- * Called after each sync to adapt to changing activity levels.
+ * Called after each sync or queue mutation to arm/retire auto-sync lazily.
  */
 export async function adjustSyncInterval(): Promise<void> {
   const settings = await storage.getSettings();
-  if (settings.offlineMode || !(await storage.getPairing())) return;
+  if (settings.offlineMode || !(await storage.getPairing())) {
+    await chrome.alarms.clear(SYNC_ALARM_NAME);
+    return;
+  }
   const queueCount = await storage.getQueueCount();
+  if (queueCount === 0) {
+    await chrome.alarms.clear(SYNC_ALARM_NAME);
+    return;
+  }
   const interval = getAdaptiveSyncInterval(queueCount, settings.syncIntervalMinutes);
 
   await ensurePeriodicAlarm(SYNC_ALARM_NAME, interval);
@@ -1012,17 +1218,20 @@ export async function adjustSyncInterval(): Promise<void> {
  * Set up the pairing heartbeat alarm.
  */
 export async function initHeartbeat(): Promise<void> {
-  await chrome.alarms.clear(HEARTBEAT_ALARM_NAME);
-
   const settings = await storage.getSettings();
   if (settings.offlineMode) {
+    await chrome.alarms.clear(HEARTBEAT_ALARM_NAME);
     console.log('[Tempo] Pairing heartbeat disabled — offline mode');
     return;
   }
 
   const pairing = await storage.getPairing();
-  if (!pairing) return;
+  if (!pairing) {
+    await chrome.alarms.clear(HEARTBEAT_ALARM_NAME);
+    return;
+  }
 
+  await ensurePeriodicAlarm(HEARTBEAT_ALARM_NAME, HEARTBEAT_INTERVAL_MINUTES);
   console.log(`[Tempo] Pairing heartbeat alarm set: every ${HEARTBEAT_INTERVAL_MINUTES} minutes`);
 }
 
@@ -1030,20 +1239,20 @@ export async function initHeartbeat(): Promise<void> {
  * Set up the token refresh alarm.
  */
 export async function initTokenRefresh(): Promise<void> {
-  await chrome.alarms.clear(TOKEN_REFRESH_ALARM_NAME);
-
   const settings = await storage.getSettings();
   if (settings.offlineMode) {
+    await chrome.alarms.clear(TOKEN_REFRESH_ALARM_NAME);
     console.log('[Tempo] Token refresh disabled — offline mode');
     return;
   }
 
   const pairing = await storage.getPairing();
-  if (!pairing) return;
+  if (!pairing) {
+    await chrome.alarms.clear(TOKEN_REFRESH_ALARM_NAME);
+    return;
+  }
 
-  chrome.alarms.create(TOKEN_REFRESH_ALARM_NAME, {
-    periodInMinutes: TOKEN_REFRESH_INTERVAL_MINUTES,
-  });
+  await ensurePeriodicAlarm(TOKEN_REFRESH_ALARM_NAME, TOKEN_REFRESH_INTERVAL_MINUTES);
 
   console.log(`[Tempo] Token refresh alarm set: every ${TOKEN_REFRESH_INTERVAL_MINUTES} minutes`);
 }
@@ -1053,12 +1262,12 @@ export async function initTokenRefresh(): Promise<void> {
  *
  * When the WebSocket is Connected, its 25s signed pings already prove both
  * reachability and auth (the phone rejects bad tokens at the handshake), so
- * the HTTP round-trip — a full service-worker radio wakeup, 288/day — is
+ * the HTTP round-trip — a full service-worker radio wakeup — is
  * skipped and only health bookkeeping runs. Disconnected states (Firefox,
- * suspended idle socket) keep the classic HTTP ping. Offline mode is a hard
- * no-op — zero phone traffic, period.
+ * suspended idle socket) keep the classic HTTP ping, backing off to 2h when
+ * the phone is repeatedly unreachable unless `force` is set.
  */
-export async function executeHeartbeat(socketConnected = false): Promise<{ invalidated: boolean }> {
+export async function executeHeartbeat(socketConnected = false, force = false): Promise<{ invalidated: boolean }> {
   const pairing = await storage.getPairing();
   if (!pairing || !pairing.phoneIp) return { invalidated: false };
 
@@ -1069,7 +1278,23 @@ export async function executeHeartbeat(socketConnected = false): Promise<{ inval
     return { invalidated: false };
   }
 
+  if (!force) {
+    const currentHealth = await storage.getConnectionHealth();
+    if (
+      currentHealth.consecutiveFailures >= 2 &&
+      currentHealth.lastPing > 0 &&
+      (Date.now() - currentHealth.lastPing) < HEARTBEAT_UNREACHABLE_BACKOFF_MS
+    ) {
+      return { invalidated: false };
+    }
+  }
+
   const result = await pingPhone(pairing.phoneIp, pairing.phonePort, pairing.authToken, 3_000);
+
+  if (result.batteryCritical) {
+    console.log('[Tempo] Heartbeat paused — phone battery is critically low');
+    return { invalidated: false };
+  }
 
   if (result.authFailed) {
     const health = await storage.recordAuthFailure();
@@ -1079,6 +1304,8 @@ export async function executeHeartbeat(socketConnected = false): Promise<{ inval
       console.error('[Tempo] Repeated auth failures — pairing invalidated');
       await storage.removePairing();
       await storage.clearConnectionHistory();
+      await storage.clearConnectionHealth();
+      await resetSyncState();
       return { invalidated: true };
     }
     return { invalidated: false };
@@ -1097,30 +1324,78 @@ export async function executeHeartbeat(socketConnected = false): Promise<{ inval
  * Refresh the auth token independent of sync.
  * Uses token lock to prevent race with concurrent sync token rotation.
  */
-export async function refreshToken(): Promise<void> {
+export async function refreshToken(force = false): Promise<void> {
   return withTokenLock(async () => {
     const pairing = await storage.getPairing();
     if (!pairing || !pairing.phoneIp || !pairing.authToken) return;
     if ((await storage.getSettings()).offlineMode) return;
+    if (!force) {
+      const health = await storage.getConnectionHealth();
+      if (health.consecutiveFailures >= 2) return;
+    }
 
     try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 5_000);
-      const headers = await signRequest(pairing.authToken);
+      const endpoint = `${pairing.phoneIp}:${pairing.phonePort}`;
+      try {
+        const cached = await chrome?.storage?.session?.get(REFRESH_UNSUPPORTED_KEY);
+        const entry = cached?.[REFRESH_UNSUPPORTED_KEY] as { endpoint?: string; at?: number } | undefined;
+        if (entry?.endpoint === endpoint && typeof entry.at === 'number' && (Date.now() - entry.at) < REFRESH_UNSUPPORTED_TTL_MS) {
+          return;
+        }
+      } catch { /* session storage unavailable */ }
 
-      const response = await fetch(`http://${pairing.phoneIp}:${pairing.phonePort}/api/auth/refresh`, {
-        method: 'POST',
-        headers,
-        signal: controller.signal,
-      });
-      clearTimeout(timeout);
+      const sendRefresh = async (): Promise<Response> => {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 5_000);
+        try {
+          const headers = await signRequest(pairing.authToken);
+          return await fetch(`http://${pairing.phoneIp}:${pairing.phonePort}/api/auth/refresh`, {
+            method: 'POST',
+            headers,
+            signal: controller.signal,
+          });
+        } finally {
+          clearTimeout(timeout);
+        }
+      };
+
+      let response = await sendRefresh();
+      if (response.status === 401 || response.status === 403) {
+        const text = await response.text().catch(() => '');
+        let serverTimeSec = parseHttpDateToEpochSec(response.headers?.get?.('Date') ?? null) ?? undefined;
+        try {
+          const errJson = JSON.parse(text) as Record<string, unknown>;
+          if (typeof errJson?.server_time === 'number' && Number.isFinite(errJson.server_time)) {
+            serverTimeSec = Math.floor(errJson.server_time);
+          }
+        } catch { /* non-json */ }
+        if (serverTimeSec !== undefined) {
+          const skewSec = serverTimeSec - Math.floor(Date.now() / 1000);
+          if (Math.abs(skewSec) > 45) {
+            setClockOffsetSec(skewSec);
+            response = await sendRefresh();
+          }
+        }
+      }
+
+      if (response.status === 404) {
+        void response.body?.cancel?.().catch(() => {});
+        try {
+          await chrome?.storage?.session?.set({
+            [REFRESH_UNSUPPORTED_KEY]: { endpoint, at: Date.now() },
+          });
+        } catch { /* non-critical */ }
+        return;
+      }
 
       if (response.ok) {
         const data = await response.json();
         if (data.next_token) {
           console.log('[Tempo] Auth token refreshed via dedicated endpoint');
-          await storage.savePairing({ ...pairing, authToken: data.next_token });
+          await storage.updatePairing(curr => curr ? { ...curr, authToken: data.next_token } : null);
         }
+      } else {
+        void response.body?.cancel?.().catch(() => {});
       }
     } catch {
       console.warn('[Tempo] Token refresh failed — will retry on next alarm');

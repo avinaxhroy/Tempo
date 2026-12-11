@@ -66,8 +66,8 @@ class DesktopPlayIngestionService @Inject constructor(
         val session = pairingManager.validateToken(token)
             ?: return IngestionResult.InvalidToken
 
-        if (BatteryUtils.isCriticalBattery(context, forceRefresh = true)) {
-            Log.w(TAG, "Rejecting play ingestion: battery level is critical (≤ 20%)")
+        if (BatteryUtils.isCriticalUnplugged(context, forceRefresh = true)) {
+            Log.w(TAG, "Rejecting play ingestion: battery level is critical and unplugged (≤ 20%)")
             return IngestionResult.Error("battery_critical")
         }
 
@@ -94,6 +94,7 @@ class DesktopPlayIngestionService @Inject constructor(
         var accepted = 0
         var duplicates = 0
         val newTrackIds = mutableSetOf<Long>()
+        val resolvedTrackCache = HashMap<String, Long>(minOf(playsArray.length(), 64))
 
         for (i in 0 until playsArray.length()) {
             val entry = playsArray.optJSONObject(i) ?: continue
@@ -116,7 +117,15 @@ class DesktopPlayIngestionService @Inject constructor(
             }
 
             try {
-                val trackResolution = findOrCreateTrack(title, artist, album, durationMs)
+                val trackKey = "${title.lowercase()}\u0000${artist.lowercase()}"
+                val cachedTrackId = resolvedTrackCache[trackKey]
+                val trackResolution = if (cachedTrackId != null) {
+                    TrackResolution(id = cachedTrackId, isNew = false)
+                } else {
+                    findOrCreateTrack(title, artist, album, durationMs).also {
+                        resolvedTrackCache[trackKey] = it.id
+                    }
+                }
                 val trackId = trackResolution.id
                 if (trackResolution.isNew) {
                     // Link artists (creates Artist records and TrackArtist relationships)
@@ -199,10 +208,14 @@ class DesktopPlayIngestionService @Inject constructor(
         val rotatedToken = pairingManager.rotateToken(token)
         val rotatedTokenStr = rotatedToken ?: token
 
-        // Per-track rather than one batch enqueue, so these cannot displace or deprioritize
-        // tracks already waiting in the pending enrichment queue. Mirrors live plays.
-        for (trackId in newTrackIds) {
-            EnrichmentWorker.enqueueImmediate(context, trackId)
+        // Keep individual expedited jobs only for small live syncs (<= 3 new tracks);
+        // coalesce larger offline backlogs into one immediate batch job.
+        if (newTrackIds.size in 1..3) {
+            for (trackId in newTrackIds) {
+                EnrichmentWorker.enqueueImmediate(context, trackId)
+            }
+        } else if (newTrackIds.size > 3) {
+            EnrichmentWorker.enqueueImmediate(context, trackId = null)
         }
 
         // Notify the History screen (and other observers) that new plays were added.
@@ -273,25 +286,9 @@ class DesktopPlayIngestionService @Inject constructor(
         val track: Track? = null
     )
 
-    private fun artistsOverlap(storedArtist: String, incomingArtist: String): Boolean {
-        val separator = Regex(
-            """\s*[,/]\s*|\s+&\s+|\s+feat\.?\s+|\s+ft\.?\s+|\s+featuring\s+|\s+with\s+|\s+x\s+|\s+and\s+|\s+vs\.?\s+""",
-            RegexOption.IGNORE_CASE
-        )
-        fun tokens(s: String) = separator.split(s)
-            .map { it.trim().lowercase() }
-            .filter { it.isNotBlank() }
-            .toSet()
-
-        val stored   = tokens(storedArtist)
-        val incoming = tokens(incomingArtist)
-        return stored.any { it in incoming }
-    }
-
     private suspend fun checkDuplicate(trackId: Long, timestampUtc: Long): Boolean {
         val windowStart = timestampUtc - DEDUP_WINDOW_MS
         val windowEnd = timestampUtc + DEDUP_WINDOW_MS
-        val existing = listeningRepository.getEventsInRange(windowStart, windowEnd)
-        return existing.any { it.track_id == trackId }
+        return listeningRepository.hasEventForTrackInRange(trackId, windowStart, windowEnd)
     }
 }

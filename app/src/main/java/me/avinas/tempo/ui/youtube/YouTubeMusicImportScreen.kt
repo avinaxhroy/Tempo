@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.avinas.tempo.R
+import me.avinas.tempo.ui.theme.Tempo
 import me.avinas.tempo.data.youtube.YouTubeMusicImportService
 import me.avinas.tempo.ui.components.importflow.ImportCompletedCard
 import me.avinas.tempo.ui.components.importflow.ImportErrorCard
@@ -35,7 +36,6 @@ import me.avinas.tempo.ui.components.importflow.ImportScreenScaffold
 import me.avinas.tempo.ui.components.importflow.UriListSaver
 import me.avinas.tempo.ui.components.importflow.formatImportCount
 import me.avinas.tempo.ui.components.importflow.rememberImportSelectionLabel
-import me.avinas.tempo.ui.theme.TempoPrimary
 import me.avinas.tempo.ui.theme.YouTubeRed
 
 private val YOUTUBE_IMPORT_MIME_TYPES =
@@ -69,7 +69,6 @@ fun YouTubeMusicImportScreen(
     ImportScreenScaffold(
         title = stringResource(R.string.settings_import_youtube_music),
         serviceIcon = ytIcon,
-        serviceAccent = YouTubeRed,
         onNavigateBack = onNavigateBack,
         onBackOverride =
             if (isTerminalState) {
@@ -97,7 +96,7 @@ fun YouTubeMusicImportScreen(
                                     TextLinkStyles(
                                         style =
                                             SpanStyle(
-                                                color = TempoPrimary,
+                                                color = Tempo.colors.textPrimary,
                                                 textDecoration = TextDecoration.Underline,
                                             ),
                                     ),
@@ -110,7 +109,6 @@ fun YouTubeMusicImportScreen(
 
                 ImportFileHeroCard(
                     serviceIcon = ytIcon,
-                    serviceAccent = YouTubeRed,
                     title = stringResource(R.string.youtube_import_intro_title),
                     description = description,
                     selectLabel = stringResource(R.string.youtube_import_select_files),
@@ -174,7 +172,6 @@ fun YouTubeMusicImportScreen(
 
                 ImportProgressCard(
                     serviceIcon = ytIcon,
-                    serviceAccent = YouTubeRed,
                     title = stringResource(R.string.youtube_import_importing),
                     message = message,
                     progress = progress,

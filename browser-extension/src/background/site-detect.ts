@@ -25,8 +25,18 @@ const MUSIC_SITE_MAP = new Map<string, SiteRule>([
   ['tidal.com', { siteName: 'Tidal Web', isMusic: true }],
   ['listen.tidal.com', { siteName: 'Tidal Web', isMusic: true }],
   ['music.apple.com', { siteName: 'Apple Music Web', isMusic: true }],
+  ['beta.music.apple.com', { siteName: 'Apple Music Web', isMusic: true }],
+  ['classical.music.apple.com', { siteName: 'Apple Music Web', isMusic: true }],
   ['music.amazon.com', { siteName: 'Amazon Music', isMusic: true }],
   ['music.amazon.in', { siteName: 'Amazon Music', isMusic: true }],
+  ['music.amazon.co.uk', { siteName: 'Amazon Music', isMusic: true }],
+  ['music.amazon.de', { siteName: 'Amazon Music', isMusic: true }],
+  ['music.amazon.ca', { siteName: 'Amazon Music', isMusic: true }],
+  ['music.amazon.co.jp', { siteName: 'Amazon Music', isMusic: true }],
+  ['music.amazon.fr', { siteName: 'Amazon Music', isMusic: true }],
+  ['music.amazon.es', { siteName: 'Amazon Music', isMusic: true }],
+  ['music.amazon.it', { siteName: 'Amazon Music', isMusic: true }],
+  ['music.amazon.com.au', { siteName: 'Amazon Music', isMusic: true }],
   ['www.deezer.com', { siteName: 'Deezer', isMusic: true }],
   ['deezer.com', { siteName: 'Deezer', isMusic: true }],
   ['www.pandora.com', { siteName: 'Pandora', isMusic: true }],
@@ -39,12 +49,17 @@ const MUSIC_SITE_MAP = new Map<string, SiteRule>([
   ['gaana.com', { siteName: 'Gaana', isMusic: true }],
   ['www.gaana.com', { siteName: 'Gaana', isMusic: true }],
   ['wynk.in', { siteName: 'Wynk', isMusic: true }],
+  ['www.wynk.in', { siteName: 'Wynk', isMusic: true }],
   ['www.audiomack.com', { siteName: 'Audiomack', isMusic: true }],
   ['audiomack.com', { siteName: 'Audiomack', isMusic: true }],
   ['play.napster.com', { siteName: 'Napster', isMusic: true }],
   ['napster.com', { siteName: 'Napster', isMusic: true }],
   ['www.qobuz.com', { siteName: 'Qobuz', isMusic: true }],
   ['qobuz.com', { siteName: 'Qobuz', isMusic: true }],
+  ['play.qobuz.com', { siteName: 'Qobuz', isMusic: true }],
+  ['open.qobuz.com', { siteName: 'Qobuz', isMusic: true }],
+  ['mixcloud.com', { siteName: 'Mixcloud', isMusic: true }],
+  ['www.mixcloud.com', { siteName: 'Mixcloud', isMusic: true }],
 ]);
 
 /** Blocked hostname → site name (O(1) lookup). */
@@ -209,37 +224,37 @@ export function shouldTrack(
     if (classification.isBlocked) return false;
     if (classification.isMusicSite) return true;
 
-    const ytChannels = Array.isArray(youtubeChannels)
-      ? youtubeChannels.filter((x): x is string => typeof x === 'string')
-      : [];
-    const ktArtists = Array.isArray(knownArtists)
-      ? knownArtists.filter((x): x is string => typeof x === 'string')
-      : [];
-    const blockedChannels = Array.isArray(blockedYoutubeChannels)
-      ? blockedYoutubeChannels.filter((x): x is string => typeof x === 'string')
-      : [];
+    const ytChannels = Array.isArray(youtubeChannels) ? youtubeChannels : [];
+    const ktArtists = Array.isArray(knownArtists) ? knownArtists : [];
+    const blockedChannels = Array.isArray(blockedYoutubeChannels) ? blockedYoutubeChannels : [];
 
     if (isPlainYouTubeHost(hostname)) {
       const channel = (raw as any).channelName || raw.artist;
       if (channel && typeof channel === 'string') {
         const lowerChannel = channel.toLowerCase().trim();
         const isBlockedChannel = blockedChannels.some(
-          ch => ch.toLowerCase().trim() === lowerChannel
+          ch => typeof ch === 'string' && ch.toLowerCase().trim() === lowerChannel
         );
         if (isBlockedChannel) return false;
 
         const isKnownChannel = ytChannels.some(
-          ch => ch.toLowerCase().trim() === lowerChannel
+          ch => typeof ch === 'string' && ch.toLowerCase().trim() === lowerChannel
         );
         if (isKnownChannel) return true;
       }
 
-      // Auto-track if the parsed artist is in the known artists list
+      // Auto-track if the parsed artist (or any co-artist) is in the known artists list
       if (raw.artist && typeof raw.artist === 'string') {
         const lowerArtist = raw.artist.toLowerCase().trim();
-        const isKnownArtist = ktArtists.some(
-          art => art.toLowerCase().trim() === lowerArtist
-        );
+        const artistTokens = lowerArtist
+          .split(/[,;&/]/)
+          .map(t => t.trim())
+          .filter(Boolean);
+        const isKnownArtist = ktArtists.some(art => {
+          if (typeof art !== 'string') return false;
+          const artLower = art.toLowerCase().trim();
+          return artLower.length > 0 && (artLower === lowerArtist || artistTokens.includes(artLower));
+        });
         if (isKnownArtist) return true;
       }
 
@@ -249,7 +264,7 @@ export function shouldTrack(
     if (raw.artist && typeof raw.artist === 'string') {
       const lowerArtist = raw.artist.toLowerCase().trim();
       const isKnownArtist = ktArtists.some(
-        artist => artist.toLowerCase().trim() === lowerArtist
+        artist => typeof artist === 'string' && artist.toLowerCase().trim() === lowerArtist
       );
       if (isKnownArtist && raw.title && typeof raw.title === 'string' && raw.title.trim()) return true;
     }
@@ -300,6 +315,7 @@ export function getSourceAppHost(host: string | null): string {
     case 'Audiomack': return 'Audiomack (Browser)';
     case 'Napster': return 'Napster (Browser)';
     case 'Qobuz': return 'Qobuz (Browser)';
+    case 'Mixcloud': return 'Mixcloud (Browser)';
     default: return 'Web Browser';
   }
 }

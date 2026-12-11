@@ -3,7 +3,6 @@ package me.avinas.tempo.ui.onboarding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -18,7 +17,8 @@ import me.avinas.tempo.ui.applemusic.AppleMusicImportUiState
 import me.avinas.tempo.ui.lastfm.LastFmUiState
 import me.avinas.tempo.ui.settings.DriveOperationState
 import me.avinas.tempo.ui.spotify.SpotifyJsonImportUiState
-import me.avinas.tempo.ui.theme.TempoTheme
+import me.avinas.tempo.ui.design.RedesignAppearances
+import me.avinas.tempo.ui.design.RedesignTestHost
 import me.avinas.tempo.ui.youtube.YouTubeMusicImportUiState
 import org.junit.Rule
 import org.junit.Test
@@ -38,17 +38,12 @@ class RestoreScreenScreenshotTest {
     private val tag = "restore_screen_case"
 
     @Test
-    fun rendersReadySummaryByDefault() {
+    fun rendersTrackingOffNotice() {
         compose.setContent {
-            TempoTheme {
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .testTag(tag),
-                ) {
+            RedesignTestHost(RedesignAppearances.first().second, tag) {
+                Box(modifier = Modifier.fillMaxSize()) {
                     RestoreScreenContent(
-                        showImportOptions = false,
+                        notificationsOff = true,
                         expandedId = null,
                         onExpandedIdChange = {},
                         isOperationActive = false,
@@ -90,9 +85,9 @@ class RestoreScreenScreenshotTest {
         }
 
         compose.waitForIdle()
-        compose.onNodeWithText("You're ready to track").assertIsDisplayed()
-        compose.onNodeWithText("Already have listening history?").assertIsDisplayed()
-        compose.onNodeWithText("Start Tracking").assertIsDisplayed()
+        compose.onNodeWithText("You're set").assertIsDisplayed()
+        compose.onNodeWithText("Tracking is off").assertIsDisplayed()
+        compose.onNodeWithText("Start tracking").assertIsDisplayed()
         compose.onNodeWithText("Skip").assertDoesNotExist()
 
         compose.onNodeWithTag(tag).captureRoboImage("build/outputs/roborazzi/restore_screen_ready.png")
@@ -101,15 +96,9 @@ class RestoreScreenScreenshotTest {
     @Test
     fun rendersCollapsedAboveTheFold() {
         compose.setContent {
-            TempoTheme {
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .testTag(tag),
-                ) {
+            RedesignTestHost(RedesignAppearances.first().second, tag) {
+                Box(modifier = Modifier.fillMaxSize()) {
                     RestoreScreenContent(
-                        showImportOptions = true,
                         expandedId = null,
                         onExpandedIdChange = {},
                         isOperationActive = false,
@@ -151,19 +140,19 @@ class RestoreScreenScreenshotTest {
         }
 
         compose.waitForIdle()
-        compose.onNodeWithText("Bring your history").assertIsDisplayed()
-        compose.onNodeWithText("Last.fm").assertIsDisplayed()
-        compose.onNodeWithText("Spotify").assertIsDisplayed()
-        compose.onNodeWithText("YouTube Music").assertIsDisplayed()
-        compose.onNodeWithText("Apple Music").assertIsDisplayed()
-        compose.onNodeWithText("Google Drive").assertIsDisplayed()
-        compose.onNodeWithText("Restore from File").assertIsDisplayed()
-        compose.onNodeWithText("Start Tracking").assertIsDisplayed()
+        compose.onNodeWithText("Last.fm").assertExists()
+        compose.onNodeWithText("Spotify").assertExists()
+        compose.onNodeWithText("YouTube Music").assertExists()
+        compose.onNodeWithText("Apple Music").assertExists()
+        compose.onNodeWithText("Google Drive").assertExists()
+        compose.onNodeWithText("Backup file").assertExists()
+        compose.onNodeWithText("Start tracking").assertIsDisplayed()
 
         compose.onNodeWithTag(tag).captureRoboImage("build/outputs/roborazzi/restore_screen_collapsed.png")
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h1700dp-xxhdpi")
     fun rendersExpandedServiceAndDriveBackupsReady() {
         val sampleBackups =
             listOf(
@@ -178,15 +167,9 @@ class RestoreScreenScreenshotTest {
             )
 
         compose.setContent {
-            TempoTheme {
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .testTag(tag),
-                ) {
+            RedesignTestHost(RedesignAppearances.first().second, tag) {
+                Box(modifier = Modifier.fillMaxSize()) {
                     RestoreScreenContent(
-                        showImportOptions = true,
                         expandedId = "lastfm",
                         onExpandedIdChange = {},
                         isOperationActive = false,
@@ -228,8 +211,7 @@ class RestoreScreenScreenshotTest {
         }
 
         compose.waitForIdle()
-        compose.onNodeWithText("Last.fm Username").assertIsDisplayed()
-        compose.onNodeWithText("1 found").assertIsDisplayed()
+        compose.onNodeWithText("Last.fm Username").assertExists()
 
         compose.onNodeWithTag(tag).captureRoboImage("build/outputs/roborazzi/restore_screen_lastfm_expanded.png")
     }

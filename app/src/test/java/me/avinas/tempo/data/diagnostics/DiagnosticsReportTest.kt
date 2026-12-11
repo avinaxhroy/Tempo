@@ -36,7 +36,7 @@ class DiagnosticsReportTest {
         assertTrue(report.contains("Database version : 52"))
         assertTrue(report.contains("Listening events : 45678"))
         assertTrue(report.contains("Notification access   : yes"))
-        assertTrue(report.contains("Tracked apps          : 9 (7 enabled)"))
+        assertTrue(report.contains("Music apps            : 9 (7 enabled)"))
         assertTrue(report.contains("service_health_check"))
     }
 
@@ -57,7 +57,15 @@ class DiagnosticsReportTest {
         val report = DiagnosticsReport.build(input)
 
         assertTrue(report.contains("Anonymous app-health stats"))
+        assertTrue(report.contains("Build configured : yes"))
         assertTrue(report.contains("Enabled          : yes"))
+    }
+
+    @Test
+    fun `unconfigured builds are reported accurately`() {
+        val report = DiagnosticsReport.build(input.copy(analyticsBuildConfigured = false))
+
+        assertTrue(report.contains("Build configured : no"))
     }
 
     @Test

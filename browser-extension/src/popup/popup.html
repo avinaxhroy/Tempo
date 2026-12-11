@@ -2,71 +2,168 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=600, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Tempo Stats</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <!-- Ambient glow is drawn by body::before in popup.css -->
+  <!-- Inline SVG sprite for dynamic vinyl disc platform marks -->
+  <svg class="icon-sprite" width="0" height="0" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="site-icon-youtube-music" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="1.9"></circle>
+        <polygon fill="currentColor" points="9.8,8.2 16.4,12 9.8,15.8"></polygon>
+      </symbol>
+      <symbol id="site-icon-youtube" viewBox="0 0 24 24">
+        <path fill="currentColor" fill-rule="evenodd" d="M21.58 7.19a2.75 2.75 0 0 0-1.94-1.94C17.93 4.8 12 4.8 12 4.8s-5.93 0-7.64.45A2.75 2.75 0 0 0 2.42 7.19C2 8.9 2 12 2 12s0 3.1.42 4.81a2.75 2.75 0 0 0 1.94 1.94C6.07 19.2 12 19.2 12 19.2s5.93 0 7.64-.45a2.75 2.75 0 0 0 1.94-1.94C22 15.1 22 12 22 12s0-3.1-.42-4.81ZM10 15.1V8.9L15.4 12 10 15.1Z"></path>
+      </symbol>
+      <symbol id="site-icon-spotify" viewBox="1.8 2.0 20.8 20.8">
+        <path fill="currentColor" d="M17.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"></path>
+      </symbol>
+      <symbol id="site-icon-apple-music" viewBox="2.0 2.4 18.8 18.8">
+        <path fill="currentColor" d="M17.571 10.114v5.712c0 .417-.058.827-.244 1.206-.29.59-.76.962-1.388 1.14-.35.1-.706.157-1.07.173-.95.045-1.773-.6-1.943-1.536a1.88 1.88 0 0 1 1.038-2.022c.323-.16.67-.25 1.018-.324.378-.082.758-.153 1.134-.24.274-.063.457-.23.51-.516a.904.904 0 0 0 .02-.193c0-1.815 0-3.63-.002-5.443a.725.725 0 0 0-.026-.185c-.04-.15-.15-.243-.304-.234-.16.01-.318.035-.475.066-.76.15-1.52.303-2.28.456l-2.325.47-1.374.278-.048.013c-.277.077-.377.203-.39.49-.002.042 0 .086 0 .13-.002 2.602 0 5.204-.003 7.805 0 .42-.047.836-.215 1.227-.278.64-.77 1.04-1.434 1.233-.35.1-.71.16-1.075.172-.96.036-1.755-.6-1.92-1.544-.14-.812.23-1.685 1.154-2.075.357-.15.73-.232 1.108-.31.287-.06.575-.116.86-.177.383-.083.583-.323.6-.714v-.15c0-2.96 0-5.922.002-8.882 0-.123.013-.25.042-.37.07-.285.273-.448.546-.518.255-.066.515-.112.774-.165.733-.15 1.466-.296 2.2-.444l2.27-.46c.67-.134 1.34-.27 2.01-.403.22-.043.442-.088.663-.106.31-.025.523.17.554.482.008.073.012.148.012.223.002 1.91.002 3.822 0 5.732z"></path>
+      </symbol>
+      <symbol id="site-icon-soundcloud" viewBox="0 0 24 24">
+        <rect x="1.5" y="12.5" width="1.35" height="4.3" rx="0.67" fill="currentColor"></rect>
+        <rect x="3.8" y="10.5" width="1.35" height="6.3" rx="0.67" fill="currentColor"></rect>
+        <rect x="6.1" y="9.2" width="1.35" height="7.6" rx="0.67" fill="currentColor"></rect>
+        <rect x="8.4" y="9.9" width="1.35" height="6.9" rx="0.67" fill="currentColor"></rect>
+        <path fill="currentColor" d="M11.35 16.8h8.05a3.1 3.1 0 0 0 .28-6.18A4.65 4.65 0 0 0 10.75 9.6v6.6a.6.6 0 0 0 .6.6z"></path>
+      </symbol>
+      <symbol id="site-icon-tidal" viewBox="0 0 24 24">
+        <path fill="currentColor" d="M5.8 6.25 8.45 8.9 5.8 11.55 3.15 8.9Zm6.2 0L14.65 8.9 12 11.55 9.35 8.9Zm6.2 0L20.85 8.9 18.2 11.55 15.55 8.9ZM12 12.45l2.65 2.65L12 17.75 9.35 15.1Z"></path>
+      </symbol>
+      <symbol id="site-icon-deezer" viewBox="0 0 24 24">
+        <rect x="2.1" y="8.2" width="1.8" height="4.8" rx="0.9" fill="currentColor"></rect>
+        <rect x="5.1" y="4.8" width="1.8" height="11.2" rx="0.9" fill="currentColor"></rect>
+        <rect x="8.1" y="5.6" width="1.8" height="12.8" rx="0.9" fill="currentColor"></rect>
+        <rect x="11.1" y="8.2" width="1.8" height="12.0" rx="0.9" fill="currentColor"></rect>
+        <rect x="14.1" y="5.6" width="1.8" height="12.8" rx="0.9" fill="currentColor"></rect>
+        <rect x="17.1" y="4.8" width="1.8" height="11.2" rx="0.9" fill="currentColor"></rect>
+        <rect x="20.1" y="8.2" width="1.8" height="4.8" rx="0.9" fill="currentColor"></rect>
+      </symbol>
+      <symbol id="site-icon-last-fm" viewBox="86 86 340 340">
+        <path fill="currentColor" d="M238.78 317.056l-10.725-29.064s-17.374 19.388-43.412 19.388c-23.092 0-39.444-20.057-39.444-52.135 0-41.08 20.728-55.778 41.081-55.778 29.392 0 38.744 19.037 46.787 43.421l10.725 33.387c10.72 32.418 30.781 58.465 88.546 58.465 41.426 0 69.53-12.711 69.53-46.105 0-27.059-15.388-41.08-44.112-47.803l-21.364-4.669c-14.705-3.354-19.039-9.35-19.039-19.388 0-11.344 9.008-18.07 23.713-18.07 16.06 0 24.724 6.035 26.033 20.406l33.391-3.99c-2.681-30.093-23.41-42.454-57.486-42.454-30.092 0-59.488 11.344-59.488 47.81 0 22.736 11.048 37.085 38.748 43.761l22.737 5.357c17.024 3.996 22.732 11.049 22.732 20.736 0 12.362-12.023 17.374-34.754 17.374-33.737 0-47.811-17.724-55.786-42.104l-11.048-33.385c-13.965-43.475-36.358-59.497-80.792-59.497-49.13 0-75.221 31.055-75.221 83.877 0 50.766 26.038 78.177 72.884 78.177 37.722 0 55.779-17.724 55.779-17.724z"></path>
+      </symbol>
+      <symbol id="site-icon-amazon-music" viewBox="0 0 24 24">
+        <path fill="currentColor" d="M15.8 11.6c0 .5.15.95.45 1.35.12.16.08.3-.08.42l-1.08.88c-.18.14-.32.12-.48-.02-.4-.32-.64-.66-.92-1.06-.82.8-1.5 1.12-2.62 1.12-1.38 0-2.46-.84-2.46-2.46 0-1.32.72-2.16 1.76-2.58.92-.38 2.18-.44 3.16-.52v-.26c0-.48-.02-1.02-.28-1.38-.24-.32-.68-.44-1.1-.44-.76 0-1.44.38-1.6 1.12-.04.2-.18.3-.34.3l-1.82-.2c-.18-.04-.36-.22-.3-.44C8.44 5.88 10.1 4.8 12.16 4.8c1.1 0 2.48.32 3.3 1.1.94.88.84 2.02.84 3.26v2.44h-.5zm-2.45-1.14c-.98 0-1.92.2-1.92 1.24 0 .64.36 1.06.98 1.06.46 0 .9-.32 1.2-.74.22-.42.24-.88.24-1.46v-.1h-.5z"></path>
+        <path fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" d="M3.8 15.8c4.6 3.1 10.7 3.2 15.6.2"></path>
+        <path fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" d="M16.8 14.9l3.3.5-.7 3.2"></path>
+      </symbol>
+      <symbol id="site-icon-bandcamp" viewBox="0 0 24 24">
+        <polygon fill="currentColor" points="8.6,6.6 21,6.6 15.4,17.4 3,17.4"></polygon>
+      </symbol>
+      <symbol id="site-icon-pandora" viewBox="0 0 24 24">
+        <path fill="currentColor" fill-rule="evenodd" d="M6.4 4.2h6.8c4.2 0 6.8 2.3 6.8 5.9 0 3.7-2.6 5.9-6.8 5.9h-2.5v3.2a.8.8 0 0 1-.8.8H7.2a.8.8 0 0 1-.8-.8V4.2zm4.3 3.5v4.8h2.2c1.65 0 2.75-.9 2.75-2.4s-1.1-2.4-2.75-2.4H10.7z"></path>
+      </symbol>
+      <symbol id="site-icon-jiosaavn" viewBox="0 0 24 24">
+        <path fill="currentColor" d="M16.9 6.6c-1.2-1.4-3.1-2.1-5.1-2.0-3.2.1-5.6 2.0-5.6 4.7 0 2.6 2.2 3.8 5.3 4.4 2.4.5 3.4 1.0 3.4 2.0 0 1.0-1.1 1.7-2.7 1.7-1.6 0-3.0-.6-4.1-1.6a1.4 1.4 0 0 0-2.0.1l-.5.6a1.4 1.4 0 0 0 .1 2.0c1.6 1.5 3.9 2.3 6.5 2.3 3.4 0 6.0-2.0 6.0-4.9 0-2.8-2.2-4.1-5.5-4.7-2.3-.4-3.2-.9-3.2-1.9 0-.9 1.0-1.6 2.5-1.6 1.3 0 2.4.4 3.3 1.2.5.4 1.3.4 1.8-.1l.4-.5c.5-.5.5-1.2-.6-1.7z"></path>
+      </symbol>
+      <symbol id="site-icon-gaana" viewBox="0 0 24 24">
+        <path fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" d="M17.2 7.2v7.6a5.2 5.2 0 0 1-9.6 2.8"></path>
+        <circle cx="11.6" cy="10.4" r="4.8" fill="none" stroke="currentColor" stroke-width="2.8"></circle>
+      </symbol>
+      <symbol id="site-icon-wynk" viewBox="0 0 24 24">
+        <path fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" d="M3.2 7.5c1.3 5.2 2.5 9.3 4.0 9.3 1.5 0 2.9-5.8 4.8-5.8s3.3 5.8 4.8 5.8c1.5 0 2.7-4.1 4.0-9.3"></path>
+      </symbol>
+      <symbol id="site-icon-audiomack" viewBox="0 0 24 24">
+        <path fill="currentColor" d="M2.0 15.8l2.0-5.0 1.6 5.0H2.0zm4.7 0L9.7 6.6l2.3 5.2 2.3-5.2 3.0 9.2h-2.5l-1.6-4.6-1.2 2.7-1.2-2.7-1.6 4.6H6.7zm11.7 0l1.6-5.0 2.0 5.0h-3.6z"></path>
+      </symbol>
+      <symbol id="site-icon-napster" viewBox="1.2 1.2 21.6 21.6">
+        <path fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" d="M4.0 14.5v-2a8.0 8.0 0 0 1 16.0 0v2"></path>
+        <rect x="2.0" y="11.8" width="2.9" height="5.6" rx="1.45" fill="currentColor"></rect>
+        <rect x="19.1" y="11.8" width="2.9" height="5.6" rx="1.45" fill="currentColor"></rect>
+        <path fill="currentColor" fill-rule="evenodd" d="M7.0 7.0l2.6 2.1a6.6 6.6 0 0 1 4.8 0l2.6-2.1v4.6c.4.8.6 1.7.6 2.6 0 3.1-2.5 5.4-5.6 5.4s-5.6-2.3-5.6-5.4c0-.9.2-1.8.6-2.6V7.0zm2.9 6.7a.95.95 0 1 0 0 1.9.95.95 0 0 0 0-1.9zm4.2 0a.95.95 0 1 0 0 1.9.95.95 0 0 0 0-1.9z"></path>
+      </symbol>
+      <symbol id="site-icon-qobuz" viewBox="0 0 24 24">
+        <circle cx="11.4" cy="11.4" r="6.4" fill="none" stroke="currentColor" stroke-width="2.5"></circle>
+        <circle cx="11.4" cy="11.4" r="1.65" fill="currentColor"></circle>
+        <path fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" d="M14.7 14.7l4.5 4.5"></path>
+      </symbol>
+      <symbol id="site-icon-mixcloud" viewBox="0 0 24 24">
+        <path fill="none" stroke="currentColor" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" d="M18.0 17.5H6.4a3.8 3.8 0 0 1-.5-7.55 5.1 5.1 0 0 1 9.8-1.3 3.6 3.6 0 0 1 2.3 8.85z"></path>
+        <path fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" d="M8.8 14.0v-3.2l3.2 2.6 3.2-2.6v3.2"></path>
+      </symbol>
+      <symbol id="site-icon-default" viewBox="86 194 340 124">
+        <path fill="currentColor" d="M94 218h52v14h-19v56h-14v-56H94z"></path>
+        <path fill="currentColor" d="M156 218h48v14h-34v15h31v13h-31v28h-14z"></path>
+        <path fill="none" stroke="currentColor" stroke-width="13.5" stroke-linecap="round" stroke-linejoin="round" d="M163 281h41c7 0 11-3 14-14l14-44c2-6 4.5-6 6 0l12 77c1.5 7 3.5 7 5 0l13-88c1.5-7 4-7 6 0l9 41c2 5 5 6 12 6h10"></path>
+        <path fill="currentColor" fill-rule="evenodd" d="M298 218h26c14 0 24 8.5 24 23.5S338 265 324 265h-12v23h-14V218zm14 14v19h11c6.5 0 10.5-3.8 10.5-9.5s-4-9.5-10.5-9.5h-11z"></path>
+        <path fill="currentColor" fill-rule="evenodd" d="M387 217c20 0 32 14.5 32 36s-12 36-32 36-32-14.5-32-36 12-36 32-36zm0 14c-11 0-17 9-17 22s6 22 17 22 17-9 17-22-6-22-17-22z"></path>
+      </symbol>
+    </defs>
+  </svg>
 
   <div class="app">
-    <!-- Header -->
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <!-- Header + G1 Machined Frosted Tab Tray -->
     <header class="header">
       <div class="brand-row">
         <div class="header-left">
-          <div class="logo">
-            <img src="../icons/icon32.png" width="24" height="24" alt="Tempo Stats Logo" class="brand-logo-img">
+          <div class="logo-puck">
+            <img src="../icons/icon32.png" width="24" height="24" alt="" class="brand-logo-img">
           </div>
-          <div>
+          <div class="brand-copy">
             <h1 class="app-title">Tempo Stats</h1>
-            <p class="app-subtitle">Track browser plays · sync to Tempo</p>
+            <p class="app-subtitle">Browser plays · sync to Tempo</p>
           </div>
         </div>
         <div class="header-right">
-          <span class="socket-indicator" id="socket-indicator" style="display:none;"></span>
+          <button
+            type="button"
+            class="socket-indicator"
+            id="socket-indicator"
+            style="display:none;"
+            aria-label="Phone connection status — open Pair tab"
+            title="Open connection details"
+          ></button>
         </div>
       </div>
-      
-      <!-- Top Navigation Tabs -->
-      <nav class="tab-nav" role="tablist" aria-label="Sections">
-        <button class="tab-btn active" id="tabbtn-now-playing" data-tab="now-playing" title="Now Playing" role="tab" aria-selected="true" aria-controls="tab-now-playing">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+
+      <!-- G1 Frosted Tab Switcher with Obsidian Sliding Key -->
+      <nav class="tab-nav" id="tab-nav" role="tablist" aria-label="Extension sections" style="--active-tab: 0;">
+        <div class="tab-active-indicator" aria-hidden="true"></div>
+        <button type="button" class="tab-btn active" id="tabbtn-now-playing" data-tab="now-playing" title="Now Playing" role="tab" aria-selected="true" tabindex="0">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polygon points="5 3 19 12 5 21 5 3"></polygon>
           </svg>
-          <span>Now</span>
+          <span class="tab-label">Now</span>
         </button>
-        <button class="tab-btn" id="tabbtn-queue" data-tab="queue" title="Queue" role="tab" aria-selected="false" aria-controls="tab-queue">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="8" y1="6" x2="21" y2="6"></line>
-            <line x1="8" y1="12" x2="21" y2="12"></line>
-            <line x1="8" y1="18" x2="21" y2="18"></line>
-            <line x1="3" y1="6" x2="3.01" y2="6"></line>
-            <line x1="3" y1="12" x2="3.01" y2="12"></line>
-            <line x1="3" y1="18" x2="3.01" y2="18"></line>
+        <button type="button" class="tab-btn" id="tabbtn-queue" data-tab="queue" title="Queue" role="tab" aria-selected="false" tabindex="-1">
+          <span class="tab-icon-wrap">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="8" y1="6" x2="21" y2="6"></line>
+              <line x1="8" y1="12" x2="21" y2="12"></line>
+              <line x1="8" y1="18" x2="21" y2="18"></line>
+              <line x1="3" y1="6" x2="3.01" y2="6"></line>
+              <line x1="3" y1="12" x2="3.01" y2="12"></line>
+              <line x1="3" y1="18" x2="3.01" y2="18"></line>
+            </svg>
+            <span class="tab-badge" id="queue-tab-badge" hidden>0</span>
+          </span>
+          <span class="tab-label">Queue</span>
+        </button>
+        <button type="button" class="tab-btn" id="tabbtn-pairing" data-tab="pairing" title="Pair Phone" role="tab" aria-selected="false" tabindex="-1">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect>
+            <line x1="12" y1="18" x2="12.01" y2="18"></line>
           </svg>
-          <span>Queue</span>
+          <span class="tab-label">Pair</span>
         </button>
-        <button class="tab-btn" id="tabbtn-pairing" data-tab="pairing" title="Pairing" role="tab" aria-selected="false" aria-controls="tab-pairing">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path>
-            <polyline points="16 6 12 2 8 6"></polyline>
-            <line x1="12" y1="2" x2="12" y2="15"></line>
-          </svg>
-          <span>Pair</span>
-        </button>
-        <button class="tab-btn" id="tabbtn-artists" data-tab="artists" title="Known Artists" role="tab" aria-selected="false" aria-controls="tab-artists">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <button type="button" class="tab-btn" id="tabbtn-artists" data-tab="artists" title="Artists and Channels" role="tab" aria-selected="false" tabindex="-1">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
             <circle cx="12" cy="7" r="4"></circle>
           </svg>
-          <span>Artists</span>
+          <span class="tab-label">Artists</span>
         </button>
-        <button class="tab-btn" id="tabbtn-settings" data-tab="settings" title="Settings" role="tab" aria-selected="false" aria-controls="tab-settings">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <button type="button" class="tab-btn" id="tabbtn-settings" data-tab="settings" title="Settings" role="tab" aria-selected="false" tabindex="-1">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
           </svg>
-          <span>Settings</span>
+          <span class="tab-label">Settings</span>
         </button>
       </nav>
     </header>
@@ -74,295 +171,404 @@
     <main class="content">
 
       <!-- ═══════════════ NOW PLAYING ═══════════════ -->
-      <section id="tab-now-playing" class="tab-panel active" role="tabpanel" aria-labelledby="tabbtn-now-playing">
-        <!-- Setup Promotion Hero (visible when NOT paired or NOT playing) -->
-        <div class="hero-card" id="home-hero-card">
-          <div class="hero-status" id="home-status-pill">Setup required</div>
-          <h2 class="hero-title" id="home-title">Connect your Tempo app</h2>
-          <p class="hero-copy" id="home-copy">Pair your phone — just scan the QR code in the Pair tab.</p>
-          <div class="hero-actions">
-            <button class="btn btn-primary" id="home-primary-action">Scan to connect</button>
-            <button class="btn btn-ghost" id="home-secondary-action">View queue</button>
+      <section id="tab-now-playing" class="tab-panel active" role="tabpanel" aria-labelledby="tabbtn-now-playing" tabindex="0">
+        <!-- Persistent mode warning when tracking is off or offline mode is active -->
+        <div class="inline-banner mode-banner surface-obsidian" id="now-mode-banner" hidden>
+          <div class="inline-banner-content">
+            <div class="banner-icon-well" aria-hidden="true">
+              <svg class="banner-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"></circle>
+                <line x1="12" y1="8" x2="12" y2="12"></line>
+                <line x1="12" y1="16" x2="12.01" y2="16"></line>
+              </svg>
+            </div>
+            <div class="inline-banner-text">
+              <div class="inline-banner-title" id="now-mode-banner-title">Tracking paused</div>
+              <div class="text-muted" id="now-mode-banner-copy">Music playback is not being recorded.</div>
+            </div>
           </div>
-          <div class="supported-sites">
+          <button type="button" class="btn btn-tactile btn-sm" id="now-mode-banner-action">Resume</button>
+        </div>
+
+        <!-- Setup Hero (visible only when unpaired) -->
+        <div class="hero-card surface-spotlight" id="home-hero-card">
+          <div class="hero-top-row">
+            <span class="hero-status" id="home-status-pill">Setup required</span>
+          </div>
+          <h2 class="hero-title" id="home-title">Connect your Tempo app</h2>
+          <p class="hero-copy" id="home-copy">Pair your phone by scanning the QR code in the Pair tab.</p>
+          <div class="hero-actions">
+            <button type="button" class="btn btn-primary" id="home-primary-action">Scan to connect</button>
+            <button type="button" class="btn btn-tactile" id="home-secondary-action">View queue</button>
+          </div>
+          <div class="hairline"></div>
+          <div class="supported-sites" aria-label="Supported streaming services">
             <span class="site-pill">YouTube Music</span>
             <span class="site-pill">Spotify Web</span>
             <span class="site-pill">SoundCloud</span>
             <span class="site-pill">Apple Music</span>
             <span class="site-pill">Tidal</span>
+            <span class="site-pill site-pill-more" title="Deezer, Bandcamp, Pandora, JioSaavn, Gaana, Qobuz, Audiomack, Mixcloud, plus opt-in YouTube.com channels">+8 more</span>
           </div>
         </div>
 
-        <!-- Paired but Idle State -->
-        <div id="np-empty" class="empty-state">
-          <div class="empty-icon-container">
-            <svg class="empty-icon-svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M9 18V5l12-2v13"></path>
-              <circle cx="6" cy="18" r="3"></circle>
-              <circle cx="18" cy="16" r="3"></circle>
+        <!-- Paired & Idle State (Obsidian Editorial Card modeled after Home EmptyState + TelemetryMiniCell) -->
+        <div id="np-empty" class="empty-state surface-obsidian" hidden>
+          <div class="idle-status-pill is-active" id="np-empty-status-pill">
+            <span class="idle-radar-dot" aria-hidden="true"></span>
+            <span id="np-empty-status-text">Tracking active</span>
+          </div>
+          <div class="empty-icon-container" aria-hidden="true">
+            <svg class="empty-icon-svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 18v-6a9 9 0 0 1 18 0v6"></path>
+              <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path>
             </svg>
           </div>
-          <p id="np-empty-title">No music playing</p>
-          <p class="text-muted" id="np-empty-copy">Start playing music on a supported site</p>
+          <h2 class="empty-title" id="np-empty-title">Ready to track</h2>
+          <p class="empty-copy" id="np-empty-copy">Play music on YouTube Music, Spotify Web, SoundCloud, Apple Music, Tidal, or 8 other sites.</p>
+
+          <div class="idle-telemetry-wrap" id="idle-stats-strip" hidden>
+            <div class="hairline"></div>
+            <div class="telemetry-row">
+              <div class="telemetry-cell">
+                <span class="kicker-label">Plays logged</span>
+                <span class="telemetry-value" id="idle-stat-plays">0</span>
+              </div>
+              <div class="telemetry-divider" aria-hidden="true"></div>
+              <div class="telemetry-cell">
+                <span class="kicker-label" id="idle-stat-second-label">Top artist</span>
+                <span class="telemetry-value telemetry-value-text" id="idle-stat-second">—</span>
+              </div>
+            </div>
+            <span class="sr-only" id="idle-stats-text"></span>
+          </div>
+
+          <div class="idle-actions" id="idle-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="idle-open-queue" hidden>View queue</button>
+            <button type="button" class="btn btn-tactile btn-sm" id="idle-open-pairing">Connection details</button>
+          </div>
         </div>
 
-        <div id="youtube-suggestion" class="youtube-suggestion" style="display:none;">
-          <div class="youtube-suggestion-icon">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31 31 0 0 0 0 12a31 31 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31 31 0 0 0 24 12a31 31 0 0 0-.5-5.8zM9.6 15.6V8.4l6.3 3.6-6.3 3.6z"></path>
-            </svg>
-          </div>
-          <div class="youtube-suggestion-body">
-            <div class="youtube-suggestion-kicker">YouTube channel detected</div>
-            <div class="youtube-suggestion-title" id="youtube-suggestion-channel">Channel</div>
-            <div class="youtube-suggestion-copy" id="youtube-suggestion-track">Allow this channel to track YouTube.com plays.</div>
-            <div class="youtube-suggestion-actions">
-              <button class="btn btn-danger btn-sm youtube-suggestion-secondary" id="btn-youtube-never">Never allow</button>
-              <button class="btn btn-ghost btn-sm" id="btn-youtube-not-now">Not now</button>
-              <button class="btn btn-primary btn-sm" id="btn-youtube-allow">Allow channel</button>
+        <!-- YouTube Opt-In Prompt -->
+        <div id="youtube-suggestion" class="youtube-suggestion surface-spotlight" style="display:none;">
+          <div class="youtube-suggestion-header">
+            <div class="youtube-suggestion-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31 31 0 0 0 0 12a31 31 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31 31 0 0 0 24 12a31 31 0 0 0-.5-5.8zM9.6 15.6V8.4l6.3 3.6-6.3 3.6z"></path>
+              </svg>
+            </div>
+            <div class="youtube-suggestion-body">
+              <div class="kicker-label">YouTube channel detected</div>
+              <h2 class="youtube-suggestion-title" id="youtube-suggestion-channel">Channel</h2>
+              <p class="youtube-suggestion-copy" id="youtube-suggestion-track">Allow this YouTube channel to log music plays automatically.</p>
             </div>
           </div>
+          <div class="youtube-suggestion-actions">
+            <button type="button" class="btn btn-danger btn-sm youtube-suggestion-secondary" id="btn-youtube-never">Never allow</button>
+            <button type="button" class="btn btn-tactile btn-sm" id="btn-youtube-not-now">Not now</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-youtube-allow">Allow channel</button>
+          </div>
         </div>
 
-        <!-- Immersive Media Player Card (Visible when song playing) -->
-        <div id="np-content" class="np-card" style="display:none;">
-          <!-- Vinyl Disc Cover & Soundwave Visualizer -->
+        <!-- Immersive Media Player Card (Obsidian + Platform ArtAtmosphere wash) -->
+        <div id="np-content" class="np-card surface-obsidian src-default" style="display:none;">
           <div class="player-visual-container">
             <div class="disk-wrapper">
               <div class="np-disk" id="np-disk">
-                <div class="disk-center">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="12" cy="12" r="3"></circle>
-                    <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"></path>
+                <div class="disk-center" id="np-disk-center">
+                  <svg class="disk-center-icon" width="18" height="18" aria-hidden="true">
+                    <use id="np-disk-icon-use" href="#site-icon-default"></use>
                   </svg>
                 </div>
               </div>
             </div>
-            
-            <div class="visualizer" id="np-visualizer">
-              <span class="bar"></span>
-              <span class="bar"></span>
-              <span class="bar"></span>
-              <span class="bar"></span>
-              <span class="bar"></span>
-              <span class="bar"></span>
+
+            <div class="player-right-cluster">
+              <div class="player-badges-row">
+                <span class="meta-value" id="np-source">—</span>
+                <span class="np-badge badge-mute" id="np-mute-badge" style="display:none;" title="Player muted" aria-label="Muted">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="1" y1="1" x2="23" y2="23"></line>
+                    <path d="M9 9v6a3 3 0 0 0 3 3h1.586l4.707 4.707A1 1 0 0 0 20 22V4a1 1 0 0 0-1.707-.707L13.586 8H12a3 3 0 0 0-3 3z"></path>
+                  </svg>
+                  <span>Muted</span>
+                </span>
+              </div>
             </div>
           </div>
 
-          <!-- Song Meta Details -->
           <div class="np-info">
-            <div class="np-title" id="np-title">Loading track...</div>
+            <h2 class="np-title" id="np-title">Loading track…</h2>
             <div class="np-artist" id="np-artist">Unknown Artist</div>
             <div class="np-album" id="np-album"></div>
           </div>
 
-          <!-- Glowing Progress Slider -->
           <div class="progress-container">
             <div class="progress-bar">
               <div class="progress-fill" id="np-progress"></div>
             </div>
             <div class="progress-time-row">
-              <span id="np-listened">0s</span>
-              <span id="np-duration" class="np-duration"></span>
+              <span><span id="np-listened">0s</span> <span id="np-duration" class="np-duration"></span></span>
               <span id="np-completion">0%</span>
             </div>
           </div>
 
-          <!-- Source badge -->
-          <div class="np-meta-grid">
-            <div class="np-meta-item">
-              <span class="meta-label">Source</span>
-              <span class="meta-value" id="np-source">—</span>
-            </div>
-          </div>
+          <div class="hairline"></div>
 
-          <!-- Micro-stats badges -->
+          <!-- TelemetryMiniCell Row (Pauses / Seeks / Replays) -->
           <div class="np-details-row">
-            <span class="np-badge" id="np-pause-count" title="Pause Count">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="6" y="4" width="4" height="16"></rect>
-                <rect x="14" y="4" width="4" height="16"></rect>
-              </svg>
-              <span>0</span>
-            </span>
-            <span class="np-badge" id="np-seek-count" title="Seek Count">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <polygon points="13 19 22 12 13 5 13 19"></polygon>
-                <polygon points="2 19 11 12 2 5 2 19"></polygon>
-              </svg>
-              <span>0</span>
-            </span>
-            <span class="np-badge" id="np-replay-count" title="Replay Count">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21.5 2v6h-6"></path>
-                <path d="M21.34 15.57a10 10 0 1 1-.57-8.38l.56-1.19"></path>
-              </svg>
-              <span>0</span>
-            </span>
-            <span class="np-badge badge-mute" id="np-mute-badge" style="display:none;" title="Muted">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="1" y1="1" x2="23" y2="23"></line>
-                <path d="M9 9v6a3 3 0 0 0 3 3h1.586l4.707 4.707A1 1 0 0 0 20 22V4a1 1 0 0 0-1.707-.707L13.586 8H12a3 3 0 0 0-3 3z"></path>
-              </svg>
-            </span>
+            <div class="telemetry-cell">
+              <span class="kicker-label">Pauses</span>
+              <span class="np-badge" id="np-pause-count" title="Pauses in this session" aria-label="0 pauses">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="6" y="4" width="4" height="16"></rect>
+                  <rect x="14" y="4" width="4" height="16"></rect>
+                </svg>
+                <span>0</span>
+              </span>
+            </div>
+            <div class="telemetry-divider" aria-hidden="true"></div>
+            <div class="telemetry-cell">
+              <span class="kicker-label">Seeks</span>
+              <span class="np-badge" id="np-seek-count" title="Seeks in this session" aria-label="0 seeks">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polygon points="13 19 22 12 13 5 13 19"></polygon>
+                  <polygon points="2 19 11 12 2 5 2 19"></polygon>
+                </svg>
+                <span>0</span>
+              </span>
+            </div>
+            <div class="telemetry-divider" aria-hidden="true"></div>
+            <div class="telemetry-cell">
+              <span class="kicker-label">Replays</span>
+              <span class="np-badge" id="np-replay-count" title="Replays in this session" aria-label="0 replays">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21.5 2v6h-6"></path>
+                  <path d="M21.34 15.57a10 10 0 1 1-.57-8.38l.56-1.19"></path>
+                </svg>
+                <span>0</span>
+              </span>
+            </div>
           </div>
         </div>
       </section>
 
       <!-- ═══════════════ QUEUE ═══════════════ -->
-      <section id="tab-queue" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-queue">
+      <section id="tab-queue" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-queue" tabindex="0" hidden>
+        <h2 class="sr-only">Sync Queue</h2>
+
         <!-- Not Paired Alert banner -->
-        <div class="inline-banner" id="queue-banner" style="display:none;">
+        <div class="inline-banner surface-obsidian" id="queue-banner" style="display:none;">
           <div class="inline-banner-content">
-            <svg class="banner-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="10"></circle>
-              <line x1="12" y1="8" x2="12" y2="12"></line>
-              <line x1="12" y1="16" x2="12.01" y2="16"></line>
-            </svg>
-            <div>
+            <div class="banner-icon-well" aria-hidden="true">
+              <svg class="banner-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"></circle>
+                <line x1="12" y1="8" x2="12" y2="12"></line>
+                <line x1="12" y1="16" x2="12.01" y2="16"></line>
+              </svg>
+            </div>
+            <div class="inline-banner-text">
               <div class="inline-banner-title">Phone not connected</div>
               <div class="text-muted">Pair Tempo on your phone to sync plays.</div>
             </div>
           </div>
-          <button class="btn btn-primary btn-sm" id="queue-open-pairing">Pair now</button>
+          <button type="button" class="btn btn-primary btn-sm" id="queue-open-pairing">Pair now</button>
         </div>
 
-        <!-- Sync Toolbar -->
-        <div class="queue-header">
-          <div class="queue-stats">
-            <span class="queue-count" id="queue-count">0</span>
-            <span class="text-muted"> plays queued</span>
+        <!-- Obsidian Sync Summary Card -->
+        <div class="queue-summary-card surface-obsidian">
+          <div class="queue-header">
+            <div class="queue-stats">
+              <span class="queue-count" id="queue-count">0</span>
+              <span class="queue-count-label" id="queue-count-label">plays queued</span>
+            </div>
+            <div class="queue-actions">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-sync-now">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="23 4 23 10 17 10"></polyline>
+                  <polyline points="1 20 1 14 7 14"></polyline>
+                  <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+                </svg>
+                <span>Sync Now</span>
+              </button>
+              <button type="button" class="btn btn-tactile btn-sm" id="btn-retry-failed" title="Retry failed tracks">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21.5 2v6h-6"></path>
+                  <path d="M21.34 15.57a10 10 0 1 1-.57-8.38l.56-1.19"></path>
+                </svg>
+                <span>Retry</span>
+              </button>
+              <button type="button" class="btn btn-tactile btn-sm btn-clear-queue" id="btn-clear-queue" title="Clear queue" aria-label="Clear queue">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="3 6 5 6 21 6"></polyline>
+                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                </svg>
+              </button>
+            </div>
           </div>
-          <div class="queue-actions">
-            <button class="btn btn-primary btn-sm" id="btn-sync-now">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="23 4 23 10 17 10"></polyline>
-                <polyline points="1 20 1 14 7 14"></polyline>
-                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
-              </svg>
-              <span>Sync Now</span>
-            </button>
-            <button class="btn btn-ghost btn-sm" id="btn-retry-failed" title="Retry failed tracks">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21.5 2v6h-6"></path>
-                <path d="M21.34 15.57a10 10 0 1 1-.57-8.38l.56-1.19"></path>
-              </svg>
-              <span>Retry</span>
-            </button>
-            <button class="btn btn-ghost btn-sm" id="btn-clear-queue" title="Clear queue">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="3 6 5 6 21 6"></polyline>
-                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-              </svg>
-            </button>
-          </div>
+          <div class="hairline"></div>
+          <div class="sync-status" id="sync-status"></div>
         </div>
-        <div class="sync-status" id="sync-status"></div>
-        
+
+        <!-- Status Filter Chips (hidden when queue is empty) -->
+        <div class="queue-filters" id="queue-filters" role="group" aria-label="Filter queue plays" hidden>
+          <button type="button" class="filter-chip active" data-filter="all" aria-pressed="true">All</button>
+          <button type="button" class="filter-chip" data-filter="queued" aria-pressed="false">Queued</button>
+          <button type="button" class="filter-chip" data-filter="failed" aria-pressed="false">Failed</button>
+        </div>
+
         <div class="queue-list" id="queue-list">
-          <div class="empty-state"><p class="text-muted">No plays in queue</p></div>
+          <div class="empty-state surface-obsidian"><p class="empty-copy">No plays in queue</p></div>
         </div>
       </section>
 
       <!-- ═══════════════ PAIRING ═══════════════ -->
-      <section id="tab-pairing" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-pairing">
+      <section id="tab-pairing" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-pairing" tabindex="0" hidden>
+        <h2 class="sr-only">Phone Pairing</h2>
 
-        <!-- ── CONNECTED STATE ── -->
+        <!-- ── CONNECTED STATE (DesktopLinkScreen style) ── -->
         <div id="pairing-connected" style="display:none;">
-          <div class="paired-hero">
-            <div class="paired-status-dot"></div>
+          <div class="paired-hero surface-spotlight is-healthy" id="paired-hero">
+            <div class="paired-status-dot" id="paired-status-dot"></div>
             <div class="paired-hero-text">
-              <div class="paired-hero-title">Connected to <strong id="paired-device-name"></strong></div>
-              <div class="paired-hero-sub">Browser plays sync automatically</div>
+              <div class="paired-hero-title" id="paired-hero-title">Connected to <strong id="paired-device-name"></strong></div>
+              <div class="paired-hero-sub" id="paired-hero-sub">Browser plays sync automatically</div>
             </div>
-            <button class="btn btn-danger btn-sm" id="btn-unpair">Unpair</button>
+            <button type="button" class="btn btn-danger btn-sm btn-unpair" id="btn-unpair">Unpair</button>
           </div>
 
           <div class="paired-info-grid">
-            <div class="paired-info-cell">
-              <div class="info-label">Phone Address</div>
+            <div class="paired-info-cell surface-quiet">
+              <div class="info-label">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+                  <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+                  <line x1="12" y1="20" x2="12.01" y2="20"></line>
+                </svg>
+                <span>Phone Address</span>
+              </div>
               <div class="info-value mono" id="paired-ip"></div>
             </div>
-            <div class="paired-info-cell">
-              <div class="info-label">Port</div>
+            <div class="paired-info-cell surface-quiet">
+              <div class="info-label">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="4" y1="9" x2="20" y2="9"></line>
+                  <line x1="4" y1="15" x2="20" y2="15"></line>
+                  <line x1="10" y1="3" x2="8" y2="21"></line>
+                  <line x1="16" y1="3" x2="14" y2="21"></line>
+                </svg>
+                <span>Port</span>
+              </div>
               <div class="info-value mono" id="paired-port"></div>
             </div>
-            <div class="paired-info-cell">
-              <div class="info-label">Paired</div>
+            <div class="paired-info-cell surface-quiet">
+              <div class="info-label">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <polyline points="12 6 12 12 16 14"></polyline>
+                </svg>
+                <span>Paired</span>
+              </div>
               <div class="info-value" id="paired-at"></div>
             </div>
-            <div class="paired-info-cell">
-              <div class="info-label">Status</div>
+            <div class="paired-info-cell surface-quiet">
+              <div class="info-label">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+                </svg>
+                <span>Status</span>
+              </div>
               <div class="info-value" id="paired-status">Ready</div>
             </div>
           </div>
 
           <!-- Action buttons row -->
           <div class="paired-actions">
-            <button class="btn btn-ghost" id="btn-test-connected">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <button type="button" class="btn btn-tactile" id="btn-test-connected">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
                 <path d="M1.42 9a16 16 0 0 1 21.16 0"></path>
                 <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
                 <line x1="12" y1="20" x2="12.01" y2="20"></line>
               </svg>
-              Test Connection
+              <span>Test Connection</span>
             </button>
-            <button class="btn btn-rebuild" id="btn-rebuild-connection">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <button type="button" class="btn btn-rebuild" id="btn-rebuild-connection" title="Scan your local network if your phone IP changed">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="23 4 23 10 17 10"></polyline>
                 <polyline points="1 20 1 14 7 14"></polyline>
                 <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
               </svg>
-              Rebuild Connection
+              <span>Find Phone</span>
             </button>
           </div>
           <div id="test-result" class="test-result" style="display:none;"></div>
 
           <!-- Rebuild progress panel -->
-          <div id="rebuild-panel" class="rebuild-panel" style="display:none;">
+          <div id="rebuild-panel" class="rebuild-panel surface-obsidian" style="display:none;">
             <div class="rebuild-header">
               <div class="rebuild-spinner" id="rebuild-spinner"></div>
               <span class="rebuild-status-text" id="rebuild-status-text">Searching for phone…</span>
+              <button class="btn-link rebuild-cancel-btn" id="btn-cancel-rebuild" type="button">Cancel</button>
             </div>
             <div class="rebuild-steps" id="rebuild-steps"></div>
+          </div>
+
+          <!-- Saved endpoints (shown when connectionHistory has alternatives) -->
+          <div id="saved-endpoints" class="saved-endpoints surface-quiet" style="display:none;">
+            <div class="saved-endpoints-header kicker-label">Known Phone Addresses</div>
+            <div id="saved-endpoints-list" class="saved-endpoints-list"></div>
           </div>
         </div>
 
         <!-- ── SETUP WIZARD ── -->
         <div id="pairing-setup">
-          <!-- QR Card -->
           <div id="qr-section">
-            <div class="qr-card">
-              <!-- QR frame with scanning overlay -->
-              <div class="qr-frame" id="qr-frame">
-                <!-- Loading state -->
-                <div class="qr-loading" id="qr-loading">
-                  <div class="qr-spinner"></div>
-                  <span>Generating QR…</span>
+            <div class="qr-card surface-obsidian">
+              <!-- Compact QR Lockup (QR left, live status + 3 steps right) -->
+              <div class="qr-top-lockup">
+                <div class="qr-frame" id="qr-frame">
+                  <div class="qr-loading" id="qr-loading">
+                    <div class="qr-spinner"></div>
+                    <span>Generating…</span>
+                  </div>
+                  <div id="qr-display" class="qr-display" style="display:none;">
+                    <img id="qr-image" class="qr-image" width="118" height="118" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Pairing QR code for Tempo Android app"/>
+                  </div>
                 </div>
-                <!-- QR display container -->
-                <div id="qr-display" style="display:none; position:relative;">
-                  <img id="qr-image" class="qr-image" alt="Pairing QR code"/>
-                  <!-- Scanning sweep laser effect -->
-                  <div class="qr-scan-overlay" id="qr-scan-overlay">
-                    <div class="qr-scan-beam"></div>
+
+                <div class="qr-meta-column">
+                  <div class="qr-status-bar" id="qr-status-bar">
+                    <div class="qr-status-indicator">
+                      <div class="qr-status-dot idle" id="qr-status-dot"></div>
+                      <span class="qr-status-text" id="qr-status-text">Waiting for QR scan…</span>
+                    </div>
+                    <span class="qr-status-elapsed" id="qr-status-elapsed" style="display:none;"></span>
+                  </div>
+
+                  <div class="qr-instructions">
+                    <div class="qr-step">
+                      <span class="step-num">1</span>
+                      <span>Open <strong>Tempo</strong> on phone</span>
+                    </div>
+                    <div class="qr-step">
+                      <span class="step-num">2</span>
+                      <span><strong>Settings</strong> &rarr; <strong>Sync with Desktop</strong> &rarr; <strong>Scan QR</strong></span>
+                    </div>
+                    <div class="qr-step" id="step-scan-wait">
+                      <span class="step-num">3</span>
+                      <span>Auto-connects over Wi-Fi</span>
+                    </div>
                   </div>
                 </div>
               </div>
 
-              <!-- Live status bar (WhatsApp-style) -->
-              <div class="qr-status-bar" id="qr-status-bar">
-                <div class="qr-status-indicator">
-                  <div class="qr-status-dot searching" id="qr-status-dot"></div>
-                  <span class="qr-status-text" id="qr-status-text">Waiting for QR scan…</span>
-                </div>
-                <span class="qr-status-elapsed" id="qr-status-elapsed" style="display:none;"></span>
-              </div>
+              <!-- Diagnostic callout (auth mismatch / critical battery) -->
+              <div id="qr-diagnostic" class="qr-diagnostic" style="display:none;"></div>
 
-              <!-- Firefox notice -->
+              <!-- Firefox-only local discovery notice -->
               <div id="firefox-notice" class="firefox-notice" style="display:none;">
-                <div class="firefox-notice-icon">
+                <div class="firefox-notice-icon" aria-hidden="true">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <circle cx="12" cy="12" r="10"></circle>
                     <line x1="12" y1="8" x2="12" y2="12"></line>
@@ -370,49 +576,45 @@
                   </svg>
                 </div>
                 <div class="firefox-notice-body">
-                  <div class="firefox-notice-title">Firefox requires manual IP entry</div>
-                  <div class="firefox-notice-text">After scanning the QR code, enter your phone's IP address below to connect.</div>
+                  <div class="firefox-notice-title">Firefox Local Discovery</div>
+                  <div class="firefox-notice-text">Auto-discovery runs in the background. If restricted by network privacy rules, paste a Quick Connect code or phone IP below.</div>
                 </div>
               </div>
 
-              <div class="pairing-expectation" id="chrome-expectation">
-                <div class="expectation-title">Quick Connect (5-30s)</div>
-                <div class="expectation-copy">Keep this popup open. If it takes longer, you can enter the IP address manually.</div>
+              <!-- Primary discovery controls -->
+              <div class="qr-scan-actions">
+                <button type="button" class="btn btn-scan-cta" id="btn-start-scan">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="20 6 9 17 4 12"></polyline>
+                  </svg>
+                  <span>I've scanned — Search faster</span>
+                </button>
+                <button type="button" class="btn btn-tactile btn-sm" id="btn-cancel-scan" hidden>Cancel</button>
               </div>
 
-              <button class="btn btn-scan-cta" id="btn-start-scan" style="margin:12px 0;">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="20 6 9 17 4 12"></polyline>
-                </svg>
-                I've scanned the QR code
-              </button>
-
-              <!-- Instructions Stepper -->
-              <div class="qr-instructions">
-                <div class="qr-step">
-                  <span class="step-num">1</span>
-                  <span>Open <strong>Tempo</strong> on your phone</span>
-                </div>
-                <div class="qr-step">
-                  <span class="step-num">2</span>
-                  <span>Go to <strong>Settings</strong> &rarr; <strong>Sync with Desktop</strong> &rarr; <strong>Scan QR Code</strong></span>
-                </div>
-                <div class="qr-step" id="step-scan-wait">
-                  <span class="step-num">3</span>
-                  <span>Scan, then wait here for connection</span>
-                </div>
-                <div class="qr-step" id="step-enter-ip" style="display:none;">
-                  <span class="step-num">3</span>
-                  <span>Enter your phone's IP address below</span>
-                </div>
+              <!-- Instant zero-scan Pair Code box -->
+              <div class="short-code-box">
+                <form id="short-code-form" class="short-code-row" autocomplete="off">
+                  <input
+                    type="text"
+                    id="short-code-input"
+                    class="short-code-input"
+                    placeholder="Phone Pair Code (e.g. 02-AMV)"
+                    maxlength="12"
+                    spellcheck="false"
+                    aria-label="Phone Pair Code"
+                  />
+                  <button type="submit" class="btn btn-tactile btn-sm" id="btn-short-code-connect">Link</button>
+                </form>
+                <div id="short-code-error" class="short-code-error" role="alert" hidden></div>
               </div>
 
-              <!-- Troubleshooting checklist -->
-              <div class="pairing-checklist" id="pairing-checklist">
-                <div class="checklist-title">If connection is slow:</div>
+              <!-- Progressive troubleshooting checklist -->
+              <div class="pairing-checklist" id="pairing-checklist" hidden>
+                <div class="checklist-title kicker-label">Connection taking a moment?</div>
                 <div class="checklist-item">
                   <span class="check-icon">1</span>
-                  <span>Confirm both devices are on the same WiFi. Or use phone hotspot.</span>
+                  <span>Confirm both devices share the same Wi-Fi or phone hotspot.</span>
                 </div>
                 <div class="checklist-item">
                   <span class="check-icon">2</span>
@@ -423,93 +625,142 @@
               <!-- Footer: expiry + refresh -->
               <div class="qr-footer">
                 <span id="qr-expiry" class="qr-expiry"></span>
-                <button class="btn-link" id="btn-refresh-qr"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px"><path d="M21.5 2v6h-6"></path><path d="M21.34 15.57a10 10 0 1 1-.57-8.38l.56-1.19"></path></svg> New QR</button>
+                <button type="button" class="btn-link" id="btn-refresh-qr">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21.5 2v6h-6"></path>
+                    <path d="M21.34 15.57a10 10 0 1 1-.57-8.38l.56-1.19"></path>
+                  </svg>
+                  <span>New QR</span>
+                </button>
               </div>
             </div>
           </div>
 
-          <!-- Elegant Manual Fallback Drawer -->
-          <details class="manual-collapsible-drawer" id="manual-section-wrapper">
+          <!-- Always-working Manual / Quick Connect Drawer -->
+          <details class="manual-collapsible-drawer surface-quiet" id="manual-section-wrapper">
             <summary class="drawer-header">
-              <span>Or connect manually (using IP)</span>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="drawer-arrow">
+              <span>Pair Code, Quick Connect, or IP</span>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="drawer-arrow" aria-hidden="true">
                 <polyline points="6 9 12 15 18 9"></polyline>
               </svg>
             </summary>
-            
-            <div class="drawer-content" id="manual-section" style="display:none;">
+
+            <div class="drawer-content" id="manual-section">
               <div class="manual-card">
                 <form id="manual-form" class="manual-form">
                   <div class="form-group">
-                    <label for="manual-ip">Phone IP Address</label>
-                    <input type="text" id="manual-ip" placeholder="192.168.1.100" autocomplete="off" spellcheck="false" required/>
+                    <label for="manual-ip">Pair Code, Quick Connect Code, or Phone IP</label>
+                    <input type="text" id="manual-ip" placeholder="02-AMV, tempo-v3:..., or 192.168.1.100" autocomplete="off" spellcheck="false" required/>
                   </div>
-                  <p class="manual-hint">Find it in Tempo &rarr; Settings &rarr; Sync with Desktop. Connect both to same WiFi/hotspot. Port 8765 is managed automatically.</p>
-                  <div id="manual-error" class="manual-error"></div>
-                  <button type="submit" class="btn btn-primary" id="btn-manual-connect" style="width:100%; justify-content:center;">
+                  <p class="manual-hint">Enter the short Pair Code shown on your phone after scanning, paste a <strong>Quick Connect</strong> code, or enter a local IP address.</p>
+                  <div id="manual-error" class="manual-error" role="alert"></div>
+                  <button type="submit" class="btn btn-primary btn-full" id="btn-manual-connect">
                     Connect
                   </button>
                 </form>
-                <button class="btn-link" id="btn-back-to-qr" style="margin-top:12px; display:block; text-align:center; width:100%;">
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg> Back to QR Code scan
+                <button type="button" class="btn-link btn-link-center" id="btn-back-to-qr">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="19" y1="12" x2="5" y2="12"></line>
+                    <polyline points="12 19 5 12 12 5"></polyline>
+                  </svg>
+                  <span>Back to QR Code</span>
                 </button>
               </div>
             </div>
           </details>
-
-        </div><!-- /#pairing-setup -->
+        </div>
       </section>
 
       <!-- ═══════════════ ARTISTS ═══════════════ -->
-      <section id="tab-artists" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-artists">
-        <h3 class="section-title">Known Artists</h3>
-        <p class="text-muted text-sm">Allow tracking on ambiguous pages for these artists.</p>
-        <div class="list-input">
-          <input type="text" id="new-artist" placeholder="Artist name" maxlength="100">
-          <button class="btn btn-primary btn-sm" id="btn-add-artist">Add</button>
+      <section id="tab-artists" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-artists" tabindex="0" hidden>
+        <div class="section-block">
+          <h2 class="section-title">Known Artists</h2>
+          <div class="surface-quiet group-card">
+            <p class="text-muted text-sm section-desc">Allow tracking on multi-use sites when these artist names match.</p>
+            <div class="list-input">
+              <label for="new-artist" class="sr-only">Add known artist name</label>
+              <input type="text" id="new-artist" placeholder="Artist name (e.g. Nujabes)" maxlength="100">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-add-artist">Add</button>
+            </div>
+            <div class="tag-list" id="artist-list"></div>
+          </div>
         </div>
-        <div class="tag-list" id="artist-list"></div>
 
-        <h3 class="section-title" style="margin-top:20px;">YouTube Channels</h3>
-        <p class="text-muted text-sm">Add channel names to track YouTube.com content.</p>
-        <div class="list-input">
-          <input type="text" id="new-channel" placeholder="Channel name (e.g. T-Series)" maxlength="100">
-          <button class="btn btn-primary btn-sm" id="btn-add-channel">Add</button>
+        <div class="section-block">
+          <h2 class="section-title">YouTube Channels</h2>
+          <div class="surface-quiet group-card">
+            <p class="text-muted text-sm section-desc">Add channel names to opt in YouTube.com music tracking.</p>
+            <div class="list-input">
+              <label for="new-channel" class="sr-only">Add YouTube channel name</label>
+              <input type="text" id="new-channel" placeholder="Channel name (e.g. Tiny Desk)" maxlength="100">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-add-channel">Add</button>
+            </div>
+            <div class="tag-list" id="channel-list"></div>
+          </div>
         </div>
-        <div class="tag-list" id="channel-list"></div>
 
-        <h3 class="section-title" style="margin-top:20px;">Never Allow</h3>
-        <p class="text-muted text-sm">YouTube channels that will not be suggested or tracked.</p>
-        <div class="tag-list" id="blocked-channel-list"></div>
+        <div class="section-block">
+          <h2 class="section-title">Blocked YouTube Channels</h2>
+          <div class="surface-quiet group-card">
+            <p class="text-muted text-sm section-desc">Channels dismissed with "Never allow" from the Now tab appear here.</p>
+            <div class="tag-list" id="blocked-channel-list"></div>
+          </div>
+        </div>
       </section>
 
       <!-- ═══════════════ SETTINGS ═══════════════ -->
-      <section id="tab-settings" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-settings">
-        <div class="setting-group">
+      <section id="tab-settings" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-settings" tabindex="0" hidden>
+        <h2 class="sr-only">Extension Settings</h2>
+
+        <h3 class="section-title">Playback &amp; Sync</h3>
+        <div class="setting-group surface-quiet">
           <div class="setting-row">
+            <div class="setting-icon-badge" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+              </svg>
+            </div>
             <div class="setting-info">
-              <div class="setting-label">Enable Tracking</div>
-              <div class="setting-desc">Track music from browser tabs</div>
+              <label class="setting-label" id="label-tracking" for="setting-tracking">Enable Tracking</label>
+              <div class="setting-desc">Record plays from supported tabs</div>
             </div>
             <label class="toggle">
-              <input type="checkbox" id="setting-tracking" checked>
-              <span class="toggle-slider"></span>
+              <input type="checkbox" id="setting-tracking" aria-labelledby="label-tracking" checked>
+              <span class="toggle-slider" aria-hidden="true"></span>
             </label>
           </div>
           <div class="setting-row">
+            <div class="setting-icon-badge" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="1" y1="1" x2="23" y2="23"></line>
+                <path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"></path>
+                <path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"></path>
+                <path d="M10.71 5.05A16 16 0 0 1 22.58 9"></path>
+                <path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"></path>
+                <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+                <line x1="12" y1="20" x2="12.01" y2="20"></line>
+              </svg>
+            </div>
             <div class="setting-info">
-              <div class="setting-label">Offline Mode</div>
-              <div class="setting-desc">Queue plays locally, sync later</div>
+              <label class="setting-label" id="label-offline" for="setting-offline">Offline Mode</label>
+              <div class="setting-desc">Queue locally and pause phone sync</div>
             </div>
             <label class="toggle">
-              <input type="checkbox" id="setting-offline">
-              <span class="toggle-slider"></span>
+              <input type="checkbox" id="setting-offline" aria-labelledby="label-offline">
+              <span class="toggle-slider" aria-hidden="true"></span>
             </label>
           </div>
-          <div class="setting-row">
+          <div class="setting-row" id="sync-interval-row">
+            <div class="setting-icon-badge" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="23 4 23 10 17 10"></polyline>
+                <polyline points="1 20 1 14 7 14"></polyline>
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+              </svg>
+            </div>
             <div class="setting-info">
-              <div class="setting-label">Sync Interval</div>
-              <div class="setting-desc">How often to auto-sync with phone</div>
+              <label class="setting-label" for="setting-sync-interval">Sync Interval</label>
+              <div class="setting-desc" id="sync-interval-desc">Auto-sync cadence when paired</div>
             </div>
             <div class="select-wrapper">
               <select id="setting-sync-interval" class="select-input">
@@ -524,9 +775,15 @@
             </div>
           </div>
           <div class="setting-row">
+            <div class="setting-icon-badge" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"></circle>
+                <polyline points="12 6 12 12 16 14"></polyline>
+              </svg>
+            </div>
             <div class="setting-info">
-              <div class="setting-label">Polling Interval</div>
-              <div class="setting-desc">How often to check for media state</div>
+              <label class="setting-label" for="setting-polling-interval">Playback Check</label>
+              <div class="setting-desc">Active player check frequency</div>
             </div>
             <div class="select-wrapper">
               <select id="setting-polling-interval" class="select-input">
@@ -539,34 +796,36 @@
           </div>
         </div>
 
-        <!-- Mini Stats Analytics Dashboard -->
-        <div class="setting-group" style="margin-top:16px;">
-          <h4 class="group-title">Statistics</h4>
+        <!-- Statistics (Obsidian Telemetry Card) -->
+        <h3 class="section-title section-title-spaced">Statistics</h3>
+        <div class="stats-card surface-obsidian">
           <div class="stats-grid">
             <div class="stat-card">
-              <div class="stat-number" id="stat-total">0</div>
               <div class="stat-label">Total Plays</div>
+              <div class="stat-number" id="stat-total">0</div>
             </div>
+            <div class="telemetry-divider" aria-hidden="true"></div>
             <div class="stat-card">
-              <div class="stat-number" id="stat-queued">0</div>
               <div class="stat-label">Queued</div>
+              <div class="stat-number" id="stat-queued">0</div>
             </div>
+            <div class="telemetry-divider" aria-hidden="true"></div>
             <div class="stat-card">
-              <div class="stat-number" id="stat-synced">0</div>
               <div class="stat-label">Synced</div>
+              <div class="stat-number" id="stat-synced">0</div>
             </div>
           </div>
           <div class="stats-detail" id="stats-detail"></div>
         </div>
 
-        <div class="setting-row" style="margin-top:12px; padding:0;">
-          <button class="btn btn-ghost" id="btn-export" style="width:100%; justify-content:center;">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <div class="setting-export-row">
+          <button type="button" class="btn btn-tactile btn-full" id="btn-export">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
               <polyline points="7 10 12 15 17 10"></polyline>
               <line x1="12" y1="15" x2="12" y2="3"></line>
             </svg>
-            Export Plays
+            <span>Export Plays</span>
           </button>
         </div>
 
@@ -575,7 +834,6 @@
 
     </main>
   </div>
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="popup.js" type="module"></script>
 </body>
 </html>

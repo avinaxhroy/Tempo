@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Library editing: merge, move, albums, placeholder fix. Every entry has de/es/fr/hu/pt/ru versions. -->
+<resources>
+    <string name="le_select">Selecionar</string>
+    <string name="le_select_all">Todas</string>
+    <string name="le_clear_all">Limpar</string>
+    <string name="le_done">Concluído</string>
+    <string name="le_back">Voltar</string>
+    <string name="le_select_hint">Toque nas músicas para adicioná-las</string>
+    <string name="le_action_move">Artista</string>
+    <string name="le_action_album">Álbum</string>
+    <string name="le_action_merge">Mesclar</string>
+    <string name="le_clear_search">Limpar busca</string>
+    <string name="le_edit_failed">Não deu certo. Nada foi alterado, então você pode tentar de novo.</string>
+    <string name="le_merge_artists_title">Mesclar artistas</string>
+    <string name="le_merge_artists_body">Marque cada artista que é o mesmo que %1$s. Você pode escolher vários.</string>
+    <string name="le_search_artists_hint">Buscar seus artistas</string>
+    <string name="le_merge_search_empty">Digite um nome. Acentos e pontuação não importam.</string>
+    <string name="le_no_artists_found">Nenhum artista da sua biblioteca corresponde a “%1$s”.</string>
+    <string name="le_merge_pick_hint">Marque os duplicados</string>
+    <string name="le_merge_keep_title">Qual nome fica?</string>
+    <string name="le_merge_keep_body">Todas as reproduções, músicas e álbuns vão para este artista. Os outros nomes viram apelidos, então as reproduções futuras também chegam aqui. Não dá para desfazer.</string>
+    <string name="le_merging_artists">Mesclando artistas…</string>
+    <string name="le_merge_failed">A mesclagem parou no meio. A lista foi atualizada; escolha os artistas de novo para terminar.</string>
+    <string name="le_artist_not_saved">Este artista ainda não está salvo na sua biblioteca, então não pode ser mesclado. Abra pelas suas paradas.</string>
+    <string name="le_move_to_artist_title">Mover para artista</string>
+    <string name="le_move_to_artist_body">Escolha de quem são estas músicas ou digite um nome novo. Os artistas convidados continuam.</string>
+    <string name="le_search_or_new_artist_hint">Busque ou digite um artista novo</string>
+    <string name="le_move_search_empty">Comece a digitar. Se o artista ainda não estiver na sua biblioteca, você pode criá-lo aqui.</string>
+    <string name="le_create_artist">Criar “%1$s”</string>
+    <string name="le_move_pick_hint">Escolha um artista</string>
+    <string name="le_add_to_album_title">Adicionar ao álbum</string>
+    <string name="le_new_album_label">Álbum novo</string>
+    <string name="le_new_album_placeholder">Sessões ao vivo, Covers…</string>
+    <string name="le_new_album_supporting">Criado por você, creditado a %1$s. Os players não vão tirar estas músicas dele.</string>
+    <string name="le_existing_albums">Ou escolha um álbum de %1$s</string>
+    <string name="le_custom_album">Seu álbum</string>
+    <string name="le_album_pick_hint">Dê nome a um álbum novo ou escolha um</string>
+    <string name="le_merge_songs_title">Mesclar em uma música</string>
+    <string name="le_merge_songs_body">Escolha a versão que fica. As reproduções das outras vão para ela e os títulos viram apelidos. Não dá para desfazer.</string>
+    <string name="le_preview_unavailable">A prévia desta música não está mais disponível.</string>
+    <string name="le_label_youtube_music">YouTube Music</string>
+    <string name="le_open_youtube_music">Abrir no YouTube Music</string>
+    <string name="le_youtube_not_found">Nenhum app ou navegador conseguiu abrir o YouTube Music.</string>
+    <string name="le_split_single_group_info">Todas as músicas aqui têm o mesmo nome de artista, então não há o que separar por nome. Para mandar músicas a artistas diferentes, abra Todas as músicas, toque em Selecionar e use Artista.</string>
+    <string name="le_fix_notice_title">Este não é um artista de verdade</string>
+    <string name="le_fix_notice_body">“%1$s” é um rótulo da sua importação, não um artista. O Tempo pode descobrir de quem é cada música.</string>
+    <string name="le_fix_notice_action">Encontrar os artistas reais</string>
+    <string name="le_fix_title">Encontrar os artistas reais</string>
+    <string name="le_fix_privacy">Só o ID do vídeo do YouTube de cada música é enviado ao YouTube. Nada mais sai do seu celular.</string>
+    <string name="le_fix_progress">%1$d de %2$d verificadas</string>
+    <string name="le_fix_apply_note">As músicas desmarcadas ficam onde estão. Você ainda pode movê-las à mão.</string>
+    <string name="le_fix_no_videos">Nenhuma música em “%1$s” tem vídeo do YouTube salvo, então não há o que buscar. Abra Todas as músicas, toque em Selecionar e use Artista.</string>
+    <string name="le_fix_suggestion">→ %1$s · %2$s</string>
+    <string name="le_fix_source_channel">canal do artista</string>
+    <string name="le_fix_source_title">do título do vídeo</string>
+    <string name="le_fix_source_uploader">quem enviou, confira</string>
+    <string name="le_fix_looking">Buscando…</string>
+    <string name="le_fix_not_found">Sem resultado. Abra para ouvir</string>
+    <string name="le_fix_no_video">Sem vídeo salvo. Busque para ouvir</string>
+    <string name="le_merge_albums_title">Qual álbum fica?</string>
+    <string name="le_merge_albums_body">As músicas dos outros álbuns vão para este. As que estão nos dois são mescladas. Não dá para desfazer.</string>
+    <string name="le_stats_select_hint">Toque nas linhas para selecioná-las. Escolha duas ou mais para mesclar.</string>
+    <string name="le_action_merge_artists">Mesclar artistas</string>
+    <string name="le_action_merge_albums">Mesclar álbuns</string>
+    <plurals name="le_play_count">
+        <item quantity="one">%d reprodução</item>
+        <item quantity="many">%d reproduções</item>
+        <item quantity="other">%d reproduções</item>
+    </plurals>
+    <plurals name="le_selected_songs">
+        <item quantity="one">%d música selecionada</item>
+        <item quantity="many">%d músicas selecionadas</item>
+        <item quantity="other">%d músicas selecionadas</item>
+    </plurals>
+    <plurals name="le_n_selected">
+        <item quantity="one">%d selecionada</item>
+        <item quantity="many">%d selecionadas</item>
+        <item quantity="other">%d selecionadas</item>
+    </plurals>
+    <plurals name="le_merge_n_artists">
+        <item quantity="one">Mesclar %d artista</item>
+        <item quantity="many">Mesclar %d artistas</item>
+        <item quantity="other">Mesclar %d artistas</item>
+    </plurals>
+    <plurals name="le_move_n_songs_to">
+        <item quantity="one">Mover %1$d música para %2$s</item>
+        <item quantity="many">Mover %1$d músicas para %2$s</item>
+        <item quantity="other">Mover %1$d músicas para %2$s</item>
+    </plurals>
+    <plurals name="le_add_n_songs_to">
+        <item quantity="one">Adicionar %1$d música a %2$s</item>
+        <item quantity="many">Adicionar %1$d músicas a %2$s</item>
+        <item quantity="other">Adicionar %1$d músicas a %2$s</item>
+    </plurals>
+    <plurals name="le_create_album_with_n_songs">
+        <item quantity="one">Criar %2$s com %1$d música</item>
+        <item quantity="many">Criar %2$s com %1$d músicas</item>
+        <item quantity="other">Criar %2$s com %1$d músicas</item>
+    </plurals>
+    <plurals name="le_merge_n_songs">
+        <item quantity="one">Mesclar %d música</item>
+        <item quantity="many">Mesclar %d músicas</item>
+        <item quantity="other">Mesclar %d músicas</item>
+    </plurals>
+    <plurals name="le_moved_songs">
+        <item quantity="one">%1$d música movida para %2$s.</item>
+        <item quantity="many">%1$d músicas movidas para %2$s.</item>
+        <item quantity="other">%1$d músicas movidas para %2$s.</item>
+    </plurals>
+    <plurals name="le_moved_songs_to_artists">
+        <item quantity="one">%1$d música movida para %2$d artistas.</item>
+        <item quantity="many">%1$d músicas movidas para %2$d artistas.</item>
+        <item quantity="other">%1$d músicas movidas para %2$d artistas.</item>
+    </plurals>
+    <plurals name="le_merged_duplicates">
+        <item quantity="one">%d já existia e foi mesclada.</item>
+        <item quantity="many">%d já existiam e foram mescladas.</item>
+        <item quantity="other">%d já existiam e foram mescladas.</item>
+    </plurals>
+    <plurals name="le_failed_songs">
+        <item quantity="one">%d não pôde ser movida.</item>
+        <item quantity="many">%d não puderam ser movidas.</item>
+        <item quantity="other">%d não puderam ser movidas.</item>
+    </plurals>
+    <plurals name="le_added_to_album">
+        <item quantity="one">%1$d música adicionada a %2$s.</item>
+        <item quantity="many">%1$d músicas adicionadas a %2$s.</item>
+        <item quantity="other">%1$d músicas adicionadas a %2$s.</item>
+    </plurals>
+    <plurals name="le_merged_songs">
+        <item quantity="one">%d música mesclada em uma.</item>
+        <item quantity="many">%d músicas mescladas em uma.</item>
+        <item quantity="other">%d músicas mescladas em uma.</item>
+    </plurals>
+    <plurals name="le_fix_lookup_n">
+        <item quantity="one">Buscar %d música</item>
+        <item quantity="many">Buscar %d músicas</item>
+        <item quantity="other">Buscar %d músicas</item>
+    </plurals>
+    <plurals name="le_fix_apply_n">
+        <item quantity="one">Mover %d música</item>
+        <item quantity="many">Mover %d músicas</item>
+        <item quantity="other">Mover %d músicas</item>
+    </plurals>
+    <plurals name="le_fix_intro">
+        <item quantity="one">%1$d música está em “%2$s”. O Tempo pode perguntar ao YouTube quem a enviou e sugerir o artista. Você revisa cada sugestão antes de qualquer mudança.</item>
+        <item quantity="many">%1$d músicas estão em “%2$s”. O Tempo pode perguntar ao YouTube quem enviou cada uma e sugerir o artista. Você revisa cada sugestão antes de qualquer mudança.</item>
+        <item quantity="other">%1$d músicas estão em “%2$s”. O Tempo pode perguntar ao YouTube quem enviou cada uma e sugerir o artista. Você revisa cada sugestão antes de qualquer mudança.</item>
+    </plurals>
+    <plurals name="le_selected_albums">
+        <item quantity="one">%d álbum selecionado</item>
+        <item quantity="many">%d álbuns selecionados</item>
+        <item quantity="other">%d álbuns selecionados</item>
+    </plurals>
+    <plurals name="le_merge_n_albums">
+        <item quantity="one">Mesclar %d álbum</item>
+        <item quantity="many">Mesclar %d álbuns</item>
+        <item quantity="other">Mesclar %d álbuns</item>
+    </plurals>
+    <plurals name="le_merged_albums">
+        <item quantity="one">%1$d álbum mesclado em %2$s.</item>
+        <item quantity="many">%1$d álbuns mesclados em %2$s.</item>
+        <item quantity="other">%1$d álbuns mesclados em %2$s.</item>
+    </plurals>
+    <plurals name="le_merged_artists">
+        <item quantity="one">%d artista mesclado em um.</item>
+        <item quantity="many">%d artistas mesclados em um.</item>
+        <item quantity="other">%d artistas mesclados em um.</item>
+    </plurals>
+</resources>

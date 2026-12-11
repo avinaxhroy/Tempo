@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import me.avinas.tempo.R
 import me.avinas.tempo.ui.components.FrostedIconButton
 import me.avinas.tempo.ui.theme.GlassBorderStrong
+import me.avinas.tempo.ui.theme.LocalFrostedGlassPalette
 import me.avinas.tempo.ui.theme.TempoPrimary
 import me.avinas.tempo.ui.theme.TextPrimary
 import me.avinas.tempo.ui.theme.TextSecondary
@@ -54,6 +55,7 @@ fun OnboardingTopBar(
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
+    val palette = LocalFrostedGlassPalette.current
     Row(
         modifier =
             modifier
@@ -79,7 +81,7 @@ fun OnboardingTopBar(
                                 onBack()
                             }
                         },
-                        iconTint = if (backEnabled) TextPrimary else TextPrimary.copy(alpha = 0.35f),
+                        iconTint = if (backEnabled) palette.ink else palette.ink.copy(alpha = 0.35f),
                     )
                 }
 

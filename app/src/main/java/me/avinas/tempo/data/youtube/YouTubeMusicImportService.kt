@@ -165,6 +165,14 @@ private val HTML_TIMESTAMP_FORMATS =
         DateTimeFormatter.ofPattern("d 'de' MMM 'de' yyyy, HH:mm:ss", Locale.forLanguageTag("pt-BR")),
         DateTimeFormatter.ofPattern("d 'de' MMM. 'de' yyyy, HH:mm:ss", Locale.forLanguageTag("pt-BR")),
         DateTimeFormatter.ofPattern("d MMM yyyy, H:mm:ss", Locale.forLanguageTag("es")),
+        DateTimeFormatter.ofPattern("yyyy年M月d日 H:mm:ss", Locale.SIMPLIFIED_CHINESE),
+        DateTimeFormatter.ofPattern("yyyy年M月d日 ah:mm:ss", Locale.SIMPLIFIED_CHINESE),
+        DateTimeFormatter.ofPattern("yyyy年M月d日 a h:mm:ss", Locale.SIMPLIFIED_CHINESE),
+        DateTimeFormatter.ofPattern("yyyy年M月d日 H:mm", Locale.SIMPLIFIED_CHINESE),
+        DateTimeFormatter.ofPattern("yyyy年M月d日 ah:mm", Locale.SIMPLIFIED_CHINESE),
+        DateTimeFormatter.ofPattern("yyyy年M月d日 a h:mm", Locale.SIMPLIFIED_CHINESE),
+        DateTimeFormatter.ofPattern("yyyy/M/d ah:mm:ss", Locale.SIMPLIFIED_CHINESE),
+        DateTimeFormatter.ofPattern("yyyy/M/d a h:mm:ss", Locale.SIMPLIFIED_CHINESE),
         DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US),
         DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.US),
         DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US),
@@ -355,6 +363,14 @@ class YouTubeMusicImportService
                     "已觀看",
                     "观看了",
                     "觀看了",
+                    "收听了",
+                    "收聽了",
+                    "已收听",
+                    "已收聽",
+                    "听过",
+                    "聽過",
+                    "听了",
+                    "聽了",
                     "視聴",
                     "ví",
                 )
@@ -384,6 +400,8 @@ class YouTubeMusicImportService
                     " - тема",
                     " - トピック",
                     " - 주제",
+                    " - 主题",
+                    " - 主題",
                     " - temat",
                     " - konu",
                     " - onderwerp",
@@ -399,6 +417,13 @@ class YouTubeMusicImportService
                     "private video",
                     "video unavailable",
                     "this video is unavailable",
+                    "已删除的视频",
+                    "已移除的影片",
+                    "私享视频",
+                    "私人影片",
+                    "无法播放的视频",
+                    "无法观看的视频",
+                    "無法播放的影片",
                 )
 
             /**
@@ -2034,18 +2059,22 @@ class YouTubeMusicImportService
                 for (prefix in LOCALIZED_WATCHED_PREFIXES) {
                     if (cleaned.startsWith(prefix, ignoreCase = true)) {
                         val rest = cleaned.substring(prefix.length)
+                        val isCjkPrefix = prefix.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
                         if (rest.isNotEmpty() &&
                             (
-                                rest[0].isWhitespace() ||
+                                isCjkPrefix ||
+                                    rest[0].isWhitespace() ||
                                     rest[0] == ':' ||
+                                    rest[0] == '：' ||
                                     rest[0] == '"' ||
                                     rest[0] == '“' ||
                                     rest[0] == '«' ||
                                     rest[0] == '「' ||
-                                    rest[0] == '『'
+                                    rest[0] == '『' ||
+                                    rest[0] == '《'
                             )
                         ) {
-                            cleaned = rest.trimStart().removePrefix(":").trim()
+                            cleaned = rest.trimStart().removePrefix(":").removePrefix("：").trim()
                             strippedPrefix = true
                             break
                         }
@@ -2070,7 +2099,8 @@ class YouTubeMusicImportService
                     (first == '“' && last == '”') ||
                     (first == '«' && last == '»') ||
                     (first == '「' && last == '」') ||
-                    (first == '『' && last == '』')
+                    (first == '『' && last == '』') ||
+                    (first == '《' && last == '》')
                 ) {
                     cleaned = cleaned.substring(1, cleaned.length - 1).trim()
                 }

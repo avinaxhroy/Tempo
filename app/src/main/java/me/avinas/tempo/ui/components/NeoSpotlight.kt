@@ -480,35 +480,17 @@ fun SpotlightStoryRing(
             }
         } else {
             if (!viewed) {
-                val reducedMotion = rememberReducedMotion()
-                val rotationAngle: Float = if (reducedMotion) {
-                    -45f
-                } else {
-                    val infiniteTransition = rememberInfiniteTransition(label = "spotlightStoryRing")
-                    val animatedRotation by infiniteTransition.animateFloat(
-                        initialValue = 0f,
-                        targetValue = 360f,
-                        animationSpec = infiniteRepeatable(
-                            animation = tween(durationMillis = 6000, easing = LinearEasing),
-                            repeatMode = RepeatMode.Restart
-                        ),
-                        label = "spotlightStoryRingRotation"
-                    )
-                    animatedRotation
-                }
-                val sweepBrush = remember { Brush.sweepGradient(ActiveSpotlightRingSweep) }
-
+                // Unseen story: one solid ring in the text colour. No rainbow, no spin.
+                val ringColor = me.avinas.tempo.ui.theme.Tempo.colors.textPrimary
                 Canvas(modifier = Modifier.matchParentSize()) {
-                    val strokePx = 2.5.dp.toPx()
+                    val strokePx = 2.dp.toPx()
                     val ringRadius = (this.size.minDimension - strokePx) / 2f
-                    rotate(rotationAngle) {
-                        drawCircle(
-                            brush = sweepBrush,
-                            style = Stroke(width = strokePx, cap = StrokeCap.Round),
-                            radius = ringRadius,
-                            center = center
-                        )
-                    }
+                    drawCircle(
+                        color = ringColor,
+                        style = Stroke(width = strokePx),
+                        radius = ringRadius,
+                        center = center
+                    )
                 }
             } else {
                 Canvas(modifier = Modifier.matchParentSize()) {

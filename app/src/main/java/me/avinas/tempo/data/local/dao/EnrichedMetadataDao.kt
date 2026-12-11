@@ -4,11 +4,17 @@ import androidx.room.*
 import me.avinas.tempo.data.local.entities.AlbumArtSource
 import me.avinas.tempo.data.local.entities.EnrichedMetadata
 import me.avinas.tempo.data.local.entities.EnrichmentStatus
+import me.avinas.tempo.data.local.entities.GenreSource
 import me.avinas.tempo.data.local.entities.SpotifyEnrichmentStatus
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface EnrichedMetadataDao {
+
+    /** Swap in a fresh preview stream (Deezer preview links are signed and expire). */
+    @Query("UPDATE enriched_metadata SET preview_url = :previewUrl WHERE track_id = :trackId")
+    suspend fun updatePreviewUrl(trackId: Long, previewUrl: String?)
+
     
     @Query("SELECT * FROM enriched_metadata WHERE track_id = :trackId LIMIT 1")
     fun forTrack(trackId: Long): Flow<EnrichedMetadata?>
@@ -53,7 +59,8 @@ interface EnrichedMetadataDao {
         preferred: AlbumArtSource? = null,
     ): Long {
         val current = forTrackSync(metadata.trackId)
-        val resolved = mergeAutomaticEnrichmentArtwork(current, metadata, preferred)
+        val artMerged = mergeAutomaticEnrichmentArtwork(current, metadata, preferred)
+        val resolved = mergeAutomaticEnrichmentGenres(current, artMerged)
         val rowId = upsert(resolved)
 
         // Track.album_art_url is normally a denormalized UI mirror, but it may
@@ -137,6 +144,57 @@ interface EnrichedMetadataDao {
         updateTrackAlbumArtUrlForArtwork(trackId, null)
         return rowId
     }
+
+    /**
+     * Persist user-edited genres/tags and lock them with [GenreSource.USER_SELECTED]
+     * so automatic enrichment never overwrites them.
+     */
+    @Transaction
+    suspend fun setUserSelectedGenres(
+        trackId: Long,
+        genres: List<String>,
+        timestamp: Long,
+    ): Long {
+        val cleaned = cleanUserGenres(genres)
+        val current = forTrackSync(trackId) ?: EnrichedMetadata(
+            trackId = trackId,
+            enrichmentStatus = EnrichmentStatus.ENRICHED,
+        )
+        val updated = current.copy(
+            genres = cleaned,
+            tags = emptyList(),
+            genreSource = GenreSource.USER_SELECTED,
+            cacheTimestamp = timestamp,
+        )
+        return upsert(updated)
+    }
+
+    /**
+     * Release the manual genre lock and queue the track for automatic re-enrichment.
+     */
+    @Transaction
+    suspend fun resetGenresToAutomatic(
+        trackId: Long,
+        timestamp: Long,
+    ): Long {
+        val current = forTrackSync(trackId) ?: return 0L
+        val reset = current.copy(
+            genres = emptyList(),
+            tags = emptyList(),
+            genreSource = GenreSource.NONE,
+            enrichmentStatus = EnrichmentStatus.PENDING,
+            retryCount = 0,
+            cacheTimestamp = timestamp,
+        )
+        return upsert(reset)
+    }
+
+    @Query("""
+        SELECT DISTINCT genres FROM enriched_metadata
+        WHERE genres IS NOT NULL AND genres != '' AND genres != '[]'
+        LIMIT :limit
+    """)
+    suspend fun getRawGenreValues(limit: Int = 200): List<String>
     
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(metadata: List<EnrichedMetadata>): List<Long>
@@ -162,11 +220,13 @@ interface EnrichedMetadataDao {
         val merged = ArrayList<EnrichedMetadata>(metadata.size)
 
         for (item in metadata) {
-            val resolved = mergeAutomaticEnrichmentArtwork(
-                current = currentByTrackId[item.trackId],
+            val existing = currentByTrackId[item.trackId]
+            val artMerged = mergeAutomaticEnrichmentArtwork(
+                current = existing,
                 incoming = item,
                 preferred = preferred,
             )
+            val resolved = mergeAutomaticEnrichmentGenres(existing, artMerged)
             currentByTrackId[item.trackId] = resolved
             merged += resolved
         }
@@ -801,4 +861,45 @@ internal fun mergeAutomaticEnrichmentArtwork(
     }
 
     return incoming
+}
+
+/**
+ * Genre/tag conflict resolver for automatic enrichment writes.
+ *
+ * Manual tags/genres are controlled exclusively by explicit UI actions:
+ * automatic enrichment must preserve [GenreSource.USER_SELECTED] and must
+ * never create it from a stale in-flight snapshot.
+ */
+internal fun mergeAutomaticEnrichmentGenres(
+    current: EnrichedMetadata?,
+    incoming: EnrichedMetadata,
+): EnrichedMetadata {
+    if (current?.genreSource == GenreSource.USER_SELECTED) {
+        return incoming.copy(
+            genres = current.genres,
+            tags = current.tags,
+            genreSource = GenreSource.USER_SELECTED,
+        )
+    }
+    if (incoming.genreSource == GenreSource.USER_SELECTED) {
+        return incoming.copy(
+            genres = current?.genres ?: emptyList(),
+            tags = current?.tags ?: emptyList(),
+            genreSource = current?.genreSource ?: GenreSource.NONE,
+        )
+    }
+    return incoming
+}
+
+internal fun cleanUserGenres(rawGenres: List<String>): List<String> {
+    val seen = HashSet<String>()
+    val out = ArrayList<String>(rawGenres.size)
+    for (raw in rawGenres) {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) continue
+        if (seen.add(trimmed.lowercase())) {
+            out.add(trimmed)
+        }
+    }
+    return out
 }

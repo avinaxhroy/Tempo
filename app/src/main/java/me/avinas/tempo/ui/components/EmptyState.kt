@@ -19,6 +19,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import me.avinas.tempo.ui.theme.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
@@ -37,6 +41,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import me.avinas.tempo.data.stats.TimeRange
+import me.avinas.tempo.ui.components.FrostedPillBadge
+import me.avinas.tempo.ui.components.frostedSemanticInk
+import me.avinas.tempo.ui.design.localizedDateFormatter
 import me.avinas.tempo.ui.permissions.isNotificationListenerEnabled
 import androidx.compose.ui.res.stringResource
 import me.avinas.tempo.R
@@ -91,7 +98,8 @@ private fun TimeRangeEmptyState(
     // Calculate precise date label for the "Context"
     val contextLabel = remember(timeRange, currentDate) {
         val now = currentDate
-        val formatter = java.time.format.DateTimeFormatter.ofPattern("MMM d", java.util.Locale.getDefault())
+        val locale = java.util.Locale.getDefault()
+        val formatter = localizedDateFormatter("MMM d", locale)
 
         when (timeRange) {
             TimeRange.TODAY -> formatter.format(now)
@@ -100,7 +108,7 @@ private fun TimeRangeEmptyState(
                 val endOfWeek = startOfWeek.plusDays(6)
                 "${startOfWeek.format(formatter)} - ${endOfWeek.format(formatter)}"
             }
-            TimeRange.THIS_MONTH -> java.time.format.DateTimeFormatter.ofPattern("MMMM").format(now)
+            TimeRange.THIS_MONTH -> localizedDateFormatter("MMMM", locale).format(now)
             TimeRange.THIS_YEAR -> java.time.format.DateTimeFormatter.ofPattern("yyyy").format(now)
             else -> ""
         }
@@ -137,153 +145,38 @@ private fun TimeRangeEmptyState(
         )
     }
 
-    GlassCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        variant = GlassCardVariant.Obsidian,
-        shape = RoundedCornerShape(24.dp),
-        borderColor = GlassBorderSoft,
-        borderWidth = 0.8.dp,
-        contentPadding = PaddingValues(24.dp)
+    // No box: the empty state sits on the screen like any other content.
+    val c = me.avinas.tempo.ui.theme.Tempo.colors
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            // Honest system status badge reflecting live notification-listener permission
-            val statusColor = if (isTrackingEnabled) HomeSuccessMuted else HomeWarningMuted
-            Surface(
-                color = statusColor.copy(alpha = 0.11f),
-                shape = RoundedCornerShape(100),
-                border = BorderStroke(0.8.dp, statusColor.copy(alpha = 0.24f)),
-                modifier = Modifier.padding(bottom = 20.dp)
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (isTrackingEnabled) {
-                        PulsingRadar(modifier = Modifier.size(20.dp), color = HomeSuccessMuted)
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Warning,
-                            contentDescription = null,
-                            tint = HomeWarningMuted,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(
-                            if (isTrackingEnabled) R.string.empty_tracking_active
-                            else R.string.empty_tracking_paused
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = statusColor,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.4.sp
-                    )
-                }
-            }
-
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = TextSecondary,
-                modifier = Modifier.size(40.dp)
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
+        Icon(imageVector = icon, contentDescription = null, tint = c.textTertiary, modifier = Modifier.size(32.dp))
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(title, style = me.avinas.tempo.ui.design.TempoType.title, color = c.textPrimary, textAlign = TextAlign.Center)
+        if (contextLabel.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(contextLabel, style = me.avinas.tempo.ui.design.TempoType.caption, color = c.textTertiary, textAlign = TextAlign.Center)
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(message, style = me.avinas.tempo.ui.design.TempoType.body, color = c.textSecondary, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 320.dp))
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(6.dp).clip(CircleShape).background(if (isTrackingEnabled) c.positive else c.warning))
+            Spacer(Modifier.width(6.dp))
             Text(
-                text = title,
-                style = MaterialTheme.typography.headlineSmall.copy(
-                    fontFamily = DisplayFontFamily,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = TextPrimary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
+                stringResource(if (isTrackingEnabled) R.string.empty_tracking_active else R.string.empty_tracking_paused),
+                style = me.avinas.tempo.ui.design.TempoType.caption,
+                color = c.textTertiary,
             )
-
-            if (contextLabel.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = contextLabel,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium,
-                    color = TextTertiary,
-                    textAlign = TextAlign.Center
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                lineHeight = 22.sp,
-                color = TextSecondary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            if (onViewAllTime != null) {
-                Button(
-                    onClick = onViewAllTime,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = TempoPrimary,
-                        contentColor = TextOnAccent
-                    ),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.empty_view_all_time),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                TextButton(
-                    onClick = onCheckSupportedApps,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.empty_check_apps),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = TextSecondary
-                    )
-                }
-            } else {
-                Button(
-                    onClick = onCheckSupportedApps,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = TempoPrimary,
-                        contentColor = TextOnAccent
-                    ),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.empty_check_apps),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
+        }
+        Spacer(modifier = Modifier.height(24.dp))
+        if (onViewAllTime != null) {
+            me.avinas.tempo.ui.design.SecondaryButton(stringResource(R.string.empty_view_all_time), onViewAllTime)
+            Spacer(modifier = Modifier.height(4.dp))
+            me.avinas.tempo.ui.design.GhostButton(stringResource(R.string.empty_check_apps), onCheckSupportedApps, color = c.textSecondary)
+        } else {
+            me.avinas.tempo.ui.design.SecondaryButton(stringResource(R.string.empty_check_apps), onCheckSupportedApps)
         }
     }
 }
@@ -310,7 +203,7 @@ private fun SetupGuideEmptyState(
             Text(
                 text = stringResource(R.string.empty_getting_started),
                 style = MaterialTheme.typography.headlineSmall.copy(
-                    fontFamily = DisplayFontFamily,
+                    fontFamily = AppFontFamily,
                     fontWeight = FontWeight.Bold
                 ),
                 color = TextPrimary,
@@ -328,17 +221,14 @@ private fun SetupGuideEmptyState(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            Surface(
-                color = GlassFrostMedium,
-                shape = RoundedCornerShape(100),
-                border = BorderStroke(0.8.dp, GlassBorderSoft)
-            ) {
+            FrostedPillBadge(
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            ) { palette ->
                 Text(
                     text = stringResource(R.string.empty_no_account),
                     style = MaterialTheme.typography.labelMedium,
-                    color = TextSecondary,
+                    color = palette.inkSecondary,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             }
 

@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Library editing: merge, move, albums, placeholder fix. Every entry has de/es/fr/hu/pt/ru versions. -->
+<resources>
+    <string name="le_select">Sélectionner</string>
+    <string name="le_select_all">Tout</string>
+    <string name="le_clear_all">Effacer</string>
+    <string name="le_done">OK</string>
+    <string name="le_back">Retour</string>
+    <string name="le_select_hint">Touchez des titres pour les ajouter</string>
+    <string name="le_action_move">Artiste</string>
+    <string name="le_action_album">Album</string>
+    <string name="le_action_merge">Fusionner</string>
+    <string name="le_clear_search">Effacer la recherche</string>
+    <string name="le_edit_failed">Ça n\'a pas marché. Rien n\'a été modifié, vous pouvez réessayer.</string>
+    <string name="le_merge_artists_title">Fusionner des artistes</string>
+    <string name="le_merge_artists_body">Cochez chaque artiste identique à %1$s. Vous pouvez en choisir plusieurs.</string>
+    <string name="le_search_artists_hint">Rechercher vos artistes</string>
+    <string name="le_merge_search_empty">Tapez un nom. Les accents et la ponctuation ne comptent pas.</string>
+    <string name="le_no_artists_found">Aucun artiste de votre bibliothèque ne correspond à « %1$s ».</string>
+    <string name="le_merge_pick_hint">Cochez les doublons</string>
+    <string name="le_merge_keep_title">Quel nom garder ?</string>
+    <string name="le_merge_keep_body">Toutes les écoutes, titres et albums passent à cet artiste. Les autres noms deviennent des alias, pour que leurs futures écoutes arrivent aussi ici. Action irréversible.</string>
+    <string name="le_merging_artists">Fusion des artistes…</string>
+    <string name="le_merge_failed">La fusion s\'est arrêtée en cours. La liste est à jour ; choisissez de nouveau les artistes pour terminer.</string>
+    <string name="le_artist_not_saved">Cet artiste n\'est pas encore enregistré dans votre bibliothèque, il ne peut donc pas être fusionné. Ouvrez-le depuis vos classements.</string>
+    <string name="le_move_to_artist_title">Déplacer vers un artiste</string>
+    <string name="le_move_to_artist_body">Choisissez l\'artiste de ces titres ou tapez un nouveau nom. Les artistes invités restent.</string>
+    <string name="le_search_or_new_artist_hint">Rechercher ou taper un nouvel artiste</string>
+    <string name="le_move_search_empty">Commencez à taper. Si l\'artiste n\'est pas encore dans votre bibliothèque, vous pouvez le créer ici.</string>
+    <string name="le_create_artist">Créer « %1$s »</string>
+    <string name="le_move_pick_hint">Choisissez un artiste</string>
+    <string name="le_add_to_album_title">Ajouter à un album</string>
+    <string name="le_new_album_label">Nouvel album</string>
+    <string name="le_new_album_placeholder">Sessions live, Reprises…</string>
+    <string name="le_new_album_supporting">Créé par vous, attribué à %1$s. Les lecteurs ne sortiront pas ces titres de l\'album.</string>
+    <string name="le_existing_albums">Ou choisissez un album de %1$s</string>
+    <string name="le_custom_album">Votre album</string>
+    <string name="le_album_pick_hint">Nommez un album ou choisissez-en un</string>
+    <string name="le_merge_songs_title">Fusionner en un titre</string>
+    <string name="le_merge_songs_body">Choisissez la version à garder. Les écoutes des autres y passent et leurs titres deviennent des alias. Action irréversible.</string>
+    <string name="le_preview_unavailable">L\'extrait de ce titre n\'est plus disponible.</string>
+    <string name="le_label_youtube_music">YouTube Music</string>
+    <string name="le_open_youtube_music">Ouvrir dans YouTube Music</string>
+    <string name="le_youtube_not_found">Aucune appli ni navigateur n\'a pu ouvrir YouTube Music.</string>
+    <string name="le_split_single_group_info">Tous ces titres portent le même nom d\'artiste, il n\'y a donc rien à séparer par nom. Pour envoyer des titres à différents artistes, ouvrez Tous les titres, touchez Sélectionner, puis Artiste.</string>
+    <string name="le_fix_notice_title">Ce n\'est pas un vrai artiste</string>
+    <string name="le_fix_notice_body">« %1$s » est une étiquette de votre import, pas un artiste. Tempo peut retrouver l\'artiste de chaque titre.</string>
+    <string name="le_fix_notice_action">Trouver les vrais artistes</string>
+    <string name="le_fix_title">Trouver les vrais artistes</string>
+    <string name="le_fix_privacy">Seul l\'identifiant vidéo YouTube de chaque titre est envoyé à YouTube. Rien d\'autre ne quitte votre téléphone.</string>
+    <string name="le_fix_progress">%1$d sur %2$d vérifiés</string>
+    <string name="le_fix_apply_note">Les titres non cochés restent en place. Vous pouvez toujours les déplacer à la main.</string>
+    <string name="le_fix_no_videos">Aucun titre sous « %1$s » n\'a de vidéo YouTube enregistrée, il n\'y a donc rien à rechercher. Ouvrez Tous les titres, touchez Sélectionner, puis Artiste.</string>
+    <string name="le_fix_suggestion">→ %1$s · %2$s</string>
+    <string name="le_fix_source_channel">chaîne de l\'artiste</string>
+    <string name="le_fix_source_title">d\'après le titre de la vidéo</string>
+    <string name="le_fix_source_uploader">auteur de la mise en ligne, à vérifier</string>
+    <string name="le_fix_looking">Recherche…</string>
+    <string name="le_fix_not_found">Aucun résultat. Ouvrez pour écouter</string>
+    <string name="le_fix_no_video">Aucune vidéo enregistrée. Cherchez pour écouter</string>
+    <string name="le_merge_albums_title">Quel album garder ?</string>
+    <string name="le_merge_albums_body">Les titres des autres albums passent dans celui-ci. Les titres présents dans les deux sont fusionnés. Action irréversible.</string>
+    <string name="le_stats_select_hint">Touchez des lignes pour les sélectionner. Choisissez-en au moins deux pour fusionner.</string>
+    <string name="le_action_merge_artists">Fusionner les artistes</string>
+    <string name="le_action_merge_albums">Fusionner les albums</string>
+    <plurals name="le_play_count">
+        <item quantity="one">%d écoute</item>
+        <item quantity="many">%d écoutes</item>
+        <item quantity="other">%d écoutes</item>
+    </plurals>
+    <plurals name="le_selected_songs">
+        <item quantity="one">%d titre sélectionné</item>
+        <item quantity="many">%d titres sélectionnés</item>
+        <item quantity="other">%d titres sélectionnés</item>
+    </plurals>
+    <plurals name="le_n_selected">
+        <item quantity="one">%d sélectionné</item>
+        <item quantity="many">%d sélectionnés</item>
+        <item quantity="other">%d sélectionnés</item>
+    </plurals>
+    <plurals name="le_merge_n_artists">
+        <item quantity="one">Fusionner %d artiste</item>
+        <item quantity="many">Fusionner %d artistes</item>
+        <item quantity="other">Fusionner %d artistes</item>
+    </plurals>
+    <plurals name="le_move_n_songs_to">
+        <item quantity="one">Déplacer %1$d titre vers %2$s</item>
+        <item quantity="many">Déplacer %1$d titres vers %2$s</item>
+        <item quantity="other">Déplacer %1$d titres vers %2$s</item>
+    </plurals>
+    <plurals name="le_add_n_songs_to">
+        <item quantity="one">Ajouter %1$d titre à %2$s</item>
+        <item quantity="many">Ajouter %1$d titres à %2$s</item>
+        <item quantity="other">Ajouter %1$d titres à %2$s</item>
+    </plurals>
+    <plurals name="le_create_album_with_n_songs">
+        <item quantity="one">Créer %2$s avec %1$d titre</item>
+        <item quantity="many">Créer %2$s avec %1$d titres</item>
+        <item quantity="other">Créer %2$s avec %1$d titres</item>
+    </plurals>
+    <plurals name="le_merge_n_songs">
+        <item quantity="one">Fusionner %d titre</item>
+        <item quantity="many">Fusionner %d titres</item>
+        <item quantity="other">Fusionner %d titres</item>
+    </plurals>
+    <plurals name="le_moved_songs">
+        <item quantity="one">%1$d titre déplacé vers %2$s.</item>
+        <item quantity="many">%1$d titres déplacés vers %2$s.</item>
+        <item quantity="other">%1$d titres déplacés vers %2$s.</item>
+    </plurals>
+    <plurals name="le_moved_songs_to_artists">
+        <item quantity="one">%1$d titre déplacé vers %2$d artistes.</item>
+        <item quantity="many">%1$d titres déplacés vers %2$d artistes.</item>
+        <item quantity="other">%1$d titres déplacés vers %2$d artistes.</item>
+    </plurals>
+    <plurals name="le_merged_duplicates">
+        <item quantity="one">%d existait déjà et a été fusionné.</item>
+        <item quantity="many">%d existaient déjà et ont été fusionnés.</item>
+        <item quantity="other">%d existaient déjà et ont été fusionnés.</item>
+    </plurals>
+    <plurals name="le_failed_songs">
+        <item quantity="one">%d n\'a pas pu être déplacé.</item>
+        <item quantity="many">%d n\'ont pas pu être déplacés.</item>
+        <item quantity="other">%d n\'ont pas pu être déplacés.</item>
+    </plurals>
+    <plurals name="le_added_to_album">
+        <item quantity="one">%1$d titre ajouté à %2$s.</item>
+        <item quantity="many">%1$d titres ajoutés à %2$s.</item>
+        <item quantity="other">%1$d titres ajoutés à %2$s.</item>
+    </plurals>
+    <plurals name="le_merged_songs">
+        <item quantity="one">%d titre fusionné en un seul.</item>
+        <item quantity="many">%d titres fusionnés en un seul.</item>
+        <item quantity="other">%d titres fusionnés en un seul.</item>
+    </plurals>
+    <plurals name="le_fix_lookup_n">
+        <item quantity="one">Rechercher %d titre</item>
+        <item quantity="many">Rechercher %d titres</item>
+        <item quantity="other">Rechercher %d titres</item>
+    </plurals>
+    <plurals name="le_fix_apply_n">
+        <item quantity="one">Déplacer %d titre</item>
+        <item quantity="many">Déplacer %d titres</item>
+        <item quantity="other">Déplacer %d titres</item>
+    </plurals>
+    <plurals name="le_fix_intro">
+        <item quantity="one">%1$d titre est classé sous « %2$s ». Tempo peut demander à YouTube qui l\'a mis en ligne et proposer l\'artiste. Vous vérifiez chaque suggestion avant tout déplacement.</item>
+        <item quantity="many">%1$d titres sont classés sous « %2$s ». Tempo peut demander à YouTube qui a mis en ligne chacun d\'eux et proposer l\'artiste. Vous vérifiez chaque suggestion avant tout déplacement.</item>
+        <item quantity="other">%1$d titres sont classés sous « %2$s ». Tempo peut demander à YouTube qui a mis en ligne chacun d\'eux et proposer l\'artiste. Vous vérifiez chaque suggestion avant tout déplacement.</item>
+    </plurals>
+    <plurals name="le_selected_albums">
+        <item quantity="one">%d album sélectionné</item>
+        <item quantity="many">%d albums sélectionnés</item>
+        <item quantity="other">%d albums sélectionnés</item>
+    </plurals>
+    <plurals name="le_merge_n_albums">
+        <item quantity="one">Fusionner %d album</item>
+        <item quantity="many">Fusionner %d albums</item>
+        <item quantity="other">Fusionner %d albums</item>
+    </plurals>
+    <plurals name="le_merged_albums">
+        <item quantity="one">%1$d album fusionné dans %2$s.</item>
+        <item quantity="many">%1$d albums fusionnés dans %2$s.</item>
+        <item quantity="other">%1$d albums fusionnés dans %2$s.</item>
+    </plurals>
+    <plurals name="le_merged_artists">
+        <item quantity="one">%d artiste fusionné en un seul.</item>
+        <item quantity="many">%d artistes fusionnés en un seul.</item>
+        <item quantity="other">%d artistes fusionnés en un seul.</item>
+    </plurals>
+</resources>

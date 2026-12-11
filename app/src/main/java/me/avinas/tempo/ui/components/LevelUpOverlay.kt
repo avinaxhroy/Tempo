@@ -27,7 +27,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.avinas.tempo.R
-import me.avinas.tempo.ui.theme.DisplayFontFamily
+import me.avinas.tempo.ui.theme.AppFontFamily
 import me.avinas.tempo.ui.theme.GoldPrimary
 import me.avinas.tempo.ui.theme.TempoAccentBright
 import me.avinas.tempo.ui.theme.TempoPrimary
@@ -171,7 +171,7 @@ fun LevelUpOverlay(
             Text(
                 text = stringResource(R.string.level_up_new_level, newLevel),
                 style = MaterialTheme.typography.displaySmall.copy(
-                    fontFamily = DisplayFontFamily,
+                    fontFamily = AppFontFamily,
                     fontWeight = FontWeight.Bold
                 ),
                 color = TextPrimary,

@@ -10,28 +10,35 @@
 
     <!-- Consent notice and Settings toggle -->
     <string name="analytics_disclosure_title">Névtelen alkalmazás-állapot statisztikák</string>
-    <string name="analytics_disclosure_body">A Tempo névtelen állapotstatisztikákat küld – összeomlásokról, hibákról és arról, mely funkciókat használod. Nincs fiók, nincsenek azonosítók, és soha nem a hallgatási előzményeid.</string>
-    <string name="analytics_disclosure_settings_hint">Ezt bármikor módosíthatod a Beállítások → Adataid menüben.</string>
+    <string name="analytics_disclosure_body">A Tempo névtelen alkalmazás-állapot statisztikákat küldhet – összeomlásokról, hibákról és a használt funkciókról. Nincs fiók, nincs hirdetési azonosító, és soha nem küldi el a hallgatási előzményeidet.</string>
+    <string name="analytics_disclosure_settings_hint">Ezt bármikor kikapcsolhatod a Beállítások → Data &amp; privacy menüben.</string>
     <string name="analytics_disclosure_turn_off">Kikapcsolás</string>
     <string name="analytics_disclosure_got_it">Rendben</string>
 
     <string name="settings_analytics_toggle">Névtelen alkalmazás-állapot statisztikák</string>
-    <string name="settings_analytics_toggle_desc">Névtelen összeomlási, hiba- és használati adatok megosztása. Nincs fiók, nincsenek azonosítók, soha nem a hallgatási előzményeid.</string>
+    <string name="settings_analytics_toggle_desc">Segíts a Tempo fejlesztésében névtelen összeomlási, hiba- és használati összesítésekkel. Nincs fiók, nincs hirdetési azonosító, soha nem a hallgatási előzményeid.</string>
+    <string name="settings_analytics_reset_id">Statisztikai azonosító alaphelyzetbe állítása</string>
+    <string name="settings_analytics_reset_id_desc">Új véletlenszerű azonosítót hoz létre a névtelen állapotstatisztikákhoz, így a korábbi jelentések nem köthetők össze a későbbiekkel.</string>
+    <string name="settings_analytics_reset_id_done">Statisztikai azonosító lecserélve</string>
     <string name="settings_data_diagnostics">Adatok és diagnosztika</string>
-    <string name="settings_data_diagnostics_desc">Mit küld a Tempo, és hogyan működik ezen az eszközön</string>
+    <string name="settings_data_diagnostics_desc">Alkalmazás-állapot jelentések és helyi eszközdiagnosztika</string>
 
-    <!-- Your data screen -->
-    <string name="your_data_intro">Minden, amit a Tempo rögzít és küld, egy helyen. Semmi nem hagyja el a telefonodat, hacsak nem osztod meg magad.</string>
+    <!-- Data & diagnostics screen -->
+    <string name="your_data_intro">A hallgatási előzményeid a telefonodon maradnak. Alább megnézheted, mit tartalmaznak az opcionális alkalmazás-állapot jelentések, vagy készíthetsz egy helyi diagnosztikai összesítést hibaelhárításhoz.</string>
 
-    <!-- What we collect screen -->
-    <string name="what_we_collect_title">Mit gyűjtünk</string>
-    <string name="what_we_collect_intro">Ez a teljes lista arról, amit a Tempo küld. Minden névtelen: nincs fiók, nincsenek azonosítók, és soha nem a hallgatási előzményeid.</string>
-    <string name="what_we_collect_properties">Minden eseménnyel elküldve</string>
-    <string name="what_we_collect_footer">Semmi nem kerül gyűjtésre, amíg ez a tájékoztató meg nem jelent, és mindent bármikor kikapcsolhatsz a Beállítások → Adataid menüben. A forrásból fordított verziók egyáltalán nem küldenek semmit.</string>
+    <!-- App-health reports card -->
+    <string name="what_we_collect_title">Névtelen alkalmazás-állapot statisztikák</string>
+    <string name="what_we_collect_intro">Opcionális, névtelen összesítések összeomlásokról, hibákról és funkcióhasználatról. Soha nem tartalmazza a dalaidat, előadóidat, albumaidat, fiókodat, hirdetési azonosítódat vagy helyzetedet.</string>
+    <string name="what_we_collect_status_inactive">Állapot: Ebben a buildben inaktív – a forrásból fordított és debug buildek nem küldenek jelentéseket.</string>
+    <string name="what_we_collect_status_on">Állapot: Bekapcsolva – bármikor kikapcsolhatod a Beállítások → Data &amp; privacy menüben.</string>
+    <string name="what_we_collect_status_off">Állapot: Kikapcsolva – semmi nem kerül várólistára vagy elküldésre.</string>
+    <string name="what_we_collect_properties">Minden jelentés csak az alkalmazásverziót, az Android-verziót, a nyelvet és egy véletlenszerű telepítési azonosítót tartalmaz (összeomláskor az eszközmodell mellett). A számok, méretek és időtartamok tág tartományként mennek el.</string>
+    <string name="what_we_collect_fields">Mezők: %1$s</string>
+    <string name="what_we_collect_footer">Az alkalmazás-állapot statisztikákat bármikor kikapcsolhatod, vagy visszaállíthatod a véletlenszerű azonosítót a Beállítások → Data &amp; privacy menüben. Kikapcsoláskor a függőben lévő események törlődnek, az azonosító pedig cserélődik.</string>
 
     <!-- Diagnostics report -->
     <string name="diagnostics_title">Diagnosztikai jelentés</string>
-    <string name="diagnostics_intro">Összefoglaló arról, hogyan működik a Tempo ezen az eszközön – verziók, könyvtári darabszámok, az észlelés állapota és háttérmunka. Semmi nem kerül feltöltésre: a jelentés itt készül, és csak akkor hagyja el a telefonod, ha megosztod.</string>
+    <string name="diagnostics_intro">Helyi összefoglalót készít a Tempo állapotáról ezen az eszközön – verziók, könyvtári darabszámok, zenefelismerés állapota és háttérfeladatok. Semmi nem töltődik fel, hacsak nem koppintasz a Jelentés megosztása gombra.</string>
     <string name="diagnostics_share">Jelentés megosztása</string>
     <string name="diagnostics_refresh">Frissítés</string>
     <string name="diagnostics_failed">A jelentést nem sikerült elkészíteni.</string>

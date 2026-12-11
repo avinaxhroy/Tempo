@@ -10,28 +10,35 @@
 
     <!-- Consent notice and Settings toggle -->
     <string name="analytics_disclosure_title">Анонимная статистика состояния приложения</string>
-    <string name="analytics_disclosure_body">Tempo отправляет анонимную статистику состояния приложения — сбои, ошибки и то, какие функции используются. Без аккаунта, без идентификаторов и никогда — историю прослушиваний.</string>
-    <string name="analytics_disclosure_settings_hint">Это можно изменить в любой момент в разделе «Настройки → Ваши данные».</string>
+    <string name="analytics_disclosure_body">Tempo может отправлять анонимную статистику состояния приложения — сбои, ошибки и используемые функции. Без аккаунта, без рекламного ID и никогда — историю прослушиваний.</string>
+    <string name="analytics_disclosure_settings_hint">Отключить это можно в любой момент в разделе «Настройки → Данные и конфиденциальность».</string>
     <string name="analytics_disclosure_turn_off">Отключить</string>
     <string name="analytics_disclosure_got_it">Понятно</string>
 
     <string name="settings_analytics_toggle">Анонимная статистика состояния приложения</string>
-    <string name="settings_analytics_toggle_desc">Передавать анонимные данные о сбоях, ошибках и использовании функций. Без аккаунта, без идентификаторов, никогда — историю прослушиваний.</string>
+    <string name="settings_analytics_toggle_desc">Помогайте улучшать Tempo с помощью анонимных сводок о сбоях, ошибках и использовании функций. Без аккаунта, без рекламного ID, никогда — историю прослушиваний.</string>
+    <string name="settings_analytics_reset_id">Сбросить ID аналитики</string>
+    <string name="settings_analytics_reset_id_desc">Создаёт новый случайный ID для анонимной статистики состояния, чтобы прошлые отчёты нельзя было связать с будущими.</string>
+    <string name="settings_analytics_reset_id_done">ID аналитики заменён</string>
     <string name="settings_data_diagnostics">Данные и диагностика</string>
-    <string name="settings_data_diagnostics_desc">Что отправляет Tempo и как оно работает на этом устройстве</string>
+    <string name="settings_data_diagnostics_desc">Отчёты о состоянии приложения и локальная диагностика</string>
 
-    <!-- Your data screen -->
-    <string name="your_data_intro">Всё, что Tempo записывает и отправляет, в одном месте. Ничто отсюда не покидает ваш телефон, пока вы сами не решите поделиться.</string>
+    <!-- Data & diagnostics screen -->
+    <string name="your_data_intro">Ваша история прослушиваний остаётся на вашем телефоне. Ниже можно посмотреть, как выглядят необязательные анонимные отчёты о состоянии приложения, или создать локальную сводку диагностики для поиска неполадок.</string>
 
-    <!-- What we collect screen -->
-    <string name="what_we_collect_title">Что мы собираем</string>
-    <string name="what_we_collect_intro">Это полный список того, что отправляет Tempo. Всё анонимно: без аккаунта, без идентификаторов и никогда — историю прослушиваний.</string>
-    <string name="what_we_collect_properties">Отправляется с каждым событием</string>
-    <string name="what_we_collect_footer">Ничего не собирается до того, как вам показали это уведомление, и всё можно отключить в любой момент в разделе «Настройки → Ваши данные». Сборки, скомпилированные из исходного кода, не отправляют вообще ничего.</string>
+    <!-- App-health reports card -->
+    <string name="what_we_collect_title">Анонимная статистика состояния приложения</string>
+    <string name="what_we_collect_intro">Необязательные анонимные сводки о сбоях, ошибках и использовании функций. Никогда не включают треки, исполнителей, альбомы, аккаунты, рекламные ID или местоположение.</string>
+    <string name="what_we_collect_status_inactive">Статус: неактивно в этой сборке — сборки из исходного кода и отладочные сборки не отправляют отчёты.</string>
+    <string name="what_we_collect_status_on">Статус: включено — отключить можно в любой момент в разделе «Настройки → Данные и конфиденциальность».</string>
+    <string name="what_we_collect_status_off">Статус: выключено — ничего не ставится в очередь и не отправляется.</string>
+    <string name="what_we_collect_properties">Каждый отчёт содержит только версию приложения, версию Android, язык и случайный ID установки (а при сбоях также модель устройства). Все числа, размеры и длительности передаются широкими диапазонами.</string>
+    <string name="what_we_collect_fields">Поля: %1$s</string>
+    <string name="what_we_collect_footer">Вы можете отключить статистику состояния или сбросить случайный ID в любой момент в разделе «Настройки → Данные и конфиденциальность». При отключении неотправленные события сразу удаляются, а ID сбрасывается.</string>
 
     <!-- Diagnostics report -->
     <string name="diagnostics_title">Отчёт о диагностике</string>
-    <string name="diagnostics_intro">Сводка о том, как Tempo работает на этом устройстве: версии, количество элементов, состояние обнаружения и фоновая работа. Ничего не загружается: отчёт создаётся здесь и покидает телефон только если вы сами им поделитесь.</string>
+    <string name="diagnostics_intro">Создаёт локальную сводку о состоянии Tempo на этом устройстве: версии приложения, количество записей в библиотеке, состояние распознавания музыки и фоновые задачи. Ничего не загружается, пока вы не нажмёте «Поделиться отчётом».</string>
     <string name="diagnostics_share">Поделиться отчётом</string>
     <string name="diagnostics_refresh">Обновить</string>
     <string name="diagnostics_failed">Не удалось создать отчёт.</string>

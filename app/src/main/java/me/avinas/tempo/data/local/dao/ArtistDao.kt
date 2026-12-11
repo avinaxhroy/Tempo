@@ -112,6 +112,42 @@ interface ArtistDao {
         LIMIT 50
     """)
     suspend fun searchSync(query: String): List<Artist>
+
+    /** Every artist's id and display name, for [me.avinas.tempo.utils.LibrarySearch] ranking. */
+    @Query("SELECT id, name FROM artists")
+    suspend fun getAllArtistNames(): List<ArtistNameRow>
+
+    /** Same image fallback as [searchSync], for a ranked list of ids. Order is not preserved. */
+    @Query("""
+        SELECT a.id, a.name, a.normalized_name,
+               CASE
+                   WHEN a.image_art_source = 'USER_SELECTED' THEN NULLIF(a.image_url, '')
+                   ELSE COALESCE(
+                       NULLIF(a.image_url, ''),
+                       (SELECT COALESCE(NULLIF(t.album_art_url, ''), NULLIF(em2.album_art_url, ''))
+                        FROM tracks t
+                        LEFT JOIN enriched_metadata em2 ON t.id = em2.track_id
+                        WHERE t.primary_artist_id = a.id
+                          AND (t.album_art_url IS NOT NULL OR em2.album_art_url IS NOT NULL)
+                        LIMIT 1)
+                   )
+               END as image_url,
+               a.genres, a.musicbrainz_id, a.spotify_id, a.country, a.artist_type,
+               a.image_art_source
+        FROM artists a
+        WHERE a.id IN (:ids)
+    """)
+    suspend fun getArtistsForPicker(ids: List<Long>): List<Artist>
+
+    /** All-time play counts for the given artists, through every credit (primary or featured). */
+    @Query("""
+        SELECT ta.artist_id AS artist_id, COUNT(le.id) AS play_count
+        FROM track_artists ta
+        INNER JOIN listening_events le ON le.track_id = ta.track_id
+        WHERE ta.artist_id IN (:ids)
+        GROUP BY ta.artist_id
+    """)
+    suspend fun getPlayCounts(ids: List<Long>): List<ArtistPlayCountRow>
     
     // Lookup by External IDs
     @Query("SELECT * FROM artists WHERE spotify_id = :spotifyId LIMIT 1")
@@ -257,3 +293,10 @@ interface ArtistDao {
     @Query("SELECT * FROM artists WHERE image_url IS NOT NULL AND image_url != '' AND (spotify_id IS NULL OR spotify_id = '') LIMIT :limit")
     suspend fun getArtistsWithImagesButNoSpotifyId(limit: Int = 100): List<Artist>
 }
+
+data class ArtistNameRow(val id: Long, val name: String)
+
+data class ArtistPlayCountRow(
+    @ColumnInfo(name = "artist_id") val artistId: Long,
+    @ColumnInfo(name = "play_count") val playCount: Int,
+)

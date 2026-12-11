@@ -45,8 +45,11 @@ import kotlinx.coroutines.launch
 import me.avinas.tempo.data.local.entities.Badge
 import me.avinas.tempo.data.stats.GamificationEngine
 import me.avinas.tempo.ui.components.CelebrationParticlesCanvas
+import me.avinas.tempo.ui.components.FrostedActionPill
+import me.avinas.tempo.ui.components.FrostedPillBadge
 import me.avinas.tempo.ui.components.GlassCard
 import me.avinas.tempo.ui.components.GlassCardVariant
+import me.avinas.tempo.ui.components.frostedSemanticInk
 import me.avinas.tempo.ui.theme.*
 import java.util.Locale
 import kotlin.math.sin
@@ -299,7 +302,7 @@ fun BadgeCelebrationOverlay(
                     Text(
                         text = badge.name,
                         style = MaterialTheme.typography.headlineMedium.copy(
-                            fontFamily = DisplayFontFamily,
+                            fontFamily = AppFontFamily,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = (-0.5).sp
                         ),
@@ -322,49 +325,37 @@ fun BadgeCelebrationOverlay(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     // Rarity pill
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(rarityColor.copy(alpha = 0.14f))
-                            .border(0.8.dp, rarityColor.copy(alpha = 0.40f), RoundedCornerShape(50))
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
+                    FrostedPillBadge(
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    ) { palette ->
                         Text(
                             text = rarity.label.uppercase(Locale.getDefault()),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = rarityColor,
-                            letterSpacing = 1.sp
+                            color = frostedSemanticInk(rarityColor, palette),
+                            letterSpacing = 1.sp,
                         )
                     }
 
                     // XP Reward Chip
                     val rewardXp = if (xpEarned > 0) xpEarned else rarity.xpPerStar.toLong()
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(TempoWarning.copy(alpha = 0.14f))
-                            .border(0.8.dp, TempoWarning.copy(alpha = 0.40f), RoundedCornerShape(50))
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.AutoAwesome,
-                                contentDescription = null,
-                                tint = TempoWarning,
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Text(
-                                text = "+$rewardXp XP",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = TempoWarning,
-                                letterSpacing = 0.8.sp
-                            )
-                        }
+                    FrostedPillBadge(
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    ) { palette ->
+                        val xpInk = frostedSemanticInk(TempoWarning, palette)
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = xpInk,
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Text(
+                            text = "+$rewardXp XP",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = xpInk,
+                            letterSpacing = 0.8.sp,
+                        )
                     }
                 }
 
@@ -479,35 +470,16 @@ fun BadgeCelebrationOverlay(
                 ) {
                     // Share Button
                     if (onShareBadge != null) {
-                        OutlinedButton(
+                        FrostedActionPill(
+                            label = "Share",
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onShareBadge(badge)
                             },
-                            shape = RoundedCornerShape(14.dp),
-                            border = androidx.compose.foundation.BorderStroke(
-                                0.8.dp,
-                                GlassBorderMedium
-                            ),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = TempoDarkSurfaceElevated.copy(alpha = 0.6f),
-                                contentColor = TextPrimary
-                            ),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Share,
-                                contentDescription = "Share",
-                                tint = TextSecondary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Share",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                            icon = Icons.Default.Share,
+                            cornerRadius = 14.dp,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        )
                     }
 
                     // Next or Continue Button

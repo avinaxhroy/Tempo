@@ -336,191 +336,79 @@ fun VibeHeader(
     onSettingsClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    Box(
+    val c = me.avinas.tempo.ui.theme.Tempo.colors
+    val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+    val greeting = stringResource(
+        when (hour) {
+            in 5..11 -> R.string.home_greeting_morning
+            in 12..16 -> R.string.home_greeting_afternoon
+            in 17..21 -> R.string.home_greeting_evening
+            else -> R.string.home_greeting_night
+        }
+    )
+    Row(
         modifier = modifier
             .fillMaxWidth()
+            .padding(horizontal = me.avinas.tempo.ui.design.TempoSpace.screenMargin(), vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        // The avatar puck is the pill's floor, and it is the same 40dp circle as the settings
-        // button beside it, so the pill is content (40dp) + 6dp top and bottom = 52dp and the
-        // button centers against it. No min-height is needed: the puck already sets one, and the
-        // old 72dp floor was what left the pill floating in empty space.
-        val avatarSize = 40.dp
-        val rowPaddingH = 10.dp
-        val rowPaddingV = 6.dp
-        val itemSpacing = 10.dp
-        val nameTextStyle = MaterialTheme.typography.titleMedium
-        val levelNumStyle = MaterialTheme.typography.titleSmall
-        val titleStyle = MaterialTheme.typography.labelMedium
-
-        Row(
+        Column(Modifier.weight(1f)) {
+            Text(greeting, style = me.avinas.tempo.ui.design.TempoType.body, color = c.textSecondary, maxLines = 1)
+            ResponsiveText(
+                text = userName,
+                style = me.avinas.tempo.ui.design.TempoType.headline,
+                color = c.textPrimary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        val showRing = isGamificationEnabled && userLevel != null
+        val openProfile = stringResource(R.string.home_open_profile)
+        Box(
             modifier = Modifier
-                .statusBarsPadding()
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .size(52.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onLevelClick)
+                .semantics {
+                    role = Role.Button
+                    contentDescription = if (showRing) "$openProfile, Level $userLevel" else openProfile
+                },
+            contentAlignment = Alignment.Center
         ) {
-            // White high-contrast Profile Pill
-            Surface(
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .then(
-                        if (isGamificationEnabled) {
-                            Modifier.semantics {
-                                role = Role.Button
-                                contentDescription = "$userName, Level ${userLevel ?: 0}"
-                            }
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .clickable(
-                        enabled = isGamificationEnabled,
-                        onClick = onLevelClick
-                    )
-                    .shadow(
-                        elevation = 10.dp,
-                        shape = RoundedCornerShape(100.dp),
-                        spotColor = TempoDarkSurfaceSunken,
-                        ambientColor = TempoDarkSurfaceSunken.copy(alpha = 0.8f)
-                    )
-                    .border(width = 1.dp, color = PillBorder, shape = RoundedCornerShape(100.dp)),
-                color = PillSurface,
-                shape = RoundedCornerShape(100.dp)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = rowPaddingH, vertical = rowPaddingV),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(itemSpacing)
-                ) {
-                    // Left: Adaptive Level Ring + Avatar
-                    Box(
-                        modifier = Modifier.size(avatarSize),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (isGamificationEnabled && userLevel != null) {
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                val strokeWidth = 2.5.dp.toPx()
-                                val radius = (size.minDimension - strokeWidth) / 2
-                                val topLeft = Offset(
-                                    (size.width - radius * 2) / 2,
-                                    (size.height - radius * 2) / 2
-                                )
-                                val arcSize = Size(radius * 2, radius * 2)
-
-                                drawArc(
-                                    color = PillInnerSurface,
-                                    startAngle = -90f,
-                                    sweepAngle = 360f,
-                                    useCenter = false,
-                                    topLeft = topLeft,
-                                    size = arcSize,
-                                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                                )
-                                drawArc(
-                                    brush = Brush.sweepGradient(
-                                        listOf(
-                                            Color(0xFF9F2B56),
-                                            Color(0xFF6B5A7A),
-                                            Color(0xFF475569),
-                                            Color(0xFF9F2B56)
-                                        )
-                                    ),
-                                    startAngle = -90f,
-                                    sweepAngle = 360f * levelProgress,
-                                    useCenter = false,
-                                    topLeft = topLeft,
-                                    size = arcSize,
-                                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                                )
-                            }
-                        }
-
-                        // Avatar image or text letter inside (with a small margin so it sits inside the ring)
-                        val innerAvatarSize = if (isGamificationEnabled && userLevel != null) avatarSize - 8.dp else avatarSize
-                        Box(
-                            modifier = Modifier
-                                .size(innerAvatarSize)
-                                .clip(CircleShape)
-                                .background(PillInnerSurface)
-                                .border(1.dp, PillBorder, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (profileImagePath.isNullOrBlank()) {
-                                Text(
-                                    text = userName.firstOrNull()?.toString()?.uppercase() ?: "U",
-                                    style = levelNumStyle.copy(lineHeight = levelNumStyle.fontSize * 1.1),
-                                    fontWeight = FontWeight.Black,
-                                    color = PillTextPrimary,
-                                    maxLines = 1
-                                )
-                            } else {
-                                CachedAsyncImage(
-                                    imageUrl = profileImagePath,
-                                    contentDescription = "Profile image",
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
-                                )
-                            }
-                        }
-                    }
-
-                    Column(
-                        modifier = Modifier
-                            .widthIn(min = 100.dp, max = 220.dp),
-                        verticalArrangement = Arrangement.spacedBy(if (levelTitle.isNullOrBlank()) 0.dp else 2.dp)
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            ResponsiveText(
-                                text = userName,
-                                style = nameTextStyle.copy(lineHeight = nameTextStyle.fontSize * 1.1f),
-                                modifier = Modifier,
-                                fontWeight = FontWeight.Bold,
-                                color = PillTextPrimary,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (isGamificationEnabled) {
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = PillAccentSurface,
-                                    tonalElevation = 0.dp,
-                                    shadowElevation = 0.dp
-                                ) {
-                                    Text(
-                                        text = "LVL ${userLevel ?: 0}",
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Black,
-                                        color = PillAccentText,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-                        if (isGamificationEnabled && !levelTitle.isNullOrBlank()) {
-                            ResponsiveText(
-                                text = levelTitle.uppercase(),
-                                style = titleStyle.copy(letterSpacing = 0.9.sp, lineHeight = titleStyle.fontSize * 1.15f),
-                                color = PillAccentText,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
+            if (showRing) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val strokeWidth = 3.dp.toPx()
+                    val radius = (size.minDimension - strokeWidth) / 2
+                    val topLeft = Offset((size.width - radius * 2) / 2, (size.height - radius * 2) / 2)
+                    val arcSize = Size(radius * 2, radius * 2)
+                    drawArc(c.surface3, -90f, 360f, false, topLeft, arcSize, style = Stroke(strokeWidth))
+                    drawArc(c.accent, -90f, 360f * levelProgress.coerceIn(0f, 1f), false, topLeft, arcSize, style = Stroke(strokeWidth, cap = StrokeCap.Round))
                 }
             }
-            if (onSettingsClick != null) {
-                FrostedIconButton(
-                    icon = Icons.Default.Settings,
-                    contentDescription = stringResource(R.string.home_settings),
-                    onClick = onSettingsClick
-                )
+            Box(
+                modifier = Modifier
+                    .size(if (showRing) 42.dp else 48.dp)
+                    .clip(CircleShape)
+                    .background(c.surface2)
+                    .border(1.dp, c.hairline, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                if (profileImagePath.isNullOrBlank()) {
+                    Text(
+                        text = userName.firstOrNull()?.toString()?.uppercase() ?: "U",
+                        style = me.avinas.tempo.ui.design.TempoType.title,
+                        color = c.textPrimary,
+                        maxLines = 1
+                    )
+                } else {
+                    CachedAsyncImage(
+                        imageUrl = profileImagePath,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                }
             }
         }
     }

@@ -71,13 +71,11 @@ object TokenEncryptor {
     fun decrypt(ciphertext: String): String? {
         return try {
             val combined = Base64.decode(ciphertext, Base64.NO_WRAP or Base64.URL_SAFE)
-            if (combined.size < GCM_IV_LENGTH) return null
-            val iv = combined.copyOfRange(0, GCM_IV_LENGTH)
-            val encrypted = combined.copyOfRange(GCM_IV_LENGTH, combined.size)
+            if (combined.size < GCM_IV_LENGTH + 1) return null
             val cipher = Cipher.getInstance(TRANSFORMATION)
-            val spec = GCMParameterSpec(GCM_TAG_LENGTH, iv)
+            val spec = GCMParameterSpec(GCM_TAG_LENGTH, combined, 0, GCM_IV_LENGTH)
             cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), spec)
-            val decrypted = cipher.doFinal(encrypted)
+            val decrypted = cipher.doFinal(combined, GCM_IV_LENGTH, combined.size - GCM_IV_LENGTH)
             String(decrypted, Charsets.UTF_8)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to decrypt token", e)

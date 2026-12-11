@@ -50,6 +50,8 @@ open class ArtistMergeRepository @Inject constructor(
         private const val TAG = "ArtistMergeRepository"
     }
 
+    private val artistSearch = ArtistPickerSearch(artistDao, artistAliasDao)
+
     /** The alias recorded for a normalized artist name, if any. */
     suspend fun findAlias(normalizedName: String): ArtistAlias? {
         return artistAliasDao.findAlias(normalizedName)
@@ -456,16 +458,34 @@ open class ArtistMergeRepository @Inject constructor(
     }
 
     /**
-     * Search for artists by name (for merge destination selection).
-     * Excludes the source artist.
+     * Search for artists by name (for merge destination selection), best match first.
+     *
+     * Ranking happens in Kotlin over every artist name and alias, so accents and punctuation
+     * don't have to be typed exactly and an alias ("Billie Eilish - Topic") finds the artist it
+     * was merged into. See [ArtistPickerSearch].
      */
-    open suspend fun searchArtists(query: String, excludeArtistId: Long? = null): List<Artist> {
-        val results = artistDao.searchSync(query)
-        return if (excludeArtistId != null) {
-            results.filter { it.id != excludeArtistId }
-        } else {
-            results
+    open suspend fun searchArtists(query: String, excludeArtistId: Long? = null): List<Artist> =
+        artistSearch.search(query, setOfNotNull(excludeArtistId))
+
+    /** All-time play counts for [artistIds]; artists with no plays are absent. */
+    open suspend fun getPlayCounts(artistIds: List<Long>): Map<Long, Int> = artistSearch.playCounts(artistIds)
+
+    /**
+     * Merge every artist in [otherArtistIds] into [keepArtistId] in turn. Stops at the first
+     * failure and throws, so the caller can say which merge failed; merges that already ran
+     * stay applied (each one is its own transaction).
+     *
+     * @return the number of artists merged.
+     */
+    open suspend fun mergeArtistsInto(keepArtistId: Long, otherArtistIds: List<Long>): Int {
+        var merged = 0
+        for (otherId in otherArtistIds.distinct()) {
+            if (otherId == keepArtistId) continue
+            mergeArtistsInternal(otherId, keepArtistId, strict = true)
+            merged++
         }
+        if (merged > 0) tracker.track(FeatureFirstUsed(TempoFeature.ARTIST_MERGE))
+        return merged
     }
 
     /**

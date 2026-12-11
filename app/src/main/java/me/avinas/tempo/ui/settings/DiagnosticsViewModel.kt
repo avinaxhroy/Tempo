@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.avinas.tempo.BuildConfig
 import me.avinas.tempo.data.analytics.AnalyticsConsent
+import me.avinas.tempo.data.analytics.AnalyticsGate
 import me.avinas.tempo.data.diagnostics.DiagnosticsInput
 import me.avinas.tempo.data.diagnostics.DiagnosticsReport
 import me.avinas.tempo.data.local.AppDatabase
@@ -44,18 +45,37 @@ class DiagnosticsViewModel @Inject constructor(
     private val analyticsConsent: AnalyticsConsent
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(DiagnosticsUiState())
+    private val analyticsConfigured =
+        AnalyticsGate.isBuildConfigured(
+            endpoint = BuildConfig.ANALYTICS_ENDPOINT,
+            isDebug = BuildConfig.DEBUG,
+            debugPreview = BuildConfig.ANALYTICS_DEBUG_PREVIEW,
+        )
+
+    private val _uiState = MutableStateFlow(
+        DiagnosticsUiState(analyticsConfigured = analyticsConfigured)
+    )
     val uiState: StateFlow<DiagnosticsUiState> = _uiState.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            analyticsConsent.isEnabled.collect { enabled ->
+                _uiState.value = _uiState.value.copy(analyticsEnabled = enabled)
+            }
+        }
         refresh()
     }
 
     fun refresh() {
         viewModelScope.launch {
-            _uiState.value = DiagnosticsUiState(isLoading = true, report = null)
-            val report = runCatching { DiagnosticsReport.build(collectInputs()) }
-            _uiState.value = DiagnosticsUiState(isLoading = false, report = report.getOrNull())
+            _uiState.value = _uiState.value.copy(isLoading = true, report = null)
+            val inputs = runCatching { collectInputs() }.getOrNull()
+            val report = inputs?.let { runCatching { DiagnosticsReport.build(it) }.getOrNull() }
+            _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                report = report,
+                analyticsEnabled = inputs?.analyticsEnabled ?: _uiState.value.analyticsEnabled,
+            )
         }
     }
 
@@ -92,6 +112,7 @@ class DiagnosticsViewModel @Inject constructor(
             listenerAliveAgoMillis = aliveAgoMillis,
             batteryOptimisationExempt = isBatteryOptimizationDisabled(context),
             // Read through AnalyticsConsent so the DataStore key names stay owned in one place.
+            analyticsBuildConfigured = analyticsConfigured,
             analyticsEnabled = analyticsConsent.isEnabled.first(),
             analyticsDisclosureSeen = analyticsConsent.isDisclosureSeen.first(),
             trackedAppCount = allApps.size,
@@ -140,5 +161,7 @@ class DiagnosticsViewModel @Inject constructor(
 
 data class DiagnosticsUiState(
     val isLoading: Boolean = true,
-    val report: String? = null
+    val report: String? = null,
+    val analyticsConfigured: Boolean = false,
+    val analyticsEnabled: Boolean = false,
 )

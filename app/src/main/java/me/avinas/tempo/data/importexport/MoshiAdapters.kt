@@ -66,6 +66,21 @@ class AudioFeaturesSourceAdapter {
 }
 
 /**
+ * Moshi adapter for GenreSource enum.
+ */
+class GenreSourceAdapter {
+    @ToJson
+    fun toJson(source: GenreSource): String = source.name
+
+    @FromJson
+    fun fromJson(value: String): GenreSource = try {
+        GenreSource.valueOf(value)
+    } catch (e: IllegalArgumentException) {
+        GenreSource.NONE
+    }
+}
+
+/**
  * Moshi adapter factory for List<String> that tolerates malformed data.
  *
  * Why this exists: a backup must never fail because of a single malformed field.
@@ -152,6 +167,7 @@ fun buildImportExportMoshi(): Moshi = Moshi.Builder()
     .add(EnrichmentStatusAdapter())
     .add(SpotifyEnrichmentStatusAdapter())
     .add(AudioFeaturesSourceAdapter())
+    .add(GenreSourceAdapter())
     .add(StringListAdapterFactory())
     .addLast(com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory())
     .build()

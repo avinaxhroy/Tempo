@@ -7,6 +7,7 @@ import me.avinas.tempo.data.local.dao.ArtistDao
 import me.avinas.tempo.data.local.dao.EnrichedMetadataDao
 import me.avinas.tempo.data.local.dao.TrackDao
 import me.avinas.tempo.data.local.entities.Album
+import me.avinas.tempo.data.local.entities.isCustom
 import me.avinas.tempo.data.local.entities.AlbumArtSource
 import me.avinas.tempo.data.local.entities.Artist
 import me.avinas.tempo.data.local.entities.EnrichedMetadata
@@ -862,8 +863,8 @@ class MusicBrainzEnrichmentService @Inject constructor(
                 val albumId = albumDao.insert(newAlbum)
                 album = newAlbum.copy(id = albumId)
                 Log.i(TAG, "Created new album: '$albumTitle' by '$primaryArtistName' (id=$albumId, type=$releaseType)")
-            } else {
-                // Update album with missing data
+            } else if (!album.isCustom) {
+                // Update album with missing data (never an album the user made)
                 var needsUpdate = false
                 var updatedAlbum = album
                 

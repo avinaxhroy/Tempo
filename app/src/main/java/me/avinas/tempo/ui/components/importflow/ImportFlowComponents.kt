@@ -12,7 +12,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,30 +31,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.FileOpen
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FileOpen
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,40 +51,45 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import me.avinas.tempo.R
-import me.avinas.tempo.ui.components.DeepOceanBackground
-import me.avinas.tempo.ui.components.GlassCard
-import me.avinas.tempo.ui.components.GlassCardVariant
-import me.avinas.tempo.ui.theme.GlassBorderMedium
-import me.avinas.tempo.ui.theme.GlassBorderSoft
-import me.avinas.tempo.ui.theme.GlassFrostSoft
-import me.avinas.tempo.ui.theme.TempoError
-import me.avinas.tempo.ui.theme.TempoPrimary
-import me.avinas.tempo.ui.theme.TempoSuccess
-import me.avinas.tempo.ui.theme.TempoSurfaceChip
-import me.avinas.tempo.ui.theme.TempoWarningBright
-import me.avinas.tempo.ui.theme.TextOnAccent
-import me.avinas.tempo.ui.theme.TextPrimary
-import me.avinas.tempo.ui.theme.TextSecondary
-import me.avinas.tempo.ui.theme.TextTertiary
+import me.avinas.tempo.ui.design.AuroraBackground
+import me.avinas.tempo.ui.design.BodyText
+import me.avinas.tempo.ui.design.ButtonTone
+import me.avinas.tempo.ui.design.GhostButton
+import me.avinas.tempo.ui.design.HairlineDivider
+import me.avinas.tempo.ui.design.HeroCard
+import me.avinas.tempo.ui.design.Notice
+import me.avinas.tempo.ui.design.NoticeTone
+import me.avinas.tempo.ui.design.PrimaryButton
+import me.avinas.tempo.ui.design.SecondaryButton
+import me.avinas.tempo.ui.design.SettingsPageBody
+import me.avinas.tempo.ui.design.SettingsTopBar
+import me.avinas.tempo.ui.design.StatColumn
+import me.avinas.tempo.ui.design.TempoCard
+import me.avinas.tempo.ui.design.TempoIndeterminateBar
+import me.avinas.tempo.ui.design.TempoProgressBar
+import me.avinas.tempo.ui.design.TempoShapes
+import me.avinas.tempo.ui.design.TempoType
+import me.avinas.tempo.ui.theme.Tempo
 import me.avinas.tempo.ui.theme.rememberReducedMotion
 import java.text.NumberFormat
 import java.util.Locale
 
-private val CardShape = RoundedCornerShape(20.dp)
-private val ControlShape = RoundedCornerShape(12.dp)
 private const val MAX_DISPLAY_NAME_CHARS = 80
 private val EXCEPTION_PREFIX_REGEX = Regex("^(?:[a-z]+\\.)+[A-Za-z0-9_]+Exception:\\s*")
+
+// The import flow (DESIGN.md §7.4). Every importer — files or accounts — is the same page: the
+// service's mark and headline, one lead card for the current step (choose → progress → result),
+// and a how-to card underneath. One accent; the service's own brand colour never leaves its icon.
 
 /** Saveable [Saver] for `List<Uri>` that avoids Bundle serialization issues on Kotlin list subclasses. */
 val UriListSaver: Saver<List<Uri>, Any> =
@@ -122,16 +111,14 @@ data class ImportNote(
 )
 
 /**
- * Shared scaffold for every standalone import screen: studio-obsidian backdrop,
- * consistent TopAppBar with a rounded-square service badge, optional BackHandler
- * hook for sub-steps / terminal reset, and edge-to-edge IME-safe body column.
+ * Shared scaffold for every standalone import screen: settings page chrome (Aurora, back, headline
+ * that hands over to the top bar on scroll), an IME-safe body, and an optional back override for
+ * sub-steps and terminal states.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ImportScreenScaffold(
     title: String,
     serviceIcon: ImageVector,
-    serviceAccent: Color,
     onNavigateBack: () -> Unit,
     onBackOverride: (() -> Unit)? = null,
     scrollable: Boolean = true,
@@ -140,105 +127,39 @@ fun ImportScreenScaffold(
     BackHandler(enabled = onBackOverride != null) {
         onBackOverride?.invoke()
     }
+    val scrollState = rememberScrollState()
 
-    DeepOceanBackground {
-        Scaffold(
-            containerColor = Color.Transparent,
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            ImportServiceBadge(
-                                icon = serviceIcon,
-                                accent = serviceAccent,
-                                size = 32.dp,
-                                iconSize = 18.dp,
-                                cornerRadius = 10.dp,
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = title,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = { (onBackOverride ?: onNavigateBack).invoke() }) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.settings_back),
-                                tint = TextPrimary,
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-                )
-            },
-        ) { padding ->
-            val columnModifier =
-                if (scrollable) {
-                    Modifier
-                        .fillMaxSize()
-                        .padding(padding)
-                        .imePadding()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp)
-                } else {
-                    Modifier
-                        .fillMaxSize()
-                        .padding(padding)
-                        .imePadding()
-                }
+    Box(Modifier.fillMaxSize()) {
+        AuroraBackground()
+        Column(Modifier.fillMaxSize().imePadding()) {
+            SettingsTopBar(
+                title = title,
+                onBack = onBackOverride ?: onNavigateBack,
+                scrollProvider = { scrollState.value },
+            )
             Column(
-                modifier = columnModifier,
-                horizontalAlignment = Alignment.CenterHorizontally,
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .then(if (scrollable) Modifier.verticalScroll(scrollState) else Modifier),
             ) {
-                if (scrollable) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                }
-                content()
-                if (scrollable) {
-                    Spacer(modifier = Modifier.height(32.dp))
-                }
+                SettingsPageBody(title = title) { content() }
             }
         }
     }
 }
 
-/** Rounded-square tinted service badge matching Tempo's settings & restore language. */
+/** The service's own mark, drawn plain in `textSecondary`: brand colour stays out of the UI. */
 @Composable
-fun ImportServiceBadge(
+fun ImportServiceMark(
     icon: ImageVector,
-    accent: Color,
     modifier: Modifier = Modifier,
-    size: Dp = 48.dp,
-    iconSize: Dp = 24.dp,
-    cornerRadius: Dp = 14.dp,
+    size: Dp = 28.dp,
 ) {
-    val shape = RoundedCornerShape(cornerRadius)
-    Box(
-        modifier =
-            modifier
-                .size(size)
-                .clip(shape)
-                .background(accent.copy(alpha = 0.14f))
-                .border(1.dp, accent.copy(alpha = 0.26f), shape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = accent,
-            modifier = Modifier.size(iconSize),
-        )
-    }
+    Icon(imageVector = icon, contentDescription = null, tint = Tempo.colors.textSecondary, modifier = modifier.size(size))
 }
 
-/** Primary CTA meeting WCAG AA contrast (`TextOnAccent` on `TempoPrimary`, ~8.3:1) and 48dp touch height. */
+/** Primary CTA: the app's accent capsule at full width, with a spinner while [loading]. */
 @Composable
 fun ImportPrimaryButton(
     text: String,
@@ -248,46 +169,10 @@ fun ImportPrimaryButton(
     loading: Boolean = false,
     icon: ImageVector? = null,
 ) {
-    Button(
-        onClick = onClick,
-        enabled = enabled && !loading,
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp),
-        shape = ControlShape,
-        colors =
-            ButtonDefaults.buttonColors(
-                containerColor = TempoPrimary,
-                contentColor = TextOnAccent,
-                disabledContainerColor = TempoPrimary.copy(alpha = 0.35f),
-                disabledContentColor = TextOnAccent.copy(alpha = 0.55f),
-            ),
-    ) {
-        if (loading) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(18.dp),
-                strokeWidth = 2.dp,
-                color = TextOnAccent,
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-        } else if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-        }
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-        )
-    }
+    PrimaryButton(text = text, onClick = onClick, modifier = modifier.fillMaxWidth(), icon = icon, enabled = enabled, loading = loading)
 }
 
-/** Secondary outlined button with subtle glass border and 48dp touch height. */
+/** Secondary action: the quiet capsule at full width. */
 @Composable
 fun ImportSecondaryButton(
     text: String,
@@ -296,76 +181,386 @@ fun ImportSecondaryButton(
     enabled: Boolean = true,
     icon: ImageVector? = null,
 ) {
-    OutlinedButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp),
-        shape = ControlShape,
-        border = BorderStroke(1.dp, GlassBorderMedium),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
-    ) {
-        if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-        }
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Medium,
-        )
-    }
+    SecondaryButton(text = text, onClick = onClick, modifier = modifier.fillMaxWidth(), icon = icon, enabled = enabled)
 }
 
-/** Flat, non-nested selected-file indicator with an accessible 48dp clear button. */
+/** Selected-file indicator with an accessible 48dp clear button. */
 @Composable
 fun ImportSelectedFileChip(
     label: String,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val c = Tempo.colors
+    val clearLabel = stringResource(R.string.import_common_clear_selection)
     Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .clip(ControlShape)
-                .background(TempoSurfaceChip)
-                .border(1.dp, GlassBorderSoft, ControlShape)
-                .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(TempoShapes.md)
+            .background(c.surface2)
+            .border(1.dp, c.hairline, TempoShapes.md)
+            .padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = Icons.Default.FileOpen,
-            contentDescription = null,
-            tint = TempoPrimary,
-            modifier = Modifier.size(18.dp),
-        )
-        Spacer(modifier = Modifier.width(10.dp))
+        Icon(Icons.Rounded.FileOpen, null, tint = c.textSecondary, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(12.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = TextPrimary,
-            fontWeight = FontWeight.Medium,
+            style = TempoType.bodyStrong,
+            color = c.textPrimary,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(vertical = 14.dp),
         )
-        IconButton(
-            onClick = onClear,
-            modifier = Modifier.size(48.dp),
+        Box(
+            Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClear)
+                .semantics { contentDescription = clearLabel },
+            contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = Icons.Default.Close,
-                contentDescription = stringResource(R.string.import_common_clear_selection),
-                tint = TextSecondary,
-                modifier = Modifier.size(18.dp),
-            )
+            Icon(Icons.Rounded.Close, null, tint = c.textSecondary, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+/**
+ * The lead of a file import: the service's mark, what this import does, its options, and the
+ * Pick → Review → Start interaction.
+ */
+@Composable
+fun ImportFileHeroCard(
+    serviceIcon: ImageVector,
+    title: String,
+    description: AnnotatedString,
+    selectLabel: String,
+    startImportLabel: String,
+    selectedLabel: String?,
+    onSelect: () -> Unit,
+    onClear: () -> Unit,
+    onImport: () -> Unit,
+    modifier: Modifier = Modifier,
+    changeFileLabel: String = stringResource(R.string.import_common_change_file),
+    optionsContent: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    val c = Tempo.colors
+    HeroCard(modifier = modifier) {
+        ImportServiceMark(serviceIcon)
+        Spacer(Modifier.height(14.dp))
+        Text(title, style = TempoType.title, color = c.textPrimary)
+        Spacer(Modifier.height(6.dp))
+        Text(description, style = TempoType.body.copy(fontSize = 15.sp, lineHeight = 21.sp), color = c.textSecondary)
+
+        if (optionsContent != null) {
+            Spacer(Modifier.height(16.dp))
+            HairlineDivider()
+            Spacer(Modifier.height(12.dp))
+            optionsContent()
+        }
+
+        Spacer(Modifier.height(20.dp))
+
+        if (selectedLabel == null) {
+            ImportPrimaryButton(text = selectLabel, onClick = onSelect, icon = Icons.Rounded.FileOpen)
+        } else {
+            ImportSelectedFileChip(label = selectedLabel, onClear = onClear)
+            Spacer(Modifier.height(12.dp))
+            ImportPrimaryButton(text = startImportLabel, onClick = onImport)
+            Spacer(Modifier.height(10.dp))
+            ImportSecondaryButton(text = changeFileLabel, onClick = onSelect, icon = Icons.Rounded.FileOpen)
+        }
+    }
+}
+
+@Composable
+fun ImportFileHeroCard(
+    serviceIcon: ImageVector,
+    title: String,
+    description: String,
+    selectLabel: String,
+    startImportLabel: String,
+    selectedLabel: String?,
+    onSelect: () -> Unit,
+    onClear: () -> Unit,
+    onImport: () -> Unit,
+    modifier: Modifier = Modifier,
+    changeFileLabel: String = stringResource(R.string.import_common_change_file),
+    optionsContent: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    ImportFileHeroCard(
+        serviceIcon = serviceIcon,
+        title = title,
+        description = AnnotatedString(description),
+        selectLabel = selectLabel,
+        startImportLabel = startImportLabel,
+        selectedLabel = selectedLabel,
+        onSelect = onSelect,
+        onClear = onClear,
+        onImport = onImport,
+        modifier = modifier,
+        changeFileLabel = changeFileLabel,
+        optionsContent = optionsContent,
+    )
+}
+
+/** Single-indicator progress card with optional Cancel. */
+@Composable
+fun ImportProgressCard(
+    serviceIcon: ImageVector,
+    title: String,
+    message: String,
+    progress: Float?,
+    modifier: Modifier = Modifier,
+    stats: List<Pair<String, String>> = emptyList(),
+    hint: String? = null,
+    cancelLabel: String = stringResource(R.string.import_common_cancel),
+    onCancel: (() -> Unit)? = null,
+) {
+    val c = Tempo.colors
+    HeroCard(modifier = modifier) {
+        ImportServiceMark(serviceIcon)
+        Spacer(Modifier.height(14.dp))
+        Text(title, style = TempoType.title, color = c.textPrimary)
+        Spacer(Modifier.height(6.dp))
+
+        if (progress != null) {
+            val clamped = progress.coerceIn(0f, 1f)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(message, style = TempoType.body, color = c.textSecondary, modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                Text("${(clamped * 100).toInt()}%", style = TempoType.bodyStrongNum, color = c.textPrimary)
+            }
+            Spacer(Modifier.height(14.dp))
+            TempoProgressBar(progress = clamped, height = 6.dp)
+        } else {
+            Text(message, style = TempoType.body, color = c.textSecondary)
+            Spacer(Modifier.height(16.dp))
+            TempoIndeterminateBar()
+        }
+
+        if (stats.isNotEmpty()) {
+            Spacer(Modifier.height(20.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                stats.forEach { (label, value) -> StatColumn(value = value, label = label) }
+            }
+        }
+
+        if (!hint.isNullOrBlank()) {
+            Spacer(Modifier.height(16.dp))
+            Text(hint, style = TempoType.caption, color = c.textTertiary)
+        }
+
+        if (onCancel != null) {
+            Spacer(Modifier.height(20.dp))
+            ImportSecondaryButton(text = cancelLabel, onClick = onCancel)
+        }
+    }
+}
+
+/** Key-value summary row used inside [ImportCompletedCard]. */
+@Composable
+fun ImportStatRow(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+) {
+    val c = Tempo.colors
+    Row(
+        modifier = modifier.fillMaxWidth().heightIn(min = 44.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = TempoType.body, color = c.textSecondary, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(12.dp))
+        Text(value, style = TempoType.bodyStrongNum, color = c.textPrimary)
+    }
+}
+
+/** A status glyph for the end of a flow: a ring with a check (done) or an exclamation (failed). */
+@Composable
+private fun ResultGlyph(success: Boolean) {
+    val c = Tempo.colors
+    val tint = if (success) c.positive else c.negative
+    Box(
+        Modifier.size(44.dp).clip(CircleShape).border(1.5.dp, tint, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(if (success) Icons.Rounded.Check else Icons.Rounded.ErrorOutline, null, tint = tint, modifier = Modifier.size(24.dp))
+    }
+}
+
+/** Completion card: the result's headline, a ledger of counts, notes and warnings, then the way out. */
+@Composable
+fun ImportCompletedCard(
+    title: String,
+    stats: List<Pair<String, String>>,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    isSuccess: Boolean = true,
+    notes: List<ImportNote> = emptyList(),
+    warningsTitle: String? = null,
+    warnings: List<String> = emptyList(),
+    doneLabel: String = stringResource(R.string.import_common_done),
+    importAnotherLabel: String? = null,
+    onImportAnother: (() -> Unit)? = null,
+) {
+    val c = Tempo.colors
+    HeroCard(modifier = modifier) {
+        ResultGlyph(isSuccess)
+        Spacer(Modifier.height(14.dp))
+        Text(title, style = TempoType.title, color = c.textPrimary)
+
+        if (!subtitle.isNullOrBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(subtitle, style = TempoType.body, color = c.textSecondary)
+        }
+
+        if (stats.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            stats.forEachIndexed { index, (label, value) ->
+                if (index > 0) HairlineDivider()
+                ImportStatRow(label = label, value = value)
+            }
+        }
+
+        if (notes.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                notes.forEach { note ->
+                    Text(note.text, style = TempoType.caption, color = if (note.isWarning) c.warning else c.textTertiary)
+                }
+            }
+        }
+
+        if (warnings.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(TempoShapes.md)
+                    .background(c.surface2)
+                    .padding(14.dp),
+            ) {
+                if (!warningsTitle.isNullOrBlank()) {
+                    Text(warningsTitle, style = TempoType.caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = c.warning)
+                    Spacer(Modifier.height(6.dp))
+                }
+                warnings.forEach { warning ->
+                    Text("• $warning", style = TempoType.caption, color = c.textSecondary, modifier = Modifier.padding(vertical = 2.dp))
+                }
+            }
+        }
+
+        Spacer(Modifier.height(22.dp))
+        ImportPrimaryButton(text = doneLabel, onClick = onDone)
+
+        if (onImportAnother != null && !importAnotherLabel.isNullOrBlank()) {
+            Spacer(Modifier.height(10.dp))
+            ImportSecondaryButton(text = importAnotherLabel, onClick = onImportAnother)
+        }
+    }
+}
+
+/** Error card with plain guidance and the two ways out. */
+@Composable
+fun ImportErrorCard(
+    title: String,
+    message: String,
+    onRetry: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    retryLabel: String = stringResource(R.string.import_common_try_again),
+    backLabel: String = stringResource(R.string.settings_back),
+) {
+    val c = Tempo.colors
+    HeroCard(modifier = modifier) {
+        ResultGlyph(success = false)
+        Spacer(Modifier.height(14.dp))
+        Text(title, style = TempoType.title, color = c.textPrimary)
+        Spacer(Modifier.height(6.dp))
+        Text(friendlyImportErrorMessage(message), style = TempoType.body, color = c.textSecondary)
+        Spacer(Modifier.height(22.dp))
+        ImportPrimaryButton(text = retryLabel, onClick = onRetry)
+        Spacer(Modifier.height(10.dp))
+        ImportSecondaryButton(text = backLabel, onClick = onBack)
+    }
+}
+
+/** A message that sits above the lead card: caution, error or info, with an optional dismiss. */
+@Composable
+fun ImportNoticeCard(
+    message: String,
+    modifier: Modifier = Modifier,
+    tone: NoticeTone = NoticeTone.Neutral,
+    icon: ImageVector = Icons.Rounded.Info,
+    onDismiss: (() -> Unit)? = null,
+) {
+    Notice(text = message, icon = icon, modifier = modifier, tone = tone, onDismiss = onDismiss)
+}
+
+/**
+ * Guided instructions card with an optional collapsible "Good to know" caveat list
+ * so walls of caveats never compete with the primary walkthrough.
+ */
+@Composable
+fun ImportHowToCard(
+    title: String,
+    modifier: Modifier = Modifier,
+    notes: List<String> = emptyList(),
+    notesDefaultExpanded: Boolean = notes.size <= 1,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val c = Tempo.colors
+    val reducedMotion = rememberReducedMotion()
+    var notesExpanded by rememberSaveable(notesDefaultExpanded) { mutableStateOf(notesDefaultExpanded) }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (notesExpanded) 180f else 0f,
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 220, easing = FastOutSlowInEasing),
+        label = "notes_chevron",
+    )
+
+    TempoCard(modifier = modifier) {
+        Text(title, style = TempoType.bodyStrong, color = c.textPrimary)
+        Spacer(Modifier.height(10.dp))
+        content()
+
+        if (notes.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            HairlineDivider()
+
+            if (notes.size == 1) {
+                Spacer(Modifier.height(10.dp))
+                Text(notes.single(), style = TempoType.caption, color = c.textTertiary)
+            } else {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(TempoShapes.sm)
+                        .clickable { notesExpanded = !notesExpanded },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(stringResource(R.string.import_common_good_to_know), style = TempoType.caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = c.textSecondary)
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = c.textSecondary,
+                        modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = chevronRotation },
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = notesExpanded,
+                    enter = expandVertically(tween(if (reducedMotion) 0 else 240, easing = FastOutSlowInEasing)) + fadeIn(tween(if (reducedMotion) 0 else 180)),
+                    exit = shrinkVertically(tween(if (reducedMotion) 0 else 200, easing = FastOutSlowInEasing)) + fadeOut(tween(if (reducedMotion) 0 else 140)),
+                ) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        notes.forEach { note -> Text("• $note", style = TempoType.caption, color = c.textTertiary) }
+                    }
+                }
+            }
         }
     }
 }
@@ -414,697 +609,11 @@ private fun sanitizeDisplayName(raw: String): String? {
     }
 }
 
-/** Primary file-selection hero card with unified Pick → Review → Start Import interaction. */
-@Composable
-fun ImportFileHeroCard(
-    serviceIcon: ImageVector,
-    serviceAccent: Color,
-    title: String,
-    description: AnnotatedString,
-    selectLabel: String,
-    startImportLabel: String,
-    selectedLabel: String?,
-    onSelect: () -> Unit,
-    onClear: () -> Unit,
-    onImport: () -> Unit,
-    modifier: Modifier = Modifier,
-    changeFileLabel: String = stringResource(R.string.import_common_change_file),
-    optionsContent: (@Composable ColumnScope.() -> Unit)? = null,
-) {
-    GlassCard(
-        modifier = modifier.fillMaxWidth(),
-        variant = GlassCardVariant.QuietGlass,
-        shape = CardShape,
-        contentPadding = PaddingValues(20.dp),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            ImportServiceBadge(
-                icon = serviceIcon,
-                accent = serviceAccent,
-                size = 52.dp,
-                iconSize = 26.dp,
-            )
-            Spacer(modifier = Modifier.height(14.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary,
-                textAlign = TextAlign.Center,
-            )
-
-            if (optionsContent != null) {
-                Spacer(modifier = Modifier.height(16.dp))
-                HorizontalDivider(color = GlassBorderSoft, thickness = 1.dp)
-                Spacer(modifier = Modifier.height(12.dp))
-                optionsContent()
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            if (selectedLabel == null) {
-                ImportPrimaryButton(
-                    text = selectLabel,
-                    onClick = onSelect,
-                    icon = Icons.Default.FileOpen,
-                )
-            } else {
-                ImportSelectedFileChip(
-                    label = selectedLabel,
-                    onClear = onClear,
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                ImportPrimaryButton(
-                    text = startImportLabel,
-                    onClick = onImport,
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                ImportSecondaryButton(
-                    text = changeFileLabel,
-                    onClick = onSelect,
-                    icon = Icons.Default.FileOpen,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun ImportFileHeroCard(
-    serviceIcon: ImageVector,
-    serviceAccent: Color,
-    title: String,
-    description: String,
-    selectLabel: String,
-    startImportLabel: String,
-    selectedLabel: String?,
-    onSelect: () -> Unit,
-    onClear: () -> Unit,
-    onImport: () -> Unit,
-    modifier: Modifier = Modifier,
-    changeFileLabel: String = stringResource(R.string.import_common_change_file),
-    optionsContent: (@Composable ColumnScope.() -> Unit)? = null,
-) {
-    ImportFileHeroCard(
-        serviceIcon = serviceIcon,
-        serviceAccent = serviceAccent,
-        title = title,
-        description = AnnotatedString(description),
-        selectLabel = selectLabel,
-        startImportLabel = startImportLabel,
-        selectedLabel = selectedLabel,
-        onSelect = onSelect,
-        onClear = onClear,
-        onImport = onImport,
-        modifier = modifier,
-        changeFileLabel = changeFileLabel,
-        optionsContent = optionsContent,
-    )
-}
-
-/** Single-indicator progress card (no duplicate circular + linear bars) with optional Cancel button. */
-@Composable
-fun ImportProgressCard(
-    serviceIcon: ImageVector,
-    serviceAccent: Color,
-    title: String,
-    message: String,
-    progress: Float?,
-    modifier: Modifier = Modifier,
-    stats: List<Pair<String, String>> = emptyList(),
-    hint: String? = null,
-    cancelLabel: String = stringResource(R.string.import_common_cancel),
-    onCancel: (() -> Unit)? = null,
-) {
-    GlassCard(
-        modifier = modifier.fillMaxWidth(),
-        variant = GlassCardVariant.QuietGlass,
-        shape = CardShape,
-        contentPadding = PaddingValues(24.dp),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            ImportServiceBadge(
-                icon = serviceIcon,
-                accent = serviceAccent,
-                size = 52.dp,
-                iconSize = 26.dp,
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-
-            if (progress != null) {
-                val clamped = progress.coerceIn(0f, 1f)
-                val animatedProgress by animateFloatAsState(
-                    targetValue = clamped,
-                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                    label = "import_progress",
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "${(clamped * 100).toInt()}%",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = serviceAccent,
-                    )
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                LinearProgressIndicator(
-                    progress = { animatedProgress },
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(CircleShape),
-                    color = serviceAccent,
-                    trackColor = GlassFrostSoft,
-                )
-            } else {
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-                LinearProgressIndicator(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(CircleShape),
-                    color = serviceAccent,
-                    trackColor = GlassFrostSoft,
-                )
-            }
-
-            if (stats.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(18.dp))
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(ControlShape)
-                            .background(TempoSurfaceChip)
-                            .border(1.dp, GlassBorderSoft, ControlShape)
-                            .padding(vertical = 12.dp, horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                ) {
-                    stats.forEach { (label, value) ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = value,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = TextPrimary,
-                            )
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextSecondary,
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (!hint.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                    text = hint,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextTertiary,
-                    textAlign = TextAlign.Center,
-                )
-            }
-
-            if (onCancel != null) {
-                Spacer(modifier = Modifier.height(20.dp))
-                ImportSecondaryButton(
-                    text = cancelLabel,
-                    onClick = onCancel,
-                )
-            }
-        }
-    }
-}
-
-/** Key-value summary row used inside [ImportCompletedCard]. */
-@Composable
-fun ImportStatRow(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .padding(vertical = 5.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = TextSecondary,
-            modifier = Modifier.weight(1f),
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Bold,
-            color = TextPrimary,
-        )
-    }
-}
-
 /** Locale-formatted integer count for stats and progress indicators. */
 fun formatImportCount(value: Long): String =
     NumberFormat.getIntegerInstance(Locale.getDefault()).format(value)
 
 fun formatImportCount(value: Int): String = formatImportCount(value.toLong())
-
-/** Unified completion card with key-value stats, structured notes/warnings, and spaced actions. */
-@Composable
-fun ImportCompletedCard(
-    title: String,
-    stats: List<Pair<String, String>>,
-    onDone: () -> Unit,
-    modifier: Modifier = Modifier,
-    subtitle: String? = null,
-    isSuccess: Boolean = true,
-    notes: List<ImportNote> = emptyList(),
-    warningsTitle: String? = null,
-    warnings: List<String> = emptyList(),
-    doneLabel: String = stringResource(R.string.import_common_done),
-    importAnotherLabel: String? = null,
-    onImportAnother: (() -> Unit)? = null,
-) {
-    val statusColor = if (isSuccess) TempoSuccess else TempoError
-    val statusIcon = if (isSuccess) Icons.Rounded.Check else Icons.Default.Error
-
-    GlassCard(
-        modifier = modifier.fillMaxWidth(),
-        variant = GlassCardVariant.QuietGlass,
-        shape = CardShape,
-        contentPadding = PaddingValues(24.dp),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(
-                modifier =
-                    Modifier
-                        .size(52.dp)
-                        .clip(CircleShape)
-                        .background(statusColor.copy(alpha = 0.14f))
-                        .border(1.dp, statusColor.copy(alpha = 0.30f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = statusIcon,
-                    contentDescription = null,
-                    tint = statusColor,
-                    modifier = Modifier.size(26.dp),
-                )
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary,
-                textAlign = TextAlign.Center,
-            )
-
-            if (!subtitle.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
-                    textAlign = TextAlign.Center,
-                )
-            }
-
-            if (stats.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(18.dp))
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(ControlShape)
-                            .background(TempoSurfaceChip)
-                            .border(1.dp, GlassBorderSoft, ControlShape)
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                ) {
-                    stats.forEachIndexed { index, (label, value) ->
-                        ImportStatRow(label = label, value = value)
-                        if (index < stats.lastIndex) {
-                            HorizontalDivider(color = GlassBorderSoft, thickness = 0.5.dp)
-                        }
-                    }
-                }
-            }
-
-            if (notes.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(12.dp))
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    notes.forEach { note ->
-                        Text(
-                            text = note.text,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (note.isWarning) TempoWarningBright else TextSecondary,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
-
-            if (warnings.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(12.dp))
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(ControlShape)
-                            .background(TempoWarningBright.copy(alpha = 0.08f))
-                            .border(1.dp, TempoWarningBright.copy(alpha = 0.24f), ControlShape)
-                            .padding(12.dp),
-                ) {
-                    if (!warningsTitle.isNullOrBlank()) {
-                        Text(
-                            text = warningsTitle,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TempoWarningBright,
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                    }
-                    warnings.forEach { warning ->
-                        Text(
-                            text = "• $warning",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary,
-                            modifier = Modifier.padding(vertical = 2.dp),
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(22.dp))
-
-            ImportPrimaryButton(
-                text = doneLabel,
-                onClick = onDone,
-            )
-
-            if (onImportAnother != null && !importAnotherLabel.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(12.dp))
-                ImportSecondaryButton(
-                    text = importAnotherLabel,
-                    onClick = onImportAnother,
-                )
-            }
-        }
-    }
-}
-
-/** Unified error card with plain guidance and 12dp-spaced recovery actions. */
-@Composable
-fun ImportErrorCard(
-    title: String,
-    message: String,
-    onRetry: () -> Unit,
-    onBack: () -> Unit,
-    modifier: Modifier = Modifier,
-    retryLabel: String = stringResource(R.string.import_common_try_again),
-    backLabel: String = stringResource(R.string.settings_back),
-) {
-    GlassCard(
-        modifier = modifier.fillMaxWidth(),
-        variant = GlassCardVariant.QuietGlass,
-        shape = CardShape,
-        contentPadding = PaddingValues(24.dp),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(
-                modifier =
-                    Modifier
-                        .size(52.dp)
-                        .clip(CircleShape)
-                        .background(TempoError.copy(alpha = 0.14f))
-                        .border(1.dp, TempoError.copy(alpha = 0.30f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Error,
-                    contentDescription = null,
-                    tint = TempoError,
-                    modifier = Modifier.size(26.dp),
-                )
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary,
-                textAlign = TextAlign.Center,
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = friendlyImportErrorMessage(message),
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary,
-                textAlign = TextAlign.Center,
-            )
-
-            Spacer(modifier = Modifier.height(22.dp))
-
-            ImportPrimaryButton(
-                text = retryLabel,
-                onClick = onRetry,
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            ImportSecondaryButton(
-                text = backLabel,
-                onClick = onBack,
-            )
-        }
-    }
-}
-
-/** Subtle bordered notice card (caution, error, or info) with optional 48dp dismiss button. */
-@Composable
-fun ImportNoticeCard(
-    message: String,
-    accent: Color,
-    modifier: Modifier = Modifier,
-    icon: ImageVector = Icons.Default.Info,
-    textColor: Color = TextSecondary,
-    onDismiss: (() -> Unit)? = null,
-) {
-    GlassCard(
-        modifier = modifier.fillMaxWidth(),
-        variant = GlassCardVariant.QuietGlass,
-        shape = RoundedCornerShape(16.dp),
-        borderColor = accent.copy(alpha = 0.30f),
-        borderWidth = 1.dp,
-        contentPadding =
-            PaddingValues(
-                start = 14.dp,
-                top = if (onDismiss != null) 6.dp else 14.dp,
-                bottom = if (onDismiss != null) 6.dp else 14.dp,
-                end = if (onDismiss != null) 4.dp else 14.dp,
-            ),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = if (onDismiss != null) Alignment.CenterVertically else Alignment.Top,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodySmall,
-                color = textColor,
-                modifier = Modifier.weight(1f),
-            )
-            if (onDismiss != null) {
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = stringResource(R.string.import_common_dismiss),
-                        tint = TextSecondary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * Guided instructions card with an optional collapsible "Good to know" caveat list
- * so walls of caveats never compete with the primary walkthrough.
- */
-@Composable
-fun ImportHowToCard(
-    title: String,
-    modifier: Modifier = Modifier,
-    notes: List<String> = emptyList(),
-    notesDefaultExpanded: Boolean = notes.size <= 1,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val reducedMotion = rememberReducedMotion()
-    var notesExpanded by rememberSaveable(notesDefaultExpanded) { mutableStateOf(notesDefaultExpanded) }
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (notesExpanded) 180f else 0f,
-        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 220, easing = FastOutSlowInEasing),
-        label = "notes_chevron",
-    )
-
-    GlassCard(
-        modifier = modifier.fillMaxWidth(),
-        variant = GlassCardVariant.QuietGlass,
-        shape = CardShape,
-        contentPadding = PaddingValues(18.dp),
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary,
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            content()
-
-            if (notes.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(12.dp))
-                HorizontalDivider(color = GlassBorderSoft, thickness = 1.dp)
-
-                if (notes.size == 1) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = notes.single(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextTertiary,
-                    )
-                } else {
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { notesExpanded = !notesExpanded }
-                                .padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.import_common_good_to_know),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TextSecondary,
-                        )
-                        Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = null,
-                            tint = TextSecondary,
-                            modifier =
-                                Modifier
-                                    .size(20.dp)
-                                    .graphicsLayer { rotationZ = chevronRotation },
-                        )
-                    }
-
-                    AnimatedVisibility(
-                        visible = notesExpanded,
-                        enter =
-                            expandVertically(
-                                animationSpec = tween(if (reducedMotion) 0 else 240, easing = FastOutSlowInEasing),
-                            ) + fadeIn(tween(if (reducedMotion) 0 else 180)),
-                        exit =
-                            shrinkVertically(
-                                animationSpec = tween(if (reducedMotion) 0 else 200, easing = FastOutSlowInEasing),
-                            ) + fadeOut(tween(if (reducedMotion) 0 else 140)),
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            notes.forEach { note ->
-                                Text(
-                                    text = "• $note",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextTertiary,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 /**
  * Translates raw service/exception messages into plain, actionable copy while

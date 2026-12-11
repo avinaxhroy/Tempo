@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import me.avinas.tempo.data.local.AppDatabase
 import me.avinas.tempo.data.local.DatabaseTransactionRunner
 import me.avinas.tempo.data.local.MigrationSafetyNet
@@ -138,6 +139,12 @@ object DatabaseModule {
         MigrationSafetyNet.snapshotBeforeMigrationIfNeeded(context)
 
         return Room.databaseBuilder(context, AppDatabase::class.java, "tempo.db")
+            // Bundled SQLite instead of the device framework SQLite: on API 26-33 the
+            // framework build omits JSON1, so json_each (GamificationDao genre counts)
+            // and json_extract (StatsDao audio features) fail with "no such table/
+            // function" and gamification never recomputes. Do not remove this driver —
+            // the DAOs depend on JSON functions being present on every device.
+            .setDriver(BundledSQLiteDriver())
             .addMigrations(
                 MIGRATION_1_2, 
                 MIGRATION_2_3, 

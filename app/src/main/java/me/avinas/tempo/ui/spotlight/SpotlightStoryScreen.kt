@@ -116,6 +116,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.avinas.tempo.R
+import me.avinas.tempo.ui.components.FrostedActionPill
+import me.avinas.tempo.ui.components.FrostedCompactIconButton
+import me.avinas.tempo.ui.components.FrostedPillBadge
 import me.avinas.tempo.ui.components.ShareBackdropStyle
 import me.avinas.tempo.ui.components.asShareArt
 import me.avinas.tempo.ui.components.share.ShareCardBrandingInset
@@ -669,25 +672,20 @@ internal fun SpotlightStoryPlayerChrome(
                 .statusBarsPadding()
                 .padding(top = 34.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .background(Color.Black.copy(alpha = 0.68f), RoundedCornerShape(50))
-                    .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(50))
-                    .padding(horizontal = 12.dp, vertical = 5.dp),
-            ) {
+            FrostedPillBadge(
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
+            ) { palette ->
                 Icon(
                     imageVector = Icons.Default.Pause,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = palette.ink,
                     modifier = Modifier.size(13.dp),
                 )
-                Spacer(modifier = Modifier.width(5.dp))
                 Text(
                     text = stringResource(R.string.spotlight_paused),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
+                    color = palette.ink,
                 )
             }
         }
@@ -816,27 +814,16 @@ internal fun SpotlightStoryPlayerChrome(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (isLastSlide) {
-                OutlinedButton(
+                FrostedActionPill(
+                    label = stringResource(R.string.story_replay),
                     onClick = onReplay,
-                    shape = RoundedCornerShape(50),
-                    border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.18f)),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = Color.White.copy(alpha = 0.11f),
-                        contentColor = Color.White,
+                    icon = Icons.Default.Replay,
+                    minTouchHeight = actionButtonHeight,
+                    contentPadding = PaddingValues(
+                        horizontal = if (isCompactViewport) 14.dp else 18.dp,
+                        vertical = 8.dp,
                     ),
-                    contentPadding = PaddingValues(horizontal = if (isCompactViewport) 14.dp else 18.dp, vertical = 0.dp),
-                    modifier = Modifier.height(actionButtonHeight),
-                ) {
-                    Icon(Icons.Default.Replay, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.story_replay),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
+                )
             }
 
             Button(
@@ -921,46 +908,14 @@ private fun StoryChromeIconButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     iconSize: androidx.compose.ui.unit.Dp,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.9f else 1f,
-        animationSpec = tween(durationMillis = 90),
-        label = "chromeBtnScale",
+    FrostedCompactIconButton(
+        icon = icon,
+        contentDescription = contentDescription,
+        buttonSize = 34.dp,
+        touchTargetSize = 42.dp,
+        iconSize = iconSize,
+        onClick = onClick,
     )
-    Box(
-        modifier = Modifier
-            .size(width = 42.dp, height = 40.dp)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button,
-                onClickLabel = contentDescription,
-                onClick = onClick,
-            )
-            .semantics { this.contentDescription = contentDescription },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = if (isPressed) 0.22f else 0.11f), CircleShape)
-                .border(0.6.dp, Color.White.copy(alpha = 0.16f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(iconSize),
-            )
-        }
-    }
 }
 
 private fun storyShareArtwork(page: SpotlightStoryPage?): List<String?> =

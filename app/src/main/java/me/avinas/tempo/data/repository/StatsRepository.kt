@@ -398,6 +398,16 @@ interface StatsRepository {
     suspend fun getArtistDetailsByName(artistName: String, timeRange: TimeRange = TimeRange.ALL_TIME): ArtistDetails?
 
     /**
+     * Get all tracks played for an artist by ID within [timeRange], ordered by play count.
+     */
+    suspend fun getAllTracksForArtist(artistId: Long, timeRange: TimeRange = TimeRange.ALL_TIME): List<TopTrack> = emptyList()
+
+    /**
+     * Get all tracks played for an artist by name within [timeRange], ordered by play count.
+     */
+    suspend fun getAllTracksForArtistByName(artistName: String, timeRange: TimeRange = TimeRange.ALL_TIME): List<TopTrack> = emptyList()
+
+    /**
      * Get detailed stats for an album.
      */
     suspend fun getAlbumDetails(albumId: Long, timeRange: TimeRange = TimeRange.ALL_TIME): AlbumDetails

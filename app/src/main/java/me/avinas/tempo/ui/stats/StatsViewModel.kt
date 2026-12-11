@@ -37,6 +37,7 @@ class StatsViewModel
     constructor(
         private val statsRepository: StatsRepository,
         private val refreshCoordinator: RefreshCoordinator,
+        private val periodStore: me.avinas.tempo.ui.navigation.SelectedPeriodStore = me.avinas.tempo.ui.navigation.SelectedPeriodStore(),
     ) : ViewModel() {
         private val _uiState = MutableStateFlow(StatsUiState())
         val uiState: StateFlow<StatsUiState> = _uiState.asStateFlow()
@@ -50,8 +51,17 @@ class StatsViewModel
         private var loadJob: Job? = null
 
         init {
+            _uiState.update { it.copy(selectedTimeRange = periodStore.period.value) }
             loadJob = loadData()
             observeDataChanges()
+            viewModelScope.launch {
+                // Home changed the shared period: follow it.
+                periodStore.period.collect { range ->
+                    if (range != _uiState.value.selectedTimeRange && _uiState.value.selectedTimeRange in me.avinas.tempo.ui.navigation.SelectedPeriodStore.SHARED) {
+                        onTimeRangeSelected(range)
+                    }
+                }
+            }
         }
 
         private fun observeDataChanges() {
@@ -107,6 +117,7 @@ class StatsViewModel
         }
 
         fun onTimeRangeSelected(timeRange: TimeRange) {
+            periodStore.select(timeRange)
             if (_uiState.value.selectedTimeRange == timeRange && _uiState.value.items.isNotEmpty() && _uiState.value.error == null) return
             searchJob?.cancel()
             loadJob?.cancel()
@@ -266,6 +277,8 @@ class StatsViewModel
                             ),
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 // Non-fatal if overview loading fails
             }

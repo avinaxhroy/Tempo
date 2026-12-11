@@ -23,6 +23,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavBackStackEntry
@@ -34,6 +38,9 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.launch
 import me.avinas.tempo.ui.components.DeepOceanBackground
+import me.avinas.tempo.ui.components.LocalFrostedBackdrop
+import me.avinas.tempo.ui.components.frostedBackdropSource
+import me.avinas.tempo.ui.components.rememberFrostedBackdropState
 import me.avinas.tempo.ui.desktop.DesktopLinkScreen
 import me.avinas.tempo.ui.home.HomeScreen
 import me.avinas.tempo.ui.lastfm.LastFmImportScreen
@@ -63,6 +70,8 @@ sealed class Screen(
     object Home : Screen("home")
 
     object Stats : Screen("stats")
+
+    object Patterns : Screen("patterns")
 
     object History : Screen("history")
 
@@ -268,17 +277,21 @@ fun AppNavigation(
                 Screen.Home.route,
                 Screen.Stats.route,
                 Screen.History.route,
+                Screen.Profile.route,
             )
 
     me.avinas.tempo.ui.components.DeepOceanBackground {
         me.avinas.tempo.ui.components.WalkthroughOverlay(
             controller = walkthroughController,
         ) {
+            val navBackdropState = rememberFrostedBackdropState()
             Box(modifier = Modifier.fillMaxSize()) {
                 NavHost(
                     navController = navController,
                     startDestination = Screen.Home.route,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .frostedBackdropSource(navBackdropState, enabled = showBottomBar),
                     enterTransition = screenEnter,
                     exitTransition = screenExit,
                     popEnterTransition = screenPopEnter,
@@ -319,8 +332,22 @@ fun AppNavigation(
                                 navController.navigate(route)
                             },
                             onNavigateToSupportedApps = { navController.navigate(Screen.SupportedApps.route) },
-                            onNavigateToProfile = { navController.navigate(Screen.Profile.route) },
+                            onNavigateToProfile = {
+                                navController.navigate(Screen.Profile.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
                             onNavigateToTodaysOverview = { navController.safeNavigate(Screen.TodaysOverview.route) },
+                            onNavigateToPatterns = { navController.safeNavigate(Screen.Patterns.route) },
+                        )
+                    }
+
+                    composable(Screen.Patterns.route) {
+                        me.avinas.tempo.ui.patterns.PatternsScreen(
+                            onBack = { navController.popBackStack() },
+                            onNavigateToSupportedApps = { navController.navigate(Screen.SupportedApps.route) },
                         )
                     }
 
@@ -647,52 +674,74 @@ fun AppNavigation(
 
                     composable(Screen.Profile.route) {
                         me.avinas.tempo.ui.profile.ProfileScreen(
-                            onBack = { navController.popBackStack() },
+                            onBack = null,
                             onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
+                            onNavigateToSong = { trackId -> navController.safeNavigate(Screen.SongDetails.createRoute(trackId)) },
+                            onNavigateToArtist = { artist -> navController.safeNavigate(Screen.ArtistDetails.createRouteByName(artist)) },
                         )
                     }
                 }
 
+                // Tab screens scroll edge to edge; this strip keeps their content out of the
+                // status bar so the clock never sits on top of a list row.
+                if (showBottomBar) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsTopHeight(androidx.compose.foundation.layout.WindowInsets.statusBars)
+                            .background(me.avinas.tempo.ui.theme.Tempo.colors.bg)
+                    )
+                }
+
                 // The bar belongs to the tabbed shell, so it leaves and returns with the screen
                 // instead of vanishing on the same frame a detail screen starts to open.
-                AnimatedVisibility(
-                    visible = showBottomBar,
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                    enter = fadeIn(tween(220, delayMillis = 40, easing = FastOutSlowInEasing)) +
-                        slideInVertically(tween(220, delayMillis = 40, easing = FastOutSlowInEasing)) { it },
-                    exit = fadeOut(tween(180, easing = FastOutSlowInEasing)) +
-                        slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { it },
-                ) {
-                    me.avinas.tempo.ui.navigation.TempoBottomNavigation(
-                        currentDestination = currentDestination,
-                        onNavigateToHome = {
-                            navController.navigate(Screen.Home.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
+                androidx.compose.runtime.CompositionLocalProvider(LocalFrostedBackdrop provides navBackdropState) {
+                    AnimatedVisibility(
+                        visible = showBottomBar,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                        enter = fadeIn(tween(220, delayMillis = 40, easing = FastOutSlowInEasing)) +
+                            slideInVertically(tween(220, delayMillis = 40, easing = FastOutSlowInEasing)) { it },
+                        exit = fadeOut(tween(180, easing = FastOutSlowInEasing)) +
+                            slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { it },
+                    ) {
+                        me.avinas.tempo.ui.navigation.TempoBottomNavigation(
+                            currentDestination = currentDestination,
+                            onNavigateToHome = {
+                                navController.navigate(Screen.Home.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
                                 }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        onNavigateToStats = {
-                            navController.navigate(Screen.Stats.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
+                            },
+                            onNavigateToStats = {
+                                navController.navigate(Screen.Stats.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
                                 }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        onNavigateToHistory = {
-                            navController.navigate(Screen.History.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
+                            },
+                            onNavigateToHistory = {
+                                navController.navigate(Screen.History.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
                                 }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                    )
+                            },
+                            onNavigateToProfile = {
+                                navController.navigate(Screen.Profile.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                        )
+                    }
                 }
             }
         }

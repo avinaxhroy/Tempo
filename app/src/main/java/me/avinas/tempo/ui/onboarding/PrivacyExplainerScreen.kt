@@ -50,7 +50,7 @@ import me.avinas.tempo.R
 import me.avinas.tempo.ui.components.DeepOceanBackground
 import me.avinas.tempo.ui.components.GlassCard
 import me.avinas.tempo.ui.components.GlassCardVariant
-import me.avinas.tempo.ui.theme.DisplayFontFamily
+import me.avinas.tempo.ui.theme.AppFontFamily
 import me.avinas.tempo.ui.theme.HomeAccentMuted
 import me.avinas.tempo.ui.theme.HomeSuccessMuted
 import me.avinas.tempo.ui.theme.TextPrimary
@@ -220,7 +220,7 @@ fun PrivacyExplainerScreen(
                             text = stringResource(R.string.privacy_quote),
                             style =
                                 MaterialTheme.typography.titleMedium.copy(
-                                    fontFamily = DisplayFontFamily,
+                                    fontFamily = AppFontFamily,
                                     fontStyle = FontStyle.Italic,
                                     fontWeight = FontWeight.SemiBold,
                                 ),

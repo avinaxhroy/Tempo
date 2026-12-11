@@ -4,44 +4,227 @@
  * manages sync alarms, handles popup requests, and persists state across hibernation.
  */
 
-import type { RawMediaState, NowPlaying, Play, Settings, TabTrackState, YoutubeChannelSuggestion, PhoneSocketMessage } from '../shared/types';
+import type { RawMediaState, NowPlaying, Play, Settings, TabTrackState, YoutubeChannelSuggestion, PhoneSocketMessage, PairingInfo, ProbeResult, DiscoverySessionState } from '../shared/types';
 import { MessageType, TrackEventType, DEFAULT_SETTINGS, SocketState } from '../shared/types';
 import { PlaybackTracker } from './tracker';
-import { shouldTrack, extractSiteHost, getSourceAppHost, isPlainYouTubeHost } from './site-detect';
+import { shouldTrack, extractSiteHost, getSourceApp, getSourceAppHost, isPlainYouTubeHost } from './site-detect';
 import { normalize, cleanTitle, cleanArtist, parseYoutubeVideo } from './normalize';
 import * as storage from './storage';
-import { syncToPhone, getSyncStatus, initAutoSync, adjustSyncInterval, initHeartbeat, initTokenRefresh, executeHeartbeat, refreshToken, restoreBackoffState, SYNC_ALARM_NAME, RETRY_ALARM_NAME, HEARTBEAT_ALARM_NAME, TOKEN_REFRESH_ALARM_NAME, removeHostPermission } from './sync';
-import { signRequest, validatePingResponse } from '../shared/security';
+import { syncToPhone, quickHealPhoneAddress, getSyncStatus, initAutoSync, adjustSyncInterval, initHeartbeat, initTokenRefresh, executeHeartbeat, refreshToken, restoreBackoffState, resetSyncState, resetRecoveryCooldown, hasHostPermission, SYNC_ALARM_NAME, RETRY_ALARM_NAME, HEARTBEAT_ALARM_NAME, TOKEN_REFRESH_ALARM_NAME, removeHostPermission } from './sync';
+import { getActiveTransport } from './transport';
+import { signRequest, validatePingResponse, restoreClockOffset } from '../shared/security';
 import { PhoneSocket, RECONNECT_ALARM_NAME, KEEPALIVE_ALARM_NAME, clearStaleAlarms } from './websocket';
+import { DiscoveryController, PAIRING_DISCOVERY_ALARM_NAME, probePhoneEndpoint, fetchPhoneBatteryInfo, parsePhoneAddress, connectViaQuickCode, parseQuickConnectCode, hostOriginPattern } from './discovery';
+import { DISMISSED_CHANNELS_KEY, DISMISS_TTL_MS, normalizeChannelKey, pruneDismissedRecords } from '../shared/yt-prompt';
 
 
 const tracker = new PlaybackTracker();
 
 // Per-tab now-playing snapshots for popup display
 const tabNowPlaying = new Map<number, NowPlaying>();
+const MAX_YT_SUGGESTIONS = 20;
 const tabYoutubeSuggestions = new Map<number, YoutubeChannelSuggestion>();
+
+function setTabYoutubeSuggestion(tabId: number, suggestion: YoutubeChannelSuggestion): void {
+  if (tabYoutubeSuggestions.has(tabId)) {
+    tabYoutubeSuggestions.delete(tabId);
+  }
+  tabYoutubeSuggestions.set(tabId, suggestion);
+  while (tabYoutubeSuggestions.size > MAX_YT_SUGGESTIONS) {
+    const oldest = tabYoutubeSuggestions.keys().next().value;
+    if (oldest === undefined) break;
+    tabYoutubeSuggestions.delete(oldest);
+  }
+}
+
+// ── YouTube channel-prompt snooze store ─────────────────────────────────────
+// Single writer for the 24h "Not now" dismissals shared by the in-page prompt
+// and the extension-popup card. In-memory map is authoritative once loaded;
+// storage is the cold-start backup. Expiry is checked at read time so stale
+// entries never need a sweep.
+let ytSnoozeMap = new Map<string, number>();
+let _ytSnoozeLoaded = false;
+let _ytSnoozePromise: Promise<void> | null = null;
+
+function ytSnoozeGate(): Promise<void> {
+  if (_ytSnoozeLoaded) return Promise.resolve();
+  if (!_ytSnoozePromise) {
+    _ytSnoozePromise = (async () => {
+      try {
+        const result = await chrome.storage.local.get(DISMISSED_CHANNELS_KEY);
+        const { records, changed } = pruneDismissedRecords(result[DISMISSED_CHANNELS_KEY]);
+        ytSnoozeMap = new Map(Object.entries(records));
+        if (changed) {
+          await chrome.storage.local.set({ [DISMISSED_CHANNELS_KEY]: records });
+        }
+      } catch (err) {
+        console.warn('[Tempo] Could not load YouTube channel dismissals:', err);
+      } finally {
+        _ytSnoozeLoaded = true;
+      }
+    })();
+  }
+  return _ytSnoozePromise;
+}
+
+function isYtChannelSnoozed(channelKey: string, now: number = Date.now()): boolean {
+  const dismissedAt = ytSnoozeMap.get(channelKey);
+  if (dismissedAt === undefined) return false;
+  if (now - dismissedAt >= DISMISS_TTL_MS) {
+    ytSnoozeMap.delete(channelKey);
+    return false;
+  }
+  return true;
+}
+
+/** Write the in-memory snooze map back to storage, pruned and capped. */
+async function persistYtSnooze(): Promise<void> {
+  try {
+    const { records } = pruneDismissedRecords(Object.fromEntries(ytSnoozeMap));
+    ytSnoozeMap = new Map(Object.entries(records));
+    await chrome.storage.local.set({ [DISMISSED_CHANNELS_KEY]: records });
+  } catch (err) {
+    console.warn('[Tempo] Could not persist YouTube channel dismissals:', err);
+  }
+}
+
+function deleteYoutubeSuggestionsForChannel(channelKey: string): void {
+  for (const [tabId, suggestion] of tabYoutubeSuggestions) {
+    if (normalizeChannelKey(suggestion.channel) === channelKey) {
+      tabYoutubeSuggestions.delete(tabId);
+    }
+  }
+}
+
+// Per-tab FIFO serialization lock so concurrent updates/stops/removals for a
+// single tab never interleave across await boundaries.
+const tabLocks = new Map<number, Promise<void>>();
+async function withTabLock<T>(tabId: number, fn: () => Promise<T>): Promise<T> {
+  const prev = tabLocks.get(tabId) ?? Promise.resolve();
+  let release!: () => void;
+  const gate = new Promise<void>(r => { release = r; });
+  const tail = prev.then(() => gate, () => gate);
+  tabLocks.set(tabId, tail);
+  await prev.catch(() => {});
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (tabLocks.get(tabId) === tail) {
+      tabLocks.delete(tabId);
+    }
+  }
+}
 
 // WebSocket connection to paired phone
 const phoneSocket = new PhoneSocket(
   () => storage.getPairing(),
   (msg: PhoneSocketMessage) => handleSocketMessage(msg),
   (state: SocketState) => {
+    if (state === SocketState.Disconnected || state === SocketState.IdleSuspended) {
+      lastPushedNowPlayingKey = '';
+    }
     chrome.runtime.sendMessage({ type: MessageType.SocketStateChanged, state }).catch(() => {});
   },
   // Policy: phone contact requires pairing AND offline mode being off.
   async () => !!(await storage.getPairing()) && !_settings.offlineMode,
+  () => tracker.hasActivePlayback(),
 );
+
+let _badgeSuccessUntil = 0;
+
+function flashPairingSuccessBadge(): void {
+  _badgeSuccessUntil = Date.now() + 5_000;
+  try {
+    chrome.action.setBadgeText({ text: '✓' });
+    chrome.action.setBadgeBackgroundColor({ color: '#10b981' });
+  } catch { /* non-critical */ }
+  setTimeout(() => {
+    _badgeSuccessUntil = 0;
+    scheduleBadgeUpdate();
+  }, 5_000);
+}
+
+const discoveryController = new DiscoveryController({
+  getPairing: () => storage.getPairing(),
+  getConnectionHistory: () => storage.getConnectionHistory(),
+  canRunNetwork: async () => {
+    await ensureSettingsLoaded();
+    return !_settings.offlineMode;
+  },
+  onPairingFound: async (probe: ProbeResult, token: string) => {
+    const pairing: PairingInfo = {
+      phoneIp: probe.ip,
+      phonePort: probe.port,
+      authToken: token,
+      deviceName: probe.deviceName || 'Phone',
+      pairedAt: new Date().toISOString(),
+    };
+    await removePreviousPairingPermission(pairing);
+    await storage.savePairing(pairing);
+    await storage.clearConnectionHealth();
+    await resetSyncState();
+    await storage.recordConnectionSuccess(probe.ip, probe.port, 'discovery');
+    for (const altIp of probe.addresses ?? []) {
+      if (altIp && altIp !== probe.ip) {
+        await storage.recordConnectionSuccess(altIp, probe.port, 'discovery-alt').catch(() => {});
+      }
+    }
+    await storage.recordHealthPing(true);
+    await chrome.alarms.clear(RETRY_ALARM_NAME);
+    await initAutoSync();
+    await initHeartbeat();
+    await initTokenRefresh();
+    if (!_settings.offlineMode) {
+      await phoneSocket.reconnect();
+    }
+    flashPairingSuccessBadge();
+    console.log(`[Tempo] Background pairing completed with ${pairing.deviceName} at ${pairing.phoneIp}:${pairing.phonePort}`);
+  },
+  onRebuildFound: async (probe: ProbeResult) => {
+    const updated = await storage.updatePairing((curr) => {
+      if (!curr) return null;
+      return {
+        ...curr,
+        phoneIp: probe.ip,
+        phonePort: probe.port,
+        deviceName: probe.deviceName || curr.deviceName,
+      };
+    });
+    if (!updated) return;
+    await storage.recordConnectionSuccess(probe.ip, probe.port, 'rebuild');
+    for (const altIp of probe.addresses ?? []) {
+      if (altIp && altIp !== probe.ip) {
+        await storage.recordConnectionSuccess(altIp, probe.port, 'rebuild-alt').catch(() => {});
+      }
+    }
+    await storage.recordHealthPing(true);
+    resetRecoveryCooldown();
+    await chrome.alarms.clear(RETRY_ALARM_NAME);
+    if (!_settings.offlineMode) {
+      await phoneSocket.reconnect();
+      const queueCount = await storage.getQueueCount();
+      if (queueCount > 0) {
+        void getActiveTransport().sync().then(() => {
+          scheduleBadgeUpdate();
+          return adjustSyncInterval();
+        }).catch(() => {});
+      }
+    }
+    console.log(`[Tempo] Connection rebuilt to ${probe.ip}:${probe.port}`);
+  },
+  onStateChange: (state: DiscoverySessionState) => {
+    chrome.runtime.sendMessage({ type: MessageType.DiscoveryStateChanged, state }).catch(() => {});
+  },
+});
 
 // Dedup: recent play keys (title|artist → timestamp_utc)
 const recentPlayKeys = new Map<string, number>();
 const DEDUP_WINDOW_MS = 60_000;
 
 // Now-playing push dedup: push to the phone immediately when the track key
-// changes; position-only updates of an unchanged track are throttled so a
-// 1s polling cadence does not flood the WebSocket.
-const NOW_PLAYING_PUSH_MIN_INTERVAL_MS = 15_000;
+// or playing state changes; unchanged ticks only refresh local activity.
 let lastPushedNowPlayingKey = '';
-let lastPushedNowPlayingAt = 0;
 
 // Memoization for parseYoutubeVideo (pure function of its inputs plus the
 // settings epoch — knownArtists can change the parsed result). LRU-capped.
@@ -61,7 +244,13 @@ function parseYoutubeVideoCached(
   ytMusicTagMetadata: RawMediaState['ytMusicTagMetadata'],
   ytDescriptionMetadata: RawMediaState['ytDescriptionMetadata']
 ): { title: string; artist: string; album?: string; label?: string } {
-  const key = `${videoTitle}|${originalChannel}|${channelName}|${!!ytMusicTagMetadata}|${!!ytDescriptionMetadata}|${_settingsEpoch}`;
+  const tagKey = ytMusicTagMetadata
+    ? `${ytMusicTagMetadata.title ?? ''}\0${ytMusicTagMetadata.artist ?? ''}\0${ytMusicTagMetadata.album ?? ''}\0${ytMusicTagMetadata.label ?? ''}`
+    : '';
+  const descKey = ytDescriptionMetadata
+    ? `${ytDescriptionMetadata.title ?? ''}\0${ytDescriptionMetadata.artist ?? ''}\0${ytDescriptionMetadata.album ?? ''}\0${ytDescriptionMetadata.label ?? ''}`
+    : '';
+  const key = `${videoTitle}|${originalChannel}|${channelName}|${tagKey}|${descKey}|${_settingsEpoch}`;
   const hit = parseYtCache.get(key);
   if (hit) {
     // Refresh insertion order so the Map acts as an LRU.
@@ -80,14 +269,20 @@ function parseYoutubeVideoCached(
   return parsed;
 }
 
-// Startup maintenance marker (session storage): cleared on browser restart.
+// Startup maintenance markers (session storage): cleared on browser restart.
 const LAST_MAINTENANCE_DAY_KEY = 'lastMaintenanceDay';
+const ALARMS_BOOTSTRAPPED_KEY = 'tempoAlarmsBootstrapped';
 
 // Whether the periodic stale-session sweep alarm currently exists. The alarm
 // is created lazily (only while sessions may need sweeping) and cleared by
 // runStaleSweep once nothing needs sweeping anymore.
 let _sweepAlarmActive = false;
 let _settingsEpoch = 0;
+
+function bumpSettingsEpoch(): void {
+  _settingsEpoch++;
+  parseYtCache.clear();
+}
 
 // Cached tracking-enabled flag — avoids reading chrome.storage on every poll
 let _trackingEnabled = true;
@@ -143,6 +338,7 @@ const VALID_MESSAGE_TYPES = new Set<string>([
   MessageType.SetSettings,
   MessageType.AddYoutubeChannel,
   MessageType.BlockYoutubeChannel,
+  MessageType.DismissYoutubeChannel,
   MessageType.GetStats,
   MessageType.ClearQueue,
   MessageType.DeletePlay,
@@ -155,7 +351,53 @@ const VALID_MESSAGE_TYPES = new Set<string>([
   MessageType.GetConnectionHistory,
   MessageType.GetSocketState,
   MessageType.GetPopupState,
+  MessageType.StartPairingDiscovery,
+  MessageType.StopPairingDiscovery,
+  MessageType.StartRebuildConnection,
+  MessageType.GetDiscoveryState,
+  MessageType.SwitchEndpoint,
+  MessageType.GetPhoneBattery,
+  MessageType.ConnectQuickCode,
+  MessageType.AutoHealEndpoint,
 ]);
+
+function formatSnapshotForTab(
+  snapshot: NowPlaying,
+  urlHint?: string | null,
+  site?: string | null,
+): NowPlaying {
+  if (urlHint) {
+    snapshot.sourceApp = getSourceApp(urlHint);
+  }
+  if (site !== undefined) {
+    snapshot.site = site;
+  }
+  const cleanedTitle = cleanTitle(snapshot.title);
+  if (cleanedTitle) snapshot.title = cleanedTitle;
+  const cleanedArtist = cleanArtist(snapshot.artist);
+  if (cleanedArtist) snapshot.artist = cleanedArtist;
+  return snapshot;
+}
+
+async function handleTrackingDisabled(): Promise<void> {
+  const tabIds = tracker.getTabIds();
+  for (const tabId of tabIds) {
+    await withTabLock(tabId, async () => {
+      const prevUrl = tracker.getTabUrl(tabId);
+      const event = tracker.onPlaybackStopped(tabId);
+      if (event.type === TrackEventType.ReadyToLog) {
+        await finalizeReadyPlay(event.nowPlaying, prevUrl, 'Finalized on tracking disabled', event.endedAtMs);
+      }
+      tabNowPlaying.delete(tabId);
+      tabYoutubeSuggestions.delete(tabId);
+    });
+  }
+  tabNowPlaying.clear();
+  tabYoutubeSuggestions.clear();
+  tracker.clearAll();
+  await persistTrackerStateNow();
+  await armSweepAlarm();
+}
 
 // Init
 
@@ -177,21 +419,47 @@ async function handleSocketMessage(msg: PhoneSocketMessage): Promise<void> {
       break;
 
     case 'ip_changed':
-      if (msg.newIp) {
-        const pairing = await storage.getPairing();
-        if (pairing) {
-          await storage.savePairing({ ...pairing, phoneIp: msg.newIp });
-          console.log(`[Tempo] Phone reported IP change: ${msg.newIp}`);
-          await phoneSocket.reconnect();
+      if (msg.newIp || (Array.isArray(msg.addresses) && msg.addresses.length > 0)) {
+        const current = await storage.getPairing();
+        if (!current) break;
+
+        const candidates = [msg.newIp, ...(Array.isArray(msg.addresses) ? msg.addresses : [])]
+          .filter((ip): ip is string => typeof ip === 'string' && ip.length > 0);
+        for (const ip of candidates) {
+          await storage.recordConnectionSuccess(ip, current.phonePort, ip === msg.newIp ? 'ws-push' : 'ws-push-alt').catch(() => {});
+        }
+
+        // Keep working USB/Hotspot connection intact when another interface (e.g. Wi-Fi) comes up.
+        if (candidates.includes(current.phoneIp)) {
+          break;
+        }
+
+        // Current IP disappeared — find which new address is actually reachable from this PC.
+        let targetIp: string | null = null;
+        for (const candidateIp of candidates) {
+          const probe = await probePhoneEndpoint(candidateIp, current.phonePort, current.authToken, { timeoutMs: 2_000 });
+          if (probe.outcome === 'ok') {
+            targetIp = candidateIp;
+            break;
+          }
+        }
+        if (!targetIp && msg.newIp) {
+          targetIp = msg.newIp;
+        }
+        if (targetIp && targetIp !== current.phoneIp) {
+          const updated = await storage.updatePairing(curr => curr ? { ...curr, phoneIp: targetIp } : null);
+          if (updated) {
+            console.log(`[Tempo] Phone reported IP change: ${current.phoneIp} -> ${targetIp}`);
+            await phoneSocket.reconnect();
+          }
         }
       }
       break;
 
     case 'token_refresh':
       if (msg.next_token) {
-        const pairing = await storage.getPairing();
-        if (pairing) {
-          await storage.savePairing({ ...pairing, authToken: msg.next_token });
+        const updated = await storage.updatePairing(curr => curr ? { ...curr, authToken: msg.next_token } : null);
+        if (updated) {
           console.log('[Tempo] Token rotated via WebSocket');
         }
       }
@@ -200,6 +468,8 @@ async function handleSocketMessage(msg: PhoneSocketMessage): Promise<void> {
     case 'pairing_invalidated':
       await storage.removePairing();
       await storage.clearConnectionHistory();
+      await storage.clearConnectionHealth();
+      await resetSyncState();
       phoneSocket.disconnect();
       chrome.runtime.sendMessage({ type: MessageType.PairingInvalidated }).catch(() => {});
       break;
@@ -223,32 +493,40 @@ async function initServiceWorker() {
       for (const state of savedStates) {
         const snapshot = tracker.buildLiveSnapshotForTab(state.tabId);
         if (snapshot) {
-          snapshot.sourceApp = state.sourceApp;
-          snapshot.site = state.site ?? null;
+          const urlHint = state.url || state.sourceApp;
+          formatSnapshotForTab(snapshot, urlHint || null, state.site ?? null);
+          if (!urlHint) snapshot.sourceApp = 'Web Browser';
           tabNowPlaying.set(state.tabId, snapshot);
         }
       }
-    }
 
-    // Reconcile stale maps against live tabs: a service worker can be
-    // hibernated while tabs are closed elsewhere, leaving orphaned
-    // now-playing snapshots, channel suggestions, and tracker sessions.
-    try {
-      const tabs = await chrome.tabs.query({});
-      const aliveTabIds = new Set<number>();
-      for (const tab of tabs) {
-        if (typeof tab.id === 'number') aliveTabIds.add(tab.id);
-      }
-      for (const tabId of tabNowPlaying.keys()) {
-        if (!aliveTabIds.has(tabId)) tabNowPlaying.delete(tabId);
-      }
-      for (const tabId of tabYoutubeSuggestions.keys()) {
-        if (!aliveTabIds.has(tabId)) tabYoutubeSuggestions.delete(tabId);
-      }
-      for (const state of tracker.serializeAll()) {
-        if (!aliveTabIds.has(state.tabId)) tracker.removeTab(state.tabId);
-      }
-    } catch { /* Non-critical — tabs query unavailable */ }
+      // Reconcile stale maps against live tabs: a service worker can be
+      // hibernated while tabs are closed elsewhere, leaving orphaned
+      // now-playing snapshots, channel suggestions, and tracker sessions.
+      try {
+        const tabs = await chrome.tabs.query({});
+        const aliveTabIds = new Set<number>();
+        for (const tab of tabs) {
+          if (typeof tab.id === 'number') aliveTabIds.add(tab.id);
+        }
+        for (const tabId of tabNowPlaying.keys()) {
+          if (!aliveTabIds.has(tabId)) tabNowPlaying.delete(tabId);
+        }
+        for (const tabId of tabYoutubeSuggestions.keys()) {
+          if (!aliveTabIds.has(tabId)) tabYoutubeSuggestions.delete(tabId);
+        }
+        let removedOrphans = false;
+        for (const tabId of tracker.getTabIds()) {
+          if (!aliveTabIds.has(tabId)) {
+            tracker.removeTab(tabId);
+            removedOrphans = true;
+          }
+        }
+        if (removedOrphans) {
+          await persistTrackerStateNow();
+        }
+      } catch { /* Non-critical — tabs query unavailable */ }
+    }
   } catch (err) {
     console.warn('[Tempo] Could not restore tracker state:', err);
   } finally {
@@ -265,8 +543,8 @@ async function initServiceWorker() {
   _sweepAlarmActive = false;
   await armSweepAlarm();
 
-  // Restore sync backoff state (rate-limit cooldown, failure count) so a
-  // worker restart doesn't reset it and immediately hammer the phone.
+  // Restore clock skew offset + sync backoff state across hibernation
+  await restoreClockOffset();
   try {
     await restoreBackoffState();
   } catch { /* Non-critical */ }
@@ -274,22 +552,38 @@ async function initServiceWorker() {
   // Cache settings used by the hot media-update path.
   await ensureSettingsLoaded();
 
-  // Set up auto-sync alarm
-  await initAutoSync();
+  // Bootstrap periodic alarms once per browser session (avoids opening
+  // IndexedDB on every cold SW wake after hibernation).
+  let alarmsBootstrapped = false;
+  try {
+    const alarmFlag = await chrome.storage.session.get(ALARMS_BOOTSTRAPPED_KEY);
+    alarmsBootstrapped = alarmFlag[ALARMS_BOOTSTRAPPED_KEY] === true;
+  } catch { /* session storage unavailable */ }
 
-  // Set up pairing heartbeat
-  await initHeartbeat();
+  if (!alarmsBootstrapped) {
+    await initAutoSync();
+    await initHeartbeat();
+    await initTokenRefresh();
+    try {
+      await chrome.storage.session.set({ [ALARMS_BOOTSTRAPPED_KEY]: true });
+    } catch { /* non-critical */ }
+  }
 
-  // Set up token refresh
-  await initTokenRefresh();
-
-  // Connect WebSocket only when paired AND not in offline mode — an unpaired
-  // or offline install must never open sockets or arm phone-contacting work.
+  // Connect WebSocket only when paired, online, AND playback is actually active.
+  // Idle wakes must not open a WebSocket and hold the SW/phone radio awake.
   const pairing = await storage.getPairing();
   if (pairing && !_settings.offlineMode) {
-    phoneSocket.connect().catch(err => {
-      console.warn('[Tempo] WebSocket connect failed:', err);
-    });
+    await chrome.alarms.clear(PAIRING_DISCOVERY_ALARM_NAME).catch(() => {});
+    if (tracker.hasActivePlayback()) {
+      phoneSocket.connect().catch(err => {
+        console.warn('[Tempo] WebSocket connect failed:', err);
+      });
+    }
+  } else if (!pairing) {
+    const pendingQr = await discoveryController.getPendingQrSession();
+    if (!pendingQr) {
+      await chrome.alarms.clear(PAIRING_DISCOVERY_ALARM_NAME).catch(() => {});
+    }
   }
 
   // Initial badge update
@@ -325,12 +619,12 @@ async function ensureSettingsLoaded(): Promise<void> {
 
   _settingsLoadPromise = storage.getSettings().then(settings => {
     _settings = settings;
-    _settingsEpoch++;
+    bumpSettingsEpoch();
     _trackingEnabled = settings.trackingEnabled;
     _settingsLoaded = true;
   }).catch(() => {
     _settings = { ...DEFAULT_SETTINGS };
-    _settingsEpoch++;
+    bumpSettingsEpoch();
     _trackingEnabled = _settings.trackingEnabled;
     _settingsLoaded = true;
   }).finally(() => {
@@ -347,7 +641,7 @@ chrome.runtime.onInstalled.addListener(async (details) => {
     console.log('[Tempo] First install — setting defaults');
     await storage.saveSettings({ ...DEFAULT_SETTINGS });
     _settings = { ...DEFAULT_SETTINGS };
-    _settingsEpoch++;
+    bumpSettingsEpoch();
     _settingsLoaded = true;
     _trackingEnabled = true;
 
@@ -359,37 +653,42 @@ chrome.runtime.onInstalled.addListener(async (details) => {
     } catch { /* Non-critical */ }
   } else if (details.reason === 'update') {
     console.log(`[Tempo] Updated from ${details.previousVersion}`);
-    const existing = await storage.getSettings();
-    _settings = { ...DEFAULT_SETTINGS, ...existing };
-    _settingsEpoch++;
-    await storage.saveSettings(_settings);
+    _settings = await storage.updateSettings(existing => existing);
+    bumpSettingsEpoch();
     _trackingEnabled = _settings.trackingEnabled;
     _settingsLoaded = true;
   }
+
+  // Reconcile alarms immediately on install/update so upgraded installs migrate
+  // away from legacy alarm intervals right away.
+  await initAutoSync();
+  await initHeartbeat();
+  await initTokenRefresh();
+  try {
+    await chrome.storage.session.set({ [ALARMS_BOOTSTRAPPED_KEY]: true });
+  } catch { /* non-critical */ }
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== 'local' || !changes.settings?.newValue) return;
-  const raw = changes.settings.newValue as any;
-  const sanitizeArray = (val: any): string[] => {
-    if (!Array.isArray(val)) return [];
-    return val.filter((item): item is string => typeof item === 'string');
-  };
-  _settings = {
-    ...DEFAULT_SETTINGS,
-    ...raw,
-    knownArtists: sanitizeArray(raw.knownArtists),
-    youtubeChannels: sanitizeArray(raw.youtubeChannels),
-    blockedYoutubeChannels: sanitizeArray(raw.blockedYoutubeChannels),
-  };
-  _settingsEpoch++;
+  const wasTrackingEnabled = _trackingEnabled;
+  _settings = storage.sanitizeSettings(changes.settings.newValue);
+  bumpSettingsEpoch();
   _trackingEnabled = _settings.trackingEnabled;
   _settingsLoaded = true;
+  if (wasTrackingEnabled && !_trackingEnabled) {
+    void handleTrackingDisabled();
+  }
 });
 
 // Message Handling
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  // Ignore messages destined for the ephemeral MV3 offscreen document
+  if (message?.target === 'offscreen') {
+    return false;
+  }
+
   if (sender.id !== chrome.runtime.id) {
     console.warn('[Tempo] Rejected message from unknown sender:', sender.id);
     sendResponse({ error: 'Unauthorized sender' });
@@ -414,12 +713,12 @@ function validateMessage(message: any): { valid: boolean; error?: string } {
     return { valid: false, error: `Unknown message type: ${message.type}` };
   }
 
-  if (message.type === MessageType.SetPairing && message.pairing) {
+  if (message.type === MessageType.SetPairing) {
     const p = message.pairing;
-    if (typeof p.phoneIp !== 'string' || typeof p.authToken !== 'string') {
+    if (!p || typeof p !== 'object' || typeof p.phoneIp !== 'string' || typeof p.authToken !== 'string' || !p.authToken.trim()) {
       return { valid: false, error: 'Invalid pairing data' };
     }
-    if (typeof p.phonePort !== 'number' || p.phonePort < 1 || p.phonePort > 65535) {
+    if (typeof p.phonePort !== 'number' || !Number.isInteger(p.phonePort) || p.phonePort < 1 || p.phonePort > 65535) {
       return { valid: false, error: 'Invalid port number' };
     }
   }
@@ -455,11 +754,69 @@ function validateMessage(message: any): { valid: boolean; error?: string } {
     }
   }
 
-  if (message.type === MessageType.AddYoutubeChannel || message.type === MessageType.BlockYoutubeChannel) {
+  if (
+    message.type === MessageType.AddYoutubeChannel ||
+    message.type === MessageType.BlockYoutubeChannel ||
+    message.type === MessageType.DismissYoutubeChannel
+  ) {
     const channel = message.channel;
     if (typeof channel !== 'string') return { valid: false, error: 'Invalid channel name' };
     const cleaned = channel.replace(/\s+/g, ' ').trim();
     if (!cleaned || cleaned.length > 100) return { valid: false, error: 'Invalid channel name' };
+  }
+
+  if (message.type === MessageType.StartPairingDiscovery) {
+    if (message.localIpHints !== undefined && !Array.isArray(message.localIpHints)) {
+      return { valid: false, error: 'Invalid local IP hints' };
+    }
+    if (message.boosted !== undefined && typeof message.boosted !== 'boolean') {
+      return { valid: false, error: 'Invalid boosted flag' };
+    }
+    if (message.forceNew !== undefined && typeof message.forceNew !== 'boolean') {
+      return { valid: false, error: 'Invalid forceNew flag' };
+    }
+  }
+
+  if (message.type === MessageType.StartRebuildConnection) {
+    if (message.localIpHints !== undefined && !Array.isArray(message.localIpHints)) {
+      return { valid: false, error: 'Invalid local IP hints' };
+    }
+  }
+
+  if (message.type === MessageType.SwitchEndpoint) {
+    if (typeof message.ip !== 'string' || !parsePhoneAddress(message.ip, 8765)) {
+      return { valid: false, error: 'Invalid endpoint address' };
+    }
+    if (
+      message.port !== undefined &&
+      (typeof message.port !== 'number' || !Number.isInteger(message.port) || message.port < 1 || message.port > 65535)
+    ) {
+      return { valid: false, error: 'Invalid port number' };
+    }
+  }
+
+  if (message.type === MessageType.GetPhoneBattery) {
+    if (message.ip !== undefined && typeof message.ip !== 'string') {
+      return { valid: false, error: 'Invalid ip' };
+    }
+    if (
+      message.port !== undefined &&
+      (typeof message.port !== 'number' || !Number.isInteger(message.port) || message.port < 1 || message.port > 65535)
+    ) {
+      return { valid: false, error: 'Invalid port' };
+    }
+  }
+
+  if (message.type === MessageType.ConnectQuickCode) {
+    if (typeof message.code !== 'string' || !parseQuickConnectCode(message.code)) {
+      return { valid: false, error: 'Invalid Quick Connect code' };
+    }
+  }
+
+  if (message.type === MessageType.AutoHealEndpoint) {
+    if (message.localIpHints !== undefined && !Array.isArray(message.localIpHints)) {
+      return { valid: false, error: 'Invalid local IP hints' };
+    }
   }
 
   return { valid: true };
@@ -472,13 +829,18 @@ async function handleMessage(message: any, sender: chrome.runtime.MessageSender)
   }
 
   switch (message.type) {
-    case MessageType.MediaStateUpdate:
-      return handleMediaUpdate(message.data, sender);
+    case MessageType.MediaStateUpdate: {
+      const tabId = sender.tab?.id ?? -1;
+      return withTabLock(tabId, () => handleMediaUpdate(message.data, sender));
+    }
 
-    case MessageType.MediaStopped:
-      return handleMediaStopped(sender);
+    case MessageType.MediaStopped: {
+      const tabId = sender.tab?.id ?? -1;
+      return withTabLock(tabId, () => handleMediaStopped(sender));
+    }
 
     case MessageType.GetNowPlaying: {
+      await trackerRestoreGate();
       const bestTabId = tracker.getBestTabId();
       return {
         nowPlaying: bestTabId !== null ? (tabNowPlaying.get(bestTabId) ?? null) : null,
@@ -487,13 +849,17 @@ async function handleMessage(message: any, sender: chrome.runtime.MessageSender)
     }
 
     case MessageType.GetPopupState: {
+      await trackerRestoreGate();
       // Single round-trip bootstrap for the popup. Independent reads run in
       // parallel; syncStatus derives from queueCount so it waits on that.
       const bestTabId = tracker.getBestTabId();
-      const [pairing, queueCount, connectionHealth] = await Promise.all([
+      const [pairing, queueCount, connectionHealth, discoveryState, pendingQrSession, connectionHistory] = await Promise.all([
         storage.getPairing(),
         storage.getQueueCount(),
         storage.getConnectionHealth(),
+        discoveryController.getState(),
+        discoveryController.getPendingQrSession(),
+        storage.getConnectionHistory(),
       ]);
       // A popup open is an explicit user presence check: never answer with a
       // stale parked/reconnecting state while the phone may be reachable.
@@ -501,6 +867,18 @@ async function handleMessage(message: any, sender: chrome.runtime.MessageSender)
       // the SocketStateChanged broadcast flips the chip to Live on success.
       if (pairing && !_settings.offlineMode && phoneSocket.state !== SocketState.Connected) {
         phoneSocket.ensureConnected();
+        if (!connectionHealth || Date.now() - connectionHealth.lastPing > 60_000) {
+          void executeHeartbeat(false, true)
+            .then(() => storage.getConnectionHealth())
+            .then((freshHealth) => {
+              chrome.runtime.sendMessage({
+                type: MessageType.SocketStateChanged,
+                state: phoneSocket.state,
+                health: freshHealth,
+              }).catch(() => {});
+            })
+            .catch(() => {});
+        }
       }
       return {
         pairing,
@@ -510,6 +888,9 @@ async function handleMessage(message: any, sender: chrome.runtime.MessageSender)
         syncStatus: getSyncStatus(queueCount),
         connectionHealth,
         socketState: phoneSocket.state,
+        discoveryState,
+        pendingQrSession,
+        connectionHistory: connectionHistory.slice(0, 5),
       };
     }
 
@@ -517,6 +898,7 @@ async function handleMessage(message: any, sender: chrome.runtime.MessageSender)
       return { suggestion: getBestYoutubeSuggestion() };
 
     case MessageType.GetNowPlayingForTab: {
+      await trackerRestoreGate();
       const tabId = message.tabId;
       if (typeof tabId === 'number') {
         return { nowPlaying: tabNowPlaying.get(tabId) ?? null };
@@ -546,9 +928,20 @@ async function handleMessage(message: any, sender: chrome.runtime.MessageSender)
     case MessageType.GetPairing:
       return { pairing: await storage.getPairing() };
 
-    case MessageType.SetPairing:
+    case MessageType.SetPairing: {
+      const previous = await storage.getPairing();
+      const isNewPairing = !previous || previous.authToken !== String(message.pairing.authToken).trim();
+      await discoveryController.stop('idle');
+      await discoveryController.clearQrSession();
       await removePreviousPairingPermission(message.pairing);
       await storage.savePairing(message.pairing);
+      await storage.recordConnectionSuccess(message.pairing.phoneIp, message.pairing.phonePort, 'manual');
+      if (isNewPairing) {
+        await storage.clearConnectionHealth();
+        await resetSyncState();
+      } else {
+        resetRecoveryCooldown();
+      }
       await chrome.alarms.clear(RETRY_ALARM_NAME);
       // All three initializers self-gate on pairing + offline mode, so this
       // is safe for both states.
@@ -559,19 +952,23 @@ async function handleMessage(message: any, sender: chrome.runtime.MessageSender)
         await phoneSocket.reconnect();
       }
       return { ok: true };
+    }
 
     case MessageType.RemovePairing: {
       const pairing = await storage.getPairing();
+      await discoveryController.stop('idle');
+      await discoveryController.clearQrSession();
       phoneSocket.disconnect();
       await storage.removePairing();
       await storage.clearConnectionHistory();
+      await storage.clearConnectionHealth();
+      await resetSyncState();
       await chrome.alarms.clear(RETRY_ALARM_NAME);
       await chrome.alarms.clear(SYNC_ALARM_NAME);
       await chrome.alarms.clear(HEARTBEAT_ALARM_NAME);
       await chrome.alarms.clear(TOKEN_REFRESH_ALARM_NAME);
       if (pairing) {
-        const origin = `http://${pairing.phoneIp}:${pairing.phonePort}/`;
-        await removeHostPermission(origin);
+        await removeHostPermission(hostOriginPattern(pairing.phoneIp, pairing.phonePort));
       }
       return { ok: true };
     }
@@ -580,22 +977,15 @@ async function handleMessage(message: any, sender: chrome.runtime.MessageSender)
       return { settings: await storage.getSettings() };
 
     case MessageType.SetSettings: {
-      const raw = (message.settings ?? {}) as any;
-      const sanitizeArray = (val: any): string[] => {
-        if (!Array.isArray(val)) return [];
-        return val.filter((item): item is string => typeof item === 'string');
-      };
-      _settings = {
-        ...DEFAULT_SETTINGS,
-        ...raw,
-        knownArtists: sanitizeArray(raw.knownArtists),
-        youtubeChannels: sanitizeArray(raw.youtubeChannels),
-        blockedYoutubeChannels: sanitizeArray(raw.blockedYoutubeChannels),
-      };
-      _settingsEpoch++;
-      await storage.saveSettings(_settings);
+      const wasTrackingEnabled = _trackingEnabled;
+      const incoming = storage.sanitizeSettings(message.settings);
+      _settings = await storage.updateSettings(() => incoming);
+      bumpSettingsEpoch();
       _trackingEnabled = _settings.trackingEnabled;
       _settingsLoaded = true;
+      if (wasTrackingEnabled && !_trackingEnabled) {
+        await handleTrackingDisabled();
+      }
       // Re-evaluate every phone-contacting alarm + socket against the new
       // settings (offline toggle, sync interval). Each init self-gates.
       await initAutoSync();
@@ -605,6 +995,7 @@ async function handleMessage(message: any, sender: chrome.runtime.MessageSender)
         // Kill any pending network work from the online era — a stale retry
         // alarm must not wake the worker just to no-op (or pre-fix, dial).
         await chrome.alarms.clear(RETRY_ALARM_NAME);
+        await discoveryController.stop('idle');
         phoneSocket.disconnect();
       } else if (await storage.getPairing()) {
         phoneSocket.ensureConnected();
@@ -613,65 +1004,91 @@ async function handleMessage(message: any, sender: chrome.runtime.MessageSender)
     }
 
     case MessageType.AddYoutubeChannel: {
-      await ensureSettingsLoaded();
       const channel = String(message.channel ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
       if (!channel) return { ok: false, error: 'Invalid channel name' };
+      const channelKey = normalizeChannelKey(channel);
 
-      const exists = _settings.youtubeChannels.some(
-        c => c.toLowerCase().trim() === channel.toLowerCase()
-      );
-      if (!exists) {
-        if (_settings.youtubeChannels.length >= 200) {
-          return { ok: false, error: 'Too many channels' };
+      let limitError = false;
+      const updated = await storage.updateSettings((current) => {
+        const exists = current.youtubeChannels.some(
+          c => normalizeChannelKey(c) === channelKey
+        );
+        if (exists) return current;
+        if (current.youtubeChannels.length >= 200) {
+          limitError = true;
+          return current;
         }
-        _settings = {
-          ..._settings,
-          youtubeChannels: [..._settings.youtubeChannels, channel],
-          blockedYoutubeChannels: _settings.blockedYoutubeChannels.filter(
-            c => c.toLowerCase().trim() !== channel.toLowerCase()
+        return {
+          ...current,
+          youtubeChannels: [...current.youtubeChannels, channel],
+          blockedYoutubeChannels: current.blockedYoutubeChannels.filter(
+            c => normalizeChannelKey(c) !== channelKey
           ),
         };
-        _settingsEpoch++;
-        _trackingEnabled = _settings.trackingEnabled;
-        await storage.saveSettings(_settings);
+      });
+      _settings = updated;
+      bumpSettingsEpoch();
+      _trackingEnabled = _settings.trackingEnabled;
+      _settingsLoaded = true;
+      if (limitError) {
+        return { ok: false, error: 'Too many channels' };
       }
-      for (const [tabId, suggestion] of tabYoutubeSuggestions) {
-        if (suggestion.channel.toLowerCase().trim() === channel.toLowerCase()) {
-          tabYoutubeSuggestions.delete(tabId);
-        }
+      // An allowed channel must never be snoozed — otherwise the creation-time
+      // filter would keep suppressing tracking prompts even though the user opted in.
+      await ytSnoozeGate();
+      if (ytSnoozeMap.delete(channelKey)) {
+        void persistYtSnooze();
       }
+      deleteYoutubeSuggestionsForChannel(channelKey);
       return { ok: true, channel };
     }
 
     case MessageType.BlockYoutubeChannel: {
-      await ensureSettingsLoaded();
       const channel = String(message.channel ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
       if (!channel) return { ok: false, error: 'Invalid channel name' };
+      const channelKey = normalizeChannelKey(channel);
 
-      const exists = _settings.blockedYoutubeChannels.some(
-        c => c.toLowerCase().trim() === channel.toLowerCase()
-      );
-      if (!exists) {
-        if (_settings.blockedYoutubeChannels.length >= 200) {
-          return { ok: false, error: 'Too many blocked channels' };
+      let limitError = false;
+      const updated = await storage.updateSettings((current) => {
+        const exists = current.blockedYoutubeChannels.some(
+          c => normalizeChannelKey(c) === channelKey
+        );
+        if (exists) return current;
+        if (current.blockedYoutubeChannels.length >= 200) {
+          limitError = true;
+          return current;
         }
-        _settings = {
-          ..._settings,
-          youtubeChannels: _settings.youtubeChannels.filter(
-            c => c.toLowerCase().trim() !== channel.toLowerCase()
+        return {
+          ...current,
+          youtubeChannels: current.youtubeChannels.filter(
+            c => normalizeChannelKey(c) !== channelKey
           ),
-          blockedYoutubeChannels: [..._settings.blockedYoutubeChannels, channel],
+          blockedYoutubeChannels: [...current.blockedYoutubeChannels, channel],
         };
-        _settingsEpoch++;
-        _trackingEnabled = _settings.trackingEnabled;
-        await storage.saveSettings(_settings);
+      });
+      _settings = updated;
+      bumpSettingsEpoch();
+      _trackingEnabled = _settings.trackingEnabled;
+      _settingsLoaded = true;
+      if (limitError) {
+        return { ok: false, error: 'Too many blocked channels' };
       }
-      for (const [tabId, suggestion] of tabYoutubeSuggestions) {
-        if (suggestion.channel.toLowerCase().trim() === channel.toLowerCase()) {
-          tabYoutubeSuggestions.delete(tabId);
-        }
-      }
+      deleteYoutubeSuggestionsForChannel(channelKey);
       return { ok: true, channel };
+    }
+
+    case MessageType.DismissYoutubeChannel: {
+      const channel = String(message.channel ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
+      if (!channel) return { ok: false, error: 'Invalid channel name' };
+      const channelKey = normalizeChannelKey(channel);
+
+      // Memory first — subsequent media updates must see the snooze even if the
+      // storage write below fails or is still in flight.
+      await ytSnoozeGate();
+      ytSnoozeMap.set(channelKey, Date.now());
+      deleteYoutubeSuggestionsForChannel(channelKey);
+      await persistYtSnooze();
+      return { ok: true };
     }
 
     case MessageType.GetStats:
@@ -680,6 +1097,7 @@ async function handleMessage(message: any, sender: chrome.runtime.MessageSender)
     case MessageType.ClearQueue: {
       const cleared = await storage.clearQueue();
       scheduleBadgeUpdate();
+      void adjustSyncInterval().catch(() => {});
       return { cleared };
     }
 
@@ -690,16 +1108,18 @@ async function handleMessage(message: any, sender: chrome.runtime.MessageSender)
       }
       await storage.deletePlay(id);
       scheduleBadgeUpdate();
+      void adjustSyncInterval().catch(() => {});
       return { ok: true };
     }
 
     case MessageType.RetryFailedPlays: {
       const retried = await storage.retryFailedPlays();
+      void adjustSyncInterval().catch(() => {});
       return { ok: true, retried };
     }
 
     case MessageType.ExportPlays: {
-      const limit = Math.min(Math.max(1, Number(message.limit) || 1000), 5000);
+      const limit = Math.min(Math.max(1, Number(message.limit) || 5000), 5000);
       return { plays: await storage.getAllPlays(limit) };
     }
 
@@ -711,39 +1131,219 @@ async function handleMessage(message: any, sender: chrome.runtime.MessageSender)
     case MessageType.PingPhone: {
       const { ip, port, token } = message;
       if (typeof ip !== 'string' || typeof port !== 'number' || port < 1 || port > 65535) {
-        return { ok: false, error: 'Invalid ip/port' };
+        return { ok: false, outcome: 'unreachable', error: 'Invalid ip/port' };
       }
 
-      const headers: Record<string, string> = token
-        ? await signRequest(token).catch(() => ({} as Record<string, string>))
-        : {};
+      const origin = hostOriginPattern(ip, port);
+      const probe = await probePhoneEndpoint(ip, port, typeof token === 'string' ? token : undefined, {
+        timeoutMs: 5_000,
+        allowClockSkewRetry: true,
+      });
 
-      try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 5000);
-        const start = performance.now();
-        const res = await fetch(`http://${ip}:${port}/api/ping`, { signal: controller.signal, headers });
-        const latencyMs = Math.round(performance.now() - start);
-        clearTimeout(timeout);
-        if (res.ok) {
-          const data = await res.json().catch(() => ({}));
-          const device = validatePingResponse(data) ?? (data.device_name ?? '');
-          return { ok: true, device, latencyMs };
-        }
-        return { ok: false, error: `HTTP ${res.status}`, latencyMs };
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        const isPermissionError =
-          msg.includes('Failed to fetch') ||
-          msg.includes('NetworkError') ||
-          msg.includes('net::ERR_BLOCKED_BY_CLIENT') ||
-          msg.includes('net::ERR_ACCESS_DENIED');
-        if (isPermissionError) {
-          const origin = `http://${ip}:${port}/`;
-          return { ok: false, needsPermission: true, origin };
-        }
-        return { ok: false, error: msg.includes('abort') ? 'Timed out' : 'Unreachable' };
+      if (probe.outcome === 'ok') {
+        const battery = probe.batteryLevel !== undefined
+          ? {
+              level: probe.batteryLevel,
+              critical: Boolean(probe.batteryCritical),
+              low: probe.batteryLevel <= 30,
+            }
+          : await fetchPhoneBatteryInfo(
+              ip,
+              port,
+              typeof token === 'string' ? token : undefined,
+              1_500,
+            );
+        return {
+          ok: true,
+          outcome: 'ok',
+          device: probe.deviceName ?? '',
+          latencyMs: probe.latencyMs,
+          clockSkewSec: probe.clockSkewSec,
+          battery,
+        };
       }
+
+      const hasPerm = await hasHostPermission(origin);
+      if (probe.outcome === 'permission_denied' || !hasPerm) {
+        return {
+          ok: false,
+          outcome: 'permission_denied',
+          needsPermission: true,
+          origin,
+          latencyMs: probe.latencyMs,
+          error: 'Network permission required for this address',
+        };
+      }
+
+      return {
+        ok: false,
+        outcome: probe.outcome,
+        httpStatus: probe.httpStatus,
+        latencyMs: probe.latencyMs,
+        error: probe.errorDetail ?? (probe.outcome === 'timeout' ? 'Timed out' : 'Unreachable'),
+      };
+    }
+
+    case MessageType.StartPairingDiscovery: {
+      return discoveryController.startPairingDiscovery({
+        localIpHints: message.localIpHints,
+        boosted: message.boosted === true,
+        forceNew: message.forceNew === true,
+      });
+    }
+
+    case MessageType.StopPairingDiscovery: {
+      await discoveryController.stop('cancelled');
+      return { ok: true };
+    }
+
+    case MessageType.StartRebuildConnection: {
+      const state = await discoveryController.startRebuildConnection({
+        localIpHints: message.localIpHints,
+      });
+      return { state };
+    }
+
+    case MessageType.GetDiscoveryState: {
+      const [state, qrSession] = await Promise.all([
+        discoveryController.getState(),
+        discoveryController.getPendingQrSession(),
+      ]);
+      return { state, qrSession };
+    }
+
+    case MessageType.SwitchEndpoint: {
+      const pairing = await storage.getPairing();
+      if (!pairing) {
+        return { ok: false, outcome: 'unreachable', error: 'Not paired with any device' };
+      }
+      const parsed = parsePhoneAddress(message.ip, message.port ?? pairing.phonePort);
+      if (!parsed) {
+        return { ok: false, outcome: 'unreachable', error: 'Invalid address' };
+      }
+      const port = message.port ?? parsed.port;
+      const probe = await probePhoneEndpoint(parsed.ip, port, pairing.authToken, {
+        timeoutMs: 3_500,
+        allowClockSkewRetry: true,
+      });
+      if (probe.outcome !== 'ok') {
+        return {
+          ok: false,
+          outcome: probe.outcome,
+          httpStatus: probe.httpStatus,
+          error: probe.errorDetail ?? 'Endpoint unreachable',
+        };
+      }
+      await storage.updatePairing((curr) =>
+        curr
+          ? {
+              ...curr,
+              phoneIp: parsed.ip,
+              phonePort: port,
+              deviceName: probe.deviceName || curr.deviceName,
+            }
+          : null,
+      );
+      await storage.recordConnectionSuccess(parsed.ip, port, 'switch');
+      await storage.recordHealthPing(true);
+      resetRecoveryCooldown();
+      if (!_settings.offlineMode) {
+        await phoneSocket.reconnect();
+      }
+      return {
+        ok: true,
+        ip: parsed.ip,
+        port,
+        device: probe.deviceName ?? pairing.deviceName,
+        latencyMs: probe.latencyMs,
+      };
+    }
+
+    case MessageType.GetPhoneBattery: {
+      const pairing = await storage.getPairing();
+      const targetIp = typeof message.ip === 'string' && message.ip ? message.ip : pairing?.phoneIp;
+      const targetPort = typeof message.port === 'number' ? message.port : (pairing?.phonePort ?? 8765);
+      const targetToken = typeof message.token === 'string' && message.token ? message.token : pairing?.authToken;
+      if (!targetIp) return { battery: null };
+      const battery = await fetchPhoneBatteryInfo(targetIp, targetPort, targetToken, 2_500);
+      return { battery };
+    }
+
+    case MessageType.ConnectQuickCode: {
+      const result = await connectViaQuickCode(message.code);
+      if (!result.ok || !result.ip || !result.port || !result.token) {
+        return {
+          ok: false,
+          outcome: result.outcome ?? 'unreachable',
+          error: result.error ?? 'Could not connect using Quick Connect code',
+        };
+      }
+
+      const pairing: PairingInfo = {
+        phoneIp: result.ip,
+        phonePort: result.port,
+        authToken: result.token,
+        deviceName: result.deviceName || 'Phone',
+        pairedAt: new Date().toISOString(),
+      };
+      await discoveryController.stop('idle');
+      await discoveryController.clearQrSession();
+      await removePreviousPairingPermission(pairing);
+      await storage.savePairing(pairing);
+      await storage.clearConnectionHealth();
+      await resetSyncState();
+      await storage.recordConnectionSuccess(result.ip, result.port, 'quick-code');
+      for (const altIp of result.addresses ?? []) {
+        if (altIp && altIp !== result.ip) {
+          await storage.recordConnectionSuccess(altIp, result.port, 'quick-code-alt').catch(() => {});
+        }
+      }
+      await storage.recordHealthPing(true);
+      await chrome.alarms.clear(RETRY_ALARM_NAME);
+      await initAutoSync();
+      await initHeartbeat();
+      await initTokenRefresh();
+      if (!_settings.offlineMode) {
+        await phoneSocket.reconnect();
+      }
+      flashPairingSuccessBadge();
+      return {
+        ok: true,
+        ip: result.ip,
+        port: result.port,
+        device: pairing.deviceName,
+        latencyMs: result.latencyMs ?? 0,
+      };
+    }
+
+    case MessageType.AutoHealEndpoint: {
+      await ensureSettingsLoaded();
+      if (_settings.offlineMode) return { ok: false };
+      const pairing = await storage.getPairing();
+      if (!pairing) return { ok: false };
+      if (phoneSocket.state === SocketState.Connected) {
+        return { ok: true, ip: pairing.phoneIp, port: pairing.phonePort, changed: false };
+      }
+      const healed = await quickHealPhoneAddress(pairing, {
+        localIpHints: message.localIpHints,
+        forceLocalProbe: false,
+      });
+      if (!healed) return { ok: false };
+      const changed = healed.ip !== pairing.phoneIp || healed.port !== pairing.phonePort;
+      resetRecoveryCooldown();
+      if (changed) {
+        await phoneSocket.reconnect();
+      } else {
+        phoneSocket.ensureConnected();
+      }
+      const queueCount = await storage.getQueueCount();
+      if (queueCount > 0) {
+        void getActiveTransport().sync().then(() => {
+          scheduleBadgeUpdate();
+          return adjustSyncInterval();
+        }).catch(() => {});
+      }
+      return { ok: true, ip: healed.ip, port: healed.port, changed };
     }
 
     case MessageType.GetConnectionHealth:
@@ -781,13 +1381,29 @@ async function handleMediaUpdate(data: any, sender: chrome.runtime.MessageSender
     position: typeof data?.position === 'number' ? data.position : NaN,
     isPlaying: data?.isPlaying === true,
     volume: typeof data?.volume === 'number' ? data.volume : -1,
-    isMuted: data?.isMuted === true,
+    isMuted: data?.isMuted === true || sender.tab?.mutedInfo?.muted === true,
     playbackRate: typeof data?.playbackRate === 'number' ? data.playbackRate : 1.0,
     tabId,
     timestamp: typeof data?.timestamp === 'number' ? data.timestamp : Date.now(),
+    mediaId: typeof data?.mediaId === 'string' && data.mediaId.length > 0 && data.mediaId.length <= 128
+      ? data.mediaId
+      : undefined,
+    isAd: data?.isAd === true,
+    isBuffering: data?.isBuffering === true,
+    isMetadataRefinement: data?.isMetadataRefinement === true,
     ytDescriptionMetadata: data?.ytDescriptionMetadata,
     ytMusicTagMetadata: data?.ytMusicTagMetadata,
   };
+
+  // Handle ad playback BEFORE YouTube parsing, shouldTrack, or channel suggestions
+  if (raw.isAd) {
+    if (tracker.hasTab(tabId)) {
+      tracker.process(raw, null);
+      persistTrackerState();
+      return { tracked: true, logged: false, reason: 'ad_break' };
+    }
+    return { tracked: false, reason: 'ad_break' };
+  }
 
   // Parse the URL once per update; the hostname is threaded through every
   // classification call below instead of re-running `new URL()` per check.
@@ -798,8 +1414,15 @@ async function handleMediaUpdate(data: any, sender: chrome.runtime.MessageSender
 
   const plainYouTube = isPlainYouTubeHost(host);
   if (plainYouTube) {
-    // Cache the original channel name for authorization checks and suggestions
-    (raw as any).channelName = raw.artist;
+    // Cache the original channel name for authorization checks and suggestions.
+    // Whitespace is collapsed once here so every downstream comparison
+    // (shouldTrack, snooze, allow/block) keys the channel identically —
+    // otherwise a stylized name like "LOFI  GIRL" could be allowed yet never
+    // match, re-prompting forever.
+    (raw as any).channelName = typeof raw.artist === 'string' ? raw.artist.replace(/\s+/g, ' ').trim() : raw.artist;
+    // Cache the pre-parse video title — the channel prompt must show the title
+    // as the user sees it on YouTube, not the music-parser projection.
+    (raw as any).originalTitle = raw.title;
 
     try {
       const parsed = parseYoutubeVideoCached(
@@ -821,23 +1444,42 @@ async function handleMediaUpdate(data: any, sender: chrome.runtime.MessageSender
   }
 
   if (!shouldTrack(raw, _settings.youtubeChannels, _settings.knownArtists, _settings.blockedYoutubeChannels, host ?? undefined)) {
+    if (tracker.hasTab(tabId)) {
+      const prevUrl = tracker.getTabUrl(tabId);
+      const stoppedEvent = tracker.onPlaybackStopped(tabId);
+      if (stoppedEvent.type === TrackEventType.ReadyToLog) {
+        await finalizeReadyPlay(stoppedEvent.nowPlaying, prevUrl, 'Finalized on untrackable', stoppedEvent.endedAtMs);
+      }
+      tabNowPlaying.delete(tabId);
+      await persistTrackerStateNow();
+    }
+
     if (plainYouTube && raw.isPlaying) {
       const channel = (raw as any).channelName || raw.artist;
       if (channel && typeof channel === 'string' && channel.trim()) {
-        const cleanChan = channel.trim();
+        const cleanChan = channel.replace(/\s+/g, ' ').trim().slice(0, 100);
+        const channelKey = normalizeChannelKey(cleanChan);
         const blockedChannels = Array.isArray(_settings.blockedYoutubeChannels)
           ? _settings.blockedYoutubeChannels.filter((x): x is string => typeof x === 'string')
           : [];
         const isBlockedChannel = blockedChannels.some(
-          c => c.toLowerCase().trim() === cleanChan.toLowerCase().trim()
+          c => normalizeChannelKey(c) === channelKey
         );
         if (isBlockedChannel) {
           tabYoutubeSuggestions.delete(tabId);
           return { tracked: false, reason: 'youtube_channel_blocked' };
         }
-        tabYoutubeSuggestions.set(tabId, {
+        // Snoozed channels ("Not now", 24h) get neither the in-page prompt nor
+        // the popup card. The distinct reason lets an already-visible prompt
+        // hide promptly when the dismissal came from the other surface.
+        await ytSnoozeGate();
+        if (isYtChannelSnoozed(channelKey)) {
+          tabYoutubeSuggestions.delete(tabId);
+          return { tracked: false, reason: 'youtube_channel_snoozed' };
+        }
+        setTabYoutubeSuggestion(tabId, {
           channel: cleanChan,
-          title: raw.title.trim(),
+          title: ((raw as any).originalTitle || raw.title).trim(),
           url: raw.url,
           tabId,
           timestamp: Date.now(),
@@ -846,7 +1488,7 @@ async function handleMediaUpdate(data: any, sender: chrome.runtime.MessageSender
           tracked: false,
           reason: 'youtube_channel_not_allowed',
           channel: cleanChan,
-          title: raw.title.trim(),
+          title: ((raw as any).originalTitle || raw.title).trim(),
         };
       }
     }
@@ -856,32 +1498,29 @@ async function handleMediaUpdate(data: any, sender: chrome.runtime.MessageSender
   tabYoutubeSuggestions.delete(tabId);
 
   const site = extractSiteHost(host);
+  const prevUrl = tracker.getTabUrl(tabId);
   const event = tracker.process(raw, site);
 
   const snapshot = tracker.buildLiveSnapshotForTab(tabId);
   if (snapshot) {
-    snapshot.sourceApp = getSourceAppHost(host);
-    snapshot.site = site;
+    formatSnapshotForTab(snapshot, raw.url || null, site);
+    if (!raw.url) snapshot.sourceApp = getSourceAppHost(host);
     tabNowPlaying.set(tabId, snapshot);
 
-    // Push dedup: immediate on track change, throttled for position-only
-    // updates. Paused/unchanged ticks skip the WebSocket send but the tab
-    // snapshot above is still refreshed for the popup.
-    const pushKey = `${snapshot.title}|${snapshot.artist}|${snapshot.album}|${snapshot.site ?? snapshot.sourceApp}|${snapshot.isPlaying}`;
-    const nowMs = Date.now();
-    // Offline mode: snapshots still refresh for the popup, but nothing is
-    // sent and no socket is opened.
-    if (!_settings.offlineMode) {
+    // Push dedup: only broadcast from the active/best tab when track or play
+    // state actually changes. Unchanged playback ticks only refresh socket activity.
+    if (!_settings.offlineMode && tabId === tracker.getBestTabId()) {
+      const pushKey = `${snapshot.title}|${snapshot.artist}|${snapshot.album}|${snapshot.site ?? snapshot.sourceApp}|${snapshot.isPlaying}`;
       if (pushKey !== lastPushedNowPlayingKey) {
         phoneSocket.sendNowPlaying(snapshot);
         lastPushedNowPlayingKey = pushKey;
-        lastPushedNowPlayingAt = nowMs;
-      } else if (snapshot.isPlaying && (nowMs - lastPushedNowPlayingAt) >= NOW_PLAYING_PUSH_MIN_INTERVAL_MS) {
-        phoneSocket.sendNowPlaying(snapshot);
-        lastPushedNowPlayingAt = nowMs;
+        if (snapshot.isPlaying) {
+          phoneSocket.ensureConnected();
+        }
+      } else if (snapshot.isPlaying) {
+        phoneSocket.notePlaybackActivity();
+        phoneSocket.ensureConnected();
       }
-      // Real traffic exists again — revive the socket if idle-suspended.
-      phoneSocket.ensureConnected();
     }
     void ensureSweepAlarm();
   }
@@ -890,28 +1529,13 @@ async function handleMediaUpdate(data: any, sender: chrome.runtime.MessageSender
 
   switch (event.type) {
     case TrackEventType.ReadyToLog: {
-      const np = event.nowPlaying;
-      np.sourceApp = getSourceAppHost(host);
-
-      const normalized = normalize(np);
-      if (!normalized) {
-        return { tracked: true, logged: false, reason: 'filtered' };
+      const result = await finalizeReadyPlay(event.nowPlaying, prevUrl || raw.url, 'Logged', event.endedAtMs);
+      if (result.logged) {
+        // Flush immediately — a hibernation before the debounce fires would
+        // restore the pre-finalization state and re-count this session.
+        await persistTrackerStateNow();
       }
-
-      const dedupKey = `${normalized.title}|${normalized.artist}`;
-      const now = Date.now();
-      const lastSeen = recentPlayKeys.get(dedupKey);
-      if (lastSeen && (now - lastSeen) < DEDUP_WINDOW_MS) {
-        return { tracked: true, logged: false, reason: 'duplicate' };
-      }
-      recentPlayKeys.set(dedupKey, now);
-
-      await queuePlay(normalized);
-      // Flush immediately — a hibernation before the debounce fires would
-      // restore the pre-finalization state and re-count this session.
-      persistTrackerStateNow();
-      console.log(`[Tempo] ▶ Logged: "${normalized.title}" by ${normalized.artist} (${Math.round(normalized.listenedMs / 1000)}s listened)`);
-      return { tracked: true, logged: true };
+      return { tracked: true, logged: result.logged, ...(result.logged ? {} : { reason: result.reason }) };
     }
 
     case TrackEventType.TrackEnded:
@@ -929,18 +1553,15 @@ async function handleMediaUpdate(data: any, sender: chrome.runtime.MessageSender
 async function handleMediaStopped(sender: chrome.runtime.MessageSender): Promise<any> {
   const tabId = sender.tab?.id ?? -1;
   await trackerRestoreGate();
+  const prevUrl = tracker.getTabUrl(tabId);
   const event = tracker.onPlaybackStopped(tabId);
   if (event.type === TrackEventType.ReadyToLog) {
-    const np = normalize(event.nowPlaying);
-    if (np) {
-      await queuePlay(np);
-      console.log(`[Tempo] ■ Finalized on stop: "${np.title}" by ${np.artist}`);
-    }
+    await finalizeReadyPlay(event.nowPlaying, prevUrl, 'Finalized on stop', event.endedAtMs);
   }
 
   tabNowPlaying.delete(tabId);
   tabYoutubeSuggestions.delete(tabId);
-  persistTrackerStateNow();
+  await persistTrackerStateNow();
 
   return { ok: true };
 }
@@ -957,7 +1578,7 @@ async function handleManualSync(): Promise<{ ok: boolean; synced?: number; error
       return { ok: false, error: 'Pair with the Tempo app first' };
     }
 
-    const synced = await syncToPhone({ forceDiscovery: true });
+    const synced = await getActiveTransport().sync({ forceDiscovery: true });
     scheduleBadgeUpdate();
     await adjustSyncInterval();
     phoneSocket.ensureConnected();
@@ -980,16 +1601,65 @@ function getBestYoutubeSuggestion(): YoutubeChannelSuggestion | null {
   return best;
 }
 
-// Queue a play
+// Unified play finalization & queuing
 
-async function queuePlay(np: NowPlaying): Promise<void> {
+const MAX_PLAY_FIELD_LEN = 250;
+
+async function finalizeReadyPlay(
+  np: NowPlaying,
+  urlHint?: string | null,
+  logTag = 'Finalized',
+  endedAtMs?: number,
+): Promise<{ logged: boolean; reason: string }> {
+  if (urlHint) {
+    np.sourceApp = getSourceApp(urlHint);
+  } else if (np.site && (!np.sourceApp || np.sourceApp === 'Browser Extension')) {
+    np.sourceApp = `${np.site} (Browser)`;
+  }
+
+  const normalized = normalize(np);
+  if (!normalized) {
+    return { logged: false, reason: 'filtered' };
+  }
+
+  if (recentPlayKeys.size > 100) {
+    cleanupDedupMap();
+  }
+
+  const dedupKey = `${normalized.title.normalize('NFC').toLowerCase()}|${normalized.artist.normalize('NFC').toLowerCase()}`;
+  const now = Date.now();
+  const lastSeen = recentPlayKeys.get(dedupKey);
+  if (lastSeen && (now - lastSeen) < DEDUP_WINDOW_MS) {
+    return { logged: false, reason: 'duplicate' };
+  }
+  // Claim dedup slot synchronously before awaiting IndexedDB insert so concurrent
+  // finalizations for the same track cannot race past the window.
+  recentPlayKeys.set(dedupKey, now);
+
+  let inserted = false;
+  try {
+    inserted = await queuePlay(normalized, endedAtMs);
+  } catch (err) {
+    if (recentPlayKeys.get(dedupKey) === now) {
+      recentPlayKeys.delete(dedupKey);
+    }
+    throw err;
+  }
+  if (!inserted) {
+    return { logged: false, reason: 'duplicate' };
+  }
+  console.log(`[Tempo] ▶ ${logTag}: "${normalized.title}" by ${normalized.artist} (${Math.round(normalized.listenedMs / 1000)}s listened)`);
+  return { logged: true, reason: 'logged' };
+}
+
+async function queuePlay(np: NowPlaying, endedAtMs?: number): Promise<boolean> {
   const play: Omit<Play, 'id'> = {
-    title: cleanTitle(np.title),
-    artist: cleanArtist(np.artist),
-    album: np.album,
+    title: cleanTitle(np.title).slice(0, MAX_PLAY_FIELD_LEN),
+    artist: cleanArtist(np.artist).slice(0, MAX_PLAY_FIELD_LEN),
+    album: np.album.slice(0, MAX_PLAY_FIELD_LEN),
     durationMs: np.durationMs,
-    timestampUtc: Date.now(),
-    sourceApp: np.sourceApp,
+    timestampUtc: endedAtMs ?? Date.now(),
+    sourceApp: np.sourceApp.slice(0, MAX_PLAY_FIELD_LEN),
     status: 'queued',
     listenedMs: np.listenedMs,
     skipped: np.skipped,
@@ -1007,22 +1677,25 @@ async function queuePlay(np: NowPlaying): Promise<void> {
     positionUpdatesCount: np.positionUpdatesCount ?? 0,
   };
 
-  const isDupe = await storage.hasRecentPlay(play.title, play.artist, play.timestampUtc);
-  if (isDupe) {
+  const result = await storage.insertPlayIfNotRecent(play, DEDUP_WINDOW_MS);
+  if (!result.inserted) {
     console.log(`[Tempo] Skipped duplicate in DB: "${play.title}"`);
-    return;
+    return false;
   }
 
-  await storage.insertPlay(play);
   scheduleBadgeUpdate();
+  void adjustSyncInterval().catch(() => {});
+  return true;
 }
 
 // Badge update (debounced)
 
 function scheduleBadgeUpdate(): void {
+  if (Date.now() < _badgeSuccessUntil) return;
   if (_badgeTimer) return; // Already scheduled
   _badgeTimer = setTimeout(async () => {
     _badgeTimer = null;
+    if (Date.now() < _badgeSuccessUntil) return;
     try {
       const count = await storage.getQueueCount();
       if (count > 0) {
@@ -1040,8 +1713,8 @@ async function removePreviousPairingPermission(nextPairing: { phoneIp?: string; 
     const previous = await storage.getPairing();
     if (!previous) return;
 
-    const previousOrigin = `http://${previous.phoneIp}:${previous.phonePort}/`;
-    const nextOrigin = `http://${nextPairing.phoneIp ?? ''}:${nextPairing.phonePort ?? 0}/`;
+    const previousOrigin = hostOriginPattern(previous.phoneIp, previous.phonePort);
+    const nextOrigin = hostOriginPattern(nextPairing.phoneIp ?? '', nextPairing.phonePort ?? 0);
     if (previousOrigin !== nextOrigin) {
       await removeHostPermission(previousOrigin);
     }
@@ -1055,31 +1728,38 @@ async function removePreviousPairingPermission(nextPairing: { phoneIp?: string; 
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 let lastPersistSignature = '';
 let lastPersistAt = 0;
-const TRACKER_PERSIST_DEBOUNCE_MS = 2_000;
-const TRACKER_PERSIST_MAX_DELAY_MS = 8_000;
+const TRACKER_PERSIST_DEBOUNCE_MS = 3_000;
+const TRACKER_PERSIST_MAX_DELAY_MS = 15_000;
 
 function buildPersistSignature(states: TabTrackState[]): string {
   return states.map(state => [
     state.tabId,
     state.trackKey,
-    Math.floor(state.accumulatedListenMs / 5_000),
-    Math.floor(state.lastPositionMs / 5_000),
+    state.mediaId ?? '',
+    Math.floor(state.accumulatedListenMs / 10_000),
+    Math.floor(state.lastPositionMs / 10_000),
     state.wasPlaying ? 1 : 0,
     state.isMuted ? 1 : 0,
     state.eligible ? 1 : 0,
+    state.pausedSince ? 1 : 0,
+    state.awaitingMediaReset ? 1 : 0,
+    state.hasAdvancingPosition ? 1 : 0,
     state.pauseCount,
     state.seekCount,
     state.replayCount,
   ].join(':')).join('|');
 }
 
-function writeTrackerStateNow(): void {
-  const states = tracker.serializeAll();
+function writeTrackerStateNow(
+  preSerializedStates?: TabTrackState[],
+  preComputedSignature?: string,
+): Promise<void> {
+  const states = preSerializedStates ?? tracker.serializeAll();
   // Micro-opt: skip signature string building entirely when nothing to persist.
-  const signature = states.length > 0 ? buildPersistSignature(states) : '';
+  const signature = preComputedSignature ?? (states.length > 0 ? buildPersistSignature(states) : '');
   lastPersistSignature = signature;
   lastPersistAt = Date.now();
-  storage.saveSessionState(states).catch(err => {
+  return storage.saveSessionState(states).catch(err => {
     console.warn('[Tempo] Failed to persist tracker state:', err);
   });
 }
@@ -1093,7 +1773,7 @@ function persistTrackerState(): void {
     if (signature === lastPersistSignature && (Date.now() - lastPersistAt) < TRACKER_PERSIST_MAX_DELAY_MS) {
       return;
     }
-    writeTrackerStateNow();
+    void writeTrackerStateNow(states, signature);
   }, TRACKER_PERSIST_DEBOUNCE_MS);
 }
 
@@ -1103,12 +1783,12 @@ function persistTrackerState(): void {
  * service-worker hibernation before the debounce timer fires would otherwise
  * lose the finalized state and let a stale session be restored and re-counted.
  */
-function persistTrackerStateNow(): void {
+function persistTrackerStateNow(): Promise<void> {
   if (persistTimer) {
     clearTimeout(persistTimer);
     persistTimer = null;
   }
-  writeTrackerStateNow();
+  return writeTrackerStateNow();
 }
 
 // Clean up dedup map
@@ -1137,6 +1817,7 @@ const SWEEP_STALE_ALARM_NAME = 'tempo-sweep-stale';
 const SWEEP_STALE_AFTER_MS = 150_000;
 
 async function runStaleSweep(): Promise<void> {
+  await trackerRestoreGate();
   // Dedup-map cleanup was previously the 'tempo-dedup-cleanup' alarm job;
   // it now rides along with the sweep cadence.
   cleanupDedupMap();
@@ -1161,22 +1842,25 @@ async function runStaleSweep(): Promise<void> {
     }
   }));
 
+  const prevUrls = new Map<number, string | null>();
+  for (const tabId of candidates) {
+    if (!alive.has(tabId)) {
+      prevUrls.set(tabId, tracker.getTabUrl(tabId));
+    }
+  }
+
   const swept = tracker.sweepStaleSessions(SWEEP_STALE_AFTER_MS, alive);
 
   for (const { tabId, event } of swept) {
     if (event.type === TrackEventType.ReadyToLog) {
-      const np = normalize(event.nowPlaying);
-      if (np) {
-        queuePlay(np);
-        console.log(`[Tempo] ■ Finalized stale session (tab ${tabId}): "${np.title}" by ${np.artist}`);
-      }
+      await finalizeReadyPlay(event.nowPlaying, prevUrls.get(tabId), `Finalized stale session (tab ${tabId})`, event.endedAtMs);
     }
     tabNowPlaying.delete(tabId);
     tabYoutubeSuggestions.delete(tabId);
   }
 
   if (swept.length > 0) {
-    persistTrackerStateNow();
+    await persistTrackerStateNow();
     scheduleBadgeUpdate();
   }
   await armSweepAlarm();
@@ -1189,13 +1873,8 @@ async function runStaleSweep(): Promise<void> {
  * keeping an alarm alive for them only burns wakeups.
  */
 function nextSweepDeadlineMs(): number | null {
-  let deadline: number | null = null;
-  for (const state of tracker.serializeAll()) {
-    if (!state.trackKey || !state.wasPlaying) continue;
-    const due = state.lastPollTime + SWEEP_STALE_AFTER_MS;
-    if (deadline === null || due < deadline) deadline = due;
-  }
-  return deadline;
+  const earliestPollTime = tracker.getEarliestPlayingLastPollTime();
+  return earliestPollTime === null ? null : earliestPollTime + SWEEP_STALE_AFTER_MS;
 }
 
 /**
@@ -1243,7 +1922,9 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
         await syncToPhone();
         scheduleBadgeUpdate();
         await adjustSyncInterval();
-        phoneSocket.ensureConnected();
+        if (tracker.hasActivePlayback()) {
+          phoneSocket.ensureConnected();
+        }
       } catch (err) {
         console.warn('[Tempo] Auto-sync failed:', err);
       }
@@ -1256,7 +1937,9 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
         await syncToPhone();
         scheduleBadgeUpdate();
         await adjustSyncInterval();
-        phoneSocket.ensureConnected();
+        if (tracker.hasActivePlayback()) {
+          phoneSocket.ensureConnected();
+        }
       } catch (err) {
         // syncToPhone's catch already classified the error and scheduled the
         // next retry with exponential backoff — do NOT override it here.
@@ -1298,22 +1981,163 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
       await runStaleSweep();
       break;
     }
+
+    case PAIRING_DISCOVERY_ALARM_NAME: {
+      await discoveryController.handleAlarm(alarm.name);
+      break;
+    }
   }
 });
 
+// Network-change & wake recovery (debounced so rapid WiFi transitions coalesce)
+let _networkRecoveryTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleNetworkRecovery(): void {
+  if (_networkRecoveryTimer) clearTimeout(_networkRecoveryTimer);
+  _networkRecoveryTimer = setTimeout(async () => {
+    _networkRecoveryTimer = null;
+    try {
+      await ensureSettingsLoaded();
+      if (_settings.offlineMode) return;
+
+      resetRecoveryCooldown();
+      await discoveryController.onNetworkChanged();
+
+      const pairing = await storage.getPairing();
+      if (!pairing) return;
+
+      const hasPlayback = tracker.hasActivePlayback();
+      const queueCount = await storage.getQueueCount();
+      if (!hasPlayback && queueCount === 0) return;
+
+      // Fast probe of saved IP first; only spin up ephemeral offscreen/WebRTC sniper if unreachable
+      let needsSyncRecovery = false;
+      const directProbe = await probePhoneEndpoint(pairing.phoneIp, pairing.phonePort, pairing.authToken, {
+        timeoutMs: 1_500,
+      });
+      if (directProbe.outcome === 'ok') {
+        if (hasPlayback) phoneSocket.ensureConnected();
+      } else if (directProbe.outcome !== 'battery_critical' && directProbe.outcome !== 'auth_mismatch') {
+        const healed = await quickHealPhoneAddress(pairing, { forceLocalProbe: true });
+        if (healed) {
+          if (hasPlayback) {
+            if (healed.ip !== pairing.phoneIp || healed.port !== pairing.phonePort) {
+              await phoneSocket.reconnect();
+            } else {
+              phoneSocket.ensureConnected();
+            }
+          }
+        } else {
+          needsSyncRecovery = true;
+        }
+      }
+
+      if (queueCount > 0) {
+        await syncToPhone();
+        scheduleBadgeUpdate();
+        await adjustSyncInterval();
+      } else if (needsSyncRecovery) {
+        console.log('[Tempo] Network changed while idle with queued=0; skipping sync');
+      }
+    } catch {
+      /* transient network transitions may fail silently */
+    }
+  }, 2_500);
+}
+
+try {
+  self.addEventListener('online', () => {
+    scheduleNetworkRecovery();
+  });
+  const navConn = (navigator as unknown as { connection?: { addEventListener?: (t: string, fn: () => void) => void } }).connection;
+  navConn?.addEventListener?.('change', () => {
+    scheduleNetworkRecovery();
+  });
+} catch { /* non-critical */ }
+
 // Tab lifecycle
 
-chrome.tabs.onRemoved.addListener((tabId) => {
-  const event = tracker.onPlaybackStopped(tabId);
-  if (event.type === TrackEventType.ReadyToLog) {
-    const np = normalize(event.nowPlaying);
-    if (np) {
-      queuePlay(np);
-      console.log(`[Tempo] ■ Finalized on tab close: "${np.title}" by ${np.artist}`);
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.mutedInfo?.muted === undefined && !changeInfo.url) return;
+  if (changeInfo.url && tabYoutubeSuggestions.has(tabId)) {
+    const existingSuggestion = tabYoutubeSuggestions.get(tabId);
+    if (existingSuggestion && existingSuggestion.url !== changeInfo.url) {
+      try {
+        const nextUrl = new URL(changeInfo.url);
+        const prevUrl = new URL(existingSuggestion.url);
+        if (nextUrl.hostname !== prevUrl.hostname || nextUrl.pathname + nextUrl.search !== prevUrl.pathname + prevUrl.search) {
+          tabYoutubeSuggestions.delete(tabId);
+        }
+      } catch {
+        tabYoutubeSuggestions.delete(tabId);
+      }
     }
   }
+  if (_trackerRestored && !tracker.hasTab(tabId)) return;
+
+  void withTabLock(tabId, async () => {
+    await trackerRestoreGate();
+    if (!tracker.hasTab(tabId)) return;
+
+    if (changeInfo.url) {
+      const prevUrl = tracker.getTabUrl(tabId);
+      let hostChanged = false;
+      try {
+        const nextHost = new URL(changeInfo.url).hostname.toLowerCase();
+        const prevHost = prevUrl ? new URL(prevUrl).hostname.toLowerCase() : null;
+        if (prevHost && nextHost !== prevHost) {
+          hostChanged = true;
+        }
+      } catch {
+        hostChanged = true;
+      }
+
+      if (hostChanged) {
+        const event = tracker.onPlaybackStopped(tabId);
+        if (event.type === TrackEventType.ReadyToLog) {
+          await finalizeReadyPlay(event.nowPlaying, prevUrl, 'Finalized on navigation', event.endedAtMs);
+        }
+        tabNowPlaying.delete(tabId);
+        tabYoutubeSuggestions.delete(tabId);
+        await persistTrackerStateNow();
+        return;
+      }
+    }
+
+    if (changeInfo.mutedInfo?.muted !== undefined) {
+      tracker.setTabMuted(tabId, changeInfo.mutedInfo.muted);
+      const snapshot = tracker.buildLiveSnapshotForTab(tabId);
+      if (snapshot) {
+        const urlForHost = tab.url || tracker.getTabUrl(tabId);
+        let siteForSnap: string | null | undefined;
+        if (urlForHost) {
+          try {
+            const host = new URL(urlForHost).hostname.toLowerCase();
+            siteForSnap = extractSiteHost(host);
+          } catch { /* keep existing */ }
+        }
+        formatSnapshotForTab(snapshot, urlForHost, siteForSnap);
+        tabNowPlaying.set(tabId, snapshot);
+      }
+      persistTrackerState();
+    }
+  });
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
   tabNowPlaying.delete(tabId);
   tabYoutubeSuggestions.delete(tabId);
-  persistTrackerStateNow();
+  if (_trackerRestored && !tracker.hasTab(tabId)) return;
+  void withTabLock(tabId, async () => {
+    await trackerRestoreGate();
+    const prevUrl = tracker.getTabUrl(tabId);
+    const event = tracker.onPlaybackStopped(tabId);
+    if (event.type === TrackEventType.ReadyToLog) {
+      await finalizeReadyPlay(event.nowPlaying, prevUrl, 'Finalized on tab close', event.endedAtMs);
+    }
+    tabNowPlaying.delete(tabId);
+    tabYoutubeSuggestions.delete(tabId);
+    await persistTrackerStateNow();
+  });
 });
 

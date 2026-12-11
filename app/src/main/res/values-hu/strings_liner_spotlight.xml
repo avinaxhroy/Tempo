@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sp_p_story">A történeted</string>
+    <string name="ln_spotlight_play">Történet lejátszása</string>
+    <plurals name="ln_spotlight_days_to_go">
+        <item quantity="one">Még %d nap</item>
+        <item quantity="other">Még %d nap</item>
+    </plurals>
+    <string name="ln_spotlight_findings">Ami kiemelkedett</string>
+    <string name="ln_spotlight_findings_empty">Ebben az időszakban még semmi sem emelkedik ki. Hallgass tovább, vagy válassz másik időszakot.</string>
+    <string name="ln_spotlight_share_cd">Kártya megosztása</string>
+    <string name="ln_spotlight_footer">Ennyi emelkedett ki.</string>
+
+    <string name="sp_p_hours">Az óráid</string>
+    <string name="sp_p_week">A heted</string>
+    <string name="sp_p_weekdays">Hétköznap</string>
+    <string name="sp_p_weekends">Hétvége</string>
+    <string name="sp_p_lost">Elfeledett kedvenc</string>
+    <string name="sp_p_session">Leghosszabb hallgatás</string>
+    <string name="sp_p_session_phrase">egyhuzamban</string>
+    <string name="sp_p_new">Új megszállottság</string>
+    <string name="sp_p_first">Első felfedezés</string>
+    <string name="sp_p_depth">A slágereken túl</string>
+    <string name="sp_p_horizon">Új és ismerős</string>
+    <string name="sp_p_peak">Csúcsidő</string>
+    <string name="sp_s_hours_night">%1$s · %2$d%%-a sötétedés után</string>
+    <string name="sp_s_hours_day">%1$s · %2$d%%-a nappal</string>
+    <string name="sp_s_week_weekend">lejátszás naponta hétvégén · %1$s</string>
+    <string name="sp_s_week_weekday">lejátszás naponta hétköznap · %1$s</string>
+    <string name="sp_s_lost">mióta utoljára hallgattad: %1$s</string>
+    <string name="sp_s_new">lejátszás az első találkozás óta · a hallgatásod %1$d%%-a</string>
+    <string name="sp_s_first">az első lejátszásod: %1$s</string>
+    <string name="sp_s_depth">dal mélyen %1$s világában</string>
+    <string name="sp_s_horizon">új számodra · %1$s</string>
+    <string name="sp_s_peak">%1$s hallgatás ebben az idősávban</string>
+</resources>

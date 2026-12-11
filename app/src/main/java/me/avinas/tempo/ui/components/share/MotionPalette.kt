@@ -134,7 +134,7 @@ class ArtworkPalette(
          * always agree.
          */
         fun from(bitmap: Bitmap): ArtworkPalette? {
-            if (bitmap.width < 2 || bitmap.height < 2) return null
+            if (bitmap.isRecycled || bitmap.width < 2 || bitmap.height < 2) return null
             val small =
                 if (bitmap.width == SAMPLE && bitmap.height == SAMPLE) {
                     bitmap

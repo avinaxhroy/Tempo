@@ -8,6 +8,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -29,15 +30,25 @@ import me.avinas.tempo.data.enrichment.CoverArtPickerService
 import me.avinas.tempo.data.enrichment.CoverArtProvider
 import me.avinas.tempo.data.enrichment.UserCoverArtStore
 import me.avinas.tempo.data.enrichment.isUserCoverArtUrl
+import me.avinas.tempo.data.enrichment.DeezerEnrichmentService
+import me.avinas.tempo.data.local.dao.EnrichedMetadataDao
 import me.avinas.tempo.data.local.dao.ListeningEventDao
+import me.avinas.tempo.data.local.dao.TrackArtistDao
 import me.avinas.tempo.data.local.entities.AlbumArtSource
+import me.avinas.tempo.data.local.entities.Artist
+import me.avinas.tempo.data.local.entities.ArtistRole
 import me.avinas.tempo.data.local.entities.EnrichedMetadata
 import me.avinas.tempo.data.local.entities.EnrichmentStatus
+import me.avinas.tempo.data.local.entities.GenreSource
 import me.avinas.tempo.data.local.entities.ListeningEvent
 import me.avinas.tempo.data.local.entities.Track
+import me.avinas.tempo.data.local.entities.TrackArtist
+import me.avinas.tempo.data.repository.ChallengeRepository
+import me.avinas.tempo.data.repository.EditableArtistCredit
 import me.avinas.tempo.data.repository.EnrichedMetadataRepository
 import me.avinas.tempo.data.repository.StatsRepository
 import me.avinas.tempo.data.repository.TrackAliasRepository
+import me.avinas.tempo.data.repository.TrackCreditRepository
 import me.avinas.tempo.data.repository.TrackRepository
 import me.avinas.tempo.data.stats.DailyListening
 import me.avinas.tempo.data.stats.TagBasedMoodAnalyzer
@@ -52,6 +63,7 @@ import javax.inject.Inject
 import me.avinas.tempo.data.analytics.AnalyticsTracker
 import me.avinas.tempo.data.analytics.FeatureFirstUsed
 import me.avinas.tempo.data.analytics.TempoFeature
+import me.avinas.tempo.utils.ArtistParser
 
 /**
  * ViewModel for Song Details screen.
@@ -71,10 +83,15 @@ class SongDetailsViewModel @Inject constructor(
     private val enrichedMetadataRepository: EnrichedMetadataRepository,
     private val trackRepository: TrackRepository,
     private val trackAliasRepository: TrackAliasRepository,
+    private val trackCreditRepository: TrackCreditRepository,
+    private val challengeRepository: ChallengeRepository,
     private val listeningEventDao: ListeningEventDao,
+    private val trackArtistDao: TrackArtistDao,
     private val coverArtPickerService: CoverArtPickerService,
     private val userCoverArtStore: UserCoverArtStore,
     private val tracker: AnalyticsTracker,
+    private val deezerEnrichmentService: DeezerEnrichmentService,
+    private val enrichedMetadataDao: EnrichedMetadataDao,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
@@ -87,6 +104,7 @@ class SongDetailsViewModel @Inject constructor(
     private var exoPlayer: ExoPlayer? = null
     private var previewProgressJob: Job? = null
     private var coverLookupJob: Job? = null
+    private var artistSearchJob: Job? = null
 
     private val _isPlayingPreview = MutableStateFlow(false)
     val isPlayingPreview: StateFlow<Boolean> = _isPlayingPreview.asStateFlow()
@@ -134,6 +152,8 @@ class SongDetailsViewModel @Inject constructor(
                 var audioFeatures: TrackAudioFeatures? = null
                 var engagement: TrackEngagement? = null
                 lateinit var events: List<ListeningEvent>
+                lateinit var linkedArtists: List<Artist>
+                lateinit var artistRelationships: List<TrackArtist>
                 coroutineScope {
                     val detailsDeferred = async { statsRepository.getTrackDetails(trackId, range) }
                     val historyDeferred = async { statsRepository.getTrackListeningHistory(trackId, range) }
@@ -141,13 +161,23 @@ class SongDetailsViewModel @Inject constructor(
                     val featuresDeferred = async { statsRepository.getTrackAudioFeatures(trackId) }
                     val engagementDeferred = async { statsRepository.getTrackEngagement(trackId, range) }
                     val eventsDeferred = async { listeningEventDao.getEventsForTrack(trackId) }
+                    val artistsDeferred = async { trackArtistDao.getArtistsForTrack(trackId) }
+                    val artistRelsDeferred = async { trackArtistDao.getRelationshipsForTrack(trackId) }
                     details = detailsDeferred.await()
                     history = historyDeferred.await()
                     enrichedMetadata = enrichedDeferred.await()
                     audioFeatures = featuresDeferred.await()
                     engagement = engagementDeferred.await()
                     events = eventsDeferred.await().filter { it.timestamp in rangeStart..rangeEnd }
+                    linkedArtists = artistsDeferred.await()
+                    artistRelationships = artistRelsDeferred.await()
                 }
+                val resolvedArtists = resolveTrackArtistCredits(
+                    rawArtist = details.track.artist,
+                    primaryArtistId = details.track.primaryArtistId,
+                    linkedArtists = linkedArtists,
+                    relationships = artistRelationships,
+                )
 
                 // Derive mood from MusicBrainz tags if available
                 val moodSummary = if (enrichedMetadata != null) {
@@ -198,13 +228,26 @@ class SongDetailsViewModel @Inject constructor(
                 }
 
                 // Audio preview URL
-                val previewUrl = enrichedMetadata?.previewUrl ?: enrichedMetadata?.spotifyPreviewUrl
+                // A preview found while the song was credited to a placeholder ("Release") was
+                // matched on the title alone and is often a different song, so don't offer it.
+                val previewUrl = (enrichedMetadata?.previewUrl ?: enrichedMetadata?.spotifyPreviewUrl)
+                    ?.takeUnless { ArtistParser.isPlaceholderArtistName(details.track.artist) }
 
                 // Streaming URLs
                 val spotifyTrackUrl = details.spotifyUrl 
                     ?: enrichedMetadata?.spotifyTrackUrl 
                     ?: enrichedMetadata?.spotifyId?.let { "https://open.spotify.com/track/$it" }
                 val appleMusicUrl = details.appleMusicUrl ?: enrichedMetadata?.appleMusicUrl
+
+                val combinedTags = buildList {
+                    val seen = HashSet<String>()
+                    for (item in (enrichedMetadata?.genres.orEmpty() + enrichedMetadata?.tags.orEmpty())) {
+                        val trimmed = item.trim()
+                        if (trimmed.isNotEmpty() && seen.add(trimmed.lowercase())) {
+                            add(trimmed)
+                        }
+                    }
+                }
 
                 if (currentGeneration != trackDetailsLoadGeneration) return@launch
 
@@ -213,6 +256,9 @@ class SongDetailsViewModel @Inject constructor(
                         isLoading = false,
                         isRangeLoading = false,
                         trackDetails = details,
+                        artists = resolvedArtists,
+                        trackGenresAndTags = combinedTags,
+                        isManualGenres = enrichedMetadata?.genreSource == GenreSource.USER_SELECTED,
                         listeningHistory = history,
                         moodSummary = moodSummary,
                         audioFeatures = audioFeatures,
@@ -223,6 +269,8 @@ class SongDetailsViewModel @Inject constructor(
                         releaseYear = enrichedMetadata?.releaseYear,
                         recordLabel = enrichedMetadata?.recordLabel,
                         previewUrl = previewUrl,
+                        youtubeMusicUrl = details.track.youtubeId?.takeIf { id -> id.isNotBlank() }
+                            ?.let { id -> "https://music.youtube.com/watch?v=$id" },
                         spotifyTrackUrl = spotifyTrackUrl,
                         appleMusicUrl = appleMusicUrl,
                         peakBingeDay = peakBinge,
@@ -701,6 +749,11 @@ class SongDetailsViewModel @Inject constructor(
                             previewProgressJob?.cancel()
                         }
                     }
+
+                    override fun onPlayerError(error: PlaybackException) {
+                        android.util.Log.w("SongDetailsViewModel", "Preview playback failed: ${error.errorCodeName}", error)
+                        onPreviewFailed()
+                    }
                 })
             }
         }
@@ -726,6 +779,53 @@ class SongDetailsViewModel @Inject constructor(
                 // churn keeps the whole screen from recomposing constantly.
                 delay(250)
             }
+        }
+    }
+
+    /** Set once a refresh was tried for the current page, so a dead preview can't loop. */
+    private var previewRefreshAttempted = false
+
+    /**
+     * A stored preview stopped working. Deezer preview links are signed and expire, so look the
+     * song up again once and retry with the fresh link. If that fails too, drop the preview
+     * button and say so, instead of a play button that silently does nothing.
+     */
+    private fun onPreviewFailed() {
+        stopAudioPreview()
+        val details = _uiState.value.trackDetails ?: return
+        if (previewRefreshAttempted) {
+            markPreviewUnavailable()
+            return
+        }
+        previewRefreshAttempted = true
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRefreshingPreview = true) }
+            val track = details.track
+            val fresh = runCatching {
+                (deezerEnrichmentService.getAudioPreview(track.artist, track.title, track.album)
+                    as? DeezerEnrichmentService.DeezerResult.Success)?.previewUrl
+            }.getOrNull()?.takeIf { it.isNotBlank() && it != _uiState.value.previewUrl }
+            if (fresh == null) {
+                markPreviewUnavailable()
+                return@launch
+            }
+            runCatching { enrichedMetadataDao.updatePreviewUrl(trackId, fresh) }
+                .onFailure { android.util.Log.w("SongDetailsViewModel", "Could not store refreshed preview", it) }
+            _uiState.update { it.copy(previewUrl = fresh, isRefreshingPreview = false) }
+            playAudioPreview(fresh)
+        }
+    }
+
+    private fun markPreviewUnavailable() {
+        _uiState.update {
+            it.copy(
+                previewUrl = null,
+                isRefreshingPreview = false,
+                snackbarMessage = context.getString(R.string.le_preview_unavailable),
+            )
+        }
+        viewModelScope.launch {
+            runCatching { enrichedMetadataDao.updatePreviewUrl(trackId, null) }
         }
     }
 
@@ -945,12 +1045,435 @@ class SongDetailsViewModel @Inject constructor(
     fun cancelEditTitleMerge() {
         _uiState.update { it.copy(mergeTargetTrack = null, editTitleError = null) }
     }
+
+    // Multi-artist editing
+
+    fun showEditArtistsSheet() {
+        val state = _uiState.value
+        val track = state.trackDetails?.track ?: return
+        val seed = state.artists.ifEmpty {
+            listOf(
+                TrackArtistCredit(
+                    id = track.primaryArtistId,
+                    name = track.artist,
+                    role = ArtistRole.PRIMARY,
+                ),
+            )
+        }.map { credit ->
+            EditableArtistCredit(
+                artistId = credit.id,
+                name = credit.name,
+                role = credit.role,
+            )
+        }
+        artistSearchJob?.cancel()
+        _uiState.update {
+            it.copy(
+                showEditArtistsSheet = true,
+                draftArtists = seed,
+                artistSearchQuery = "",
+                artistSearchResults = emptyList(),
+                isSearchingArtists = false,
+                isSavingArtists = false,
+                editArtistsError = null,
+            )
+        }
+    }
+
+    fun dismissEditArtistsSheet() {
+        if (_uiState.value.isSavingArtists) return
+        artistSearchJob?.cancel()
+        artistSearchJob = null
+        _uiState.update {
+            it.copy(
+                showEditArtistsSheet = false,
+                artistSearchQuery = "",
+                artistSearchResults = emptyList(),
+                isSearchingArtists = false,
+                editArtistsError = null,
+            )
+        }
+    }
+
+    fun onArtistSearchQueryChange(query: String) {
+        _uiState.update { it.copy(artistSearchQuery = query, editArtistsError = null) }
+        artistSearchJob?.cancel()
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
+            _uiState.update { it.copy(artistSearchResults = emptyList(), isSearchingArtists = false) }
+            return
+        }
+        artistSearchJob = viewModelScope.launch {
+            _uiState.update { it.copy(isSearchingArtists = true) }
+            delay(180)
+            try {
+                val results = trackCreditRepository.searchLibraryArtists(trimmed)
+                _uiState.update { state ->
+                    val existingIds = state.draftArtists.mapNotNull { it.artistId }.toSet()
+                    val existingNames = state.draftArtists.map { Artist.normalizeName(it.name) }.toSet()
+                    val filtered = results.filter { artist ->
+                        artist.id !in existingIds &&
+                            Artist.normalizeName(artist.name) !in existingNames
+                    }
+                    state.copy(
+                        artistSearchResults = filtered,
+                        isSearchingArtists = false,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isSearchingArtists = false) }
+            }
+        }
+    }
+
+    fun addExistingArtistToDraft(artist: Artist, role: ArtistRole = ArtistRole.PRIMARY) {
+        _uiState.update { state ->
+            val normalized = Artist.normalizeName(artist.name)
+            if (state.draftArtists.any { it.artistId == artist.id || Artist.normalizeName(it.name) == normalized }) {
+                return@update state
+            }
+            state.copy(
+                draftArtists = state.draftArtists + EditableArtistCredit(
+                    artistId = artist.id,
+                    name = artist.name,
+                    role = role,
+                ),
+                artistSearchQuery = "",
+                artistSearchResults = emptyList(),
+                isSearchingArtists = false,
+                editArtistsError = null,
+            )
+        }
+    }
+
+    fun addCustomArtistToDraft(name: String, role: ArtistRole = ArtistRole.PRIMARY) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        val normalized = Artist.normalizeName(trimmed)
+        _uiState.update { state ->
+            if (state.draftArtists.any { Artist.normalizeName(it.name) == normalized }) {
+                return@update state
+            }
+            state.copy(
+                draftArtists = state.draftArtists + EditableArtistCredit(
+                    artistId = null,
+                    name = trimmed,
+                    role = role,
+                ),
+                artistSearchQuery = "",
+                artistSearchResults = emptyList(),
+                isSearchingArtists = false,
+                editArtistsError = null,
+            )
+        }
+    }
+
+    fun removeArtistFromDraft(index: Int) {
+        _uiState.update { state ->
+            if (state.draftArtists.size <= 1 || index !in state.draftArtists.indices) return@update state
+            val updated = state.draftArtists.toMutableList().apply { removeAt(index) }
+            state.copy(draftArtists = updated, editArtistsError = null)
+        }
+    }
+
+    fun cycleArtistRoleInDraft(index: Int) {
+        _uiState.update { state ->
+            if (index !in state.draftArtists.indices) return@update state
+            val current = state.draftArtists[index]
+            val nextRole = when (current.role) {
+                ArtistRole.PRIMARY -> ArtistRole.FEATURED
+                ArtistRole.FEATURED -> ArtistRole.REMIXER
+                else -> ArtistRole.PRIMARY
+            }
+            val updated = state.draftArtists.toMutableList().apply {
+                set(index, current.copy(role = nextRole))
+            }
+            state.copy(draftArtists = updated)
+        }
+    }
+
+    fun moveArtistUpInDraft(index: Int) {
+        _uiState.update { state ->
+            if (index <= 0 || index !in state.draftArtists.indices) return@update state
+            val updated = state.draftArtists.toMutableList().apply {
+                val item = removeAt(index)
+                add(index - 1, item)
+            }
+            state.copy(draftArtists = updated)
+        }
+    }
+
+    fun saveTrackArtists() {
+        val draft = _uiState.value.draftArtists
+        if (draft.isEmpty()) {
+            _uiState.update { it.copy(editArtistsError = context.getString(R.string.ln_edit_artists_empty_error)) }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSavingArtists = true, editArtistsError = null) }
+            val result = trackCreditRepository.updateTrackArtists(trackId, draft)
+            result.fold(
+                onSuccess = { outcome ->
+                    _uiState.update { state ->
+                        state.copy(
+                            isSavingArtists = false,
+                            showEditArtistsSheet = false,
+                            editArtistsError = null,
+                            artists = outcome.credits,
+                            trackDetails = state.trackDetails?.let { details ->
+                                details.copy(track = details.track.copy(artist = outcome.updatedArtistDisplay))
+                            },
+                            snackbarMessage = context.getString(R.string.ln_edit_artists_saved),
+                        )
+                    }
+                    loadTrackDetails(quiet = true)
+                },
+                onFailure = { e ->
+                    _uiState.update {
+                        it.copy(
+                            isSavingArtists = false,
+                            editArtistsError = e.message ?: context.getString(R.string.error_generic),
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    // Track genre/tag editing
+
+    fun showEditTagsSheet() {
+        _uiState.update { it.copy(showEditTagsSheet = true, editTagsError = null) }
+        viewModelScope.launch {
+            val librarySuggestions = runCatching {
+                enrichedMetadataRepository.getLibraryGenreSuggestions(30)
+            }.getOrDefault(emptyList())
+            val curated = listOf(
+                "Ballad", "Pop", "Rock", "Indie", "R&B", "Soul",
+                "Hip Hop", "Electronic", "Acoustic", "Folk", "Jazz",
+                "Classical", "Metal", "Ambient", "Dance",
+            )
+            val seen = HashSet<String>()
+            val merged = buildList {
+                for (item in (curated + librarySuggestions)) {
+                    val trimmed = item.trim()
+                    if (trimmed.isNotEmpty() && seen.add(trimmed.lowercase())) {
+                        add(trimmed)
+                    }
+                }
+            }
+            _uiState.update { it.copy(suggestedGenres = merged) }
+        }
+    }
+
+    fun dismissEditTagsSheet() {
+        if (_uiState.value.isSavingTags) return
+        _uiState.update { it.copy(showEditTagsSheet = false, editTagsError = null) }
+    }
+
+    fun saveTrackGenres(genres: List<String>) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSavingTags = true, editTagsError = null) }
+            try {
+                enrichedMetadataRepository.setUserSelectedGenres(trackId, genres)
+                statsRepository.invalidateCache()
+                statsRepository.notifyMetadataUpdate()
+                runCatching { challengeRepository.refreshChallengeProgress() }
+                _uiState.update {
+                    it.copy(
+                        isSavingTags = false,
+                        showEditTagsSheet = false,
+                        trackGenresAndTags = genres,
+                        isManualGenres = true,
+                        genre = genres.firstOrNull(),
+                        snackbarMessage = context.getString(R.string.ln_edit_tags_saved),
+                    )
+                }
+                loadTrackDetails(quiet = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isSavingTags = false,
+                        editTagsError = e.message ?: context.getString(R.string.error_generic),
+                    )
+                }
+            }
+        }
+    }
+
+    fun resetGenresToAutomatic() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSavingTags = true, editTagsError = null) }
+            try {
+                enrichedMetadataRepository.resetGenresToAutomatic(trackId)
+                statsRepository.invalidateCache()
+                statsRepository.notifyMetadataUpdate()
+                EnrichmentWorker.enqueueImmediate(
+                    context = context,
+                    trackId = trackId,
+                    appendAfterExisting = true,
+                )
+                runCatching { challengeRepository.refreshChallengeProgress() }
+                _uiState.update {
+                    it.copy(
+                        isSavingTags = false,
+                        showEditTagsSheet = false,
+                        trackGenresAndTags = emptyList(),
+                        isManualGenres = false,
+                        genre = null,
+                        snackbarMessage = context.getString(R.string.ln_edit_tags_reset_done),
+                    )
+                }
+                loadTrackDetails(quiet = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isSavingTags = false,
+                        editTagsError = e.message ?: context.getString(R.string.error_generic),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@androidx.compose.runtime.Immutable
+data class TrackArtistCredit(
+    val id: Long?,
+    val name: String,
+    val role: ArtistRole = ArtistRole.PRIMARY,
+) {
+    val navigationIdentifier: String
+        get() = if (id != null && id > 0) "id:$id" else name
+}
+
+/**
+ * Resolve clickable artist credits for a song detail page.
+ *
+ * Uses linked [TrackArtist] rows when available so merged/canonical names and IDs
+ * match the library, and falls back to [ArtistParser] for unlinked or partially
+ * linked tracks.
+ */
+internal fun resolveTrackArtistCredits(
+    rawArtist: String,
+    primaryArtistId: Long?,
+    linkedArtists: List<Artist>,
+    relationships: List<TrackArtist>,
+): List<TrackArtistCredit> {
+    val roleByArtistId = relationships.associate { it.artistId to it.role }
+    val mappedLinked = linkedArtists
+        .distinctBy { it.id }
+        .map { artist ->
+            TrackArtistCredit(
+                id = artist.id,
+                name = artist.name,
+                role = roleByArtistId[artist.id] ?: ArtistRole.PRIMARY,
+            )
+        }
+
+    if (mappedLinked.size > 1) {
+        return mappedLinked
+    }
+
+    val parsed = ArtistParser.parse(rawArtist)
+    val parsedPrimary = parsed.primaryArtists
+        .filter { it.isNotBlank() && !ArtistParser.isUnknownArtist(it) }
+    val primaryKeys = parsedPrimary.mapTo(mutableSetOf()) { Artist.normalizeName(it) }
+    val parsedFeatured = parsed.featuredArtists
+        .filter { it.isNotBlank() && !ArtistParser.isUnknownArtist(it) }
+        .filterNot { Artist.normalizeName(it) in primaryKeys }
+
+    if (mappedLinked.size == 1) {
+        val single = mappedLinked.first()
+        val parsedTotal = parsedPrimary.size + parsedFeatured.size
+        if (parsedTotal <= 1 || single.name.equals(rawArtist.trim(), ignoreCase = true)) {
+            return mappedLinked
+        }
+        val linkedByNormalizedName = mappedLinked.associateBy { Artist.normalizeName(it.name) }
+        return buildCreditsFromParsed(
+            parsedPrimary = parsedPrimary,
+            parsedFeatured = parsedFeatured,
+            linkedByNormalizedName = linkedByNormalizedName,
+            singlePrimaryArtistId = null,
+        )
+    }
+
+    if (parsedPrimary.isEmpty() && parsedFeatured.isEmpty()) {
+        val trimmed = rawArtist.trim()
+        return if (trimmed.isNotEmpty()) {
+            listOf(
+                TrackArtistCredit(
+                    id = primaryArtistId?.takeIf { it > 0 },
+                    name = trimmed,
+                    role = ArtistRole.PRIMARY,
+                )
+            )
+        } else {
+            emptyList()
+        }
+    }
+
+    val singlePrimaryId = if (parsedPrimary.size == 1 && parsedFeatured.isEmpty()) {
+        primaryArtistId?.takeIf { it > 0 }
+    } else {
+        null
+    }
+    return buildCreditsFromParsed(
+        parsedPrimary = parsedPrimary,
+        parsedFeatured = parsedFeatured,
+        linkedByNormalizedName = emptyMap(),
+        singlePrimaryArtistId = singlePrimaryId,
+    )
+}
+
+private fun buildCreditsFromParsed(
+    parsedPrimary: List<String>,
+    parsedFeatured: List<String>,
+    linkedByNormalizedName: Map<String, TrackArtistCredit>,
+    singlePrimaryArtistId: Long?,
+): List<TrackArtistCredit> {
+    val seen = HashSet<String>(parsedPrimary.size + parsedFeatured.size)
+    val result = ArrayList<TrackArtistCredit>(parsedPrimary.size + parsedFeatured.size)
+    parsedPrimary.forEachIndexed { index, name ->
+        val normalized = Artist.normalizeName(name)
+        if (seen.add(normalized)) {
+            val existing = linkedByNormalizedName[normalized]
+            result.add(
+                TrackArtistCredit(
+                    id = existing?.id ?: if (index == 0) singlePrimaryArtistId else null,
+                    name = existing?.name ?: name,
+                    role = existing?.role ?: ArtistRole.PRIMARY,
+                )
+            )
+        }
+    }
+    parsedFeatured.forEach { name ->
+        val normalized = Artist.normalizeName(name)
+        if (seen.add(normalized)) {
+            val existing = linkedByNormalizedName[normalized]
+            result.add(
+                TrackArtistCredit(
+                    id = existing?.id,
+                    name = existing?.name ?: name,
+                    role = ArtistRole.FEATURED,
+                )
+            )
+        }
+    }
+    return result
 }
 
 @androidx.compose.runtime.Immutable
 data class SongDetailsUiState(
     val isLoading: Boolean = true,
     val trackDetails: TrackDetails? = null,
+    val artists: List<TrackArtistCredit> = emptyList(),
     val listeningHistory: List<DailyListening> = emptyList(),
     val selectedTimeRange: TimeRange = TimeRange.ALL_TIME,
     val isRangeLoading: Boolean = false,
@@ -962,6 +1485,9 @@ data class SongDetailsUiState(
     val releaseYear: Int? = null,
     val recordLabel: String? = null,
     val previewUrl: String? = null,
+    /** True while a failed preview is being re-fetched. */
+    val isRefreshingPreview: Boolean = false,
+    val youtubeMusicUrl: String? = null,
     val spotifyTrackUrl: String? = null,
     val appleMusicUrl: String? = null,
     val peakBingeDay: Pair<String, Int>? = null,
@@ -984,4 +1510,19 @@ data class SongDetailsUiState(
     val coverCandidates: List<CoverArtCandidate> = emptyList(),
     val coverProviderStatuses: Map<CoverArtProvider, CoverArtLookupStatus> = emptyMap(),
     val isManualCover: Boolean = false,
+    // Multi-artist edit sheet
+    val showEditArtistsSheet: Boolean = false,
+    val draftArtists: List<EditableArtistCredit> = emptyList(),
+    val artistSearchQuery: String = "",
+    val artistSearchResults: List<Artist> = emptyList(),
+    val isSearchingArtists: Boolean = false,
+    val isSavingArtists: Boolean = false,
+    val editArtistsError: String? = null,
+    // Tag/genre edit sheet
+    val trackGenresAndTags: List<String> = emptyList(),
+    val isManualGenres: Boolean = false,
+    val showEditTagsSheet: Boolean = false,
+    val suggestedGenres: List<String> = emptyList(),
+    val isSavingTags: Boolean = false,
+    val editTagsError: String? = null,
 )

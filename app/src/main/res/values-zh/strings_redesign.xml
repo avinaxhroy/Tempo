@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_you">我的</string>
+    <string name="home_greeting_morning">早上好</string>
+    <string name="home_greeting_afternoon">下午好</string>
+    <string name="home_greeting_evening">晚上好</string>
+    <string name="home_greeting_night">夜深了</string>
+    <string name="home_open_profile">打开个人主页</string>
+    <string name="stats_hero_top_track">最爱单曲</string>
+    <string name="stats_hero_top_artist">最爱艺人</string>
+    <string name="stats_hero_top_album">最爱专辑</string>
+    <string name="profile_quest_completed">已完成</string>
+    <string name="settings_appearance_title">外观</string>
+    <string name="settings_group_appearance">外观</string>
+    <string name="appearance_style_frosted">磨砂质感</string>
+    <string name="appearance_frosted_hint">磨砂主题自带玫瑰强调色与玻璃质感栏位。</string>
+    <string name="appearance_base_ink">墨黑</string>
+    <string name="appearance_base_midnight">午夜蓝</string>
+    <string name="appearance_base_graphite">石墨灰</string>
+    <string name="appearance_base_obsidian">曜石黑</string>
+    <string name="appearance_base_nebula">星云紫</string>
+    <string name="appearance_accent">强调色</string>
+    <string name="appearance_accent_brass">黄铜</string>
+    <string name="appearance_accent_ice">冰蓝</string>
+    <string name="appearance_accent_lilac">丁香紫</string>
+    <string name="appearance_accent_coral">珊瑚</string>
+    <string name="appearance_accent_sage">鼠尾草绿</string>
+    <string name="appearance_accent_silver">银灰</string>
+    <string name="appearance_accent_from_music">跟随音乐取色</string>
+    <string name="appearance_surfaces">界面材质</string>
+    <string name="appearance_surfaces_hint">纯色更清晰易读，在旧款手机上也更流畅。</string>
+    <string name="appearance_surfaces_glass">玻璃</string>
+    <string name="appearance_surfaces_solid">纯色</string>
+    <string name="appearance_background">背景</string>
+    <string name="appearance_background_aurora">极光</string>
+    <string name="appearance_background_gradient">渐变</string>
+    <string name="appearance_background_solid">纯色</string>
+    <string name="appearance_background_photo">我的照片</string>
+    <string name="appearance_background_change_photo">更换照片</string>
+    <string name="appearance_motion">动态效果</string>
+    <string name="appearance_motion_hint">若手机系统已开启「移除动画」，此项将自动关闭。</string>
+    <string name="appearance_motion_on">开启</string>
+    <string name="appearance_motion_subtle">柔和</string>
+    <string name="appearance_motion_off">关闭</string>
+    <string name="appearance_theme">主题</string>
+    <string name="appearance_preview_description">当前外观预览</string>
+    <string name="appearance_reset">恢复默认</string>
+    <plurals name="redesign_plays">
+        <item quantity="other">%d 次播放</item>
+    </plurals>
+</resources>

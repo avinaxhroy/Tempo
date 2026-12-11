@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_you">Tú</string>
+    <string name="home_greeting_morning">Buenos días</string>
+    <string name="home_greeting_afternoon">Buenas tardes</string>
+    <string name="home_greeting_evening">Buenas tardes</string>
+    <string name="home_greeting_night">De madrugada</string>
+    <string name="home_open_profile">Abrir tu perfil</string>
+    <string name="stats_hero_top_track">Canción principal</string>
+    <string name="stats_hero_top_artist">Artista principal</string>
+    <string name="stats_hero_top_album">Álbum principal</string>
+    <string name="profile_quest_completed">Completado</string>
+    <string name="settings_appearance_title">Apariencia</string>
+    <string name="settings_group_appearance">Apariencia</string>
+    <string name="appearance_style_frosted">Esmerilado</string>
+    <string name="appearance_frosted_hint">Los temas esmerilados incluyen su propio acento rosa y barras de cristal.</string>
+    <string name="appearance_base_ink">Tinta</string>
+    <string name="appearance_base_midnight">Medianoche</string>
+    <string name="appearance_base_graphite">Grafito</string>
+    <string name="appearance_base_obsidian">Obsidiana</string>
+    <string name="appearance_base_nebula">Nebulosa</string>
+    <string name="appearance_accent">Acento</string>
+    <string name="appearance_accent_brass">Latón</string>
+    <string name="appearance_accent_ice">Hielo</string>
+    <string name="appearance_accent_lilac">Lila</string>
+    <string name="appearance_accent_coral">Coral</string>
+    <string name="appearance_accent_sage">Salvia</string>
+    <string name="appearance_accent_silver">Plata</string>
+    <string name="appearance_accent_from_music">De mi música</string>
+    <string name="appearance_surfaces">Superficies</string>
+    <string name="appearance_surfaces_hint">Sólido es más fácil de leer y más ligero en teléfonos antiguos.</string>
+    <string name="appearance_surfaces_glass">Cristal</string>
+    <string name="appearance_surfaces_solid">Sólido</string>
+    <string name="appearance_background">Fondo</string>
+    <string name="appearance_background_aurora">Aurora</string>
+    <string name="appearance_background_gradient">Degradado</string>
+    <string name="appearance_background_solid">Sólido</string>
+    <string name="appearance_background_photo">Mi foto</string>
+    <string name="appearance_background_change_photo">Cambiar foto</string>
+    <string name="appearance_motion">Movimiento</string>
+    <string name="appearance_motion_hint">Se desactiva cuando tu teléfono está configurado para quitar animaciones.</string>
+    <string name="appearance_motion_on">Activado</string>
+    <string name="appearance_motion_subtle">Sutil</string>
+    <string name="appearance_motion_off">Desactivado</string>
+    <string name="appearance_theme">Tema</string>
+    <string name="appearance_preview_description">Vista previa del aspecto actual</string>
+    <string name="appearance_reset">Restablecer valores</string>
+    <plurals name="redesign_plays">
+        <item quantity="one">%d reproducción</item>
+        <item quantity="many">%d de reproducciones</item>
+        <item quantity="other">%d reproducciones</item>
+    </plurals>
+</resources>

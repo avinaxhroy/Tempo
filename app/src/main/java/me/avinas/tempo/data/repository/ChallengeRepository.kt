@@ -1,11 +1,13 @@
 package me.avinas.tempo.data.repository
 
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import me.avinas.tempo.data.local.AppDatabase
 import me.avinas.tempo.data.local.Converters
+import me.avinas.tempo.data.local.dao.ChallengeTrackItem
 import me.avinas.tempo.data.local.dao.GamificationDao
 import me.avinas.tempo.data.local.dao.StatsDao
 import me.avinas.tempo.data.local.dao.TodayPlaySnapshot
@@ -17,6 +19,34 @@ import java.time.temporal.ChronoUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
+@Immutable
+data class ChallengeTrackPreview(
+    val trackId: Long,
+    val title: String,
+    val artist: String,
+    val album: String?,
+    val albumArtUrl: String?,
+    val playCount: Int,
+    val tags: List<String>,
+    val releaseYear: Int? = null,
+    val matchesTargetGenre: Boolean = false,
+)
+
+@Immutable
+data class ChallengeInspection(
+    val challenge: DailyChallenge,
+    val typeKey: String,
+    val targetGenre: String? = null,
+    val targetArtist: String? = null,
+    val targetAlbum: String? = null,
+    val countedTodayTracks: List<ChallengeTrackPreview> = emptyList(),
+    val historyExampleTracks: List<ChallengeTrackPreview> = emptyList(),
+    val todayTagChips: List<String> = emptyList(),
+    val todayDaypartIndices: List<Int> = emptyList(),
+    val todayPlayedForTagging: List<ChallengeTrackPreview> = emptyList(),
+    val supportsGenreTagging: Boolean = false,
+)
+
 @Singleton
 class ChallengeRepository
     @Inject
@@ -24,6 +54,8 @@ class ChallengeRepository
         private val gamificationDao: GamificationDao,
         private val statsDao: StatsDao,
         private val appDatabase: AppDatabase,
+        private val enrichedMetadataRepository: EnrichedMetadataRepository,
+        private val statsRepository: StatsRepository,
     ) {
         companion object {
             private const val TAG = "ChallengeRepo"
@@ -359,5 +391,282 @@ class ChallengeRepository
             } catch (e: Exception) {
                 5 to 9
             }
+        }
+
+        suspend fun inspectChallenge(challenge: DailyChallenge): ChallengeInspection {
+            val today = LocalDate.now()
+            val startOfDayMs = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val dormantCutoffMs = startOfDayMs - (CANDIDATE_POOL_DAYS * MS_PER_DAY)
+            val typeKey = ChallengeEngine.typeKeyFor(challenge.challengeId)
+
+            return when (typeKey) {
+                "explore_genre" -> {
+                    val targetGenre = challenge.targetMetadata?.takeIf { it.isNotBlank() }
+                    if (targetGenre == null) {
+                        ChallengeInspection(challenge = challenge, typeKey = typeKey)
+                    } else {
+                        val counted = gamificationDao.getTodayTracksForGenre(startOfDayMs, targetGenre)
+                            .map { it.toPreview(targetGenre) }
+                        val countedIds = counted.mapTo(mutableSetOf()) { it.trackId }
+                        val allHistory = gamificationDao.getHistoryTracksForGenre(targetGenre)
+                            .map { it.toPreview(targetGenre) }
+                        val history = allHistory.filterNot { it.trackId in countedIds }.ifEmpty { allHistory }
+                        val todayPlayed = gamificationDao.getTodayPlayedTracksWithTags(startOfDayMs)
+                            .map { it.toPreview(targetGenre) }
+                        ChallengeInspection(
+                            challenge = challenge,
+                            typeKey = typeKey,
+                            targetGenre = targetGenre,
+                            countedTodayTracks = counted,
+                            historyExampleTracks = history,
+                            todayPlayedForTagging = todayPlayed,
+                            supportsGenreTagging = true,
+                        )
+                    }
+                }
+
+                "variety_genres", "discovery_genres" -> {
+                    val todayPlayed = gamificationDao.getTodayPlayedTracksWithTags(startOfDayMs)
+                        .map { it.toPreview(null) }
+                    val todayTags = buildList {
+                        val seen = HashSet<String>()
+                        for (track in todayPlayed) {
+                            for (tag in track.tags) {
+                                if (seen.add(tag.lowercase())) add(tag)
+                            }
+                        }
+                    }
+                    val seenLower = todayTags.mapTo(mutableSetOf()) { it.lowercase() }
+                    val historyExamples = if (typeKey == "variety_genres") {
+                        gamificationDao.getHistoryTracksWithGenres()
+                            .map { it.toPreview(null) }
+                            .filter { track -> track.tags.any { it.lowercase() !in seenLower } }
+                            .take(20)
+                    } else {
+                        emptyList()
+                    }
+                    ChallengeInspection(
+                        challenge = challenge,
+                        typeKey = typeKey,
+                        countedTodayTracks = todayPlayed,
+                        historyExampleTracks = historyExamples,
+                        todayTagChips = todayTags,
+                        todayPlayedForTagging = todayPlayed,
+                        supportsGenreTagging = true,
+                    )
+                }
+
+                "explore_artist", "explore_throwback" -> {
+                    val targetArtist = challenge.targetMetadata?.takeIf { it.isNotBlank() }
+                    if (targetArtist == null) {
+                        ChallengeInspection(challenge = challenge, typeKey = typeKey)
+                    } else {
+                        val counted = gamificationDao.getTodayTracksForArtist(startOfDayMs, targetArtist)
+                            .map { it.toPreview(null) }
+                        val countedIds = counted.mapTo(mutableSetOf()) { it.trackId }
+                        val rawHistory = if (typeKey == "explore_throwback") {
+                            gamificationDao.getHistoryDormantTracksForArtist(targetArtist, dormantCutoffMs)
+                                .ifEmpty { gamificationDao.getHistoryTracksForArtist(targetArtist) }
+                        } else {
+                            gamificationDao.getHistoryTracksForArtist(targetArtist)
+                        }.map { it.toPreview(null) }
+                        val history = rawHistory.filterNot { it.trackId in countedIds }.ifEmpty { rawHistory }
+                        ChallengeInspection(
+                            challenge = challenge,
+                            typeKey = typeKey,
+                            targetArtist = targetArtist,
+                            countedTodayTracks = counted,
+                            historyExampleTracks = history,
+                        )
+                    }
+                }
+
+                "explore_album" -> {
+                    val targetAlbum = challenge.targetMetadata?.takeIf { it.isNotBlank() }
+                    if (targetAlbum == null) {
+                        ChallengeInspection(challenge = challenge, typeKey = typeKey)
+                    } else {
+                        val counted = gamificationDao.getTodayTracksForAlbum(startOfDayMs, targetAlbum)
+                            .map { it.toPreview(null) }
+                        val countedIds = counted.mapTo(mutableSetOf()) { it.trackId }
+                        val allAlbum = gamificationDao.getHistoryTracksForAlbum(targetAlbum)
+                            .map { it.toPreview(null) }
+                        val history = allAlbum.filterNot { it.trackId in countedIds }.ifEmpty { allAlbum }
+                        ChallengeInspection(
+                            challenge = challenge,
+                            typeKey = typeKey,
+                            targetAlbum = targetAlbum,
+                            countedTodayTracks = counted,
+                            historyExampleTracks = history,
+                        )
+                    }
+                }
+
+                "discovery_vault" -> {
+                    val counted = gamificationDao.getTodayVaultTracks(startOfDayMs, dormantCutoffMs)
+                        .map { it.toPreview(null) }
+                    val countedIds = counted.mapTo(mutableSetOf()) { it.trackId }
+                    val history = gamificationDao.getHistoryVaultCandidates(dormantCutoffMs)
+                        .map { it.toPreview(null) }
+                        .filterNot { it.trackId in countedIds }
+                    ChallengeInspection(
+                        challenge = challenge,
+                        typeKey = typeKey,
+                        countedTodayTracks = counted,
+                        historyExampleTracks = history,
+                    )
+                }
+
+                "variety_decades" -> {
+                    val todayDecades = gamificationDao.getTodayDistinctDecades(startOfDayMs)
+                    val todayDecadeSet = todayDecades.toSet()
+                    val counted = gamificationDao.getTodayPlayedTracksWithTags(startOfDayMs)
+                        .filter { it.releaseYear != null && it.releaseYear in 1900..2100 }
+                        .map { it.toPreview(null) }
+                    val history = gamificationDao.getHistoryTracksWithDecade()
+                        .filter { item ->
+                            val y = item.releaseYear ?: return@filter false
+                            ((y / 10) * 10) !in todayDecadeSet
+                        }
+                        .distinctBy { ((it.releaseYear ?: 0) / 10) * 10 }
+                        .take(15)
+                        .map { it.toPreview(null) }
+                    ChallengeInspection(
+                        challenge = challenge,
+                        typeKey = typeKey,
+                        countedTodayTracks = counted,
+                        historyExampleTracks = history,
+                        todayTagChips = todayDecades.map { "${it}s" },
+                    )
+                }
+
+                "focus_full_plays", "focus_no_skip_streak" -> {
+                    val counted = gamificationDao.getTodayFullPlayTracks(startOfDayMs)
+                        .map { it.toPreview(null) }
+                    ChallengeInspection(
+                        challenge = challenge,
+                        typeKey = typeKey,
+                        countedTodayTracks = counted,
+                    )
+                }
+
+                "discovery_tracks" -> {
+                    val counted = gamificationDao.getTodayNewTrackItems(startOfDayMs)
+                        .map { it.toPreview(null) }
+                    ChallengeInspection(
+                        challenge = challenge,
+                        typeKey = typeKey,
+                        countedTodayTracks = counted,
+                    )
+                }
+
+                "time_window" -> {
+                    val (winStart, winEnd) = parseTimeWindow(challenge.targetMetadata)
+                    val counted = gamificationDao.getTodayTracksBetweenHours(startOfDayMs, winStart, winEnd)
+                        .map { it.toPreview(null) }
+                    ChallengeInspection(
+                        challenge = challenge,
+                        typeKey = typeKey,
+                        countedTodayTracks = counted,
+                    )
+                }
+
+                "time_dayparts" -> {
+                    val dayparts = gamificationDao.getTodayDistinctDaypartIndices(startOfDayMs)
+                    val counted = gamificationDao.getTodayPlayedTracksWithTags(startOfDayMs, 20)
+                        .map { it.toPreview(null) }
+                    ChallengeInspection(
+                        challenge = challenge,
+                        typeKey = typeKey,
+                        countedTodayTracks = counted,
+                        todayDaypartIndices = dayparts,
+                    )
+                }
+
+                else -> {
+                    val counted = gamificationDao.getTodayPlayedTracksWithTags(startOfDayMs, 20)
+                        .map { it.toPreview(null) }
+                    ChallengeInspection(
+                        challenge = challenge,
+                        typeKey = typeKey,
+                        countedTodayTracks = counted,
+                    )
+                }
+            }
+        }
+
+        suspend fun searchTracksForTagging(
+            query: String,
+            targetGenre: String?,
+        ): List<ChallengeTrackPreview> {
+            val trimmed = query.trim()
+            if (trimmed.isEmpty()) return emptyList()
+            return gamificationDao.searchTracksForTagging(trimmed)
+                .map { it.toPreview(targetGenre) }
+        }
+
+        suspend fun toggleGenreTagForTrack(
+            trackId: Long,
+            genre: String,
+            add: Boolean,
+        ): Boolean {
+            val cleanGenre = genre.trim()
+            if (cleanGenre.isEmpty()) return false
+
+            val existing = enrichedMetadataRepository.forTrackSync(trackId)
+            val currentCombined = mergeGenreAndTagLists(
+                existing?.genres.orEmpty(),
+                existing?.tags.orEmpty(),
+            )
+
+            val updated = if (add) {
+                if (currentCombined.any { it.equals(cleanGenre, ignoreCase = true) }) {
+                    currentCombined
+                } else {
+                    currentCombined + cleanGenre
+                }
+            } else {
+                currentCombined.filterNot { it.equals(cleanGenre, ignoreCase = true) }
+            }
+
+            enrichedMetadataRepository.setUserSelectedGenres(trackId, updated)
+            statsRepository.invalidateCache()
+            statsRepository.notifyMetadataUpdate()
+            refreshChallengeProgress()
+            return true
+        }
+
+        private fun ChallengeTrackItem.toPreview(targetGenre: String?): ChallengeTrackPreview {
+            val parsedGenres = genres?.let { Converters.repairListColumnValue(it) }.orEmpty()
+            val parsedTags = tags?.let { Converters.repairListColumnValue(it) }.orEmpty()
+            val merged = mergeGenreAndTagLists(parsedGenres, parsedTags)
+            val matches = targetGenre != null &&
+                merged.any { it.equals(targetGenre.trim(), ignoreCase = true) }
+            return ChallengeTrackPreview(
+                trackId = trackId,
+                title = title,
+                artist = artist,
+                album = album,
+                albumArtUrl = albumArtUrl,
+                playCount = playCount,
+                tags = merged,
+                releaseYear = releaseYear,
+                matchesTargetGenre = matches,
+            )
+        }
+
+        private fun mergeGenreAndTagLists(
+            genres: List<String>,
+            tags: List<String>,
+        ): List<String> {
+            val seen = HashSet<String>()
+            val result = ArrayList<String>(genres.size + tags.size)
+            for (raw in (genres + tags)) {
+                val trimmed = raw.trim()
+                if (trimmed.isNotEmpty() && seen.add(trimmed.lowercase())) {
+                    result.add(trimmed)
+                }
+            }
+            return result
         }
     }

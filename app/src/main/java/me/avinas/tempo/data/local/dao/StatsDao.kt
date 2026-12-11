@@ -20,6 +20,32 @@ import me.avinas.tempo.data.stats.*
  * silenced here instead.
  */
 @SuppressWarnings(RoomWarnings.QUERY_MISMATCH)
+/**
+ * Every listening event once per credited artist, keyed by the linked artist id. A track that is
+ * not linked yet falls back to its raw artist text, so nothing disappears while linking catches
+ * up. Grouping by this key keeps "KR\$NA, Dhanda Nyoliwala" from counting as one artist.
+ */
+internal const val CREDITED_EVENTS_CTE = """
+    WITH credited AS (
+        SELECT le.id AS event_id, le.track_id AS track_id, le.timestamp AS ts,
+               'a' || a.id AS artist_key, a.name AS artist_name
+        FROM listening_events le
+        INNER JOIN track_artists ta ON ta.track_id = le.track_id
+        INNER JOIN artists a ON a.id = ta.artist_id
+        UNION ALL
+        SELECT le.id, le.track_id, le.timestamp, 't' || t.artist, t.artist
+        FROM listening_events le
+        INNER JOIN tracks t ON t.id = le.track_id
+        WHERE NOT EXISTS (SELECT 1 FROM track_artists ta2 WHERE ta2.track_id = le.track_id)
+    )
+"""
+
+internal const val ALBUM_RELEASE_TYPE_ELIGIBILITY =
+    "MAX(CASE WHEN em.release_type IS NOT NULL AND LOWER(em.release_type) != 'single' " +
+        "AND LOWER(TRIM(em.album_title)) = LOWER(TRIM(t.album)) THEN 1 ELSE 0 END) = 1 OR " +
+        "MAX(CASE WHEN LOWER(em.release_type) = 'single' " +
+        "AND LOWER(TRIM(em.album_title)) = LOWER(TRIM(t.album)) THEN 1 ELSE 0 END) = 0"
+
 @Dao
 interface StatsDao {
     // Combined Stats Query (Single Round Trip)
@@ -29,7 +55,7 @@ interface StatsDao {
      */
     @Query(
         """
-        SELECT 
+        SELECT
             COALESCE(SUM(le.playDuration), 0) as total_time_ms,
             COUNT(le.id) as play_count,
             COUNT(DISTINCT le.track_id) as unique_tracks,
@@ -49,8 +75,8 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT COALESCE(SUM(playDuration), 0) 
-        FROM listening_events 
+        SELECT COALESCE(SUM(playDuration), 0)
+        FROM listening_events
         WHERE timestamp >= :startTime AND timestamp <= :endTime
     """,
     )
@@ -61,8 +87,8 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT COUNT(*) 
-        FROM listening_events 
+        SELECT COUNT(*)
+        FROM listening_events
         WHERE timestamp >= :startTime AND timestamp <= :endTime
     """,
     )
@@ -73,8 +99,8 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT COUNT(DISTINCT track_id) 
-        FROM listening_events 
+        SELECT COUNT(DISTINCT track_id)
+        FROM listening_events
         WHERE timestamp >= :startTime AND timestamp <= :endTime
     """,
     )
@@ -85,7 +111,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT COUNT(DISTINCT t.artist) 
+        SELECT COUNT(DISTINCT t.artist)
         FROM listening_events le
         INNER JOIN tracks t ON le.track_id = t.id
         WHERE le.timestamp >= :startTime AND le.timestamp <= :endTime
@@ -110,9 +136,9 @@ interface StatsDao {
             LEFT JOIN enriched_metadata em ON t.id = em.track_id
             WHERE le.timestamp >= :startTime AND le.timestamp <= :endTime
             AND t.album IS NOT NULL
-            AND (em.release_type IS NULL OR LOWER(em.release_type) != 'single')
             GROUP BY t.album
             HAVING COUNT(DISTINCT t.id) > 1
+            AND ($ALBUM_RELEASE_TYPE_ELIGIBILITY)
         )
     """,
     )
@@ -126,7 +152,7 @@ interface StatsDao {
     @SuppressWarnings("RoomWarnings.QUERY_MISMATCH")
     @Query(
         """
-        SELECT 
+        SELECT
             t.id as track_id,
             t.title,
             t.artist,
@@ -157,7 +183,7 @@ interface StatsDao {
     @SuppressWarnings("RoomWarnings.QUERY_MISMATCH")
     @Query(
         """
-        SELECT 
+        SELECT
             t.id as track_id,
             t.title,
             t.artist,
@@ -190,7 +216,7 @@ interface StatsDao {
     @Query(
         """
         WITH stats AS (
-            SELECT 
+            SELECT
                 t.id as track_id,
                 t.title,
                 t.artist,
@@ -208,18 +234,18 @@ interface StatsDao {
             GROUP BY t.id
         ),
         max_values AS (
-            SELECT 
+            SELECT
                 MAX(play_count) as max_plays,
                 MAX(total_time_ms) as max_time
             FROM stats
         )
-        SELECT 
+        SELECT
             stats.*,
             -- Combined score: weighted average of normalized metrics
             -- 0.5 * (play_count / max_plays) + 0.5 * (total_time_ms / max_time)
-            CASE 
+            CASE
                 WHEN max_values.max_plays > 0 AND max_values.max_time > 0 THEN
-                    (0.5 * CAST(stats.play_count AS REAL) / max_values.max_plays) + 
+                    (0.5 * CAST(stats.play_count AS REAL) / max_values.max_plays) +
                     (0.5 * CAST(stats.total_time_ms AS REAL) / max_values.max_time)
                 ELSE 0.0
             END as combined_score
@@ -238,8 +264,8 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT COUNT(DISTINCT track_id) 
-        FROM listening_events 
+        SELECT COUNT(DISTINCT track_id)
+        FROM listening_events
         WHERE timestamp >= :startTime AND timestamp <= :endTime
     """,
     )
@@ -260,7 +286,7 @@ interface StatsDao {
      */
     @Query(
         """
-        SELECT 
+        SELECT
             a.id as artist_id,
             a.name as artist,
             COUNT(le.id) as play_count,
@@ -268,15 +294,15 @@ interface StatsDao {
             COUNT(DISTINCT t.id) as unique_tracks,
             MIN(le.timestamp) as first_played,
             MAX(le.timestamp) as last_played,
-            COALESCE(a.image_url, 
-                (SELECT em2.spotify_artist_image_url FROM enriched_metadata em2 
+            COALESCE(a.image_url,
+                (SELECT em2.spotify_artist_image_url FROM enriched_metadata em2
                  INNER JOIN track_artists ta2 ON ta2.track_id = em2.track_id
                  WHERE ta2.artist_id = a.id
                  AND ta2.role = 'PRIMARY'
                  AND em2.spotify_artist_image_url IS NOT NULL LIMIT 1)
             ) as image_url,
             COALESCE(a.country,
-                (SELECT em.artist_country FROM enriched_metadata em 
+                (SELECT em.artist_country FROM enriched_metadata em
                  INNER JOIN track_artists ta3 ON ta3.track_id = em.track_id
                  WHERE ta3.artist_id = a.id
                  AND em.artist_country IS NOT NULL LIMIT 1)
@@ -307,7 +333,7 @@ interface StatsDao {
      */
     @Query(
         """
-        SELECT 
+        SELECT
             a.id as artist_id,
             a.name as artist,
             COUNT(le.id) as play_count,
@@ -315,15 +341,15 @@ interface StatsDao {
             COUNT(DISTINCT t.id) as unique_tracks,
             MIN(le.timestamp) as first_played,
             MAX(le.timestamp) as last_played,
-            COALESCE(a.image_url, 
-                (SELECT em2.spotify_artist_image_url FROM enriched_metadata em2 
+            COALESCE(a.image_url,
+                (SELECT em2.spotify_artist_image_url FROM enriched_metadata em2
                  INNER JOIN track_artists ta2 ON ta2.track_id = em2.track_id
                  WHERE ta2.artist_id = a.id
                  AND ta2.role = 'PRIMARY'
                  AND em2.spotify_artist_image_url IS NOT NULL LIMIT 1)
             ) as image_url,
             COALESCE(a.country,
-                (SELECT em.artist_country FROM enriched_metadata em 
+                (SELECT em.artist_country FROM enriched_metadata em
                  INNER JOIN track_artists ta3 ON ta3.track_id = em.track_id
                  WHERE ta3.artist_id = a.id
                  AND em.artist_country IS NOT NULL LIMIT 1)
@@ -347,7 +373,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT COUNT(DISTINCT a.id) 
+        SELECT COUNT(DISTINCT a.id)
         FROM listening_events le
         INNER JOIN tracks t ON le.track_id = t.id
         INNER JOIN track_artists ta ON ta.track_id = t.id
@@ -362,7 +388,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
+        SELECT
             t.artist,
             COUNT(le.id) as play_count,
             SUM(le.playDuration) as total_time_ms,
@@ -382,7 +408,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
+        SELECT
             a.id as artist_id,
             a.name as artist,
             COUNT(le.id) as play_count,
@@ -410,7 +436,7 @@ interface StatsDao {
     @SuppressWarnings("RoomWarnings.QUERY_MISMATCH")
     @Query(
         """
-        SELECT 
+        SELECT
             t.id as track_id,
             t.title,
             t.artist,
@@ -442,7 +468,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT DISTINCT 
+        SELECT DISTINCT
             t.album,
             COALESCE((SELECT ar.name FROM artists ar WHERE ar.id = t.primary_artist_id), t.artist) as artist,
             COALESCE(MAX(NULLIF(em.album_art_url, '')), MAX(NULLIF(t.album_art_url, ''))) as album_art_url,
@@ -458,6 +484,7 @@ interface StatsDao {
         AND t.album IS NOT NULL AND t.album != ''
         GROUP BY t.album
         HAVING COUNT(DISTINCT t.id) > 1
+        AND ($ALBUM_RELEASE_TYPE_ELIGIBILITY)
         ORDER BY play_count DESC
         LIMIT :limit
     """,
@@ -476,7 +503,7 @@ interface StatsDao {
      */
     @Query(
         """
-        SELECT 
+        SELECT
             t.album,
             COALESCE((SELECT ar.name FROM artists ar WHERE ar.id = t.primary_artist_id), t.artist) as artist,
             COALESCE(MAX(NULLIF(em.album_art_url, '')), MAX(NULLIF(t.album_art_url, ''))) as album_art_url,
@@ -488,9 +515,9 @@ interface StatsDao {
         LEFT JOIN enriched_metadata em ON t.id = em.track_id
         WHERE le.timestamp >= :startTime AND le.timestamp <= :endTime
         AND t.album IS NOT NULL AND t.album != ''
-        AND (em.release_type IS NULL OR em.release_type NOT IN ('Single', 'single'))
         GROUP BY t.album, COALESCE((SELECT ar.name FROM artists ar WHERE ar.id = t.primary_artist_id), t.artist)
         HAVING COUNT(DISTINCT t.id) > 1
+        AND ($ALBUM_RELEASE_TYPE_ELIGIBILITY)
         ORDER BY play_count DESC, total_time_ms DESC
         LIMIT :limit OFFSET :offset
     """,
@@ -510,7 +537,7 @@ interface StatsDao {
      */
     @Query(
         """
-        SELECT 
+        SELECT
             COALESCE(
                 NULLIF(em.genres, ''),
                 NULLIF(em.tags, '')
@@ -541,7 +568,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
+        SELECT
             CAST(strftime('%H', ${LocalTimeSql.LOCAL_DATETIME}) AS INTEGER) as hour,
             COUNT(*) as play_count,
             SUM(playDuration) as total_time_ms
@@ -558,7 +585,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
+        SELECT
             CAST(strftime('%H', ${LocalTimeSql.LOCAL_DATETIME}) AS INTEGER) as hour,
             COUNT(*) as play_count,
             SUM(le.playDuration) as total_time_ms
@@ -580,7 +607,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
+        SELECT
             CAST(strftime('%H', ${LocalTimeSql.LOCAL_DATETIME}) AS INTEGER) as hour,
             COUNT(*) as play_count,
             SUM(playDuration) as total_time_ms
@@ -627,8 +654,8 @@ interface StatsDao {
      */
     @Query(
         """
-        SELECT 
-            CASE 
+        SELECT
+            CASE
                 WHEN CAST(strftime('%w', ${LocalTimeSql.LOCAL_DATETIME}) AS INTEGER) = 0 THEN 7
                 ELSE CAST(strftime('%w', ${LocalTimeSql.LOCAL_DATETIME}) AS INTEGER)
             END as day_of_week,
@@ -647,8 +674,8 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
-            CASE 
+        SELECT
+            CASE
                 WHEN CAST(strftime('%w', ${LocalTimeSql.LOCAL_DATETIME}) AS INTEGER) = 0 THEN 7
                 ELSE CAST(strftime('%w', ${LocalTimeSql.LOCAL_DATETIME}) AS INTEGER)
             END as day_of_week,
@@ -670,7 +697,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
+        SELECT
             strftime('%Y-%m-%d', ${LocalTimeSql.LOCAL_DATETIME_LE}) as date,
             COUNT(le.id) as play_count,
             SUM(le.playDuration) as total_time_ms,
@@ -694,7 +721,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
+        SELECT
             CAST(strftime('%Y', ${LocalTimeSql.LOCAL_DATETIME_LE}) AS INTEGER) as year,
             CAST(strftime('%m', ${LocalTimeSql.LOCAL_DATETIME_LE}) AS INTEGER) as month,
             COUNT(le.id) as play_count,
@@ -774,29 +801,42 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
-            t.artist as name,
-            MIN(le.timestamp) as first_listen_timestamp,
-            'artist' as type
-        FROM listening_events le
-        INNER JOIN tracks t ON le.track_id = t.id
-        GROUP BY t.artist
+        $CREDITED_EVENTS_CTE
+        SELECT artist_name as name, MIN(ts) as first_listen_timestamp, 'artist' as type
+        FROM credited
+        WHERE artist_name IS NOT NULL AND TRIM(artist_name) != ''
+        GROUP BY artist_key
         ORDER BY first_listen_timestamp DESC
     """,
     )
     suspend fun getArtistFirstListens(): List<FirstListen>
 
+    /** The most-played artist whose first ever play falls inside the range; null when none does. */
     @Query(
         """
-        SELECT COUNT(DISTINCT t.artist)
-        FROM listening_events le
-        INNER JOIN tracks t ON le.track_id = t.id
-        WHERE le.timestamp >= :startTime AND le.timestamp <= :endTime
-        AND t.artist NOT IN (
-            SELECT DISTINCT t2.artist
-            FROM listening_events le2
-            INNER JOIN tracks t2 ON le2.track_id = t2.id
-            WHERE le2.timestamp < :startTime
+        $CREDITED_EVENTS_CTE
+        SELECT artist_name
+        FROM credited
+        WHERE artist_name IS NOT NULL AND TRIM(artist_name) != ''
+        GROUP BY artist_key
+        HAVING MIN(ts) >= :startTime AND MIN(ts) <= :endTime
+        ORDER BY SUM(CASE WHEN ts <= :endTime THEN 1 ELSE 0 END) DESC, MIN(ts) ASC
+        LIMIT 1
+    """,
+    )
+    suspend fun getTopNewArtist(
+        startTime: Long,
+        endTime: Long,
+    ): String?
+
+    @Query(
+        """
+        $CREDITED_EVENTS_CTE
+        SELECT COUNT(*) FROM (
+            SELECT artist_key
+            FROM credited
+            GROUP BY artist_key
+            HAVING MIN(ts) >= :startTime AND MIN(ts) <= :endTime
         )
     """,
     )
@@ -841,22 +881,23 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
-            t.artist,
-            COUNT(le.id) as total_plays,
-            SUM(CASE WHEN le.id > first_le.first_id THEN 1 ELSE 0 END) as repeat_plays,
-            COUNT(DISTINCT t.id) as unique_tracks_played,
-            MIN(le.timestamp) as first_listen,
-            CAST((julianday('now') - julianday(datetime(MIN(le.timestamp)/1000, 'unixepoch'))) AS INTEGER) as days_since_first_listen
-        FROM listening_events le
-        INNER JOIN tracks t ON le.track_id = t.id
+        $CREDITED_EVENTS_CTE
+        SELECT
+            c.artist_name as artist,
+            COUNT(c.event_id) as total_plays,
+            SUM(CASE WHEN c.event_id > first_le.first_id THEN 1 ELSE 0 END) as repeat_plays,
+            COUNT(DISTINCT c.track_id) as unique_tracks_played,
+            MIN(c.ts) as first_listen,
+            CAST((julianday('now') - julianday(datetime(MIN(c.ts)/1000, 'unixepoch'))) AS INTEGER) as days_since_first_listen
+        FROM credited c
         INNER JOIN (
             SELECT track_id, MIN(id) as first_id
             FROM listening_events
             GROUP BY track_id
-        ) first_le ON le.track_id = first_le.track_id
-        WHERE le.timestamp >= :startTime AND le.timestamp <= :endTime
-        GROUP BY t.artist
+        ) first_le ON c.track_id = first_le.track_id
+        WHERE c.ts >= :startTime AND c.ts <= :endTime
+          AND c.artist_name IS NOT NULL AND TRIM(c.artist_name) != ''
+        GROUP BY c.artist_key
         HAVING total_plays >= :minPlays
         ORDER BY total_plays DESC
         LIMIT :limit
@@ -871,9 +912,9 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT COUNT(*) 
+        SELECT COUNT(*)
         FROM (
-            SELECT COUNT(le.id) as play_count 
+            SELECT COUNT(le.id) as play_count
             FROM listening_events le
             INNER JOIN tracks t ON le.track_id = t.id
             WHERE le.timestamp >= :startTime AND le.timestamp <= :endTime
@@ -916,8 +957,8 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT AVG(completionPercentage) 
-        FROM listening_events 
+        SELECT AVG(completionPercentage)
+        FROM listening_events
         WHERE timestamp >= :startTime AND timestamp <= :endTime
     """,
     )
@@ -928,8 +969,8 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT COUNT(*) 
-        FROM listening_events 
+        SELECT COUNT(*)
+        FROM listening_events
         WHERE timestamp >= :startTime AND timestamp <= :endTime
         AND completionPercentage >= 80
     """,
@@ -944,8 +985,8 @@ interface StatsDao {
      */
     @Query(
         """
-        SELECT COUNT(*) 
-        FROM listening_events 
+        SELECT COUNT(*)
+        FROM listening_events
         WHERE timestamp >= :startTime AND timestamp <= :endTime
         AND (was_skipped = 1 OR completionPercentage < 30)
     """,
@@ -957,8 +998,8 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT COUNT(*) 
-        FROM listening_events 
+        SELECT COUNT(*)
+        FROM listening_events
         WHERE timestamp >= :startTime AND timestamp <= :endTime
         AND is_replay = 1
     """,
@@ -976,7 +1017,7 @@ interface StatsDao {
      */
     @Query(
         """
-        SELECT 
+        SELECT
             t.artist,
             COUNT(*) as session_play_count,
             SUM(le.playDuration) as session_duration_ms,
@@ -985,9 +1026,9 @@ interface StatsDao {
         INNER JOIN tracks t ON le.track_id = t.id
         WHERE le.timestamp >= :startTime AND le.timestamp <= :endTime
         AND (le.timestamp - (
-            SELECT le2.timestamp 
-            FROM listening_events le2 
-            WHERE le2.timestamp < le.timestamp 
+            SELECT le2.timestamp
+            FROM listening_events le2
+            WHERE le2.timestamp < le.timestamp
             ORDER BY le2.timestamp DESC LIMIT 1
         )) < 10800000 -- 3 hours gap max break
         GROUP BY t.artist
@@ -1007,7 +1048,7 @@ interface StatsDao {
      */
     @Query(
         """
-        SELECT 
+        SELECT
             em.audio_features_json,
             em.tags,
             em.genres
@@ -1016,7 +1057,7 @@ interface StatsDao {
         LEFT JOIN enriched_metadata em ON t.id = em.track_id
         WHERE le.timestamp >= :startTime AND le.timestamp <= :endTime
         AND (
-            em.audio_features_json IS NOT NULL 
+            em.audio_features_json IS NOT NULL
             OR (em.tags IS NOT NULL AND em.tags != '' AND em.tags != '[]')
             OR (em.genres IS NOT NULL AND em.genres != '' AND em.genres != '[]')
         )
@@ -1032,7 +1073,7 @@ interface StatsDao {
      */
     @Query(
         """
-        SELECT 
+        SELECT
             ${LocalTimeSql.LOCAL_DISCOVERY_MONTH} as month,
             COUNT(min_timestamps.artist) as new_artists_count
         FROM (
@@ -1041,7 +1082,7 @@ interface StatsDao {
             INNER JOIN tracks t ON le.track_id = t.id
             GROUP BY t.artist
         ) min_timestamps
-        WHERE min_timestamps.first_listen >= :startTime 
+        WHERE min_timestamps.first_listen >= :startTime
         AND min_timestamps.first_listen <= :endTime
         GROUP BY month
         ORDER BY month DESC
@@ -1054,8 +1095,8 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT COUNT(*) 
-        FROM listening_events 
+        SELECT COUNT(*)
+        FROM listening_events
         WHERE timestamp >= :startTime AND timestamp <= :endTime
         AND completionPercentage >= 30 AND completionPercentage < 80
     """,
@@ -1067,8 +1108,8 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT AVG(CAST(pause_count AS FLOAT)) 
-        FROM listening_events 
+        SELECT AVG(CAST(pause_count AS FLOAT))
+        FROM listening_events
         WHERE timestamp >= :startTime AND timestamp <= :endTime
     """,
     )
@@ -1079,8 +1120,8 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT COUNT(DISTINCT session_id) 
-        FROM listening_events 
+        SELECT COUNT(DISTINCT session_id)
+        FROM listening_events
         WHERE timestamp >= :startTime AND timestamp <= :endTime
         AND session_id IS NOT NULL
     """,
@@ -1092,7 +1133,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
+        SELECT
             t.id as track_id,
             t.title,
             t.artist,
@@ -1118,7 +1159,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
+        SELECT
             t.id as track_id,
             t.title,
             t.artist,
@@ -1143,7 +1184,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
+        SELECT
             t.id as track_id,
             t.title,
             t.artist,
@@ -1181,7 +1222,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
+        SELECT
             CAST(strftime('%H', ${LocalTimeSql.LOCAL_DATETIME}) AS INTEGER) as hour,
             AVG(completionPercentage) as avg_completion,
             SUM(CASE WHEN was_skipped = 1 OR completionPercentage < 30 THEN 1 ELSE 0 END) as skip_count
@@ -1200,7 +1241,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
+        SELECT
             COUNT(le.id) as play_count,
             SUM(le.playDuration) as total_time_ms,
             COUNT(DISTINCT t.artist) as unique_artists
@@ -1215,7 +1256,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
+        SELECT
             AVG(CAST(json_extract(em.audio_features_json, '$.energy') AS REAL)) as avg_energy,
             AVG(CAST(json_extract(em.audio_features_json, '$.danceability') AS REAL)) as avg_danceability,
             AVG(CAST(json_extract(em.audio_features_json, '$.valence') AS REAL)) as avg_valence,
@@ -1238,7 +1279,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
+        SELECT
             strftime('%Y-%m-%d', ${LocalTimeSql.LOCAL_DATETIME_LE}) as date,
             AVG(CAST(json_extract(em.audio_features_json, '$.valence') AS REAL)) as avg_valence,
             AVG(CAST(json_extract(em.audio_features_json, '$.energy') AS REAL)) as avg_energy,
@@ -1259,8 +1300,8 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
-            CASE 
+        SELECT
+            CASE
                 WHEN CAST(json_extract(em.audio_features_json, '$.tempo') AS REAL) < 80 THEN 'Slow (<80 BPM)'
                 WHEN CAST(json_extract(em.audio_features_json, '$.tempo') AS REAL) < 100 THEN 'Moderate (80-100 BPM)'
                 WHEN CAST(json_extract(em.audio_features_json, '$.tempo') AS REAL) < 120 THEN 'Upbeat (100-120 BPM)'
@@ -1287,7 +1328,7 @@ interface StatsDao {
     /** Listening history with track metadata, optionally excluding podcast/audiobook content. */
     @Query(
         """
-        SELECT 
+        SELECT
             le.id,
             le.track_id,
             le.timestamp,
@@ -1302,13 +1343,13 @@ interface StatsDao {
         FROM listening_events le
         INNER JOIN tracks t ON le.track_id = t.id
         LEFT JOIN enriched_metadata em ON t.id = em.track_id
-        WHERE 
+        WHERE
             (:startTime IS NULL OR le.timestamp >= :startTime) AND
             (:endTime IS NULL OR le.timestamp <= :endTime) AND
             (:includeSkips = 1 OR (le.was_skipped = 0 AND le.completionPercentage >= 30)) AND
-            (:searchQuery IS NULL OR :searchQuery = '' OR 
-                t.title LIKE '%' || :searchQuery || '%' OR 
-                t.artist LIKE '%' || :searchQuery || '%' OR 
+            (:searchQuery IS NULL OR :searchQuery = '' OR
+                t.title LIKE '%' || :searchQuery || '%' OR
+                t.artist LIKE '%' || :searchQuery || '%' OR
                 t.album LIKE '%' || :searchQuery || '%') AND
             (:filterPodcasts = 0 OR t.content_type != 'PODCAST') AND
             (:filterAudiobooks = 0 OR t.content_type != 'AUDIOBOOK')
@@ -1333,7 +1374,7 @@ interface StatsDao {
      */
     @Query(
         """
-        SELECT 
+        SELECT
             le.id,
             le.track_id,
             le.timestamp,
@@ -1348,14 +1389,14 @@ interface StatsDao {
         FROM listening_events le
         INNER JOIN tracks t ON le.track_id = t.id
         LEFT JOIN enriched_metadata em ON t.id = em.track_id
-        WHERE 
+        WHERE
             le.source != 'fm.last.import' AND
             (:startTime IS NULL OR le.timestamp >= :startTime) AND
             (:endTime IS NULL OR le.timestamp <= :endTime) AND
             (:includeSkips = 1 OR (le.was_skipped = 0 AND le.completionPercentage >= 30)) AND
-            (:searchQuery IS NULL OR :searchQuery = '' OR 
-                t.title LIKE '%' || :searchQuery || '%' OR 
-                t.artist LIKE '%' || :searchQuery || '%' OR 
+            (:searchQuery IS NULL OR :searchQuery = '' OR
+                t.title LIKE '%' || :searchQuery || '%' OR
+                t.artist LIKE '%' || :searchQuery || '%' OR
                 t.album LIKE '%' || :searchQuery || '%') AND
             (:filterPodcasts = 0 OR t.content_type != 'PODCAST') AND
             (:filterAudiobooks = 0 OR t.content_type != 'AUDIOBOOK')
@@ -1377,7 +1418,7 @@ interface StatsDao {
     /** Only Last.fm imported events: the "active set" (top/loved tracks) for "Last.fm History". */
     @Query(
         """
-        SELECT 
+        SELECT
             le.id,
             le.track_id,
             le.timestamp,
@@ -1392,14 +1433,14 @@ interface StatsDao {
         FROM listening_events le
         INNER JOIN tracks t ON le.track_id = t.id
         LEFT JOIN enriched_metadata em ON t.id = em.track_id
-        WHERE 
+        WHERE
             le.source = 'fm.last.import' AND
             (:startTime IS NULL OR le.timestamp >= :startTime) AND
             (:endTime IS NULL OR le.timestamp <= :endTime) AND
             (:includeSkips = 1 OR (le.was_skipped = 0 AND le.completionPercentage >= 30)) AND
-            (:searchQuery IS NULL OR :searchQuery = '' OR 
-                t.title LIKE '%' || :searchQuery || '%' OR 
-                t.artist LIKE '%' || :searchQuery || '%' OR 
+            (:searchQuery IS NULL OR :searchQuery = '' OR
+                t.title LIKE '%' || :searchQuery || '%' OR
+                t.artist LIKE '%' || :searchQuery || '%' OR
                 t.album LIKE '%' || :searchQuery || '%') AND
             (:filterPodcasts = 0 OR t.content_type != 'PODCAST') AND
             (:filterAudiobooks = 0 OR t.content_type != 'AUDIOBOOK')
@@ -1422,13 +1463,13 @@ interface StatsDao {
         """
         SELECT COUNT(*) FROM listening_events le
         INNER JOIN tracks t ON le.track_id = t.id
-        WHERE 
+        WHERE
             le.source = 'fm.last.import' AND
             (:startTime IS NULL OR le.timestamp >= :startTime) AND
             (:endTime IS NULL OR le.timestamp <= :endTime) AND
-            (:searchQuery IS NULL OR :searchQuery = '' OR 
-                t.title LIKE '%' || :searchQuery || '%' OR 
-                t.artist LIKE '%' || :searchQuery || '%' OR 
+            (:searchQuery IS NULL OR :searchQuery = '' OR
+                t.title LIKE '%' || :searchQuery || '%' OR
+                t.artist LIKE '%' || :searchQuery || '%' OR
                 t.album LIKE '%' || :searchQuery || '%')
     """,
     )
@@ -1442,13 +1483,13 @@ interface StatsDao {
         """
         SELECT COUNT(*) FROM listening_events le
         INNER JOIN tracks t ON le.track_id = t.id
-        WHERE 
+        WHERE
             le.source != 'fm.last.import' AND
             (:startTime IS NULL OR le.timestamp >= :startTime) AND
             (:endTime IS NULL OR le.timestamp <= :endTime) AND
-            (:searchQuery IS NULL OR :searchQuery = '' OR 
-                t.title LIKE '%' || :searchQuery || '%' OR 
-                t.artist LIKE '%' || :searchQuery || '%' OR 
+            (:searchQuery IS NULL OR :searchQuery = '' OR
+                t.title LIKE '%' || :searchQuery || '%' OR
+                t.artist LIKE '%' || :searchQuery || '%' OR
                 t.album LIKE '%' || :searchQuery || '%')
     """,
     )
@@ -1479,7 +1520,7 @@ interface StatsDao {
      */
     @Query(
         """
-        SELECT 
+        SELECT
             :trackId as track_id,
             COUNT(*) as play_count,
             COALESCE(SUM(playDuration), 0) as total_listening_time_ms,
@@ -1493,7 +1534,7 @@ interface StatsDao {
             AVG(CAST(pause_count AS FLOAT)) as average_pause_count,
             SUM(pause_count) as total_pause_count,
             COUNT(DISTINCT session_id) as unique_sessions_count
-        FROM listening_events 
+        FROM listening_events
         WHERE track_id = :trackId AND timestamp >= :startTime AND timestamp <= :endTime
     """,
     )
@@ -1519,7 +1560,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
+        SELECT
             strftime('%Y-%m-%d', ${LocalTimeSql.LOCAL_DATETIME}) as date,
             COUNT(*) as play_count,
             SUM(playDuration) as total_time_ms,
@@ -1539,7 +1580,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT COUNT(le.id) 
+        SELECT COUNT(le.id)
         FROM listening_events le
         INNER JOIN tracks t ON le.track_id = t.id
         WHERE t.artist = :artistName
@@ -1560,7 +1601,7 @@ interface StatsDao {
     @SuppressWarnings("RoomWarnings.QUERY_MISMATCH")
     @Query(
         """
-        SELECT 
+        SELECT
             t.id as track_id,
             t.title,
             t.artist,
@@ -1588,7 +1629,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
+        SELECT
             t.artist as name,
             MIN(le.timestamp) as first_listen_timestamp,
             'artist' as type
@@ -1614,9 +1655,9 @@ interface StatsDao {
             INNER JOIN tracks t ON le.track_id = t.id
             LEFT JOIN enriched_metadata em ON t.id = em.track_id
             WHERE t.artist = :artistName AND t.album IS NOT NULL AND t.album != ''
-            AND (em.release_type IS NULL OR LOWER(em.release_type) != 'single')
             GROUP BY t.album
             HAVING COUNT(DISTINCT t.id) > 1
+            AND ($ALBUM_RELEASE_TYPE_ELIGIBILITY)
         )
     """,
     )
@@ -1634,7 +1675,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
+        SELECT
             AVG(CAST(json_extract(em.audio_features_json, '$.energy') AS REAL)) as avg_energy,
             AVG(CAST(json_extract(em.audio_features_json, '$.danceability') AS REAL)) as avg_danceability,
             AVG(CAST(json_extract(em.audio_features_json, '$.valence') AS REAL)) as avg_valence,
@@ -1680,7 +1721,7 @@ interface StatsDao {
         SELECT em.artist_country
         FROM enriched_metadata em
         INNER JOIN tracks t ON em.track_id = t.id
-        WHERE (LOWER(t.artist) = LOWER(:artistName) OR LOWER(t.artist) LIKE '%' || LOWER(:artistName) || '%') 
+        WHERE (LOWER(t.artist) = LOWER(:artistName) OR LOWER(t.artist) LIKE '%' || LOWER(:artistName) || '%')
               AND em.artist_country IS NOT NULL AND em.artist_country != ''
         LIMIT 1
     """,
@@ -1701,7 +1742,7 @@ interface StatsDao {
         INNER JOIN artists a ON a.id = ta.artist_id
         WHERE LOWER(a.name) = LOWER(:artistName)
               AND ta.role = 'PRIMARY'
-              AND (em.spotify_artist_image_url IS NOT NULL OR em.itunes_artist_image_url IS NOT NULL 
+              AND (em.spotify_artist_image_url IS NOT NULL OR em.itunes_artist_image_url IS NOT NULL
                    OR em.lastfm_artist_image_url IS NOT NULL OR em.deezer_artist_image_url IS NOT NULL)
         LIMIT 1
     """,
@@ -1733,7 +1774,7 @@ interface StatsDao {
             OR LOWER(t.artist) LIKE LOWER(:artistName) || ' +%'
         )
         AND ta.role = 'PRIMARY'
-        AND (em.spotify_artist_image_url IS NOT NULL OR em.itunes_artist_image_url IS NOT NULL 
+        AND (em.spotify_artist_image_url IS NOT NULL OR em.itunes_artist_image_url IS NOT NULL
              OR em.lastfm_artist_image_url IS NOT NULL OR em.deezer_artist_image_url IS NOT NULL)
         LIMIT 1
     """,
@@ -1758,7 +1799,7 @@ interface StatsDao {
         INNER JOIN artists a ON a.id = ta.artist_id
         WHERE LOWER(a.name) = LOWER(:artistName)
               AND ta.role = 'PRIMARY'
-              AND (em.spotify_artist_image_url IS NOT NULL OR em.itunes_artist_image_url IS NOT NULL 
+              AND (em.spotify_artist_image_url IS NOT NULL OR em.itunes_artist_image_url IS NOT NULL
                    OR em.lastfm_artist_image_url IS NOT NULL OR em.deezer_artist_image_url IS NOT NULL)
         LIMIT 1
     """,
@@ -1791,7 +1832,7 @@ interface StatsDao {
                   -- OR: no Spotify IDs to compare, and this is the ONLY artist on the track
                   OR (a.spotify_id IS NULL AND (SELECT COUNT(*) FROM track_artists ta2 WHERE ta2.track_id = ta.track_id) = 1)
               )
-              AND (em.spotify_artist_image_url IS NOT NULL OR em.itunes_artist_image_url IS NOT NULL 
+              AND (em.spotify_artist_image_url IS NOT NULL OR em.itunes_artist_image_url IS NOT NULL
                    OR em.lastfm_artist_image_url IS NOT NULL OR em.deezer_artist_image_url IS NOT NULL)
         LIMIT 1
     """,
@@ -1800,7 +1841,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
+        SELECT
             t.album,
             COALESCE((SELECT ar.name FROM artists ar WHERE ar.id = t.primary_artist_id), t.artist) as artist,
             COALESCE(MAX(NULLIF(em.album_art_url, '')), MAX(NULLIF(t.album_art_url, ''))) as album_art_url,
@@ -1811,9 +1852,9 @@ interface StatsDao {
         INNER JOIN tracks t ON le.track_id = t.id
         LEFT JOIN enriched_metadata em ON t.id = em.track_id
         WHERE t.artist = :artistName AND t.album IS NOT NULL AND t.album != ''
-        AND (em.release_type IS NULL OR LOWER(em.release_type) != 'single')
         GROUP BY t.album
         HAVING COUNT(DISTINCT t.id) > 1
+        AND ($ALBUM_RELEASE_TYPE_ELIGIBILITY)
         ORDER BY play_count DESC
         LIMIT :limit
     """,
@@ -1861,7 +1902,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
+        SELECT
             t.id,
             t.title,
             t.artist,
@@ -1895,7 +1936,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
+        SELECT
             CAST(json_extract(em.audio_features_json, '$.energy') AS REAL) as energy,
             CAST(json_extract(em.audio_features_json, '$.danceability') AS REAL) as danceability,
             CAST(json_extract(em.audio_features_json, '$.valence') AS REAL) as valence,
@@ -1921,7 +1962,7 @@ interface StatsDao {
     /** Partial match, so "Artist1, Artist2" strings are counted too. Case-insensitive. */
     @Query(
         """
-        SELECT COUNT(le.id) 
+        SELECT COUNT(le.id)
         FROM listening_events le
         INNER JOIN tracks t ON le.track_id = t.id
         WHERE LOWER(t.artist) = LOWER(:artistName) OR LOWER(t.artist) LIKE '%' || LOWER(:artistName) || '%'
@@ -1953,7 +1994,7 @@ interface StatsDao {
     @SuppressWarnings("RoomWarnings.QUERY_MISMATCH")
     @Query(
         """
-        SELECT 
+        SELECT
             t.id as track_id,
             t.title,
             t.artist,
@@ -1981,9 +2022,38 @@ interface StatsDao {
         endTime: Long,
     ): List<TopTrack>
 
+    @SuppressWarnings("RoomWarnings.QUERY_MISMATCH")
     @Query(
         """
-        SELECT 
+        SELECT
+            t.id as track_id,
+            t.title,
+            t.artist,
+            t.album,
+            COALESCE(NULLIF(em.album_art_url, ''), NULLIF(t.album_art_url, '')) as album_art_url,
+            COUNT(le.id) as play_count,
+            SUM(le.playDuration) as total_time_ms,
+            MIN(le.timestamp) as first_played,
+            MAX(le.timestamp) as last_played,
+            em.preview_url as preview_url,
+            NULL as combined_score
+        FROM listening_events le
+        INNER JOIN tracks t ON le.track_id = t.id
+        LEFT JOIN enriched_metadata em ON t.id = em.track_id
+        WHERE (LOWER(t.artist) = LOWER(:artistName) OR LOWER(t.artist) LIKE '%' || LOWER(:artistName) || '%') AND le.timestamp >= :startTime AND le.timestamp <= :endTime
+        GROUP BY t.id
+        ORDER BY play_count DESC, total_time_ms DESC, t.title ASC
+    """,
+    )
+    suspend fun getAllTracksForArtistPartialMatch(
+        artistName: String,
+        startTime: Long,
+        endTime: Long,
+    ): List<TopTrack>
+
+    @Query(
+        """
+        SELECT
             t.artist as name,
             MIN(le.timestamp) as first_listen_timestamp,
             'artist' as type
@@ -2000,13 +2070,16 @@ interface StatsDao {
      */
     @Query(
         """
-        SELECT COUNT(DISTINCT t.album)
-        FROM listening_events le
-        INNER JOIN tracks t ON le.track_id = t.id
-        LEFT JOIN enriched_metadata em ON t.id = em.track_id
-        WHERE (LOWER(t.artist) = LOWER(:artistName) OR LOWER(t.artist) LIKE '%' || LOWER(:artistName) || '%') AND le.timestamp >= :startTime AND le.timestamp <= :endTime
-              AND t.album IS NOT NULL AND t.album != ''
-              AND (em.release_type IS NULL OR LOWER(em.release_type) != 'single')
+        SELECT COUNT(*) FROM (
+            SELECT t.album
+            FROM listening_events le
+            INNER JOIN tracks t ON le.track_id = t.id
+            LEFT JOIN enriched_metadata em ON t.id = em.track_id
+            WHERE (LOWER(t.artist) = LOWER(:artistName) OR LOWER(t.artist) LIKE '%' || LOWER(:artistName) || '%') AND le.timestamp >= :startTime AND le.timestamp <= :endTime
+                  AND t.album IS NOT NULL AND t.album != ''
+            GROUP BY t.album
+            HAVING ($ALBUM_RELEASE_TYPE_ELIGIBILITY)
+        )
     """,
     )
     suspend fun getArtistUniqueAlbumsPlayedPartialMatch(artistName: String, startTime: Long, endTime: Long): Int
@@ -2050,7 +2123,7 @@ interface StatsDao {
      */
     @Query(
         """
-        SELECT 
+        SELECT
             t.album,
             COALESCE((SELECT ar.name FROM artists ar WHERE ar.id = t.primary_artist_id), t.artist) as artist,
             COALESCE(MAX(NULLIF(em.album_art_url, '')), MAX(NULLIF(t.album_art_url, ''))) as album_art_url,
@@ -2062,7 +2135,6 @@ interface StatsDao {
         LEFT JOIN enriched_metadata em ON t.id = em.track_id
         WHERE (LOWER(t.artist) = LOWER(:artistName) OR LOWER(t.artist) LIKE '%' || LOWER(:artistName) || '%') AND le.timestamp >= :startTime AND le.timestamp <= :endTime
               AND t.album IS NOT NULL AND t.album != ''
-              AND (em.release_type IS NULL OR LOWER(em.release_type) != 'single')
         GROUP BY t.album
         HAVING (
             SELECT COUNT(DISTINCT le2.track_id)
@@ -2071,6 +2143,7 @@ interface StatsDao {
             WHERE t2.album = t.album
               AND (LOWER(t2.artist) = LOWER(:artistName) OR LOWER(t2.artist) LIKE '%' || LOWER(:artistName) || '%')
         ) > 1
+        AND ($ALBUM_RELEASE_TYPE_ELIGIBILITY)
         ORDER BY play_count DESC
         LIMIT :limit
     """,
@@ -2087,7 +2160,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT COUNT(le.id) 
+        SELECT COUNT(le.id)
         FROM listening_events le
         INNER JOIN tracks t ON le.track_id = t.id
         INNER JOIN track_artists ta ON ta.track_id = t.id
@@ -2122,7 +2195,7 @@ interface StatsDao {
     @SuppressWarnings("RoomWarnings.QUERY_MISMATCH")
     @Query(
         """
-        SELECT 
+        SELECT
             t.id as track_id,
             t.title,
             t.artist,
@@ -2151,9 +2224,39 @@ interface StatsDao {
         endTime: Long,
     ): List<TopTrack>
 
+    @SuppressWarnings("RoomWarnings.QUERY_MISMATCH")
     @Query(
         """
-        SELECT 
+        SELECT
+            t.id as track_id,
+            t.title,
+            t.artist,
+            t.album,
+            COALESCE(NULLIF(em.album_art_url, ''), NULLIF(t.album_art_url, '')) as album_art_url,
+            COUNT(le.id) as play_count,
+            SUM(le.playDuration) as total_time_ms,
+            MIN(le.timestamp) as first_played,
+            MAX(le.timestamp) as last_played,
+            em.preview_url as preview_url,
+            NULL as combined_score
+        FROM listening_events le
+        INNER JOIN tracks t ON le.track_id = t.id
+        INNER JOIN track_artists ta ON ta.track_id = t.id
+        LEFT JOIN enriched_metadata em ON t.id = em.track_id
+        WHERE ta.artist_id = :artistId AND le.timestamp >= :startTime AND le.timestamp <= :endTime
+        GROUP BY t.id
+        ORDER BY play_count DESC, total_time_ms DESC, t.title ASC
+    """,
+    )
+    suspend fun getAllTracksForArtistById(
+        artistId: Long,
+        startTime: Long,
+        endTime: Long,
+    ): List<TopTrack>
+
+    @Query(
+        """
+        SELECT
             t.title as name,
             MIN(le.timestamp) as first_listen_timestamp,
             'artist' as type
@@ -2168,13 +2271,16 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT COUNT(DISTINCT t.album)
-        FROM listening_events le
-        INNER JOIN tracks t ON le.track_id = t.id
-        INNER JOIN track_artists ta ON ta.track_id = t.id
-        LEFT JOIN enriched_metadata em ON t.id = em.track_id
-        WHERE ta.artist_id = :artistId AND le.timestamp >= :startTime AND le.timestamp <= :endTime AND t.album IS NOT NULL AND t.album != ''
-        AND (em.release_type IS NULL OR LOWER(em.release_type) != 'single')
+        SELECT COUNT(*) FROM (
+            SELECT t.album
+            FROM listening_events le
+            INNER JOIN tracks t ON le.track_id = t.id
+            INNER JOIN track_artists ta ON ta.track_id = t.id
+            LEFT JOIN enriched_metadata em ON t.id = em.track_id
+            WHERE ta.artist_id = :artistId AND le.timestamp >= :startTime AND le.timestamp <= :endTime AND t.album IS NOT NULL AND t.album != ''
+            GROUP BY t.album
+            HAVING ($ALBUM_RELEASE_TYPE_ELIGIBILITY)
+        )
     """,
     )
     suspend fun getArtistUniqueAlbumsPlayedById(artistId: Long, startTime: Long, endTime: Long): Int
@@ -2217,7 +2323,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
+        SELECT
             t.album,
             COALESCE((SELECT ar.name FROM artists ar WHERE ar.id = t.primary_artist_id), t.artist) as artist,
             COALESCE(MAX(NULLIF(em.album_art_url, '')), MAX(NULLIF(t.album_art_url, ''))) as album_art_url,
@@ -2229,7 +2335,6 @@ interface StatsDao {
         INNER JOIN track_artists ta ON ta.track_id = t.id
         LEFT JOIN enriched_metadata em ON t.id = em.track_id
         WHERE ta.artist_id = :artistId AND le.timestamp >= :startTime AND le.timestamp <= :endTime AND t.album IS NOT NULL AND t.album != ''
-        AND (em.release_type IS NULL OR LOWER(em.release_type) != 'single')
         GROUP BY t.album
         HAVING (
             SELECT COUNT(DISTINCT le2.track_id)
@@ -2238,6 +2343,7 @@ interface StatsDao {
             INNER JOIN track_artists ta2 ON ta2.track_id = t2.id
             WHERE ta2.artist_id = :artistId AND t2.album = t.album
         ) > 1
+        AND ($ALBUM_RELEASE_TYPE_ELIGIBILITY)
         ORDER BY play_count DESC
         LIMIT :limit
     """,
@@ -2255,7 +2361,7 @@ interface StatsDao {
     @SuppressWarnings("RoomWarnings.QUERY_MISMATCH")
     @Query(
         """
-        SELECT 
+        SELECT
             t.id as track_id,
             t.title,
             t.artist,
@@ -2290,7 +2396,7 @@ interface StatsDao {
     @SuppressWarnings("RoomWarnings.QUERY_MISMATCH")
     @Query(
         """
-        SELECT 
+        SELECT
             t.id as track_id,
             t.title,
             t.artist,
@@ -2326,7 +2432,7 @@ interface StatsDao {
     @Query(
         """
         WITH stats AS (
-            SELECT 
+            SELECT
                 t.id as track_id,
                 t.title,
                 t.artist,
@@ -2346,16 +2452,16 @@ interface StatsDao {
             GROUP BY t.id
         ),
         max_values AS (
-            SELECT 
+            SELECT
                 MAX(play_count) as max_plays,
                 MAX(total_time_ms) as max_time
             FROM stats
         )
-        SELECT 
+        SELECT
             stats.*,
-            CASE 
+            CASE
                 WHEN max_values.max_plays > 0 AND max_values.max_time > 0 THEN
-                    (0.5 * CAST(stats.play_count AS REAL) / max_values.max_plays) + 
+                    (0.5 * CAST(stats.play_count AS REAL) / max_values.max_plays) +
                     (0.5 * CAST(stats.total_time_ms AS REAL) / max_values.max_time)
                 ELSE 0.0
             END as combined_score
@@ -2376,7 +2482,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT COUNT(DISTINCT t.id) 
+        SELECT COUNT(DISTINCT t.id)
         FROM listening_events le
         INNER JOIN tracks t ON le.track_id = t.id
         WHERE le.timestamp >= :startTime AND le.timestamp <= :endTime
@@ -2397,7 +2503,7 @@ interface StatsDao {
      */
     @Query(
         """
-        SELECT 
+        SELECT
             t.artist,
             COUNT(le.id) as play_count,
             SUM(le.playDuration) as total_time_ms,
@@ -2424,7 +2530,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
+        SELECT
             t.album,
             COALESCE((SELECT ar.name FROM artists ar WHERE ar.id = t.primary_artist_id), t.artist) as artist,
             COALESCE(MAX(NULLIF(em.album_art_url, '')), MAX(NULLIF(t.album_art_url, ''))) as album_art_url,
@@ -2436,11 +2542,11 @@ interface StatsDao {
         LEFT JOIN enriched_metadata em ON t.id = em.track_id
         WHERE le.timestamp >= :startTime AND le.timestamp <= :endTime
         AND t.album IS NOT NULL AND t.album != ''
-        AND (em.release_type IS NULL OR em.release_type NOT IN ('Single', 'single'))
         AND (:filterPodcasts = 0 OR t.content_type IS NULL OR t.content_type != 'PODCAST')
         AND (:filterAudiobooks = 0 OR t.content_type IS NULL OR t.content_type != 'AUDIOBOOK')
         GROUP BY t.album, COALESCE((SELECT ar.name FROM artists ar WHERE ar.id = t.primary_artist_id), t.artist)
         HAVING COUNT(DISTINCT t.id) > 1
+        AND ($ALBUM_RELEASE_TYPE_ELIGIBILITY)
         ORDER BY play_count DESC, total_time_ms DESC
         LIMIT :limit OFFSET :offset
     """,
@@ -2456,7 +2562,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
+        SELECT
             t.album,
             COALESCE((SELECT ar.name FROM artists ar WHERE ar.id = t.primary_artist_id), t.artist) as artist,
             COALESCE(MAX(NULLIF(em.album_art_url, '')), MAX(NULLIF(t.album_art_url, ''))) as album_art_url,
@@ -2468,11 +2574,11 @@ interface StatsDao {
         LEFT JOIN enriched_metadata em ON t.id = em.track_id
         WHERE le.timestamp >= :startTime AND le.timestamp <= :endTime
         AND t.album IS NOT NULL AND t.album != ''
-        AND (em.release_type IS NULL OR em.release_type NOT IN ('Single', 'single'))
         AND (:filterPodcasts = 0 OR t.content_type IS NULL OR t.content_type != 'PODCAST')
         AND (:filterAudiobooks = 0 OR t.content_type IS NULL OR t.content_type != 'AUDIOBOOK')
         GROUP BY t.album, COALESCE((SELECT ar.name FROM artists ar WHERE ar.id = t.primary_artist_id), t.artist)
         HAVING COUNT(DISTINCT t.id) > 1
+        AND ($ALBUM_RELEASE_TYPE_ELIGIBILITY)
         ORDER BY play_count DESC, total_time_ms DESC
         LIMIT :limit OFFSET :offset
     """,
@@ -2488,7 +2594,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
+        SELECT
             t.album,
             COALESCE((SELECT ar.name FROM artists ar WHERE ar.id = t.primary_artist_id), t.artist) as artist,
             COALESCE(MAX(NULLIF(em.album_art_url, '')), MAX(NULLIF(t.album_art_url, ''))) as album_art_url,
@@ -2500,11 +2606,11 @@ interface StatsDao {
         LEFT JOIN enriched_metadata em ON t.id = em.track_id
         WHERE le.timestamp >= :startTime AND le.timestamp <= :endTime
         AND t.album IS NOT NULL AND t.album != ''
-        AND (em.release_type IS NULL OR em.release_type NOT IN ('Single', 'single'))
         AND (:filterPodcasts = 0 OR t.content_type IS NULL OR t.content_type != 'PODCAST')
         AND (:filterAudiobooks = 0 OR t.content_type IS NULL OR t.content_type != 'AUDIOBOOK')
         GROUP BY t.album, COALESCE((SELECT ar.name FROM artists ar WHERE ar.id = t.primary_artist_id), t.artist)
         HAVING COUNT(DISTINCT t.id) > 1
+        AND ($ALBUM_RELEASE_TYPE_ELIGIBILITY)
         ORDER BY total_time_ms DESC, play_count DESC
         LIMIT :limit OFFSET :offset
     """,
@@ -2522,7 +2628,7 @@ interface StatsDao {
     @Query(
         """
         WITH stats AS (
-            SELECT 
+            SELECT
                 t.album,
                 COALESCE((SELECT ar.name FROM artists ar WHERE ar.id = t.primary_artist_id), t.artist) as artist,
                 COALESCE(MAX(NULLIF(em.album_art_url, '')), MAX(NULLIF(t.album_art_url, ''))) as album_art_url,
@@ -2534,26 +2640,26 @@ interface StatsDao {
             LEFT JOIN enriched_metadata em ON t.id = em.track_id
             WHERE le.timestamp >= :startTime AND le.timestamp <= :endTime
             AND t.album IS NOT NULL AND t.album != ''
-            AND (em.release_type IS NULL OR em.release_type NOT IN ('Single', 'single'))
             AND (:filterPodcasts = 0 OR t.content_type IS NULL OR t.content_type != 'PODCAST')
             AND (:filterAudiobooks = 0 OR t.content_type IS NULL OR t.content_type != 'AUDIOBOOK')
             GROUP BY t.album, COALESCE((SELECT ar.name FROM artists ar WHERE ar.id = t.primary_artist_id), t.artist)
             HAVING COUNT(DISTINCT t.id) > 1
+            AND ($ALBUM_RELEASE_TYPE_ELIGIBILITY)
         ),
         max_values AS (
-            SELECT 
+            SELECT
                 MAX(play_count) as max_plays,
                 MAX(total_time_ms) as max_time
             FROM stats
         )
-        SELECT 
+        SELECT
             stats.*
         FROM stats
         CROSS JOIN max_values
-        ORDER BY 
-            (CASE 
+        ORDER BY
+            (CASE
                 WHEN max_values.max_plays > 0 AND max_values.max_time > 0 THEN
-                    (0.5 * CAST(stats.play_count AS REAL) / max_values.max_plays) + 
+                    (0.5 * CAST(stats.play_count AS REAL) / max_values.max_plays) +
                     (0.5 * CAST(stats.total_time_ms AS REAL) / max_values.max_time)
                 ELSE 0.0
             END) DESC,
@@ -2574,7 +2680,7 @@ interface StatsDao {
     @Query(
         """
         SELECT COUNT(*) FROM (
-            SELECT 
+            SELECT
                 t.album,
                 COALESCE((SELECT ar.name FROM artists ar WHERE ar.id = t.primary_artist_id), t.artist) as artist
             FROM listening_events le
@@ -2582,11 +2688,11 @@ interface StatsDao {
             LEFT JOIN enriched_metadata em ON t.id = em.track_id
             WHERE le.timestamp >= :startTime AND le.timestamp <= :endTime
             AND t.album IS NOT NULL AND t.album != ''
-            AND (em.release_type IS NULL OR em.release_type NOT IN ('Single', 'single'))
             AND (:filterPodcasts = 0 OR t.content_type IS NULL OR t.content_type != 'PODCAST')
             AND (:filterAudiobooks = 0 OR t.content_type IS NULL OR t.content_type != 'AUDIOBOOK')
             GROUP BY t.album, COALESCE((SELECT ar.name FROM artists ar WHERE ar.id = t.primary_artist_id), t.artist)
             HAVING COUNT(DISTINCT t.id) > 1
+            AND ($ALBUM_RELEASE_TYPE_ELIGIBILITY)
         )
     """,
     )
@@ -2599,7 +2705,7 @@ interface StatsDao {
 
     @Query(
         """
-        SELECT 
+        SELECT
             COALESCE(SUM(le.playDuration), 0) as total_time_ms,
             COUNT(le.id) as play_count,
             COUNT(DISTINCT le.track_id) as unique_tracks,
@@ -2632,7 +2738,7 @@ interface StatsDao {
     @Query(
         """
         WITH stats AS (
-            SELECT 
+            SELECT
                 t.id as track_id,
                 t.title,
                 t.artist,
@@ -2660,7 +2766,7 @@ interface StatsDao {
             ORDER BY stats.play_count DESC, stats.total_time_ms DESC, stats.track_id ASC
             LIMIT :limit
         )
-        SELECT 
+        SELECT
             top_matches.*,
             (SELECT COUNT(*) FROM stats s2
              WHERE s2.play_count > top_matches.play_count
@@ -2686,7 +2792,7 @@ interface StatsDao {
     @Query(
         """
         WITH stats AS (
-            SELECT 
+            SELECT
                 t.id as track_id,
                 t.title,
                 t.artist,
@@ -2714,7 +2820,7 @@ interface StatsDao {
             ORDER BY stats.total_time_ms DESC, stats.play_count DESC, stats.track_id ASC
             LIMIT :limit
         )
-        SELECT 
+        SELECT
             top_matches.*,
             (SELECT COUNT(*) FROM stats s2
              WHERE s2.total_time_ms > top_matches.total_time_ms
@@ -2744,7 +2850,7 @@ interface StatsDao {
     @Query(
         """
         WITH stats AS (
-            SELECT 
+            SELECT
                 t.id as track_id,
                 t.title,
                 t.artist,
@@ -2764,17 +2870,17 @@ interface StatsDao {
             GROUP BY t.id
         ),
         max_values AS (
-            SELECT 
+            SELECT
                 MAX(play_count) as max_plays,
                 MAX(total_time_ms) as max_time
             FROM stats
         ),
         scored AS (
-            SELECT 
+            SELECT
                 stats.*,
-                CASE 
+                CASE
                     WHEN max_values.max_plays > 0 AND max_values.max_time > 0 THEN
-                        (0.5 * CAST(stats.play_count AS REAL) / max_values.max_plays) + 
+                        (0.5 * CAST(stats.play_count AS REAL) / max_values.max_plays) +
                         (0.5 * CAST(stats.total_time_ms AS REAL) / max_values.max_time)
                     ELSE 0.0
                 END as combined_score
@@ -2790,7 +2896,7 @@ interface StatsDao {
             ORDER BY scored.combined_score DESC, scored.play_count DESC, scored.total_time_ms DESC, scored.track_id ASC
             LIMIT :limit
         )
-        SELECT 
+        SELECT
             top_matches.*,
             (SELECT COUNT(*) FROM scored s2
              WHERE s2.combined_score > top_matches.combined_score
@@ -2817,7 +2923,7 @@ interface StatsDao {
     @Query(
         """
         WITH stats AS (
-            SELECT 
+            SELECT
                 t.album,
                 COALESCE((SELECT ar.name FROM artists ar WHERE ar.id = t.primary_artist_id), t.artist) as artist,
                 COALESCE(MAX(NULLIF(em.album_art_url, '')), MAX(NULLIF(t.album_art_url, ''))) as album_art_url,
@@ -2829,11 +2935,11 @@ interface StatsDao {
             LEFT JOIN enriched_metadata em ON t.id = em.track_id
             WHERE le.timestamp >= :startTime AND le.timestamp <= :endTime
             AND t.album IS NOT NULL AND t.album != ''
-            AND (em.release_type IS NULL OR em.release_type NOT IN ('Single', 'single'))
             AND (:filterPodcasts = 0 OR t.content_type IS NULL OR t.content_type != 'PODCAST')
             AND (:filterAudiobooks = 0 OR t.content_type IS NULL OR t.content_type != 'AUDIOBOOK')
             GROUP BY t.album, COALESCE((SELECT ar.name FROM artists ar WHERE ar.id = t.primary_artist_id), t.artist)
             HAVING COUNT(DISTINCT t.id) > 1
+            AND ($ALBUM_RELEASE_TYPE_ELIGIBILITY)
         ),
         top_matches AS (
             SELECT stats.*
@@ -2843,7 +2949,7 @@ interface StatsDao {
             ORDER BY stats.play_count DESC, stats.total_time_ms DESC, stats.album ASC, stats.artist ASC
             LIMIT :limit
         )
-        SELECT 
+        SELECT
             top_matches.*,
             (SELECT COUNT(*) FROM stats s2
              WHERE s2.play_count > top_matches.play_count
@@ -2868,7 +2974,7 @@ interface StatsDao {
     @Query(
         """
         WITH stats AS (
-            SELECT 
+            SELECT
                 t.album,
                 COALESCE((SELECT ar.name FROM artists ar WHERE ar.id = t.primary_artist_id), t.artist) as artist,
                 COALESCE(MAX(NULLIF(em.album_art_url, '')), MAX(NULLIF(t.album_art_url, ''))) as album_art_url,
@@ -2880,11 +2986,11 @@ interface StatsDao {
             LEFT JOIN enriched_metadata em ON t.id = em.track_id
             WHERE le.timestamp >= :startTime AND le.timestamp <= :endTime
             AND t.album IS NOT NULL AND t.album != ''
-            AND (em.release_type IS NULL OR em.release_type NOT IN ('Single', 'single'))
             AND (:filterPodcasts = 0 OR t.content_type IS NULL OR t.content_type != 'PODCAST')
             AND (:filterAudiobooks = 0 OR t.content_type IS NULL OR t.content_type != 'AUDIOBOOK')
             GROUP BY t.album, COALESCE((SELECT ar.name FROM artists ar WHERE ar.id = t.primary_artist_id), t.artist)
             HAVING COUNT(DISTINCT t.id) > 1
+            AND ($ALBUM_RELEASE_TYPE_ELIGIBILITY)
         ),
         top_matches AS (
             SELECT stats.*
@@ -2894,7 +3000,7 @@ interface StatsDao {
             ORDER BY stats.play_count DESC, stats.total_time_ms DESC, stats.album ASC, stats.artist ASC
             LIMIT :limit
         )
-        SELECT 
+        SELECT
             top_matches.*,
             (SELECT COUNT(*) FROM stats s2
              WHERE s2.play_count > top_matches.play_count
@@ -2919,7 +3025,7 @@ interface StatsDao {
     @Query(
         """
         WITH stats AS (
-            SELECT 
+            SELECT
                 t.album,
                 COALESCE((SELECT ar.name FROM artists ar WHERE ar.id = t.primary_artist_id), t.artist) as artist,
                 COALESCE(MAX(NULLIF(em.album_art_url, '')), MAX(NULLIF(t.album_art_url, ''))) as album_art_url,
@@ -2931,11 +3037,11 @@ interface StatsDao {
             LEFT JOIN enriched_metadata em ON t.id = em.track_id
             WHERE le.timestamp >= :startTime AND le.timestamp <= :endTime
             AND t.album IS NOT NULL AND t.album != ''
-            AND (em.release_type IS NULL OR em.release_type NOT IN ('Single', 'single'))
             AND (:filterPodcasts = 0 OR t.content_type IS NULL OR t.content_type != 'PODCAST')
             AND (:filterAudiobooks = 0 OR t.content_type IS NULL OR t.content_type != 'AUDIOBOOK')
             GROUP BY t.album, COALESCE((SELECT ar.name FROM artists ar WHERE ar.id = t.primary_artist_id), t.artist)
             HAVING COUNT(DISTINCT t.id) > 1
+            AND ($ALBUM_RELEASE_TYPE_ELIGIBILITY)
         ),
         top_matches AS (
             SELECT stats.*
@@ -2945,7 +3051,7 @@ interface StatsDao {
             ORDER BY stats.total_time_ms DESC, stats.play_count DESC, stats.album ASC, stats.artist ASC
             LIMIT :limit
         )
-        SELECT 
+        SELECT
             top_matches.*,
             (SELECT COUNT(*) FROM stats s2
              WHERE s2.total_time_ms > top_matches.total_time_ms
@@ -2970,7 +3076,7 @@ interface StatsDao {
     @Query(
         """
         WITH stats AS (
-            SELECT 
+            SELECT
                 t.album,
                 COALESCE((SELECT ar.name FROM artists ar WHERE ar.id = t.primary_artist_id), t.artist) as artist,
                 COALESCE(MAX(NULLIF(em.album_art_url, '')), MAX(NULLIF(t.album_art_url, ''))) as album_art_url,
@@ -2982,24 +3088,24 @@ interface StatsDao {
             LEFT JOIN enriched_metadata em ON t.id = em.track_id
             WHERE le.timestamp >= :startTime AND le.timestamp <= :endTime
             AND t.album IS NOT NULL AND t.album != ''
-            AND (em.release_type IS NULL OR em.release_type NOT IN ('Single', 'single'))
             AND (:filterPodcasts = 0 OR t.content_type IS NULL OR t.content_type != 'PODCAST')
             AND (:filterAudiobooks = 0 OR t.content_type IS NULL OR t.content_type != 'AUDIOBOOK')
             GROUP BY t.album, COALESCE((SELECT ar.name FROM artists ar WHERE ar.id = t.primary_artist_id), t.artist)
             HAVING COUNT(DISTINCT t.id) > 1
+            AND ($ALBUM_RELEASE_TYPE_ELIGIBILITY)
         ),
         max_values AS (
-            SELECT 
+            SELECT
                 MAX(play_count) as max_plays,
                 MAX(total_time_ms) as max_time
             FROM stats
         ),
         scored AS (
-            SELECT 
+            SELECT
                 stats.*,
-                CASE 
+                CASE
                     WHEN max_values.max_plays > 0 AND max_values.max_time > 0 THEN
-                        (0.5 * CAST(stats.play_count AS REAL) / max_values.max_plays) + 
+                        (0.5 * CAST(stats.play_count AS REAL) / max_values.max_plays) +
                         (0.5 * CAST(stats.total_time_ms AS REAL) / max_values.max_time)
                     ELSE 0.0
                 END as combined_score
@@ -3014,7 +3120,7 @@ interface StatsDao {
             ORDER BY scored.combined_score DESC, scored.play_count DESC, scored.total_time_ms DESC, scored.album ASC, scored.artist ASC
             LIMIT :limit
         )
-        SELECT 
+        SELECT
             top_matches.album,
             top_matches.artist,
             top_matches.album_art_url,

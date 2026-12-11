@@ -102,6 +102,9 @@ class TempoApplication :
     @Inject
     lateinit var roomStatsRepository: dagger.Lazy<me.avinas.tempo.data.repository.RoomStatsRepository>
 
+    @Inject
+    lateinit var desktopSyncLifecycleController: dagger.Lazy<me.avinas.tempo.desktop.DesktopSyncLifecycleController>
+
     private val backgroundExecutor = Executors.newSingleThreadExecutor()
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -137,6 +140,10 @@ class TempoApplication :
         observeShareCompletion()
         runCatching { registerWidgetRefreshTriggers(this) }
             .onFailure { android.util.Log.w("TempoApplication", "Widget wake refresh unavailable", it) }
+        applicationScope.launch {
+            runCatching { desktopSyncLifecycleController.get().startIfPaired() }
+                .onFailure { android.util.Log.w("TempoApplication", "Desktop sync auto-start skipped", it) }
+        }
 
         reportAppStarted(initStartedAt)
         reportInstallOnce()

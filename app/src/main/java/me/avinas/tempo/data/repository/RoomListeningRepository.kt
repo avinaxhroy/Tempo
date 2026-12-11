@@ -35,6 +35,8 @@ class RoomListeningRepository @Inject constructor(
     override suspend fun deleteByArtist(artistName: String): Int = dao.deleteByArtist(artistName)
     override suspend fun getEventsForTrack(trackId: Long): List<ListeningEvent> = dao.getEventsForTrack(trackId)
     override suspend fun getEventsInRange(startTime: Long, endTime: Long): List<ListeningEvent> = dao.getEventsInRange(startTime, endTime)
+    override suspend fun hasEventForTrackInRange(trackId: Long, startTime: Long, endTime: Long): Boolean =
+        dao.countEventsNearTimestamp(trackId, startTime, endTime) > 0
 
     /**
      * Resolve the current Room-backed manual override at the final persistence boundary.

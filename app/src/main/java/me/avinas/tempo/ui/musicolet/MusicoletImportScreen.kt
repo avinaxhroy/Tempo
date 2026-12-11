@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +33,10 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.avinas.tempo.R
+import me.avinas.tempo.ui.design.TempoSwitch
+import androidx.compose.foundation.selection.toggleable
+import me.avinas.tempo.ui.design.TempoType
+import me.avinas.tempo.ui.theme.Tempo
 import me.avinas.tempo.data.musicolet.MusicoletImportService
 import me.avinas.tempo.ui.components.importflow.ImportCompletedCard
 import me.avinas.tempo.ui.components.importflow.ImportErrorCard
@@ -45,15 +48,12 @@ import me.avinas.tempo.ui.components.importflow.ImportScreenScaffold
 import me.avinas.tempo.ui.components.importflow.UriListSaver
 import me.avinas.tempo.ui.components.importflow.formatImportCount
 import me.avinas.tempo.ui.components.importflow.rememberImportSelectionLabel
-import me.avinas.tempo.ui.theme.TextPrimary
-import me.avinas.tempo.ui.theme.TextSecondary
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** Musicolet's own accent, so the screen reads as its importer rather than a generic one. */
-private val MusicoletAccent = Color(0xFF6E56CF)
 
 private val MUSICOLET_IMPORT_MIME_TYPES =
     arrayOf("application/zip", "application/x-zip", "*/*")
@@ -87,7 +87,6 @@ fun MusicoletImportScreen(
     ImportScreenScaffold(
         title = stringResource(R.string.settings_import_musicolet),
         serviceIcon = musicoletIcon,
-        serviceAccent = MusicoletAccent,
         onNavigateBack = onNavigateBack,
         onBackOverride =
             if (isTerminalState) {
@@ -104,7 +103,6 @@ fun MusicoletImportScreen(
                 val selectionLabel = rememberImportSelectionLabel(context = context, uris = selectedUris)
                 ImportFileHeroCard(
                     serviceIcon = musicoletIcon,
-                    serviceAccent = MusicoletAccent,
                     title = stringResource(R.string.musicolet_import_intro_title),
                     description = stringResource(R.string.musicolet_import_intro_desc),
                     selectLabel = stringResource(R.string.musicolet_import_select_file),
@@ -122,10 +120,10 @@ fun MusicoletImportScreen(
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable(
+                                    .toggleable(
+                                        value = includeUndated,
                                         role = Role.Switch,
-                                        onClick = { viewModel.setIncludeUndatedPlays(!includeUndated) },
+                                        onValueChange = viewModel::setIncludeUndatedPlays,
                                     )
                                     .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -133,21 +131,20 @@ fun MusicoletImportScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = stringResource(R.string.musicolet_import_undated_title),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = TextPrimary,
+                                    style = TempoType.bodyStrong,
+                                    color = Tempo.colors.textPrimary,
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = stringResource(R.string.musicolet_import_undated_desc),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextSecondary,
+                                    style = TempoType.body,
+                                    color = Tempo.colors.textSecondary,
                                 )
                             }
                             Spacer(modifier = Modifier.width(12.dp))
-                            Switch(
+                            TempoSwitch(
                                 checked = includeUndated,
-                                onCheckedChange = viewModel::setIncludeUndatedPlays,
+                                onCheckedChange = null,
                             )
                         }
                     },
@@ -161,8 +158,8 @@ fun MusicoletImportScreen(
                 ) {
                     Text(
                         text = stringResource(R.string.musicolet_import_how_to_body),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
+                        style = TempoType.body,
+                        color = Tempo.colors.textSecondary,
                     )
                 }
             }
@@ -204,7 +201,6 @@ fun MusicoletImportScreen(
 
                 ImportProgressCard(
                     serviceIcon = musicoletIcon,
-                    serviceAccent = MusicoletAccent,
                     title = stringResource(R.string.musicolet_import_importing),
                     message = message,
                     progress = progress,

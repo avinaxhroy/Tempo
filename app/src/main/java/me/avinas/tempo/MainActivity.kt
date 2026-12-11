@@ -14,6 +14,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.animation.*
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,17 +29,22 @@ import kotlinx.coroutines.launch
 import me.avinas.tempo.data.analytics.OnboardingAction
 import me.avinas.tempo.ui.components.LocalHideStreaks
 import me.avinas.tempo.ui.navigation.AppNavigation
+import me.avinas.tempo.ui.navigation.AppearanceViewModel
 import me.avinas.tempo.ui.navigation.StreakVisibilityViewModel
-import me.avinas.tempo.ui.onboarding.BatteryOptimizationScreen
+import me.avinas.tempo.ui.onboarding.SetupScreen
+import me.avinas.tempo.ui.onboarding.SetupStep
 import me.avinas.tempo.ui.onboarding.HowItWorksScreen
+import me.avinas.tempo.ui.onboarding.OnboardingStepHost
 import me.avinas.tempo.ui.onboarding.OnboardingStep
 import me.avinas.tempo.ui.onboarding.OnboardingViewModel
-import me.avinas.tempo.ui.onboarding.PrivacyExplainerScreen
 import me.avinas.tempo.ui.onboarding.WelcomeScreen
 import me.avinas.tempo.ui.onboarding.isBatteryOptimizationDisabled
-import me.avinas.tempo.ui.permissions.PermissionScreen
 import me.avinas.tempo.ui.permissions.isNotificationListenerEnabled
+import me.avinas.tempo.ui.theme.LocalFrostedGlassPalette
+import me.avinas.tempo.ui.theme.LocalFrostedGlassStyle
 import me.avinas.tempo.ui.theme.TempoTheme
+import me.avinas.tempo.ui.theme.TempoTokens
+import me.avinas.tempo.ui.theme.glassPalette
 import me.avinas.tempo.utils.OemBackgroundHelper
 import me.avinas.tempo.worker.LastFmSyncWorker
 import me.avinas.tempo.worker.ListenBrainzSyncWorker
@@ -77,6 +83,8 @@ class MainActivity : AppCompatActivity() {
         checkNavigationIntent(intent)
 
         setContent {
+            val appearanceViewModel: AppearanceViewModel = hiltViewModel()
+            val appearance by appearanceViewModel.appearance.collectAsStateWithLifecycle()
             TempoTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -87,7 +95,15 @@ class MainActivity : AppCompatActivity() {
                     // streaks belong on it — see LocalHideStreaks.
                     val streakVisibility: StreakVisibilityViewModel = hiltViewModel()
                     val hideStreaks by streakVisibility.hideStreaks.collectAsStateWithLifecycle()
-                    CompositionLocalProvider(LocalHideStreaks provides hideStreaks) {
+                    val tempoColors = TempoTokens.colors
+                    val glassPalette = androidx.compose.runtime.remember(appearance, tempoColors) {
+                        appearance.glassPalette(tempoColors)
+                    }
+                    CompositionLocalProvider(
+                        LocalHideStreaks provides hideStreaks,
+                        LocalFrostedGlassStyle provides appearance.frostedVariant,
+                        LocalFrostedGlassPalette provides glassPalette,
+                    ) {
                         TempoApp(
                             walkthroughController = walkthroughController,
                             onSetupComplete = {
@@ -181,21 +197,40 @@ class MainActivity : AppCompatActivity() {
 private fun previousStepFor(step: OnboardingStep, context: Context): OnboardingStep? =
     when (step) {
         OnboardingStep.WELCOME, OnboardingStep.COMPLETED -> null
-        OnboardingStep.HOW_IT_WORKS -> OnboardingStep.WELCOME
-        OnboardingStep.PRIVACY -> OnboardingStep.HOW_IT_WORKS
-        OnboardingStep.PERMISSION -> OnboardingStep.PRIVACY
+        OnboardingStep.HOW_IT_WORKS, OnboardingStep.PRIVACY -> OnboardingStep.WELCOME
+        OnboardingStep.PERMISSION -> OnboardingStep.HOW_IT_WORKS
         OnboardingStep.BATTERY ->
             if (!isNotificationListenerEnabled(context)) {
                 OnboardingStep.PERMISSION
             } else {
-                OnboardingStep.PRIVACY
+                OnboardingStep.HOW_IT_WORKS
             }
         OnboardingStep.RESTORE ->
             when {
                 !isBatteryOptimizationDisabled(context) -> OnboardingStep.BATTERY
                 !isNotificationListenerEnabled(context) -> OnboardingStep.PERMISSION
-                else -> OnboardingStep.PRIVACY
+                else -> OnboardingStep.HOW_IT_WORKS
             }
+    }
+
+/**
+ * Screen identity for the step transition. How it works and Privacy are one page now, and so
+ * are the two setup steps: moving between them updates that page in place instead of sliding.
+ */
+private fun onboardingScreenIndex(step: OnboardingStep): Int =
+    when (step) {
+        OnboardingStep.WELCOME -> 0
+        OnboardingStep.HOW_IT_WORKS, OnboardingStep.PRIVACY -> 1
+        OnboardingStep.PERMISSION, OnboardingStep.BATTERY -> 2
+        OnboardingStep.RESTORE -> 3
+        OnboardingStep.COMPLETED -> 4
+    }
+
+private fun onboardingScreenKey(step: OnboardingStep): String =
+    when (step) {
+        OnboardingStep.HOW_IT_WORKS, OnboardingStep.PRIVACY -> "how_it_works"
+        OnboardingStep.PERMISSION, OnboardingStep.BATTERY -> "setup"
+        else -> step.name
     }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -258,7 +293,17 @@ fun TempoApp(
         }
     }
 
+    val screenIndex = onboardingScreenIndex(currentStep)
+    val lastScreenIndex = remember { intArrayOf(screenIndex) }
+    val forward = remember(screenIndex) {
+        (screenIndex >= lastScreenIndex[0]).also { lastScreenIndex[0] = screenIndex }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
+        if (currentStep != OnboardingStep.COMPLETED) {
+            Box(Modifier.fillMaxSize().background(me.avinas.tempo.ui.theme.Tempo.colors.bg))
+            me.avinas.tempo.ui.design.AuroraBackground()
+        }
         AnimatedContent(
             targetState = currentStep,
             transitionSpec = {
@@ -266,16 +311,15 @@ fun TempoApp(
                     fadeIn(animationSpec = tween(200)) togetherWith fadeOut(animationSpec = tween(180))
                 } else if (targetState == OnboardingStep.COMPLETED || initialState == OnboardingStep.COMPLETED) {
                     fadeIn(animationSpec = tween(320, easing = FastOutSlowInEasing)) togetherWith fadeOut(animationSpec = tween(220, easing = FastOutSlowInEasing))
-                } else if (targetState.ordinal > initialState.ordinal) {
-                    (slideInHorizontally(animationSpec = tween(280, easing = FastOutSlowInEasing)) { (it * 0.08f).toInt() } + fadeIn(animationSpec = tween(280, easing = FastOutSlowInEasing))) togetherWith
-                        (slideOutHorizontally(animationSpec = tween(220, easing = FastOutSlowInEasing)) { -(it * 0.08f).toInt() } + fadeOut(animationSpec = tween(180)))
                 } else {
-                    (slideInHorizontally(animationSpec = tween(280, easing = FastOutSlowInEasing)) { -(it * 0.08f).toInt() } + fadeIn(animationSpec = tween(280, easing = FastOutSlowInEasing))) togetherWith
-                        (slideOutHorizontally(animationSpec = tween(220, easing = FastOutSlowInEasing)) { (it * 0.08f).toInt() } + fadeOut(animationSpec = tween(180)))
+                    // Each page animates its own blocks (Reveal) and keeps its chrome still.
+                    EnterTransition.None togetherWith ExitTransition.None
                 }
             },
+            contentKey = ::onboardingScreenKey,
             label = "onboarding_step_transition"
         ) { step ->
+            OnboardingStepHost(scope = this, forward = forward) {
             when (step) {
                 OnboardingStep.WELCOME -> {
                     WelcomeScreen(
@@ -286,60 +330,36 @@ fun TempoApp(
                         }
                     )
                 }
-                OnboardingStep.HOW_IT_WORKS -> {
+                OnboardingStep.HOW_IT_WORKS, OnboardingStep.PRIVACY -> {
                     HowItWorksScreen(
-                        onNext = { viewModel.goToStep(OnboardingStep.PRIVACY, OnboardingAction.NEXT) },
+                        onNext = { viewModel.goToStep(OnboardingStep.PERMISSION, OnboardingAction.NEXT) },
                         onBack = {
                             previousStepFor(OnboardingStep.HOW_IT_WORKS, context)?.let {
                                 viewModel.goToStep(it, OnboardingAction.BACK)
                             }
                         },
-                        onSkip = {
-                            viewModel.goToStep(OnboardingStep.PERMISSION, OnboardingAction.SKIP)
-                        }
                     )
                 }
-                OnboardingStep.PRIVACY -> {
-                    PrivacyExplainerScreen(
-                        onNext = { viewModel.goToStep(OnboardingStep.PERMISSION, OnboardingAction.NEXT) },
-                        onBack = {
-                            previousStepFor(OnboardingStep.PRIVACY, context)?.let {
-                                viewModel.goToStep(it, OnboardingAction.BACK)
-                            }
-                        },
-                        onSkip = {
-                            viewModel.goToStep(OnboardingStep.PERMISSION, OnboardingAction.SKIP)
-                        }
-                    )
-                }
-                OnboardingStep.PERMISSION -> {
-                    PermissionScreen(
-                        onPermissionGranted = {
+                OnboardingStep.PERMISSION, OnboardingStep.BATTERY -> {
+                    SetupScreen(
+                        step = if (step == OnboardingStep.PERMISSION) SetupStep.Notifications else SetupStep.Background,
+                        onNotificationsGranted = {
                             viewModel.goToStep(OnboardingStep.BATTERY, OnboardingAction.NEXT)
                         },
-                        onBack = {
-                            previousStepFor(OnboardingStep.PERMISSION, context)?.let {
-                                viewModel.goToStep(it, OnboardingAction.BACK)
-                            }
-                        },
-                        onSkip = {
+                        onSkipNotifications = {
                             viewModel.goToStep(OnboardingStep.BATTERY, OnboardingAction.SKIP)
-                        }
-                    )
-                }
-                OnboardingStep.BATTERY -> {
-                    BatteryOptimizationScreen(
-                        onOptimize = {
+                        },
+                        onBackgroundAllowed = {
                             viewModel.goToStep(OnboardingStep.RESTORE, OnboardingAction.NEXT)
                         },
-                        onSkip = {
+                        onSkipBackground = {
                             viewModel.goToStep(OnboardingStep.RESTORE, OnboardingAction.SKIP)
                         },
                         onBack = {
-                            previousStepFor(OnboardingStep.BATTERY, context)?.let {
+                            previousStepFor(step, context)?.let {
                                 viewModel.goToStep(it, OnboardingAction.BACK)
                             }
-                        }
+                        },
                     )
                 }
                 OnboardingStep.RESTORE -> {
@@ -377,6 +397,7 @@ fun TempoApp(
                         }
                     }
                 }
+            }
             }
         }
 

@@ -112,7 +112,10 @@ class SplitArtistViewModel @Inject constructor(
                         }
                     )
                 }
-                _uiState.value = _uiState.value.copy(isLoading = false, groups = groups)
+                // One group means every song carries the same artist text (the "Release" case):
+                // there is nothing to split by name, so open the list straight away for picking.
+                val shown = if (groups.size == 1) groups.map { it.copy(expanded = true) } else groups
+                _uiState.value = _uiState.value.copy(isLoading = false, groups = shown)
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,

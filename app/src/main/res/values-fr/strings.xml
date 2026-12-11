@@ -59,9 +59,9 @@
     <string name="home_lvl">NIV</string>
 
     <string name="rate_enjoying">Vous aimez Tempo ?</string>
-    <string name="rate_message">Vos retours nous aident à améliorer l\'appli et à toucher plus d\'amateurs de musique comme vous.</string>
-    <string name="rate_badge_on_play">Sur Google Play</string>
-    <string name="rate_cta_review">Noter sur le Play Store</string>
+    <string name="rate_message">Laissez un court avis sur Google Play.</string>
+    <string name="rate_cta_review">Laisser un avis</string>
+    <string name="rate_submitting">Ouverture…</string>
     <string name="rate_maybe_later">Plus tard</string>
     <string name="rate_close">Fermer</string>
     <!-- Gamification / Level -->
@@ -76,7 +76,7 @@
     <!-- Onboarding: Welcome screen -->
     <string name="welcome_headline_1">À chaque écoute,</string>
     <string name="welcome_headline_2">un peu plus vous-même</string>
-    <string name="welcome_description">Tempo suit automatiquement ce que vous écoutez et vous offre de magnifiques aperçus de vos habitudes d\'écoute.</string>
+    <string name="welcome_description" formatted="false">Tempo suit automatiquement ce que vous écoutez et vous offre de magnifiques aperçus de vos habitudes d\'écoute.</string>
     <string name="welcome_get_started">Commencer</string>
     <string name="welcome_skip">Passer</string>
 
@@ -134,7 +134,7 @@
     <string name="perm_we_ignore">Nous ignorons les SMS,\ncodes de vérification,\ne-mails et tout le reste</string>
     <string name="perm_enable_access">Activer l\'accès aux notifications</string>
     <string name="perm_do_later">Je ferai ça plus tard</string>
-    <string name="perm_runs_efficient">Fonctionne efficacement en arrière-plan • Aucun impact sur la batterie</string>
+    <string name="perm_runs_efficient" formatted="false">Fonctionne efficacement en arrière-plan • Aucun impact sur la batterie</string>
 
     <!-- Spotify connection bottom sheet -->
     <string name="spotify_works_any_app">✓ Tempo fonctionne avec toutes les applis musicales !</string>
@@ -467,6 +467,8 @@
     <string name="settings_language_hungarian">Hongrois</string>
     <string name="settings_language_russian">Russe</string>
     <string name="settings_language_portuguese">Portugais</string>
+    <string name="settings_language_spanish">Espagnol</string>
+    <string name="settings_language_chinese">Chinois</string>
     <string name="settings_select_language">Choisir la langue</string>
     <string name="settings_daily_summary">Résumé quotidien</string>
     <string name="settings_daily_summary_desc">Recevez un résumé de votre écoute chaque jour à 20h</string>
@@ -727,15 +729,15 @@
     <string name="details_unknown_album">Album inconnu</string>
 
     <!-- Fan Status Percentiles -->
-    <string name="fan_status_top_1">Top 1% Artiste</string>
+    <string name="fan_status_top_1" formatted="false">Top 1% Artiste</string>
     <string name="fan_status_top_1_desc">C\'est l\'un de vos favoris absolus !</string>
-    <string name="fan_status_top_5">Top 5% Artiste</string>
+    <string name="fan_status_top_5" formatted="false">Top 5% Artiste</string>
     <string name="fan_status_top_5_desc">Vous l\'écoutez plus que la plupart des autres.</string>
-    <string name="fan_status_top_10">Top 10% Artiste</string>
+    <string name="fan_status_top_10" formatted="false">Top 10% Artiste</string>
     <string name="fan_status_top_10_desc">Certainement l\'un de vos meilleurs choix.</string>
-    <string name="fan_status_top_25">Top 25% Artiste</string>
+    <string name="fan_status_top_25" formatted="false">Top 25% Artiste</string>
     <string name="fan_status_top_25_desc">Une partie solide de votre rotation.</string>
-    <string name="fan_status_top_50">Top 50% Artiste</string>
+    <string name="fan_status_top_50" formatted="false">Top 50% Artiste</string>
     <string name="fan_status_top_50_desc">Vous l\'écoutez de temps en temps.</string>
     <!-- Fan Status Counts -->
     <string name="fan_status_ultimate">Fan Ultime</string>
@@ -1099,4 +1101,45 @@
     <string name="settings_cover_source_title">Fournisseur de pochettes</string>
     <string name="settings_cover_source_description">Choisissez le service utilisé en priorité pour les pochettes d\'album. Si aucune pochette n\'est trouvée, Tempo utilise automatiquement les autres services.</string>
     <string name="settings_cover_source_automatic">Automatique (par défaut)</string>
+    <string name="settings_play_store_unavailable">Google Play ou navigateur introuvable</string>
+    <string name="details_featuring_label">feat.</string>
+    <string name="rate_watermark">Tempo · Google Play</string>
+    <string name="desktop_active_interfaces">Adresses locales disponibles</string>
+    <string name="desktop_live_browser_playing">En direct dans le navigateur</string>
+    <string name="desktop_quick_connect_button">Générer et copier le code</string>
+    <string name="desktop_quick_connect_copied">Code Quick Connect copié. Collez-le dans l’extension de navigateur Tempo.</string>
+    <string name="desktop_quick_connect_copy_paired">Copier le code Quick Connect</string>
+    <string name="desktop_quick_connect_subtitle">Fonctionne en Wi-Fi, partage de connexion, tethering USB et réseau filaire</string>
+    <string name="desktop_quick_connect_title">Code Quick Connect</string>
+    <string name="desktop_short_pair_code_copied">Code d’appairage copié</string>
+    <string name="desktop_short_pair_code_hint">L’extension de navigateur ne se connecte toujours pas ? Saisissez ce code dans l’extension pour la lier immédiatement.</string>
+    <string name="desktop_short_pair_code_title">Code d’appairage</string>
+    <string name="desktop_token_copied">Jeton copié dans le presse-papiers</string>
+    <string name="mockup_battery_prompt_body" formatted="false">Tempo suit la musique même écran éteint. Moins de 1 % de batterie par jour.</string>
+    <string name="settings_analytics_reset_confirm_body">Cela génère un nouvel identifiant aléatoire pour les statistiques anonymes de santé de l’app, afin que les rapports passés ne puissent pas être liés aux futurs.</string>
+    <string name="settings_frosted_glass_dialog_desc">Choisissez la teinte de verre dépoli utilisée pour les barres flottantes, les contrôles et les cartes de profil.</string>
+    <string name="settings_frosted_glass_dusty_rose_smoke">Rose poudré fumé</string>
+    <string name="settings_frosted_glass_dusty_rose_smoke_desc">Verre fumé sombre aux tons roses avec une encre claire et douce pour la pénombre</string>
+    <string name="settings_frosted_glass_title">Style de verre dépoli</string>
+    <string name="settings_frosted_glass_warm_blush_cream">Crème rosée chaude</string>
+    <string name="settings_frosted_glass_warm_blush_cream_desc">Verre soyeux crème rosé translucide avec encre foncée et douce maîtrise des reflets</string>
+    <string name="settings_hub_backup_auto_scheduled">Sauvegarde automatique · %1$s</string>
+    <string name="settings_hub_backup_drive_manual">Google Drive · Manuelle</string>
+    <string name="settings_hub_backup_drive_scheduled">Google Drive · %1$s</string>
+    <string name="settings_hub_backup_interval_daily">Quotidienne</string>
+    <string name="settings_hub_backup_interval_weekly">Hebdomadaire</string>
+    <string name="settings_hub_backup_interval_monthly">Mensuelle</string>
+    <string name="settings_hub_backup_subtitle">Google Drive, export local et restauration</string>
+    <string name="settings_hub_data_subtitle">Pochettes, fusion intelligente, diagnostics et réinitialisation</string>
+    <string name="settings_hub_data_title">Données et confidentialité</string>
+    <string name="settings_search_kw_frosted_glass">verre dépoli style thème apparence crème rose fumé reflets sombre clair frosted glass</string>
+    <string name="settings_search_kw_language">langue langues français anglais allemand hongrois portugais russe espagnol chinois locale language</string>
+    <string name="settings_section_appearance">Apparence</string>
+    <string name="settings_section_library_diagnostics">Bibliothèque et diagnostics</string>
+    <string name="settings_section_privacy_telemetry">Confidentialité et santé de l’app</string>
+    <string name="settings_status_auto">Auto</string>
+    <string name="settings_status_backup_failed">Échec</string>
+    <string name="share_kicker_top_1_percent" formatted="false">👑 TOP 1 % DE VOTRE BIBLIOTHÈQUE</string>
+    <string name="share_kicker_top_5_percent" formatted="false">🌟 TOP 5 % DE VOTRE BIBLIOTHÈQUE</string>
+    <string name="share_kicker_top_10_percent" formatted="false">🔥 TOP 10 % DE VOTRE BIBLIOTHÈQUE</string>
 </resources>

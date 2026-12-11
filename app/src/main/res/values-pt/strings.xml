@@ -59,9 +59,9 @@
     <string name="home_lvl">LVL</string>
 
     <string name="rate_enjoying">Gostando do Tempo?</string>
-    <string name="rate_message">Seu feedback nos ajuda a melhorar o app e a alcançar mais amantes de música como você.</string>
-    <string name="rate_badge_on_play">No Google Play</string>
-    <string name="rate_cta_review">Avaliar na Play Store</string>
+    <string name="rate_message">Deixe uma nota rápida no Google Play.</string>
+    <string name="rate_cta_review">Escrever avaliação</string>
+    <string name="rate_submitting">Abrindo…</string>
     <string name="rate_maybe_later">Talvez mais tarde</string>
     <string name="rate_close">Fechar</string>
     <!-- Gamification / Level -->
@@ -76,7 +76,7 @@
     <!-- Onboarding: Welcome screen -->
     <string name="welcome_headline_1">Cada audição,</string>
     <string name="welcome_headline_2">um pouco mais você</string>
-    <string name="welcome_description">O Tempo rastreia automaticamente o que você ouve e mostra belos insights sobre seus hábitos auditivos.</string>
+    <string name="welcome_description" formatted="false">O Tempo rastreia automaticamente o que você ouve e mostra belos insights sobre seus hábitos auditivos.</string>
     <string name="welcome_get_started">Comece</string>
     <string name="welcome_skip">Pular</string>
 
@@ -134,7 +134,7 @@
     <string name="perm_we_ignore">Ignoramos bate-papos,\nOTPs, e-mails e\ntodo o resto</string>
     <string name="perm_enable_access">Habilitar acesso a notificações</string>
     <string name="perm_do_later">Farei isso mais tarde</string>
-    <string name="perm_runs_efficient">Funciona com eficiência em segundo plano • Sem consumo de bateria</string>
+    <string name="perm_runs_efficient" formatted="false">Funciona com eficiência em segundo plano • Sem consumo de bateria</string>
 
     <!-- Spotify connection bottom sheet -->
     <string name="spotify_works_any_app">✓ Tempo funciona com qualquer aplicativo de música!</string>
@@ -472,6 +472,8 @@
     <string name="settings_language_hungarian">Magyar</string>
     <string name="settings_language_russian">Russo</string>
     <string name="settings_language_portuguese">Português</string>
+    <string name="settings_language_spanish">Espanhol</string>
+    <string name="settings_language_chinese">Chinês</string>
     <string name="settings_select_language">Selecione o idioma</string>
     <string name="settings_daily_summary">Resumo Diário</string>
     <string name="settings_daily_summary_desc">Obtenha um resumo do que você ouve todos os dias às 20h</string>
@@ -803,15 +805,15 @@
     <string name="details_unknown_album">Álbum desconhecido</string>
 
     <!-- Fan Status Percentiles -->
-    <string name="fan_status_top_1">Top 1% Artista</string>
+    <string name="fan_status_top_1" formatted="false">Top 1% Artista</string>
     <string name="fan_status_top_1_desc">Este é um dos seus favoritos absolutos!</string>
-    <string name="fan_status_top_5">Top 5% Artista</string>
+    <string name="fan_status_top_5" formatted="false">Top 5% Artista</string>
     <string name="fan_status_top_5_desc">Você os ouve mais do que a maioria.</string>
-    <string name="fan_status_top_10">Top 10% Artista</string>
+    <string name="fan_status_top_10" formatted="false">Top 10% Artista</string>
     <string name="fan_status_top_10_desc">Definitivamente uma de suas principais escolhas.</string>
-    <string name="fan_status_top_25">Top 25% Artista</string>
+    <string name="fan_status_top_25" formatted="false">Top 25% Artista</string>
     <string name="fan_status_top_25_desc">Uma parte sólida da sua rotação.</string>
-    <string name="fan_status_top_50">Top 50% Artista</string>
+    <string name="fan_status_top_50" formatted="false">Top 50% Artista</string>
     <string name="fan_status_top_50_desc">Você os ouve ocasionalmente.</string>
     <!-- Fan Status Counts -->
     <string name="fan_status_ultimate">Stan definitivo</string>
@@ -1210,4 +1212,45 @@
     <string name="settings_cover_source_title">Fonte preferida das capas</string>
     <string name="settings_cover_source_description">Escolha qual serviço consultar primeiro para capas de álbuns. Se nenhuma capa for encontrada, o Tempo usa outros serviços automaticamente.</string>
     <string name="settings_cover_source_automatic">Automático (predefinido)</string>
+    <string name="settings_play_store_unavailable">Google Play ou navegador não encontrado</string>
+    <string name="details_featuring_label">feat.</string>
+    <string name="rate_watermark">Tempo · Google Play</string>
+    <string name="desktop_active_interfaces">Endereços locais disponíveis</string>
+    <string name="desktop_live_browser_playing">Ao vivo no navegador</string>
+    <string name="desktop_quick_connect_button">Gerar e copiar código</string>
+    <string name="desktop_quick_connect_copied">Código de ligação rápida copiado. Cole na extensão Tempo do navegador.</string>
+    <string name="desktop_quick_connect_copy_paired">Copiar código de ligação rápida</string>
+    <string name="desktop_quick_connect_subtitle">Funciona por Wi-Fi, hotspot pessoal, tethering USB e LAN com fio</string>
+    <string name="desktop_quick_connect_title">Código de ligação rápida</string>
+    <string name="desktop_short_pair_code_copied">Código de emparelhamento copiado</string>
+    <string name="desktop_short_pair_code_hint">A extensão ainda está conectando? Digite este código na extensão para vincular imediatamente.</string>
+    <string name="desktop_short_pair_code_title">Código de emparelhamento</string>
+    <string name="desktop_token_copied">Token copiado para a área de transferência</string>
+    <string name="mockup_battery_prompt_body" formatted="false">O Tempo acompanha música com a tela desligada. Usa menos de 1% de bateria por dia.</string>
+    <string name="settings_analytics_reset_confirm_body">Isto gera um novo ID aleatório para as estatísticas anônimas de saúde do app, para que relatórios anteriores não possam ser ligados aos futuros.</string>
+    <string name="settings_frosted_glass_dialog_desc">Escolha a tonalidade de vidro fosco usada em barras flutuantes, controles e cartões de perfil.</string>
+    <string name="settings_frosted_glass_dusty_rose_smoke">Rosa empoeirado esfumaçado</string>
+    <string name="settings_frosted_glass_dusty_rose_smoke_desc">Vidro fumê escuro com tom rosado e tinta clara suave para conforto em pouca luz</string>
+    <string name="settings_frosted_glass_title">Estilo de vidro fosco</string>
+    <string name="settings_frosted_glass_warm_blush_cream">Creme rosado quente</string>
+    <string name="settings_frosted_glass_warm_blush_cream_desc">Vidro sedoso rosado translúcido com tinta escura e controle suave de reflexos</string>
+    <string name="settings_hub_backup_auto_scheduled">Backup automático · %1$s</string>
+    <string name="settings_hub_backup_drive_manual">Google Drive · Manual</string>
+    <string name="settings_hub_backup_drive_scheduled">Google Drive · %1$s</string>
+    <string name="settings_hub_backup_interval_daily">Diário</string>
+    <string name="settings_hub_backup_interval_weekly">Semanal</string>
+    <string name="settings_hub_backup_interval_monthly">Mensal</string>
+    <string name="settings_hub_backup_subtitle">Google Drive, exportação local e restauração</string>
+    <string name="settings_hub_data_subtitle">Capas, fusão inteligente, diagnósticos e redefinição</string>
+    <string name="settings_hub_data_title">Dados e privacidade</string>
+    <string name="settings_search_kw_frosted_glass">vidro fosco estilo tema aparência creme rosa fumaça reflexo escuro claro frosted glass</string>
+    <string name="settings_search_kw_language">idioma língua português inglês francês alemão húngaro russo espanhol chinês locale language</string>
+    <string name="settings_section_appearance">Aparência</string>
+    <string name="settings_section_library_diagnostics">Biblioteca e diagnósticos</string>
+    <string name="settings_section_privacy_telemetry">Privacidade e saúde do app</string>
+    <string name="settings_status_auto">Automático</string>
+    <string name="settings_status_backup_failed">Falhou</string>
+    <string name="share_kicker_top_1_percent" formatted="false">👑 TOP 1% DA SUA BIBLIOTECA</string>
+    <string name="share_kicker_top_5_percent" formatted="false">🌟 TOP 5% DA SUA BIBLIOTECA</string>
+    <string name="share_kicker_top_10_percent" formatted="false">🔥 TOP 10% DA SUA BIBLIOTECA</string>
 </resources>

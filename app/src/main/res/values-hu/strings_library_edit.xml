@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Library editing: merge, move, albums, placeholder fix. Every entry has de/es/fr/hu/pt/ru versions. -->
+<resources>
+    <string name="le_select">Kijelölés</string>
+    <string name="le_select_all">Mind</string>
+    <string name="le_clear_all">Törlés</string>
+    <string name="le_done">Kész</string>
+    <string name="le_back">Vissza</string>
+    <string name="le_select_hint">Koppints a dalokra a hozzáadáshoz</string>
+    <string name="le_action_move">Előadó</string>
+    <string name="le_action_album">Album</string>
+    <string name="le_action_merge">Egyesítés</string>
+    <string name="le_clear_search">Keresés törlése</string>
+    <string name="le_edit_failed">Nem sikerült. Semmi sem változott, próbáld újra.</string>
+    <string name="le_merge_artists_title">Előadók egyesítése</string>
+    <string name="le_merge_artists_body">Jelöld be az összes előadót, aki ugyanaz, mint %1$s. Többet is választhatsz.</string>
+    <string name="le_search_artists_hint">Keresés az előadóid között</string>
+    <string name="le_merge_search_empty">Írj be egy nevet. Az ékezetek és írásjelek nem számítanak.</string>
+    <string name="le_no_artists_found">Egy előadó sem egyezik ezzel: „%1$s”.</string>
+    <string name="le_merge_pick_hint">Jelöld be a duplikátumokat</string>
+    <string name="le_merge_keep_title">Melyik név marad?</string>
+    <string name="le_merge_keep_body">Minden lejátszás, dal és album ehhez az előadóhoz kerül. A többi név álnév lesz, így a jövőbeli lejátszásaik is ide érkeznek. Nem vonható vissza.</string>
+    <string name="le_merging_artists">Előadók egyesítése…</string>
+    <string name="le_merge_failed">Az egyesítés félúton megállt. A lista frissült; válaszd ki újra az előadókat.</string>
+    <string name="le_artist_not_saved">Ez az előadó még nincs a könyvtáradban, ezért nem egyesíthető. Nyisd meg a toplistáidból.</string>
+    <string name="le_move_to_artist_title">Áthelyezés előadóhoz</string>
+    <string name="le_move_to_artist_body">Válaszd ki, kié ezek a dalok, vagy írj be egy új nevet. A vendégelőadók maradnak.</string>
+    <string name="le_search_or_new_artist_hint">Keress vagy írj be új előadót</string>
+    <string name="le_move_search_empty">Kezdj gépelni. Ha az előadó még nincs a könyvtáradban, itt létrehozhatod.</string>
+    <string name="le_create_artist">„%1$s” létrehozása</string>
+    <string name="le_move_pick_hint">Válassz előadót</string>
+    <string name="le_add_to_album_title">Hozzáadás albumhoz</string>
+    <string name="le_new_album_label">Új album</string>
+    <string name="le_new_album_placeholder">Élő felvételek, Feldolgozások…</string>
+    <string name="le_new_album_supporting">Te hoztad létre, előadó: %1$s. A lejátszók nem veszik ki belőle ezeket a dalokat.</string>
+    <string name="le_existing_albums">Vagy válassz %1$s albumai közül</string>
+    <string name="le_custom_album">Saját album</string>
+    <string name="le_album_pick_hint">Adj nevet egy új albumnak, vagy válassz</string>
+    <string name="le_merge_songs_title">Egyesítés egy dallá</string>
+    <string name="le_merge_songs_body">Válaszd ki a megtartandó változatot. A többi lejátszásai ide kerülnek, címeik álnevek lesznek. Nem vonható vissza.</string>
+    <string name="le_preview_unavailable">Ennek a dalnak az előzetese már nem érhető el.</string>
+    <string name="le_label_youtube_music">YouTube Music</string>
+    <string name="le_open_youtube_music">Megnyitás a YouTube Musicban</string>
+    <string name="le_youtube_not_found">Egy alkalmazás vagy böngésző sem tudta megnyitni a YouTube Musicot.</string>
+    <string name="le_split_single_group_info">Itt minden dal ugyanazt az előadónevet viseli, így név szerint nincs mit szétválasztani. Ha különböző előadókhoz küldenéd őket, nyisd meg az Összes dalt, koppints a Kijelölésre, majd az Előadóra.</string>
+    <string name="le_fix_notice_title">Ez nem valódi előadó</string>
+    <string name="le_fix_notice_body">A „%1$s” egy címke az importodból, nem előadó. A Tempo kiderítheti, kié valójában az egyes dalok.</string>
+    <string name="le_fix_notice_action">Valódi előadók keresése</string>
+    <string name="le_fix_title">A valódi előadók keresése</string>
+    <string name="le_fix_privacy">Csak az egyes dalok YouTube-videóazonosítója kerül a YouTube-hoz. Más nem hagyja el a telefonodat.</string>
+    <string name="le_fix_progress">%1$d / %2$d ellenőrizve</string>
+    <string name="le_fix_apply_note">A be nem jelölt dalok maradnak, ahol vannak. Kézzel továbbra is áthelyezheted őket.</string>
+    <string name="le_fix_no_videos">A „%1$s” alatti dalok egyikéhez sincs YouTube-videó mentve, így nincs mit keresni. Nyisd meg az Összes dalt, koppints a Kijelölésre, majd az Előadóra.</string>
+    <string name="le_fix_suggestion">→ %1$s · %2$s</string>
+    <string name="le_fix_source_channel">előadói csatorna</string>
+    <string name="le_fix_source_title">a videó címéből</string>
+    <string name="le_fix_source_uploader">feltöltő, ellenőrizd</string>
+    <string name="le_fix_looking">Keresés…</string>
+    <string name="le_fix_not_found">Nincs találat. Nyisd meg meghallgatni</string>
+    <string name="le_fix_no_video">Nincs mentett videó. Keress rá</string>
+    <string name="le_merge_albums_title">Melyik album marad?</string>
+    <string name="le_merge_albums_body">A többi album dalai ebbe kerülnek. A mindkettőn szereplő dalok egyesülnek. Nem vonható vissza.</string>
+    <string name="le_stats_select_hint">Koppints a sorokra a kijelöléshez. Egyesítéshez válassz legalább kettőt.</string>
+    <string name="le_action_merge_artists">Előadók egyesítése</string>
+    <string name="le_action_merge_albums">Albumok egyesítése</string>
+    <plurals name="le_play_count">
+        <item quantity="one">%d lejátszás</item>
+        <item quantity="other">%d lejátszás</item>
+    </plurals>
+    <plurals name="le_selected_songs">
+        <item quantity="one">%d dal kijelölve</item>
+        <item quantity="other">%d dal kijelölve</item>
+    </plurals>
+    <plurals name="le_n_selected">
+        <item quantity="one">%d kijelölve</item>
+        <item quantity="other">%d kijelölve</item>
+    </plurals>
+    <plurals name="le_merge_n_artists">
+        <item quantity="one">%d előadó egyesítése</item>
+        <item quantity="other">%d előadó egyesítése</item>
+    </plurals>
+    <plurals name="le_move_n_songs_to">
+        <item quantity="one">%1$d dal áthelyezése: %2$s</item>
+        <item quantity="other">%1$d dal áthelyezése: %2$s</item>
+    </plurals>
+    <plurals name="le_add_n_songs_to">
+        <item quantity="one">%1$d dal hozzáadása: %2$s</item>
+        <item quantity="other">%1$d dal hozzáadása: %2$s</item>
+    </plurals>
+    <plurals name="le_create_album_with_n_songs">
+        <item quantity="one">%2$s létrehozása %1$d dallal</item>
+        <item quantity="other">%2$s létrehozása %1$d dallal</item>
+    </plurals>
+    <plurals name="le_merge_n_songs">
+        <item quantity="one">%d dal egyesítése</item>
+        <item quantity="other">%d dal egyesítése</item>
+    </plurals>
+    <plurals name="le_moved_songs">
+        <item quantity="one">%1$d dal áthelyezve: %2$s.</item>
+        <item quantity="other">%1$d dal áthelyezve: %2$s.</item>
+    </plurals>
+    <plurals name="le_moved_songs_to_artists">
+        <item quantity="one">%1$d dal áthelyezve %2$d előadóhoz.</item>
+        <item quantity="other">%1$d dal áthelyezve %2$d előadóhoz.</item>
+    </plurals>
+    <plurals name="le_merged_duplicates">
+        <item quantity="one">%d már ott volt, és egyesítve lett.</item>
+        <item quantity="other">%d már ott volt, és egyesítve lett.</item>
+    </plurals>
+    <plurals name="le_failed_songs">
+        <item quantity="one">%d nem helyezhető át.</item>
+        <item quantity="other">%d nem helyezhető át.</item>
+    </plurals>
+    <plurals name="le_added_to_album">
+        <item quantity="one">%1$d dal hozzáadva: %2$s.</item>
+        <item quantity="other">%1$d dal hozzáadva: %2$s.</item>
+    </plurals>
+    <plurals name="le_merged_songs">
+        <item quantity="one">%d dal egyesítve egybe.</item>
+        <item quantity="other">%d dal egyesítve egybe.</item>
+    </plurals>
+    <plurals name="le_fix_lookup_n">
+        <item quantity="one">%d dal keresése</item>
+        <item quantity="other">%d dal keresése</item>
+    </plurals>
+    <plurals name="le_fix_apply_n">
+        <item quantity="one">%d dal áthelyezése</item>
+        <item quantity="other">%d dal áthelyezése</item>
+    </plurals>
+    <plurals name="le_fix_intro">
+        <item quantity="one">%1$d dal van a „%2$s” alatt. A Tempo megkérdezheti a YouTube-ot, ki töltötte fel, és javasolhat előadót. Minden javaslatot átnézel, mielőtt bármi áthelyeződik.</item>
+        <item quantity="other">%1$d dal van a „%2$s” alatt. A Tempo megkérdezheti a YouTube-ot, ki töltötte fel őket, és javasolhat előadót. Minden javaslatot átnézel, mielőtt bármi áthelyeződik.</item>
+    </plurals>
+    <plurals name="le_selected_albums">
+        <item quantity="one">%d album kijelölve</item>
+        <item quantity="other">%d album kijelölve</item>
+    </plurals>
+    <plurals name="le_merge_n_albums">
+        <item quantity="one">%d album egyesítése</item>
+        <item quantity="other">%d album egyesítése</item>
+    </plurals>
+    <plurals name="le_merged_albums">
+        <item quantity="one">%1$d album egyesítve ebbe: %2$s.</item>
+        <item quantity="other">%1$d album egyesítve ebbe: %2$s.</item>
+    </plurals>
+    <plurals name="le_merged_artists">
+        <item quantity="one">%d előadó egyesítve egybe.</item>
+        <item quantity="other">%d előadó egyesítve egybe.</item>
+    </plurals>
+</resources>

@@ -22,6 +22,9 @@ import me.avinas.tempo.BuildConfig
 import me.avinas.tempo.data.analytics.AnalyticsConsent
 import me.avinas.tempo.data.analytics.AnalyticsDefaults
 import me.avinas.tempo.data.analytics.AnalyticsGate
+import me.avinas.tempo.data.drive.BackupInterval
+import me.avinas.tempo.data.drive.BackupSettingsManager
+import me.avinas.tempo.data.drive.BackupStatus
 import me.avinas.tempo.data.importexport.ImportConflictStrategy
 import me.avinas.tempo.data.importexport.ImportExportManager
 import me.avinas.tempo.data.importexport.ImportExportProgress
@@ -31,10 +34,12 @@ import me.avinas.tempo.data.local.entities.AlbumArtSource
 import me.avinas.tempo.data.local.entities.EnrichmentStatus
 import me.avinas.tempo.data.local.entities.ManualContentMark
 import me.avinas.tempo.data.enrichment.CoverArtSourcePreference
+import me.avinas.tempo.data.preferences.FrostedGlassPreference
 import me.avinas.tempo.data.preferences.TrackingRulesPreferences.ContentOverrideType
 import me.avinas.tempo.data.profile.ProfileIdentityManager
 import me.avinas.tempo.data.repository.ContentOverrideManager
 import me.avinas.tempo.ui.onboarding.dataStore
+import me.avinas.tempo.ui.theme.FrostedGlassStyle
 import me.avinas.tempo.worker.ChallengeWorker
 import me.avinas.tempo.worker.EnrichmentWorker
 import me.avinas.tempo.worker.GamificationWorker
@@ -44,6 +49,7 @@ import me.avinas.tempo.worker.LastFmImportWorker
 import me.avinas.tempo.worker.ListenBrainzImportWorker
 import me.avinas.tempo.worker.NotificationWorker
 import me.avinas.tempo.worker.SpotifyPollingWorker
+import me.avinas.tempo.utils.RateAppPreferences
 import javax.inject.Inject
 
 @HiltViewModel
@@ -60,9 +66,11 @@ class SettingsViewModel
         private val analyticsDailyLedger: me.avinas.tempo.data.analytics.AnalyticsDailyLedger,
         private val analyticsFeatureLedger: me.avinas.tempo.data.analytics.AnalyticsFeatureLedger,
         private val coverArtSourcePreference: CoverArtSourcePreference,
+        private val frostedGlassPreference: FrostedGlassPreference,
         private val contentOverrideManager: ContentOverrideManager,
         private val lastFmApiKeyStorage: LastFmApiKeyStorage,
         private val listenBrainzTokenStorage: ListenBrainzTokenStorage,
+        private val backupSettingsManager: BackupSettingsManager,
     ) : ViewModel() {
         private val _uiState = MutableStateFlow(
             SettingsUiState(
@@ -114,12 +122,15 @@ class SettingsViewModel
                 combine(
                     profileIdentityManager.profileIdentity,
                     context.dataStore.data,
-                    coverArtSourcePreference.preferredSource,
+                    coverArtSourcePreference.preferredSource.combine(backupSettingsManager.settings) { preferredCover, backupSettings ->
+                        preferredCover to backupSettings
+                    },
                     analyticsConsent.isEnabled,
                     userPreferencesDao.preferences().combine(lastFmApiKeyStorage.hasApiKeyFlow) { roomPrefs, hasKey ->
                         roomPrefs to hasKey
                     },
-                ) { identity, dataStorePrefs, preferredCover, analyticsEnabled, roomAndKey ->
+                ) { identity, dataStorePrefs, coverAndBackup, analyticsEnabled, roomAndKey ->
+                    val (preferredCover, backupSettings) = coverAndBackup
                     val (roomPrefs, hasLastFmApiKey) = roomAndKey
                     val prefs =
                         roomPrefs ?: me.avinas.tempo.data.local.entities
@@ -131,6 +142,7 @@ class SettingsViewModel
                         dailyChallengesEnabled = dataStorePrefs[NOTIF_CHALLENGES_KEY] ?: true,
                         extendedAudioAnalysisEnabled = dataStorePrefs[EXTENDED_AUDIO_ANALYSIS_KEY] ?: false,
                         preferredCoverSource = preferredCover,
+                        frostedGlassStyle = FrostedGlassPreference.decode(dataStorePrefs[FrostedGlassPreference.PREFERENCE_KEY]),
                         userName = identity.userName,
                         profileImagePath = identity.profileImagePath,
                         mergeAlternateVersions = prefs.mergeAlternateVersions,
@@ -147,6 +159,9 @@ class SettingsViewModel
                         isGamificationEnabled = prefs.isGamificationEnabled,
                         hideStreaks = prefs.hideStreaks,
                         pauseTrackingOnLowBattery = prefs.pauseTrackingOnLowBattery,
+                        isGoogleDriveBackupEnabled = backupSettings.isGoogleDriveEnabled,
+                        backupInterval = backupSettings.backupInterval,
+                        lastBackupStatus = backupSettings.lastBackupStatus,
                         analyticsEnabled = analyticsEnabled,
                         analyticsConfigured = _uiState.value.analyticsConfigured,
                     )
@@ -264,6 +279,18 @@ class SettingsViewModel
         fun toggleExtendedAudioAnalysis(enabled: Boolean) {
             viewModelScope.launch {
                 context.dataStore.edit { it[EXTENDED_AUDIO_ANALYSIS_KEY] = enabled }
+            }
+        }
+
+        fun setFrostedGlassStyle(style: FrostedGlassStyle) {
+            viewModelScope.launch {
+                frostedGlassPreference.setStyle(style)
+            }
+        }
+
+        fun markRateAppOpened() {
+            viewModelScope.launch {
+                RateAppPreferences.setRated(context, true)
             }
         }
 
@@ -553,6 +580,7 @@ data class SettingsUiState(
     val dailyChallengesEnabled: Boolean = true,
     val extendedAudioAnalysisEnabled: Boolean = false,
     val preferredCoverSource: AlbumArtSource? = null,
+    val frostedGlassStyle: FrostedGlassStyle = FrostedGlassStyle.DEFAULT,
     val isSpotifyConnected: Boolean = false,
     val spotifyUsername: String? = null,
     val userName: String = "User",
@@ -576,6 +604,10 @@ data class SettingsUiState(
     val hideStreaks: Boolean = false,
     // Battery saver tracking pause
     val pauseTrackingOnLowBattery: Boolean = true,
+    // Backup status summary for Settings hub
+    val isGoogleDriveBackupEnabled: Boolean = false,
+    val backupInterval: BackupInterval = BackupInterval.MANUAL,
+    val lastBackupStatus: BackupStatus = BackupStatus.NEVER,
     // Anonymous app-health reporting. `analyticsConfigured` is a build constant: builds
     // without an analytics endpoint (e.g. compiled from source) never show the controls,
     // because offering a switch for collection that cannot happen would be misleading.

@@ -20,6 +20,7 @@ class SessionPersistence(private val context: Context) {
         private const val TAG = "SessionPersistence"
         private const val PREFS_NAME = "tempo_session_persistence"
         private const val KEY_ACTIVE_SESSIONS = "active_sessions"
+        private const val KEY_INTERRUPTED_SESSIONS = "interrupted_sessions"
         private const val KEY_LAST_SAVE_TIMESTAMP = "last_save_timestamp"
         private const val KEY_SERVICE_LAST_ACTIVE = "service_last_active"
         
@@ -38,6 +39,9 @@ class SessionPersistence(private val context: Context) {
         
     private val sessionListType = Types.newParameterizedType(List::class.java, SerializableSession::class.java)
     private val jsonAdapter = moshi.adapter<List<SerializableSession>>(sessionListType)
+
+    private val interruptedListType = Types.newParameterizedType(List::class.java, InterruptedSessionState::class.java)
+    private val interruptedAdapter = moshi.adapter<List<InterruptedSessionState>>(interruptedListType)
     
     suspend fun saveSessions(sessions: Map<String, SessionState>) = withContext(Dispatchers.IO) {
         try {
@@ -100,6 +104,36 @@ class SessionPersistence(private val context: Context) {
             .apply()
         Log.d(TAG, "Cleared all persisted sessions")
     }
+
+    fun saveInterruptedSessions(sessions: Map<String, InterruptedSessionState>) {
+        try {
+            if (sessions.isEmpty()) {
+                prefs.edit()
+                    .remove(KEY_INTERRUPTED_SESSIONS)
+                    .apply()
+                return
+            }
+            val json = interruptedAdapter.toJson(sessions.values.toList())
+            prefs.edit()
+                .putString(KEY_INTERRUPTED_SESSIONS, json)
+                .apply()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to save interrupted sessions", e)
+        }
+    }
+
+    fun loadInterruptedSessions(): Map<String, InterruptedSessionState> {
+        return try {
+            val json = prefs.getString(KEY_INTERRUPTED_SESSIONS, null) ?: return emptyMap()
+            val list = interruptedAdapter.fromJson(json) ?: emptyList()
+            val now = System.currentTimeMillis()
+            list.filter { now - it.endedAtTimestamp <= InterruptedSessionPolicy.MAX_RESUME_WINDOW_MS }
+                .associateBy { it.packageName }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to load interrupted sessions", e)
+            emptyMap()
+        }
+    }
     
     /** Records the service as active so [wasUncleanShutdown] can spot a crash or kill. */
     fun markServiceActive() {
@@ -141,7 +175,10 @@ data class SerializableSession(
     val totalPlayedMs: Long,
     val isPlaying: Boolean,
     val pauseCount: Int,
-    val estimatedDurationMs: Long?
+    val estimatedDurationMs: Long?,
+    val playbackStartPositionMs: Long = 0L,
+    val lastKnownPositionMs: Long = 0L,
+    val isResumedContinuation: Boolean = false,
 ) {
     fun toSessionState(): SessionState = SessionState(
         sessionId = sessionId,
@@ -155,7 +192,10 @@ data class SerializableSession(
         totalPlayedMs = totalPlayedMs,
         isPlaying = isPlaying,
         pauseCount = pauseCount,
-        estimatedDurationMs = estimatedDurationMs
+        estimatedDurationMs = estimatedDurationMs,
+        playbackStartPositionMs = playbackStartPositionMs,
+        lastKnownPositionMs = lastKnownPositionMs,
+        isResumedContinuation = isResumedContinuation,
     )
 }
 
@@ -171,5 +211,8 @@ fun SessionState.toSerializable(): SerializableSession = SerializableSession(
     totalPlayedMs = totalPlayedMs,
     isPlaying = isPlaying,
     pauseCount = pauseCount,
-    estimatedDurationMs = estimatedDurationMs
+    estimatedDurationMs = estimatedDurationMs,
+    playbackStartPositionMs = playbackStartPositionMs,
+    lastKnownPositionMs = lastKnownPositionMs,
+    isResumedContinuation = isResumedContinuation,
 )

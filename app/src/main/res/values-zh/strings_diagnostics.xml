@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diagnostics_title">诊断报告</string>
+    <string name="diagnostics_intro">在本地生成当前设备上的 Tempo 状态摘要——包括应用版本、曲库总数、音乐识别状态与后台任务。除非你点击「分享报告」，否则不会上传任何内容。</string>
+    <string name="diagnostics_share">分享报告</string>
+    <string name="diagnostics_refresh">刷新</string>
+    <string name="diagnostics_failed">无法生成报告。</string>
+    <string name="diagnostics_share_subject">Tempo 诊断报告</string>
+</resources>

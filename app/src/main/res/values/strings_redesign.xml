@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_you">You</string>
+    <string name="home_greeting_morning">Good morning</string>
+    <string name="home_greeting_afternoon">Good afternoon</string>
+    <string name="home_greeting_evening">Good evening</string>
+    <string name="home_greeting_night">Late night</string>
+    <string name="home_open_profile">Open your profile</string>
+    <string name="stats_hero_top_track">Top track</string>
+    <string name="stats_hero_top_artist">Top artist</string>
+    <string name="stats_hero_top_album">Top album</string>
+    <string name="profile_quest_completed">Completed</string>
+    <string name="settings_appearance_title">Appearance</string>
+    <string name="settings_group_appearance">Appearance</string>
+    <string name="appearance_style_frosted">Frosted</string>
+    <string name="appearance_frosted_hint">Frosted themes bring their own rose accent and glass bars.</string>
+    <string name="appearance_base_ink">Ink</string>
+    <string name="appearance_base_midnight">Midnight</string>
+    <string name="appearance_base_graphite">Graphite</string>
+    <string name="appearance_base_obsidian">Obsidian</string>
+    <string name="appearance_base_nebula">Nebula</string>
+    <string name="appearance_accent">Accent</string>
+    <string name="appearance_accent_brass">Brass</string>
+    <string name="appearance_accent_ice">Ice</string>
+    <string name="appearance_accent_lilac">Lilac</string>
+    <string name="appearance_accent_coral">Coral</string>
+    <string name="appearance_accent_sage">Sage</string>
+    <string name="appearance_accent_silver">Silver</string>
+    <string name="appearance_accent_from_music">From my music</string>
+    <string name="appearance_surfaces">Surfaces</string>
+    <string name="appearance_surfaces_hint">Solid is easier to read and lighter on older phones.</string>
+    <string name="appearance_surfaces_glass">Glass</string>
+    <string name="appearance_surfaces_solid">Solid</string>
+    <string name="appearance_background">Background</string>
+    <string name="appearance_background_aurora">Aurora</string>
+    <string name="appearance_background_gradient">Gradient</string>
+    <string name="appearance_background_solid">Solid</string>
+    <string name="appearance_background_photo">My photo</string>
+    <string name="appearance_background_change_photo">Change photo</string>
+    <string name="appearance_motion">Motion</string>
+    <string name="appearance_motion_hint">Turns off when your phone is set to remove animations.</string>
+    <string name="appearance_motion_on">On</string>
+    <string name="appearance_motion_subtle">Subtle</string>
+    <string name="appearance_motion_off">Off</string>
+    <string name="appearance_theme">Theme</string>
+    <string name="appearance_preview_description">Preview of the current look</string>
+    <string name="appearance_reset">Reset to default</string>
+    <plurals name="redesign_plays">
+        <item quantity="one">%d play</item>
+        <item quantity="other">%d plays</item>
+    </plurals>
+</resources>

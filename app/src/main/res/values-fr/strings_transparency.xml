@@ -10,28 +10,35 @@
 
     <!-- Consent notice and Settings toggle -->
     <string name="analytics_disclosure_title">Statistiques anonymes de santé de l\'app</string>
-    <string name="analytics_disclosure_body">Tempo envoie des statistiques anonymes de santé de l\'app — plantages, erreurs et fonctionnalités utilisées. Aucun compte, aucun identifiant, et jamais votre historique d\'écoute.</string>
-    <string name="analytics_disclosure_settings_hint">Vous pouvez modifier ceci à tout moment dans Paramètres → Vos données.</string>
+    <string name="analytics_disclosure_body">Tempo peut envoyer des statistiques anonymes de santé de l\'app — plantages, erreurs et fonctionnalités utilisées. Aucun compte, aucun identifiant publicitaire et jamais votre historique d\'écoute.</string>
+    <string name="analytics_disclosure_settings_hint">Vous pouvez désactiver ceci à tout moment dans Réglages → Data &amp; privacy.</string>
     <string name="analytics_disclosure_turn_off">Désactiver</string>
     <string name="analytics_disclosure_got_it">Compris</string>
 
     <string name="settings_analytics_toggle">Statistiques anonymes de santé de l\'app</string>
-    <string name="settings_analytics_toggle_desc">Partager des données anonymes de plantage, d\'erreur et d\'utilisation. Aucun compte, aucun identifiant, jamais votre historique d\'écoute.</string>
+    <string name="settings_analytics_toggle_desc">Aidez à améliorer Tempo avec des résumés anonymes de plantages, d\'erreurs et d\'utilisation. Aucun compte, aucun identifiant publicitaire, jamais votre historique d\'écoute.</string>
+    <string name="settings_analytics_reset_id">Réinitialiser l\'ID analytique</string>
+    <string name="settings_analytics_reset_id_desc">Crée un nouvel identifiant aléatoire pour les statistiques de santé afin que les anciens rapports ne puissent pas être liés aux suivants.</string>
+    <string name="settings_analytics_reset_id_done">ID analytique remplacé</string>
     <string name="settings_data_diagnostics">Données et diagnostics</string>
-    <string name="settings_data_diagnostics_desc">Ce que Tempo envoie et comment il fonctionne sur cet appareil</string>
+    <string name="settings_data_diagnostics_desc">Rapports de santé de l\'app et diagnostics locaux</string>
 
-    <!-- Your data screen -->
-    <string name="your_data_intro">Tout ce que Tempo enregistre et envoie, au même endroit. Rien ne quitte votre téléphone à moins que vous choisissiez de le partager.</string>
+    <!-- Data & diagnostics screen -->
+    <string name="your_data_intro">Votre historique d\'écoute reste sur votre téléphone. Vous pouvez consulter ci-dessous le contenu des rapports de santé optionnels ou créer un résumé de diagnostic local à partager en cas de problème.</string>
 
-    <!-- What we collect screen -->
-    <string name="what_we_collect_title">Ce que nous collectons</string>
-    <string name="what_we_collect_intro">Voici la liste complète de ce que Tempo envoie. Tout est anonyme : aucun compte, aucun identifiant et jamais votre historique d\'écoute.</string>
-    <string name="what_we_collect_properties">Envoyé avec chaque événement</string>
-    <string name="what_we_collect_footer">Rien n\'est collecté avant que cet avis ne vous ait été présenté, et vous pouvez tout désactiver à tout moment dans Paramètres → Vos données. Les versions compilées depuis les sources n\'envoient rien du tout.</string>
+    <!-- App-health reports card -->
+    <string name="what_we_collect_title">Statistiques anonymes de santé de l\'app</string>
+    <string name="what_we_collect_intro">Résumés anonymes et facultatifs sur les plantages, erreurs et fonctionnalités utilisées. N\'inclut jamais vos titres, artistes, albums, comptes, identifiants publicitaires ou position.</string>
+    <string name="what_we_collect_status_inactive">État : Inactif dans cette version — les versions compilées depuis les sources ou de débogage n\'envoient aucun rapport.</string>
+    <string name="what_we_collect_status_on">État : Activé — vous pouvez désactiver ceci à tout moment dans Réglages → Data &amp; privacy.</string>
+    <string name="what_we_collect_status_off">État : Désactivé — rien n\'est mis en file d\'attente ni envoyé.</string>
+    <string name="what_we_collect_properties">Chaque rapport inclut uniquement la version de l\'app, la version d\'Android, la langue et un identifiant aléatoire d\'installation (ainsi que le modèle d\'appareil lors des plantages). Les nombres, tailles et durées sont envoyés par larges tranches.</string>
+    <string name="what_we_collect_fields">Champs : %1$s</string>
+    <string name="what_we_collect_footer">Vous pouvez désactiver les statistiques de santé ou réinitialiser votre identifiant aléatoire à tout moment dans Réglages → Data &amp; privacy. La désactivation supprime immédiatement les événements en attente et réinitialise l\'ID.</string>
 
     <!-- Diagnostics report -->
     <string name="diagnostics_title">Rapport de diagnostic</string>
-    <string name="diagnostics_intro">Un résumé du fonctionnement de Tempo sur cet appareil — versions, nombre d\'éléments, état de la détection et travail en arrière-plan. Rien n\'est téléversé : le rapport est généré ici et ne quitte votre téléphone que si vous le partagez.</string>
+    <string name="diagnostics_intro">Crée un résumé local de l\'état de Tempo sur cet appareil — versions, totaux de bibliothèque, état de la détection musicale et tâches en arrière-plan. Rien n\'est envoyé sauf si vous appuyez sur Partager le rapport.</string>
     <string name="diagnostics_share">Partager le rapport</string>
     <string name="diagnostics_refresh">Actualiser</string>
     <string name="diagnostics_failed">Impossible de générer le rapport.</string>

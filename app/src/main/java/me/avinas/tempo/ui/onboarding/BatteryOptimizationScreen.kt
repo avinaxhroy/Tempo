@@ -251,7 +251,7 @@ internal fun isBatteryOptimizationDisabled(context: Context): Boolean {
     return powerManager.isIgnoringBatteryOptimizations(context.packageName)
 }
 
-private fun requestBatteryOptimizationExemption(context: Context): Boolean {
+internal fun requestBatteryOptimizationExemption(context: Context): Boolean {
     val direct =
         runCatching {
             val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)

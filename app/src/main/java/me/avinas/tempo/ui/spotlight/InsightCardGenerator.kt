@@ -31,6 +31,7 @@ import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import me.avinas.tempo.R
 import kotlin.random.Random
+import kotlin.math.roundToInt
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -50,7 +51,7 @@ private sealed class CardGenerationResult {
  * Pre-fetched data used by multiple card generators.
  * Fetching this once before parallel card generation reduces duplicate DB queries
  * and significantly improves Spotlight screen loading time.
- * 
+ *
  * Performance Optimization v2: Now includes batch-fetched artist data to eliminate
  * N+1 query problems in generateEarlyAdopter, generateNewObsession, and generateArtistLoyalty.
  */
@@ -66,7 +67,11 @@ private data class PrefetchedData(
     // Batch-fetched data to avoid N+1 queries
     val discoveryArtistPlayCounts: Map<String, Int>,  // Play counts for all first-listen artists
     val allArtistImageUrls: Map<String, String?>,  // Image URLs for ALL artists (discovery + loyalty + topNew)
-    val topNewArtistPlayCount: Int  // Play count for the top new artist
+    val topNewArtistPlayCount: Int,  // Play count for the top new artist
+    // All-time top tracks: their last_played is the real last play, which is what "forgotten" needs.
+    val allTimeTopTracks: List<TopTrack>,
+    // The artist first heard in this period that was played most; null for All time, where everyone is "new".
+    val topNewArtist: String?,
 )
 
 class InsightCardGenerator @Inject constructor(
@@ -82,11 +87,11 @@ class InsightCardGenerator @Inject constructor(
 
     /**
      * Generate all insight cards in parallel for faster loading.
-     * 
+     *
      * Performance optimization: Pre-fetches all commonly needed data in parallel
      * BEFORE card generation. This eliminates duplicate repository calls
      * (e.g., getHourlyDistribution was called twice) and reduces cold cache overhead.
-     * 
+     *
      * v2: Now pre-fetches artist play counts and image URLs in batch to eliminate
      * N+1 query problems in individual card generators.
      */
@@ -101,40 +106,46 @@ class InsightCardGenerator @Inject constructor(
         val artistFirstListensDeferred = async { repository.getArtistFirstListens() }
         val artistLoyaltyDeferred = async { repository.getArtistLoyalty(timeRange, minPlays = 10, limit = 5) }
         val topGenresDeferred = async { repository.getTopGenres(timeRange, limit = 5) }
-        
+
         // Wait for base data first (needed to determine batch fetch targets)
         val discoveryStats = discoveryStatsDeferred.await()
         val artistFirstListens = artistFirstListensDeferred.await()
         val artistLoyalty = artistLoyaltyDeferred.await()
-        
+
         // PHASE 1.5: Batch pre-fetch artist data to eliminate N+1 queries
         // Collect all artist names we'll need play counts for (from first listens)
         val startTs = timeRange.getStartTimestamp()
-        val recentDiscoveryArtistNames = artistFirstListens
-            .filter { it.firstListenTimestamp >= startTs && it.type == "artist" }
+        val recentDiscoveryArtistNames = if (timeRange == TimeRange.ALL_TIME) emptyList() else artistFirstListens
+            .filter { it.firstListenTimestamp >= startTs && it.type == "artist" && it.name.isNotBlank() }
             .map { it.name }
-            .take(30)  // Limit to avoid excessive queries
-        
+            .take(50)  // Limit to avoid excessive queries
+
         // Collect loyalty candidate names for image URL fetching
         val loyaltyArtistNames = artistLoyalty.map { it.artist }
-        
+
         // Combine all artist names that need image URLs (discovery + loyalty + topNewArtist)
-        val allArtistNamesForImages = (recentDiscoveryArtistNames + loyaltyArtistNames + listOfNotNull(discoveryStats.topNewArtist)).distinct()
-        
+        // DiscoveryStats.topNewArtist is the most-played artist first heard in this period (null for All time).
+        val topNewArtistName = discoveryStats.topNewArtist?.takeIf { it.isNotBlank() }
+        val allArtistNamesForImages = (recentDiscoveryArtistNames + loyaltyArtistNames + listOfNotNull(topNewArtistName)).distinct()
+
         // Batch fetch in parallel
-        val discoveryPlayCountsDeferred = async { 
-            repository.getArtistPlayCountsBatch(recentDiscoveryArtistNames) 
+        val discoveryPlayCountsDeferred = async {
+            repository.getArtistPlayCountsBatch(recentDiscoveryArtistNames)
         }
         // Now fetches images for ALL artists who need them (discovery + loyalty)
-        val allArtistImagesDeferred = async { 
-            repository.getArtistImageUrlsBatch(allArtistNamesForImages) 
+        val allArtistImagesDeferred = async {
+            repository.getArtistImageUrlsBatch(allArtistNamesForImages)
         }
         val topNewArtistPlayCountDeferred = async {
-            discoveryStats.topNewArtist?.let { name ->
-                repository.getArtistPlayCountsBatch(listOf(name))[name] ?: 0
-            } ?: 0
+            topNewArtistName?.let { repository.getArtistPlayCountsBatch(listOf(it))[it] } ?: 0
         }
-        
+        val allTimeTopTracksDeferred = async {
+            if (timeRange == TimeRange.ALL_TIME) emptyList()
+            else repository.getTopTracks(TimeRange.ALL_TIME, SortBy.PLAY_COUNT, pageSize = 50).items
+        }
+
+        val discoveryPlayCounts = discoveryPlayCountsDeferred.await()
+
         // Await all pre-fetched data
         val prefetchedData = PrefetchedData(
             overview = overviewDeferred.await(),
@@ -146,11 +157,13 @@ class InsightCardGenerator @Inject constructor(
             artistLoyalty = artistLoyalty,
             topGenres = topGenresDeferred.await(),
             // Batch-fetched data
-            discoveryArtistPlayCounts = discoveryPlayCountsDeferred.await(),
+            discoveryArtistPlayCounts = discoveryPlayCounts,
             allArtistImageUrls = allArtistImagesDeferred.await(),  // Now includes all artists
-            topNewArtistPlayCount = topNewArtistPlayCountDeferred.await()
+            topNewArtistPlayCount = topNewArtistPlayCountDeferred.await(),
+            allTimeTopTracks = allTimeTopTracksDeferred.await(),
+            topNewArtist = topNewArtistName,
         )
-        
+
         Log.d(TAG, "Pre-fetched all data for card generation (including ${recentDiscoveryArtistNames.size} discovery artists)")
 
         // PHASE 2: Launch all card generators in parallel with pre-fetched data
@@ -171,11 +184,11 @@ class InsightCardGenerator @Inject constructor(
         // Log failures for debugging
         results.forEach { result ->
             when (result) {
-                is CardGenerationResult.InsufficientData -> 
+                is CardGenerationResult.InsufficientData ->
                     Log.d(TAG, "Card skipped: ${result.cardType} - ${result.reason}")
-                is CardGenerationResult.Error -> 
+                is CardGenerationResult.Error ->
                     Log.e(TAG, "Card generation failed: ${result.cardType}", result.exception)
-                is CardGenerationResult.Success -> 
+                is CardGenerationResult.Success ->
                     Log.d(TAG, "Card generated: ${result.card.id}")
             }
         }
@@ -195,15 +208,15 @@ class InsightCardGenerator @Inject constructor(
             val hourlyDist = data.hourlyDist
             var dayPlays = 0
             var nightPlays = 0
-            
-            hourlyDist.forEach { 
+
+            hourlyDist.forEach {
                 if (it.hour in 6..17) dayPlays += it.playCount
                 else nightPlays += it.playCount
             }
 
             val total = dayPlays + nightPlays
             val hoursWithData = hourlyDist.count { it.playCount > 0 }
-            
+
             // Time-range-specific thresholds (Phase 2)
             val minPlays = when (timeRange) {
                 TimeRange.THIS_WEEK -> 3
@@ -211,13 +224,13 @@ class InsightCardGenerator @Inject constructor(
                 TimeRange.THIS_YEAR -> 8
                 else -> 10
             }
-            
+
             val minHours = when (timeRange) {
                 TimeRange.THIS_WEEK -> 2
                 TimeRange.THIS_MONTH -> 2
                 else -> 3
             }
-            
+
             // Validation: Minimum plays across distinct hours
             if (total < minPlays) {
                 return CardGenerationResult.InsufficientData(
@@ -225,14 +238,14 @@ class InsightCardGenerator @Inject constructor(
                     "Need at least $minPlays plays for $timeRange (has $total)"
                 )
             }
-            
+
             if (hoursWithData < minHours) {
                 return CardGenerationResult.InsufficientData(
                     "cosmic_clock",
                     "Need activity across at least $minHours hours (has $hoursWithData)"
                 )
             }
-            
+
             // Get top genre from pre-fetched data
             val genre = data.topGenres.firstOrNull()?.genre ?: "Music"
 
@@ -243,7 +256,7 @@ class InsightCardGenerator @Inject constructor(
                 total >= 20 && hoursWithData >= 4 -> "MEDIUM"
                 else -> "LOW"
             }
-            
+
             val maxCount = hourlyDist.maxOfOrNull { it.playCount } ?: 1
             val hourlyLevels = List(24) { hour ->
                 val count = hourlyDist.find { it.hour == hour }?.playCount ?: 0
@@ -255,8 +268,8 @@ class InsightCardGenerator @Inject constructor(
                 }
             }
 
-            val dayPct = ((dayPlays.toDouble() / total) * 100).toInt()
-            val nightPct = ((nightPlays.toDouble() / total) * 100).toInt()
+            val dayPct = ((dayPlays.toDouble() / total) * 100).roundToInt()
+            val nightPct = 100 - dayPct
 
             CardGenerationResult.Success(
                 SpotlightCardData.CosmicClock(
@@ -279,16 +292,16 @@ class InsightCardGenerator @Inject constructor(
             val dailyDist = data.dayOfWeekDist
             var weekdayPlays = 0
             var weekendPlays = 0
-            
+
             dailyDist.forEach {
                 if (it.dayOfWeek in 1..5) weekdayPlays += it.playCount
                 else weekendPlays += it.playCount
             }
-            
+
             // Count actual days with data (not theoretical 5/2)
             val weekdayDaysWithData = dailyDist.count { it.dayOfWeek in 1..5 && it.playCount > 0 }
             val weekendDaysWithData = dailyDist.count { it.dayOfWeek in 6..7 && it.playCount > 0 }
-            
+
             // Validation: Require minimum data
             if (weekdayDaysWithData < 2 && weekendDaysWithData < 1) {
                 return CardGenerationResult.InsufficientData(
@@ -296,18 +309,18 @@ class InsightCardGenerator @Inject constructor(
                     "Need at least 2 weekdays and 1 weekend day with activity"
                 )
             }
-            
+
             // Use actual days with data for averaging
-            val weekdayAvg = if (weekdayDaysWithData > 0) weekdayPlays / weekdayDaysWithData else 0
-            val weekendAvg = if (weekendDaysWithData > 0) weekendPlays / weekendDaysWithData else 0
-            
+            val weekdayAvg = if (weekdayDaysWithData > 0) (weekdayPlays.toDouble() / weekdayDaysWithData).roundToInt() else 0
+            val weekendAvg = if (weekendDaysWithData > 0) (weekendPlays.toDouble() / weekendDaysWithData).roundToInt() else 0
+
             // Time-range-specific pattern strength (Phase 2)
             val minDifference = when (timeRange) {
                 TimeRange.THIS_WEEK -> 2
                 TimeRange.THIS_MONTH -> 3  // More lenient for new users
                 else -> 5
             }
-            
+
             // Require significant difference
             if (kotlin.math.abs(weekendAvg - weekdayAvg) < minDifference) {
                 return CardGenerationResult.InsufficientData(
@@ -315,7 +328,7 @@ class InsightCardGenerator @Inject constructor(
                     "Pattern not strong enough (difference < $minDifference plays/day)"
                 )
             }
-            
+
             // Better warrior type logic with edge case handling
             val warriorType = when {
                 weekdayAvg == 0 && weekendAvg > 10 -> context.getString(R.string.insight_pure_weekend_warrior)
@@ -324,7 +337,7 @@ class InsightCardGenerator @Inject constructor(
                 weekdayAvg > (weekendAvg * 1.5) -> context.getString(R.string.insight_daily_grinder)
                 else -> context.getString(R.string.insight_consistent_vibez)
             }
-            
+
             // Safe percentage calculation
             // Calculate confidence based on data spread (Phase 3)
             val totalDaysWithData = weekdayDaysWithData + weekendDaysWithData
@@ -333,14 +346,14 @@ class InsightCardGenerator @Inject constructor(
                 totalDaysWithData >= 7 && weekdayDaysWithData >= 4 && weekendDaysWithData >= 2 -> "MEDIUM"
                 else -> "LOW"
             }
-            
+
             val weekdayPct = if (weekdayPlays + weekendPlays > 0) {
                 (weekdayPlays.toDouble() / (weekdayPlays + weekendPlays) * 100).toInt()
             } else {
                 50
             }
             val weekendPct = 100 - weekdayPct
-            
+
             CardGenerationResult.Success(
                 SpotlightCardData.WeekendWarrior(
                     weekdayAverage = weekdayAvg,
@@ -365,24 +378,24 @@ class InsightCardGenerator @Inject constructor(
                     "Not applicable for ALL_TIME range"
                 )
             }
-            
-            // Use pre-fetched top tracks (Note: ideally we'd fetch ALL_TIME separately, but this is a reasonable approximation)
-            val allTimeTop = data.topTracks.items
+
+            // All-time top tracks: a period's own top tracks were all played inside it, so none could be "forgotten".
+            val allTimeTop = data.allTimeTopTracks
             val currentThresholdDate = timeRange.getStartTimestamp()
-            
+
             // Time-range-specific requirements  (Phase 2)
             val minPlayCount = when (timeRange) {
                 TimeRange.THIS_WEEK -> 5
                 TimeRange.THIS_MONTH -> 8
                 else -> 10
             }
-            
+
             val minRelationshipDays = when (timeRange) {
                 TimeRange.THIS_WEEK -> 3L   // 3 days
                 TimeRange.THIS_MONTH -> 7L  // 1 week
                 else -> 14L  // 2 weeks
             }
-            
+
             val forgotten = allTimeTop.firstOrNull { track ->
                 track.playCount >= minPlayCount &&
                 track.lastPlayed < currentThresholdDate &&
@@ -395,9 +408,9 @@ class InsightCardGenerator @Inject constructor(
                     "No qualifying forgotten tracks found"
                 )
             }
-            
+
             val daysSince = ((System.currentTimeMillis() - forgotten.lastPlayed) / (1000 * 60 * 60 * 24)).toInt()
-            
+
             // More gradual peak date descriptions (Phase 2)
             val peakDate = when {
                 daysSince < 30 -> context.getString(R.string.insight_last_month)
@@ -414,7 +427,8 @@ class InsightCardGenerator @Inject constructor(
                     artistName = forgotten.artist,
                     albumArtUrl = forgotten.albumArtUrl ?: "",
                     peakDate = peakDate,
-                    daysSinceLastPlay = daysSince
+                    daysSinceLastPlay = daysSince,
+                    playCount = forgotten.playCount,
                 )
             )
         } catch (e: Exception) {
@@ -450,15 +464,18 @@ class InsightCardGenerator @Inject constructor(
      */
     private suspend fun generateNewObsession(timeRange: TimeRange, data: PrefetchedData): CardGenerationResult {
         return try {
-            val discovery = data.discoveryStats
-            
-            if (discovery.topNewArtist == null) {
+            if (timeRange == TimeRange.ALL_TIME) {
+                return CardGenerationResult.InsufficientData("new_obsession", "Everyone is new in All time")
+            }
+            val topNewArtist = data.topNewArtist
+
+            if (topNewArtist == null) {
                 return CardGenerationResult.InsufficientData(
                     "new_obsession",
                     "No new artists discovered in period"
                 )
             }
-            
+
             // Use pre-fetched play count instead of expensive getArtistDetailsByName call
             val playCount = data.topNewArtistPlayCount
             val minPlays = when (timeRange) {
@@ -467,40 +484,40 @@ class InsightCardGenerator @Inject constructor(
                 TimeRange.THIS_YEAR -> 6
                 else -> 12
             }
-            
+
             if (playCount < minPlays) {
                 return CardGenerationResult.InsufficientData(
                     "new_obsession",
                     "Artist doesn't meet minimum play count ($minPlays)"
                 )
             }
-            
+
             val totalPlaysInPeriod = data.overview.totalPlayCount
             val percentOfListening = if (totalPlaysInPeriod > 0) {
-                (playCount.toDouble() / totalPlaysInPeriod * 100).toInt()
+                (playCount.toDouble() / totalPlaysInPeriod * 100).roundToInt().coerceAtMost(100)
             } else {
                 0
             }
-            
+
             if (percentOfListening < 3) {
                 return CardGenerationResult.InsufficientData(
                     "new_obsession",
                     "Artist isn't significant enough (< 3% of listening)"
                 )
             }
-            
+
             // Get image URL from batch-fetched data or fallback
-            val imageUrl = data.allArtistImageUrls[discovery.topNewArtist]
-                ?: repository.getArtistImageUrl(discovery.topNewArtist) ?: ""
-            
+            val imageUrl = data.allArtistImageUrls[topNewArtist]
+                ?: repository.getArtistImageUrl(topNewArtist) ?: ""
+
             // Estimate days known from first listen data
-            val firstListen = data.artistFirstListens.find { it.name == discovery.topNewArtist }
+            val firstListen = data.artistFirstListens.find { it.name == topNewArtist }
             val daysKnown = if (firstListen != null) {
                 ((System.currentTimeMillis() - firstListen.firstListenTimestamp) / (1000 * 60 * 60 * 24)).toInt().coerceAtLeast(1)
             } else {
                 1
             }
-            
+
             val confidence = when {
                 playCount >= 30 && percentOfListening >= 10 -> "HIGH"
                 playCount >= 10 && percentOfListening >= 5 -> "MEDIUM"
@@ -509,7 +526,7 @@ class InsightCardGenerator @Inject constructor(
 
             CardGenerationResult.Success(
                 SpotlightCardData.NewObsession(
-                    artistName = discovery.topNewArtist,
+                    artistName = topNewArtist,
                     artistImageUrl = imageUrl,
                     playCount = playCount,
                     daysKnown = daysKnown,
@@ -534,33 +551,33 @@ class InsightCardGenerator @Inject constructor(
                     "Not applicable for ALL_TIME range"
                 )
             }
-            
+
             val firstListens = data.artistFirstListens
             val startTs = timeRange.getStartTimestamp()
-            val recentDiscoveries = firstListens.filter { 
+            val recentDiscoveries = firstListens.filter {
                 it.firstListenTimestamp >= startTs && it.type == "artist"
             }
-            
+
             if (recentDiscoveries.isEmpty()) {
                 return CardGenerationResult.InsufficientData(
                     "early_adopter",
                     "No new artists discovered in this period"
                 )
             }
-            
+
             // Use pre-fetched play counts to find qualifying discovery (NO N+1 QUERIES!)
-            val discovery = recentDiscoveries.firstOrNull { disc ->
-                val playCount = data.discoveryArtistPlayCounts[disc.name] ?: 0
-                playCount >= 8
-            }
-            
+            // The first artist you met this period who stuck (8+ plays); the list is newest first.
+            val discovery = recentDiscoveries.filter { disc ->
+                (data.discoveryArtistPlayCounts[disc.name] ?: 0) >= 8
+            }.minByOrNull { it.firstListenTimestamp }
+
             if (discovery == null) {
                 return CardGenerationResult.InsufficientData(
                     "early_adopter",
                     "No discoveries with significant engagement"
                 )
             }
-            
+
             // Use pre-fetched image URL from batch data
             val artistImageUrl = data.discoveryArtistPlayCounts[discovery.name]?.let {
                 data.allArtistImageUrls[discovery.name] ?: ""
@@ -570,8 +587,11 @@ class InsightCardGenerator @Inject constructor(
                 SpotlightCardData.EarlyAdopter(
                     artistName = discovery.name,
                     artistImageUrl = artistImageUrl,
-                    discoveryDate = discovery.firstListenDate.toString(),
-                    daysBeforeMainstream = 0
+                    // Local date: FirstListen.firstListenDate is UTC, a day off for late-night plays.
+                    discoveryDate = java.time.Instant.ofEpochMilli(discovery.firstListenTimestamp)
+                        .atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString(),
+                    daysBeforeMainstream = 0,
+                    playCount = data.discoveryArtistPlayCounts[discovery.name] ?: 0,
                 )
             )
         } catch (e: Exception) {
@@ -590,7 +610,7 @@ class InsightCardGenerator @Inject constructor(
                     "Peak hour doesn't meet minimum threshold"
                 )
             }
-            
+
             val peakHourData = hourlyDist.filter { dist ->
                 val h = dist.hour
                 when {
@@ -599,7 +619,7 @@ class InsightCardGenerator @Inject constructor(
                     else -> h in (maxHour.hour - 2)..(maxHour.hour + 2)
                 }
             }
-            
+
             val totalMinutes = (peakHourData.sumOf { it.totalTimeMs } / 60000).toInt()
             val start = peakHourData.minOfOrNull { it.hour } ?: maxHour.hour
             val end = peakHourData.maxOfOrNull { it.hour } ?: maxHour.hour
@@ -621,27 +641,27 @@ class InsightCardGenerator @Inject constructor(
         return try {
             // "The Deep Cut" - Focus on Catalog Depth (Unique Tracks)
             // We want artists where the user explores deeply, not just plays hits.
-            
+
             val loyaltyStats = data.artistLoyalty
-            
+
             if (loyaltyStats.isEmpty()) {
                 return CardGenerationResult.InsufficientData(
                     "artist_loyalty",
                     "No artists meet minimum play threshold for loyalty analysis"
                 )
             }
-            
+
             // Filter for "Deep Cut" candidates: High unique track count
             // We prioritize breadth (unique tracks) over raw volume.
             val candidate = loyaltyStats.maxByOrNull { it.uniqueTracksPlayed }
-            
+
             if (candidate == null || candidate.uniqueTracksPlayed < 5) { // Minimum 5 unique tracks to be a "deep cut" fan
                  return CardGenerationResult.InsufficientData(
                     "artist_loyalty",
                     "No artist with sufficient catalog depth (> 4 unique tracks)"
                 )
             }
-            
+
             // Use pre-fetched artist image from batch data (no DB call during parallel execution)
             val artistImageUrl = data.allArtistImageUrls[candidate.artist]
 
@@ -649,7 +669,7 @@ class InsightCardGenerator @Inject constructor(
             // 20+ unique tracks = 100%
             // 5 unique tracks = 25% represents start
             val loyaltyScore = ((candidate.uniqueTracksPlayed / 20.0) * 100).toInt().coerceAtMost(100)
-            
+
             val confidence = when {
                 candidate.uniqueTracksPlayed >= 20 -> "HIGH"
                 candidate.uniqueTracksPlayed >= 10 -> "MEDIUM"
@@ -663,7 +683,8 @@ class InsightCardGenerator @Inject constructor(
                     uniqueTrackCount = candidate.uniqueTracksPlayed,
                     topTrackName = "Unknown Track",
                     loyaltyScore = loyaltyScore,
-                    confidence = confidence
+                    confidence = confidence,
+                    totalPlays = candidate.totalPlays,
                 )
             )
         } catch (e: Exception) {
@@ -675,42 +696,45 @@ class InsightCardGenerator @Inject constructor(
         return try {
             // "The Sonic Horizon" - Focus on New vs Repeat (Discovery)
             val discoveryStats = data.discoveryStats
-            
-            // Check sufficiency
-            if (discoveryStats.newTracksCount == 0 && discoveryStats.repeatListensCount == 0) {
+
+            if (timeRange == TimeRange.ALL_TIME) {
+                return CardGenerationResult.InsufficientData("discovery", "Every song is new in All time")
+            }
+            // Share of the songs you played this period that you had never played before. (The old
+            // ratio added "new tracks" to "tracks played twice", which overlap.)
+            val uniqueTracks = maxOf(data.overview.uniqueTracksCount, discoveryStats.newTracksCount)
+            if (uniqueTracks < 5) {
                  return CardGenerationResult.InsufficientData(
                     "discovery",
-                    "No discovery data available"
+                    "Too few songs for a split ($uniqueTracks)"
                 )
             }
-            
-            val totalListens = (discoveryStats.newTracksCount + discoveryStats.repeatListensCount).toDouble()
-            val newRatio = if (totalListens > 0) discoveryStats.newTracksCount / totalListens else 0.0
-            val newPercent = (newRatio * 100).toInt()
-            
+            val newPercent = (discoveryStats.newTracksCount * 100.0 / uniqueTracks).roundToInt().coerceIn(0, 100)
+            val topNewArtist = data.topNewArtist
+
             // Determine Type
             val type = when {
                 newPercent >= 70 -> context.getString(R.string.insight_explorer)
                 newPercent <= 30 -> context.getString(R.string.insight_time_traveler)
                 else -> context.getString(R.string.insight_orbiter)
             }
-            
+
             val description = when {
                 newPercent >= 70 -> {
-                    if (discoveryStats.topNewArtist != null)
-                        context.getString(R.string.insight_desc_explorer_with_artist, newPercent, discoveryStats.topNewArtist)
+                    if (topNewArtist != null)
+                        context.getString(R.string.insight_desc_explorer_with_artist, newPercent, topNewArtist)
                     else
                         context.getString(R.string.insight_desc_explorer_no_artist, newPercent)
                 }
                 newPercent <= 30 -> {
-                    if (discoveryStats.topNewArtist != null)
-                        context.getString(R.string.insight_desc_time_traveler_with_artist, 100 - newPercent, discoveryStats.topNewArtist)
+                    if (topNewArtist != null)
+                        context.getString(R.string.insight_desc_time_traveler_with_artist, 100 - newPercent, topNewArtist)
                     else
                         context.getString(R.string.insight_desc_time_traveler_no_artist, 100 - newPercent)
                 }
                 else -> {
-                    if (discoveryStats.topNewArtist != null)
-                        context.getString(R.string.insight_desc_orbiter_with_artist, discoveryStats.topNewArtist.toString(), 100 - newPercent)
+                    if (topNewArtist != null)
+                        context.getString(R.string.insight_desc_orbiter_with_artist, topNewArtist, 100 - newPercent)
                     else
                         context.getString(R.string.insight_desc_orbiter_no_artist, 100 - newPercent)
                 }
@@ -721,17 +745,19 @@ class InsightCardGenerator @Inject constructor(
                     discoveryType = type,
                     newContentPercentage = newPercent,
                     varietyScore = (discoveryStats.varietyScore * 10).toInt().coerceIn(0, 100),
-                    topNewArtist = discoveryStats.topNewArtist,
-                    description = description
+                    topNewArtist = topNewArtist,
+                    description = description,
+                    newTracks = discoveryStats.newTracksCount.coerceAtMost(uniqueTracks),
+                    uniqueTracks = uniqueTracks,
                 )
             )
         } catch (e: Exception) {
             CardGenerationResult.Error("discovery", e)
         }
     }
-    
+
     // Story Generation (Optimized with parallel data fetching)
-    
+
     suspend fun generateStory(
         timeRange: TimeRange,
         hideStreaks: Boolean = false,
@@ -753,12 +779,12 @@ class InsightCardGenerator @Inject constructor(
         val periodEndMs = timeRange.getEndTimestamp(now = nowDateTime, zone = zone)
 
         // PARALLEL DATA FETCH: All repository calls run concurrently
-        val topTracksDeferred = async { 
-            repository.getTopTracks(timeRange, sortBy = me.avinas.tempo.data.repository.SortBy.COMBINED_SCORE, pageSize = 20) 
+        val topTracksDeferred = async {
+            repository.getTopTracks(timeRange, sortBy = me.avinas.tempo.data.repository.SortBy.COMBINED_SCORE, pageSize = 20)
         }
         val overviewDeferred = async { repository.getListeningOverview(timeRange) }
-        val topArtistsDeferred = async { 
-            repository.getTopArtists(timeRange, sortBy = me.avinas.tempo.data.repository.SortBy.COMBINED_SCORE, pageSize = 10) 
+        val topArtistsDeferred = async {
+            repository.getTopArtists(timeRange, sortBy = me.avinas.tempo.data.repository.SortBy.COMBINED_SCORE, pageSize = 10)
         }
         val topGenresDeferred = async { repository.getTopGenres(timeRange, limit = 5) }
         // NEW: Additional parallel fetches for new pages
@@ -822,21 +848,21 @@ class InsightCardGenerator @Inject constructor(
         if (overview.totalPlayCount == 0 && overview.totalListeningTimeMs == 0L) {
             return@coroutineScope emptyList()
         }
-        
+
         val topTracksList = topTracksResult.items
-        
+
         // "Soundtrack Pool": Tracks that strictly HAVE a non-blank previewUrl.
         // Prioritize iTunes (stable URLs) over Deezer (expire quickly with auth tokens).
         val soundtrackList = topTracksList
             .filter { !it.previewUrl.isNullOrBlank() }
             .sortedBy { if (it.previewUrl!!.contains("itunes.apple.com")) 0 else 1 }
-        
+
         // Critical: The "Reveal" MUST be the actual #1 track (visuals), even if it has no audio.
         val trueTopTrack = topTracksList.firstOrNull()
 
         // 1. Listening Minutes (using pre-fetched overview)
         val totalMinutes = (overview.totalListeningTimeMs / 60000).toInt()
-        
+
         val minutesText = when {
             totalMinutes > 100000 -> context.getString(R.string.spotlight_story_minutes_1)
             totalMinutes > 50000 -> context.getString(R.string.spotlight_story_minutes_2)
@@ -844,7 +870,7 @@ class InsightCardGenerator @Inject constructor(
             totalMinutes > 5000 -> context.getString(R.string.spotlight_story_minutes_4)
             else -> context.getString(R.string.spotlight_story_minutes_5)
         }
-        
+
         val activeDaysCount = dailyListening.count { it.totalTimeMs > 0 }
             .takeIf { it > 0 } ?: streak?.totalActiveDays ?: 0
         val minutesComparativeText = buildMinutesComparativeText(
@@ -1043,10 +1069,10 @@ class InsightCardGenerator @Inject constructor(
 
         // 2. Top Artists (using pre-fetched data)
         val topArtistsList = topArtistsResult.items
-        
+
         if (topArtistsList.isNotEmpty()) {
             val topArtist = topArtistsList.first()
-            
+
             val artistText = when (timeRange) {
                 TimeRange.THIS_WEEK -> context.getString(R.string.spotlight_story_artist_week)
                 TimeRange.THIS_MONTH -> context.getString(R.string.spotlight_story_artist_month)
@@ -1102,7 +1128,7 @@ class InsightCardGenerator @Inject constructor(
         // 3. Top Songs
         if (topTracksList.isNotEmpty() && trueTopTrack != null) {
             val topTrack = trueTopTrack
-            
+
             // 3a. Top Track Setup (Slide 1: Audio starts gently)
             val setupText = context.getString(R.string.spotlight_story_track_setup)
             val setupEntry = SpotlightStoryPage.TopTrackSetup(
@@ -1150,7 +1176,7 @@ class InsightCardGenerator @Inject constructor(
             else 0
 
             val genreText = context.getString(R.string.spotlight_story_genre_base)
-            
+
             val genreEntry = SpotlightStoryPage.TopGenres(
                 conversationalText = genreText,
                 topGenre = topGenre.genre,
@@ -1159,8 +1185,8 @@ class InsightCardGenerator @Inject constructor(
                     SpotlightStoryPage.TopGenres.GenreEntry(
                         rank = index + 1,
                         name = genre.genre,
-                        percentage = if (overview.totalListeningTimeMs > 0) 
-                            (genre.totalTimeMs.toDouble() / overview.totalListeningTimeMs * 100).toInt() 
+                        percentage = if (overview.totalListeningTimeMs > 0)
+                            (genre.totalTimeMs.toDouble() / overview.totalListeningTimeMs * 100).toInt()
                         else 0
                     )
                 },
@@ -1247,7 +1273,7 @@ class InsightCardGenerator @Inject constructor(
         // 5. Personality (reuses pre-fetched audioFeatures and discoveryStats — no redundant queries)
         val varietyScore = discoveryStats?.varietyScore ?: 0.0
         val topGenreNames = topGenres.map { it.genre }
-        
+
         // Pair<stable English key, localized (name, description, tag)>
         val personalityResult = if (audioFeatures != null) {
             determineMusicalPersonality(
@@ -1313,7 +1339,7 @@ class InsightCardGenerator @Inject constructor(
                 )
             )
         }
-        
+
         storyPages.add(
             SpotlightStoryPage.Personality(
                 conversationalText = personalityResult.second.third,
@@ -1332,7 +1358,7 @@ class InsightCardGenerator @Inject constructor(
             val allBadgesDeferred = async { try { gamificationRepository.getAllBadgesSnapshot() } catch (_: Exception) { emptyList() } }
             val uniqueArtistsDeferred = async { try { gamificationRepository.getUniqueArtistCount() } catch (_: Exception) { 0 } }
             val prefsDeferred = async { context.dataStore.data.first() }
-            
+
             val userLevel = userLevelDeferred.await()
             val allBadges = allBadgesDeferred.await()
             val uniqueArtists = uniqueArtistsDeferred.await()
@@ -1474,7 +1500,7 @@ class InsightCardGenerator @Inject constructor(
         // - Contextual tracks for special slides
         // - Pairs of adjacent slides cycle through remaining tracks
         assignPreviewUrlsDynamically(storyPages, soundtrackList, trueTopTrack, topTracksList)
-        
+
         storyPages  // Implicit return for coroutineScope
     }
 
@@ -1614,13 +1640,13 @@ class InsightCardGenerator @Inject constructor(
 
     private fun getCurrentSeason(): String {
         val month = java.time.LocalDate.now().monthValue
-        
+
         if (isTropical()) {
             return getTropicalSeason(month)
         }
 
         val isSouthern = isSouthernHemisphere()
-        
+
         return when (month) {
             in 3..5 -> if (isSouthern) "Autumn" else "Spring"
             in 6..8 -> if (isSouthern) "Winter" else "Summer"
@@ -1641,7 +1667,7 @@ class InsightCardGenerator @Inject constructor(
     private fun isTropical(): Boolean {
         val country = java.util.Locale.getDefault().country.uppercase()
         val tropicalCodes = setOf(
-            "ID", "SG", "MY", "TH", "VN", "PH", "BR", "CO", "VE", "EC", "PE", 
+            "ID", "SG", "MY", "TH", "VN", "PH", "BR", "CO", "VE", "EC", "PE",
             "NG", "GH", "KE", "TZ", "LK", "BD", "MX", "JM", "DO", "PR"
         )
         return tropicalCodes.contains(country)
@@ -1650,7 +1676,7 @@ class InsightCardGenerator @Inject constructor(
     private fun isSouthernHemisphere(): Boolean {
         val country = java.util.Locale.getDefault().country.uppercase()
         val southernCodes = setOf(
-            "AR", "AU", "CL", "NZ", "ZA", "UY" 
+            "AR", "AU", "CL", "NZ", "ZA", "UY"
         )
         return southernCodes.contains(country)
     }

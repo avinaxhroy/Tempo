@@ -42,7 +42,8 @@ sealed class SpotlightCardData {
         val artistName: String,
         val albumArtUrl: String?,
         val peakDate: String, // "played heavily in March"
-        val daysSinceLastPlay: Int
+        val daysSinceLastPlay: Int,
+        val playCount: Int = 0, // all-time plays before it slipped away
     ) : SpotlightCardData()
 
     // 4. The Deep Dive (Longest Session)
@@ -75,7 +76,8 @@ sealed class SpotlightCardData {
         val artistName: String,
         val artistImageUrl: String?,
         val discoveryDate: String,
-        val daysBeforeMainstream: Int // Mock metric or real if possible
+        val daysBeforeMainstream: Int, // Not computed (always 0); never shown
+        val playCount: Int = 0, // plays since that first contact
     ) : SpotlightCardData()
 
     @Immutable
@@ -96,7 +98,8 @@ sealed class SpotlightCardData {
         val uniqueTrackCount: Int, // The core metric: Breadth/Depth
         val topTrackName: String, // Example of a deep cut
         val loyaltyScore: Int, // 0-100 score based on depth
-        val confidence: String = "MEDIUM"
+        val confidence: String = "MEDIUM",
+        val totalPlays: Int = 0, // plays of this artist in the period
     ) : SpotlightCardData()
 
     // 9. Discovery ("The Sonic Horizon") -> Replaces "Engagement"
@@ -107,6 +110,8 @@ sealed class SpotlightCardData {
         val newContentPercentage: Int, // 0-100%
         val varietyScore: Int, // Entropy scaled 0-100
         val topNewArtist: String?,
-        val description: String
+        val description: String,
+        val newTracks: Int = 0, // songs first played in the period
+        val uniqueTracks: Int = 0, // all songs played in the period
     ) : SpotlightCardData()
 }

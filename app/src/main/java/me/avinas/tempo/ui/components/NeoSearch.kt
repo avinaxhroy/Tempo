@@ -65,7 +65,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -76,6 +79,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import me.avinas.tempo.R
+import me.avinas.tempo.ui.theme.FrostedGlassPalette
+import me.avinas.tempo.ui.theme.LocalFrostedGlassPalette
 import me.avinas.tempo.ui.theme.TempoAccent
 import me.avinas.tempo.ui.theme.TempoAccentBright
 import me.avinas.tempo.ui.theme.TempoPrimary
@@ -309,6 +314,7 @@ fun NeoSearchBar(
     val active = isFocused || query.isNotEmpty()
     val hasTrailingAction = trailingActionIcon != null && onTrailingActionClick != null
     val reducedMotion = rememberReducedMotion()
+    val palette = LocalFrostedGlassPalette.current
 
     val focusProgress by animateFloatAsState(
         targetValue = when {
@@ -325,12 +331,15 @@ fun NeoSearchBar(
         label = "neo_console_elevation",
     )
     val iconTint by animateColorAsState(
-        targetValue = if (active) TextPrimary else Color(0xFF929CA0),
+        targetValue = if (active) palette.accentInk else palette.inkMuted,
         animationSpec = tween(if (reducedMotion) 0 else 180),
         label = "neo_console_icon_tint",
     )
 
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+    val backdropState = LocalFrostedBackdrop.current
+    val blurLayer = rememberGraphicsLayer()
+    var barOriginInRoot by remember { mutableStateOf(Offset.Unspecified) }
 
     Box(
         modifier = modifier
@@ -339,10 +348,13 @@ fun NeoSearchBar(
             .shadow(
                 elevation = elevation,
                 shape = shape,
-                ambientColor = Color.Black.copy(alpha = 0.48f),
-                spotColor = Color.Black.copy(alpha = 0.56f),
+                ambientColor = Color.Black.copy(alpha = 0.28f),
+                spotColor = Color.Black.copy(alpha = 0.36f),
             )
             .clip(shape)
+            .onGloballyPositioned { coords ->
+                barOriginInRoot = coords.positionInRoot()
+            }
             .clickable(
                 interactionSource = barInteractionSource,
                 indication = null,
@@ -351,44 +363,35 @@ fun NeoSearchBar(
             },
     ) {
         Canvas(modifier = Modifier.matchParentSize()) {
-            val w = size.width
             val h = size.height
             val cr = cornerRadius.toPx().coerceAtMost(h / 2f)
 
-            // 1. Brushed matte dark aluminum body.
-            val bodyBrush = Brush.verticalGradient(
-                0.0f to lerp(ConsoleIdleTop, ConsoleFocusedTop, focusProgress),
-                1.0f to lerp(ConsoleIdleBottom, ConsoleFocusedBottom, focusProgress),
-            )
-            drawRoundRect(
-                brush = bodyBrush,
-                size = Size(w, h),
-                cornerRadius = CornerRadius(cr, cr),
+            val hasLiveBlur = drawG1BlurredBackdrop(
+                state = backdropState,
+                blurLayer = blurLayer,
+                surfaceOriginInRoot = barOriginInRoot,
+                blurRadius = palette.blurRadius,
+                saturation = palette.saturation,
+                brightness = palette.brightness,
             )
 
-            // 2. Single continuous machined bevel rim wrapping smoothly around corners.
-            val rimInset = 0.5.dp.toPx()
-            val rimRadius = (cr - rimInset).coerceAtLeast(0f)
-            drawRoundRect(
-                brush = Brush.verticalGradient(
-                    0.0f to Color.White.copy(alpha = 0.09f + 0.03f * focusProgress),
-                    0.45f to Color.White.copy(alpha = 0.02f + 0.06f * focusProgress),
-                    1.0f to Color.White.copy(alpha = 0.06f * focusProgress),
-                ),
-                topLeft = Offset(rimInset, rimInset),
-                size = Size((w - rimInset * 2f).coerceAtLeast(0f), (h - rimInset * 2f).coerceAtLeast(0f)),
-                cornerRadius = CornerRadius(rimRadius, rimRadius),
-                style = Stroke(width = 1.dp.toPx()),
-            )
-
-            // 3. Clean dark outer perimeter contour.
-            val outerInset = 0.375.dp.toPx()
-            drawRoundRect(
-                color = ChassisInk.copy(alpha = 0.70f),
-                topLeft = Offset(outerInset, outerInset),
-                size = Size((w - outerInset * 2f).coerceAtLeast(0f), (h - outerInset * 2f).coerceAtLeast(0f)),
-                cornerRadius = CornerRadius((cr - outerInset).coerceAtLeast(0f), (cr - outerInset).coerceAtLeast(0f)),
-                style = Stroke(width = 0.75.dp.toPx()),
+            val idleTop = if (hasLiveBlur) palette.bodyTop else palette.fallbackBodyTop
+            val idleMid = if (hasLiveBlur) palette.bodyMid else palette.fallbackBodyMid
+            val idleBottom = if (hasLiveBlur) palette.bodyBottom else palette.fallbackBodyBottom
+            val focusedTop = if (hasLiveBlur) palette.bodyFocusedTop else palette.fallbackFocusedTop
+            val focusedMid = if (hasLiveBlur) palette.bodyFocusedMid else palette.fallbackFocusedMid
+            val focusedBottom = if (hasLiveBlur) palette.bodyFocusedBottom else palette.fallbackFocusedBottom
+            drawG1MachinedSurface(
+                topColor = lerp(idleTop, focusedTop, focusProgress),
+                midColor = lerp(idleMid, focusedMid, focusProgress),
+                bottomColor = lerp(idleBottom, focusedBottom, focusProgress),
+                cornerRadiusPx = cr,
+                sheenColor = palette.sheenColor,
+                sheenAlpha = palette.sheenAlpha,
+                topRimColor = palette.topRimColor,
+                softBevelColor = palette.softBevelColor,
+                bottomRimShadow = palette.bottomRimShadow,
+                rimWidth = 1.0.dp,
             )
         }
 
@@ -421,7 +424,7 @@ fun NeoSearchBar(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = backContentDescription
                             ?: stringResource(R.string.stats_search_close),
-                        tint = TextPrimary.copy(alpha = 0.88f),
+                        tint = palette.ink,
                         modifier = Modifier
                             .size(19.dp)
                             .graphicsLayer {
@@ -430,7 +433,7 @@ fun NeoSearchBar(
                             },
                     )
                 }
-                ConsoleVerticalSeam(height = 20.dp)
+                ConsoleVerticalSeam(height = 20.dp, palette = palette)
                 Spacer(modifier = Modifier.width(12.dp))
             } else {
                 Spacer(modifier = Modifier.width(14.dp))
@@ -459,7 +462,8 @@ fun NeoSearchBar(
                     Text(
                         text = placeholder,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary.copy(alpha = 0.74f),
+                        fontWeight = FontWeight.Medium,
+                        color = palette.inkMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -468,8 +472,11 @@ fun NeoSearchBar(
                     value = query,
                     onValueChange = onQueryChange,
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary),
-                    cursorBrush = SolidColor(TempoPrimary),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        color = palette.ink,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    cursorBrush = SolidColor(palette.accentInk),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(
                         onSearch = {
@@ -523,14 +530,14 @@ fun NeoSearchBar(
                                     scaleY = clearScale
                                 }
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.08f)),
+                                .background(palette.clearButtonBg),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = clearContentDescription
                                     ?: stringResource(R.string.stats_search_clear),
-                                tint = TextSecondary,
+                                tint = palette.ink,
                                 modifier = Modifier.size(13.dp),
                             )
                         }
@@ -540,11 +547,12 @@ fun NeoSearchBar(
             }
 
             if (hasTrailingAction) {
-                ConsoleVerticalSeam(height = 22.dp)
+                ConsoleVerticalSeam(height = 22.dp, palette = palette)
                 ConsoleDockedActionBay(
                     icon = trailingActionIcon,
                     contentDescription = trailingActionContentDescription,
                     active = trailingActionActive,
+                    palette = palette,
                     onClick = onTrailingActionClick,
                 )
             }
@@ -553,7 +561,10 @@ fun NeoSearchBar(
 }
 
 @Composable
-private fun ConsoleVerticalSeam(height: Dp) {
+private fun ConsoleVerticalSeam(
+    height: Dp,
+    palette: FrostedGlassPalette,
+) {
     Row(
         modifier = Modifier.height(height),
         verticalAlignment = Alignment.CenterVertically,
@@ -562,13 +573,13 @@ private fun ConsoleVerticalSeam(height: Dp) {
             modifier = Modifier
                 .width(1.dp)
                 .fillMaxHeight()
-                .background(Color.Black.copy(alpha = 0.50f)),
+                .background(palette.grooveDark),
         )
         Box(
             modifier = Modifier
-                .width(0.75.dp)
+                .width(1.dp)
                 .fillMaxHeight()
-                .background(Color.White.copy(alpha = 0.08f)),
+                .background(palette.grooveLight),
         )
     }
 }
@@ -578,6 +589,7 @@ private fun ConsoleDockedActionBay(
     icon: ImageVector,
     contentDescription: String?,
     active: Boolean,
+    palette: FrostedGlassPalette,
     onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -595,7 +607,7 @@ private fun ConsoleDockedActionBay(
         label = "neo_console_bay_active",
     )
     val iconTint by animateColorAsState(
-        targetValue = if (active) TextOnAccent else Color(0xFF929CA0),
+        targetValue = if (active) palette.accentInk else palette.ink,
         animationSpec = tween(if (reducedMotion) 0 else 160),
         label = "neo_console_bay_tint",
     )
@@ -636,7 +648,10 @@ private fun ConsoleDockedActionBay(
                     val h = size.height
                     val cr = 10.dp.toPx()
                     drawRoundRect(
-                        brush = DockedKeyActiveBrush,
+                        brush = Brush.verticalGradient(
+                            0.0f to palette.discActiveTop,
+                            1.0f to palette.discActiveBottom,
+                        ),
                         size = Size(w, h),
                         cornerRadius = CornerRadius(cr, cr),
                     )
@@ -644,8 +659,8 @@ private fun ConsoleDockedActionBay(
                         brush = Brush.horizontalGradient(
                             colorStops = arrayOf(
                                 0f to Color.Transparent,
-                                0.16f to Color.White.copy(alpha = 0.28f),
-                                0.84f to Color.White.copy(alpha = 0.28f),
+                                0.16f to palette.topRimColor,
+                                0.84f to palette.topRimColor,
                                 1f to Color.Transparent,
                             ),
                         ),
@@ -920,7 +935,7 @@ fun NeoSearchEmptyState(
 
             if (actionLabel != null && onAction != null) {
                 Spacer(modifier = Modifier.height(14.dp))
-                TactileActionButton(
+                me.avinas.tempo.ui.design.RowButton(
                     text = actionLabel,
                     onClick = onAction,
                 )

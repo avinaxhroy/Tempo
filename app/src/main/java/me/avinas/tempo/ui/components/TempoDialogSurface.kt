@@ -3,35 +3,35 @@ package me.avinas.tempo.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import me.avinas.tempo.ui.theme.*
+import androidx.compose.ui.unit.sp
+import me.avinas.tempo.ui.design.DangerButton
+import me.avinas.tempo.ui.design.FormField
+import me.avinas.tempo.ui.design.PrimaryButton
+import me.avinas.tempo.ui.design.SecondaryButton
+import me.avinas.tempo.ui.design.TempoType
+import me.avinas.tempo.ui.theme.Tempo
 
 /**
- * Unified dialog surface for Tempo. Solid, opaque, no glass.
- * Consistent shape (24dp), hairline border, soft shadow.
+ * Dialogs share the card family's language (DESIGN.md §6.6): `surface1`, a lit top edge, 28dp corners,
+ * no drop shadow (the scrim does the separating). Their buttons are the app's buttons, their fields
+ * are [FormField]s.
  */
 object TempoDialogShape {
-    val radius = 24.dp
+    val radius = 28.dp
     val shape = RoundedCornerShape(radius)
 }
 
@@ -40,54 +40,26 @@ fun TempoDialogSurface(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Box(
+    val c = Tempo.colors
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(
-                elevation = 28.dp,
-                shape = TempoDialogShape.shape,
-                ambientColor = Color.Black.copy(alpha = 0.5f),
-                spotColor = Color.Black.copy(alpha = 0.6f)
-            )
             .clip(TempoDialogShape.shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(TempoSurfaceRaised, TempoSurfaceDialog)
-                )
-            )
+            .background(c.surface1)
             .border(
-                width = 1.dp,
-                color = GlassBorderSoft,
-                shape = TempoDialogShape.shape
+                1.dp,
+                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.02f))),
+                TempoDialogShape.shape,
             )
-    ) {
-        // Specular top highlight edge
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            Color.Transparent,
-                            Color.White.copy(alpha = 0.18f),
-                            Color.Transparent
-                        )
-                    )
-                )
-        )
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            content = content
-        )
-    }
+            .padding(horizontal = 24.dp, vertical = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        content = content,
+    )
 }
+
 /**
- * Header icon badge for dialogs.
+ * Header icon for dialogs: a neutral disc with the glyph in [tint]. Colour is for meaning only
+ * (the accent for a choice, `negative` for something destructive).
  */
 @Composable
 fun TempoDialogIcon(
@@ -96,20 +68,14 @@ fun TempoDialogIcon(
     modifier: Modifier = Modifier,
     size: Int = 48
 ) {
-    val shape = RoundedCornerShape((size * 0.30).dp)
     Box(
         modifier = modifier
             .size(size.dp)
-            .clip(shape)
-            .background(tint.copy(alpha = 0.10f))
-            .border(
-                width = 1.dp,
-                color = tint.copy(alpha = 0.22f),
-                shape = shape
-            ),
+            .clip(CircleShape)
+            .background(Tempo.colors.surface2),
         contentAlignment = Alignment.Center
     ) {
-        androidx.compose.material3.Icon(
+        Icon(
             imageVector = icon,
             contentDescription = null,
             tint = tint,
@@ -118,9 +84,7 @@ fun TempoDialogIcon(
     }
 }
 
-/**
- * Standard dialog title.
- */
+/** Standard dialog title. */
 @Composable
 fun TempoDialogTitle(
     text: String,
@@ -128,65 +92,30 @@ fun TempoDialogTitle(
 ) {
     Text(
         text = text,
-        style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.SemiBold,
-        color = TextPrimary,
+        style = TempoType.title.copy(fontSize = 20.sp, lineHeight = 26.sp),
+        color = Tempo.colors.textPrimary,
         textAlign = TextAlign.Center,
         modifier = modifier
     )
 }
 
-/**
- * Standard dialog body text.
- */
+/** Standard dialog body text. */
 @Composable
 fun TempoDialogBody(
     text: String,
     modifier: Modifier = Modifier,
-    color: Color = TextSecondary
+    color: Color = Tempo.colors.textSecondary
 ) {
     Text(
         text = text,
-        style = MaterialTheme.typography.bodyMedium,
+        style = TempoType.body.copy(fontSize = 15.sp, lineHeight = 22.sp),
         color = color,
         textAlign = TextAlign.Center,
-        lineHeight = MaterialTheme.typography.bodyMedium.fontSize * 1.5,
         modifier = modifier
     )
 }
 
-/** Vertical sheen for accent buttons: subtle top lift, deeper base. */
-private fun accentFill(containerColor: Color, enabled: Boolean): Brush =
-    if (enabled) {
-        Brush.verticalGradient(
-            listOf(
-                lerp(containerColor, Color.White, 0.08f),
-                containerColor,
-                lerp(containerColor, Color.Black, 0.16f)
-            )
-        )
-    } else {
-        val flat = containerColor.copy(alpha = 0.4f)
-        Brush.verticalGradient(listOf(flat, flat))
-    }
-
-/** Grounded drop shadow + subtle sheen shared by all accent buttons. */
-private fun Modifier.accentButtonChrome(
-    containerColor: Color,
-    enabled: Boolean,
-    shape: RoundedCornerShape
-): Modifier = this
-    .shadow(
-        elevation = if (enabled) 6.dp else 0.dp,
-        shape = shape,
-        ambientColor = Color.Black.copy(alpha = 0.35f),
-        spotColor = Color.Black.copy(alpha = if (enabled) 0.45f else 0f)
-    )
-    .background(accentFill(containerColor, enabled), shape)
-
-/**
- * Primary action button — full width, TempoPrimary, 12dp radius.
- */
+/** Primary action: the accent capsule, full width. */
 @Composable
 fun TempoDialogPrimaryButton(
     text: String,
@@ -194,77 +123,22 @@ fun TempoDialogPrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     icon: ImageVector? = null,
-    containerColor: Color = TempoPrimary,
-    contentColor: Color = TextOnAccent
 ) {
-    val shape = RoundedCornerShape(12.dp)
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier
-            .fillMaxWidth()
-            .height(50.dp)
-            .accentButtonChrome(containerColor, enabled, shape),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = Color.Transparent,
-            contentColor = contentColor,
-            disabledContainerColor = Color.Transparent,
-            disabledContentColor = contentColor.copy(alpha = 0.6f)
-        ),
-        shape = shape
-    ) {
-        if (icon != null) {
-            androidx.compose.material3.Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-        }
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold
-        )
-    }
+    PrimaryButton(text = text, onClick = onClick, modifier = modifier.fillMaxWidth(), icon = icon, enabled = enabled)
 }
 
-/**
- * Secondary/dismiss action — tonal pill, quiet but tappable.
- */
+/** Secondary or dismiss action: the quiet capsule, full width. */
 @Composable
 fun TempoDialogSecondaryButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    color: Color = TextTertiary
 ) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier
-            .fillMaxWidth()
-            .height(46.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = color.copy(alpha = 0.14f),
-            contentColor = TextSecondary,
-            disabledContainerColor = color.copy(alpha = 0.07f),
-            disabledContentColor = TextTertiary
-        ),
-        shape = RoundedCornerShape(12.dp)
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium
-        )
-    }
+    SecondaryButton(text = text, onClick = onClick, modifier = modifier.fillMaxWidth(), enabled = enabled)
 }
 
-/**
- * Two-button row: secondary left, primary right.
- */
+/** Two-button row: secondary left, primary right. */
 @Composable
 fun TempoDialogButtonRow(
     primaryText: String,
@@ -274,83 +148,29 @@ fun TempoDialogButtonRow(
     modifier: Modifier = Modifier,
     primaryEnabled: Boolean = true,
     secondaryEnabled: Boolean = true,
-    primaryColor: Color = TempoPrimary,
-    primaryContentColor: Color = TextOnAccent
 ) {
-    val shape = RoundedCornerShape(12.dp)
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Button(
-            onClick = onSecondary,
-            enabled = secondaryEnabled,
-            modifier = Modifier
-                .weight(1f)
-                .height(48.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = TextTertiary.copy(alpha = 0.14f),
-                contentColor = TextSecondary,
-                disabledContainerColor = TextTertiary.copy(alpha = 0.07f),
-                disabledContentColor = TextTertiary
-            ),
-            shape = shape
-        ) {
-            Text(
-                text = secondaryText,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Medium
-            )
-        }
-        Button(
-            onClick = onPrimary,
-            enabled = primaryEnabled,
-            modifier = Modifier
-                .weight(1f)
-                .height(48.dp)
-                .accentButtonChrome(primaryColor, primaryEnabled, shape),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color.Transparent,
-                contentColor = primaryContentColor,
-                disabledContainerColor = Color.Transparent,
-                disabledContentColor = primaryContentColor.copy(alpha = 0.6f)
-            ),
-            shape = shape
-        ) {
-            Text(
-                text = primaryText,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
+        SecondaryButton(text = secondaryText, onClick = onSecondary, modifier = Modifier.weight(1f), enabled = secondaryEnabled)
+        PrimaryButton(text = primaryText, onClick = onPrimary, modifier = Modifier.weight(1f), enabled = primaryEnabled)
     }
 }
 
-/**
- * Destructive action button using [TempoError] color.
- */
+/** Destructive action: the tonal `negative` capsule. */
 @Composable
 fun TempoDialogDangerButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    icon: ImageVector? = null
+    @Suppress("UNUSED_PARAMETER") icon: ImageVector? = null
 ) {
-    TempoDialogPrimaryButton(
-        text = text,
-        onClick = onClick,
-        modifier = modifier,
-        enabled = enabled,
-        icon = icon,
-        containerColor = TempoErrorDeep,
-        contentColor = Color.White
-    )
+    DangerButton(text = text, onClick = onClick, modifier = modifier.fillMaxWidth(), enabled = enabled)
 }
 
-/**
- * Text field for dialog inputs such as renaming, editing titles, or custom tags.
- */
+/** Text field for dialog inputs such as renaming, editing titles, or custom tags. */
 @Composable
 fun TempoDialogTextField(
     value: String,
@@ -364,38 +184,52 @@ fun TempoDialogTextField(
     maxLines: Int = 1,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default
 ) {
-    OutlinedTextField(
+    FormField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth(),
-        label = label?.let { { Text(it, style = MaterialTheme.typography.bodyMedium) } },
-        placeholder = placeholder?.let { { Text(it, style = MaterialTheme.typography.bodyMedium, color = TextTertiary) } },
-        singleLine = singleLine,
-        maxLines = maxLines,
+        modifier = modifier,
+        label = label,
+        placeholder = placeholder,
+        supporting = supportingText,
         isError = isError,
+        singleLine = singleLine && maxLines <= 1,
         keyboardOptions = keyboardOptions,
-        supportingText = supportingText?.let {
-            {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (isError) TempoError else TextTertiary
-                )
-            }
-        },
-        shape = RoundedCornerShape(12.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = TextPrimary,
-            unfocusedTextColor = TextPrimary,
-            focusedBorderColor = TempoPrimary,
-            unfocusedBorderColor = GlassBorderSoft,
-            focusedLabelColor = TempoPrimary,
-            unfocusedLabelColor = TextTertiary,
-            cursorColor = TempoPrimary,
-            focusedContainerColor = TempoDarkSurfaceSunken,
-            unfocusedContainerColor = TempoDarkSurfaceSunken,
-            errorBorderColor = TempoError,
-            errorContainerColor = TempoDarkSurfaceSunken
-        )
     )
+}
+
+/**
+ * A yes/no dialog: icon, title, body, then the confirm action over a cancel action. [destructive]
+ * paints the confirm button as the tonal `negative` capsule.
+ */
+@Composable
+fun TempoConfirmDialog(
+    title: String,
+    body: String,
+    confirmLabel: String,
+    cancelLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    destructive: Boolean = false,
+) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        TempoDialogSurface(modifier) {
+            if (icon != null) {
+                TempoDialogIcon(icon = icon, tint = if (destructive) Tempo.colors.negative else Tempo.colors.accent)
+                Spacer(Modifier.height(14.dp))
+            }
+            TempoDialogTitle(text = title)
+            Spacer(Modifier.height(8.dp))
+            TempoDialogBody(text = body)
+            Spacer(Modifier.height(22.dp))
+            if (destructive) {
+                TempoDialogDangerButton(text = confirmLabel, onClick = onConfirm)
+            } else {
+                TempoDialogPrimaryButton(text = confirmLabel, onClick = onConfirm)
+            }
+            Spacer(Modifier.height(8.dp))
+            TempoDialogSecondaryButton(text = cancelLabel, onClick = onDismiss)
+        }
+    }
 }

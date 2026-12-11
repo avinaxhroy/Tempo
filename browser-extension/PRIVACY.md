@@ -60,7 +60,7 @@ The extension declares the following permissions in `manifest.json`:
 * `storage`: Used to save settings, whitelisted YouTube channels, and local queues.
 * `alarms`: Used to schedule automatic syncs and retries when the paired phone is disconnected.
 * `tabs`: Used to query active tab URLs to identify when a music website is loaded.
-* Host Permission (`http://*:8765/*`) & Optional Host Permission (`http://*:*/*`): Used to connect to the paired Android device on your local network.
+* Host Permission (`http://*:8765/*`) & Optional Host Permission (`http://*/*`): Used to connect to the paired Android device on your local network.
 
 ---
 

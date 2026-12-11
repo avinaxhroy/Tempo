@@ -36,7 +36,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -77,6 +76,7 @@ import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
@@ -106,11 +106,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -119,12 +121,16 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -148,23 +154,31 @@ import me.avinas.tempo.data.local.entities.Badge
 import me.avinas.tempo.data.local.entities.DailyChallenge
 import me.avinas.tempo.data.local.entities.UserLevel
 import me.avinas.tempo.data.stats.GamificationEngine
+import me.avinas.tempo.ui.components.AmbientStudioAtmosphere
 import me.avinas.tempo.ui.components.ArtAtmosphereLayer
 import me.avinas.tempo.ui.components.BadgeShareCard
 import me.avinas.tempo.ui.components.CachedAsyncImage
 import me.avinas.tempo.ui.components.CelebrationParticlesCanvas
 import me.avinas.tempo.ui.components.DeepOceanBackground
+import me.avinas.tempo.ui.components.FloatingStickyFrostedTopBar
+import me.avinas.tempo.ui.components.LocalFrostedBackdrop
 import me.avinas.tempo.ui.components.LocalHideStreaks
 import me.avinas.tempo.ui.components.MilestoneShareCard
+import me.avinas.tempo.ui.components.drawG1BlurredBackdrop
+import me.avinas.tempo.ui.components.drawG1MachinedSurface
+import me.avinas.tempo.ui.components.frostedBackdropSource
+import me.avinas.tempo.ui.components.rememberFrostedBackdropState
 import me.avinas.tempo.ui.components.share.ShareCardSheet
 import me.avinas.tempo.ui.settings.ProfileEditDialog
 import me.avinas.tempo.ui.theme.CaptionSmall
-import me.avinas.tempo.ui.theme.DisplayFontFamily
+import me.avinas.tempo.ui.theme.AppFontFamily
 import me.avinas.tempo.ui.theme.HomeAccentMuted
 import me.avinas.tempo.ui.theme.HomeSuccessMuted
 import me.avinas.tempo.ui.theme.HomeWarningMuted
 import me.avinas.tempo.ui.theme.InsightBinge
 import me.avinas.tempo.ui.theme.InsightDanceability
 import me.avinas.tempo.ui.theme.KickerSmall
+import me.avinas.tempo.ui.theme.LocalFrostedGlassPalette
 import me.avinas.tempo.ui.theme.TempoDarkBackground
 import me.avinas.tempo.ui.theme.TempoDarkSurface
 import me.avinas.tempo.ui.theme.TempoDarkSurfaceElevated
@@ -179,6 +193,7 @@ import me.avinas.tempo.ui.theme.TextPrimary
 import me.avinas.tempo.ui.theme.TextSecondary
 import me.avinas.tempo.ui.theme.TextTertiary
 import me.avinas.tempo.ui.theme.getLevelTierAccent
+import me.avinas.tempo.ui.theme.TempoTokens
 import me.avinas.tempo.ui.theme.premiumClickable
 import me.avinas.tempo.ui.theme.rememberReducedMotion
 import java.text.SimpleDateFormat
@@ -195,18 +210,18 @@ import kotlin.math.roundToInt
 private val ProfileMaxContentWidth = 660.dp
 
 // Calm solid studio-editorial surface & semantic palette (no glass, no neon)
-private val StudioAccent = HomeAccentMuted
-private val StudioSuccess = HomeSuccessMuted
-private val StudioGold = HomeWarningMuted
-private val StudioAlert = Color(0xFFD48A94)
-private val NeutralPillSurface = Color(0xFF232929)
-private val SolidCardSurface = TempoDarkSurfaceElevated
-private val SolidCardBorder = Color(0xFF1F2525)
-private val SolidInnerSurface = TempoDarkSurface
-private val SolidTrackColor = Color(0xFF232929)
-private val SolidIconBg = Color(0xFF1B2121)
-private val SolidAlertSurface = Color(0xFF24191B)
-private val SolidAlertBorder = Color(0xFF472C30)
+private val StudioAccent: Color get() = TempoTokens.colors.accent
+private val StudioSuccess: Color get() = TempoTokens.colors.positive
+private val StudioGold: Color get() = TempoTokens.colors.accent
+private val StudioAlert: Color get() = TempoTokens.colors.warning
+private val NeutralPillSurface: Color get() = TempoTokens.colors.surface3
+private val SolidCardSurface: Color get() = TempoTokens.colors.surface1
+private val SolidCardBorder: Color get() = TempoTokens.colors.hairline
+private val SolidInnerSurface: Color get() = TempoTokens.colors.surface2
+private val SolidTrackColor: Color get() = TempoTokens.colors.surface3
+private val SolidIconBg: Color get() = TempoTokens.colors.surface3
+private val SolidAlertSurface: Color get() = TempoTokens.colors.warning.copy(alpha = 0.10f).compositeOver(TempoTokens.colors.surface1)
+private val SolidAlertBorder: Color get() = TempoTokens.colors.warning.copy(alpha = 0.28f)
 
 @Composable
 private fun SolidCard(
@@ -235,41 +250,172 @@ private fun SolidCard(
     }
 }
 
+private enum class ProfileGlassStyle {
+    MachinedG1,
+    GhostG1,
+    FlatFrosted,
+}
+
 @Composable
-private fun SolidIconButton(
-    icon: ImageVector,
-    contentDescription: String?,
-    onClick: () -> Unit,
+private fun FrostedSurfaceCard(
     modifier: Modifier = Modifier,
+    shape: RoundedCornerShape = RoundedCornerShape(20.dp),
+    style: ProfileGlassStyle = ProfileGlassStyle.MachinedG1,
+    tintColor: Color? = null,
+    tintStrength: Float = 0.14f,
+    elevation: Dp = 10.dp,
+    contentPadding: PaddingValues = PaddingValues(16.dp),
+    content: @Composable () -> Unit,
 ) {
+    val palette = LocalFrostedGlassPalette.current
+    val shadowModifier = if (style == ProfileGlassStyle.MachinedG1) {
+        Modifier.shadow(
+            elevation = elevation,
+            shape = shape,
+            ambientColor = Color.Black.copy(alpha = 0.36f),
+            spotColor = Color.Black.copy(alpha = 0.46f),
+        )
+    } else {
+        Modifier
+    }
+
+    val backdropState = LocalFrostedBackdrop.current
+    val blurLayer = rememberGraphicsLayer()
+    var cardOriginInRoot by remember { mutableStateOf(Offset.Unspecified) }
+
     Box(
         modifier =
             modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .semantics {
-                    role = Role.Button
-                    if (contentDescription != null) {
-                        this.contentDescription = contentDescription
+                .then(shadowModifier)
+                .clip(shape)
+                .onGloballyPositioned { coords ->
+                    cardOriginInRoot = coords.positionInRoot()
+                }
+                .drawBehind {
+                    val w = size.width
+                    val h = size.height
+                    val cr = shape.topStart.toPx(Size(w, h), this)
+
+                    when (style) {
+                        ProfileGlassStyle.MachinedG1 -> {
+                            val hasLiveBlur = drawG1BlurredBackdrop(
+                                state = backdropState,
+                                blurLayer = blurLayer,
+                                surfaceOriginInRoot = cardOriginInRoot,
+                                blurRadius = palette.blurRadius,
+                                saturation = palette.saturation,
+                                brightness = palette.brightness,
+                            )
+                            val baseTop = if (hasLiveBlur) palette.cardLiveTop else palette.cardFallbackTop
+                            val baseMid = if (hasLiveBlur) palette.cardLiveMid else palette.cardFallbackMid
+                            val baseBottom = if (hasLiveBlur) palette.cardLiveBottom else palette.cardFallbackBottom
+                            val top = if (tintColor != null) lerp(baseTop, tintColor.copy(alpha = baseTop.alpha), tintStrength) else baseTop
+                            val mid = if (tintColor != null) lerp(baseMid, tintColor.copy(alpha = baseMid.alpha), tintStrength) else baseMid
+                            val bottom = if (tintColor != null) lerp(baseBottom, tintColor.copy(alpha = baseBottom.alpha), tintStrength) else baseBottom
+                            drawG1MachinedSurface(
+                                topColor = top,
+                                midColor = mid,
+                                bottomColor = bottom,
+                                cornerRadiusPx = cr,
+                                sheenColor = palette.sheenColor,
+                                sheenAlpha = palette.sheenAlpha,
+                                topRimColor = palette.topRimColor,
+                                softBevelColor = palette.softBevelColor,
+                                bottomRimShadow = palette.bottomRimShadow,
+                                rimWidth = 1.0.dp,
+                            )
+                        }
+
+                        ProfileGlassStyle.FlatFrosted -> {
+                            val hasLiveBlur = drawG1BlurredBackdrop(
+                                state = backdropState,
+                                blurLayer = blurLayer,
+                                surfaceOriginInRoot = cardOriginInRoot,
+                                blurRadius = palette.blurRadius,
+                                saturation = palette.saturation,
+                                brightness = palette.brightness,
+                            )
+                            val baseFill = if (hasLiveBlur) palette.cardLiveMid else palette.cardFallbackMid
+                            val fill = if (tintColor != null) {
+                                lerp(baseFill, tintColor.copy(alpha = baseFill.alpha), tintStrength)
+                            } else {
+                                baseFill
+                            }
+                            drawRoundRect(
+                                color = fill,
+                                size = Size(w, h),
+                                cornerRadius = CornerRadius(cr, cr),
+                            )
+                            val strokePx = 0.75.dp.toPx()
+                            val inset = strokePx / 2f
+                            val rimCr = (cr - inset).coerceAtLeast(0f)
+                            val flatRimColor = palette.topRimColor.copy(
+                                alpha = palette.topRimColor.alpha * if (palette.isDarkGlass) 0.72f else 0.45f,
+                            )
+                            drawRoundRect(
+                                color = flatRimColor,
+                                topLeft = Offset(inset, inset),
+                                size = Size((w - inset * 2f).coerceAtLeast(0f), (h - inset * 2f).coerceAtLeast(0f)),
+                                cornerRadius = CornerRadius(rimCr, rimCr),
+                                style = Stroke(width = strokePx),
+                            )
+                        }
+
+                        ProfileGlassStyle.GhostG1 -> {
+                            drawG1BlurredBackdrop(
+                                state = backdropState,
+                                blurLayer = blurLayer,
+                                surfaceOriginInRoot = cardOriginInRoot,
+                                blurRadius = palette.compactBlurRadius,
+                                saturation = palette.saturation,
+                                brightness = palette.brightness,
+                            )
+                            drawRoundRect(
+                                color = Color(0x5A0E0B0E),
+                                size = Size(w, h),
+                                cornerRadius = CornerRadius(cr, cr),
+                            )
+                            drawRoundRect(
+                                brush = Brush.verticalGradient(
+                                    0.0f to palette.veilTop,
+                                    0.55f to palette.veilMid,
+                                    1.0f to palette.veilBottom,
+                                ),
+                                size = Size(w, h),
+                                cornerRadius = CornerRadius(cr, cr),
+                            )
+                            drawRoundRect(
+                                brush = Brush.linearGradient(
+                                    0.0f to palette.sheenColor.copy(alpha = palette.sheenAlpha * 0.70f),
+                                    0.40f to palette.sheenColor.copy(alpha = palette.sheenAlpha * 0.12f),
+                                    0.62f to Color.Transparent,
+                                    1.0f to palette.sheenColor.copy(alpha = palette.sheenAlpha * 0.35f),
+                                    start = Offset.Zero,
+                                    end = Offset(w * 0.72f, h),
+                                ),
+                                size = Size(w, h),
+                                cornerRadius = CornerRadius(cr, cr),
+                            )
+                            val inset = 0.45.dp.toPx()
+                            val rimCr = (cr - inset).coerceAtLeast(0f)
+                            drawRoundRect(
+                                brush = Brush.verticalGradient(
+                                    0.0f to palette.veilRimColor,
+                                    0.38f to Color.Transparent,
+                                    0.76f to Color.Transparent,
+                                    1.0f to palette.bottomRimShadow,
+                                ),
+                                topLeft = Offset(inset, inset),
+                                size = Size((w - inset * 2f).coerceAtLeast(0f), (h - inset * 2f).coerceAtLeast(0f)),
+                                cornerRadius = CornerRadius(rimCr, rimCr),
+                                style = Stroke(width = 0.9.dp.toPx()),
+                            )
+                        }
                     }
-                }.premiumClickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
+                }
+                .padding(contentPadding),
     ) {
-        Box(
-            modifier =
-                Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(SolidIconBg),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = TextPrimary,
-                modifier = Modifier.size(18.dp),
-            )
-        }
+        content()
     }
 }
 
@@ -284,6 +430,12 @@ internal fun getCategoryColor(category: String): Color =
         "LEVEL" -> InsightBinge
         else -> Color.Gray
     }
+
+@Composable
+internal fun localizedCategoryLabel(category: String): String {
+    val resId = me.avinas.tempo.ui.components.badgeCategoryLabel(category)
+    return if (resId != 0) stringResource(resId) else getCategoryLabel(category)
+}
 
 internal fun getCategoryLabel(category: String): String =
     when (category) {
@@ -316,12 +468,12 @@ private fun studioTierAccent(level: Int): Color =
 // than showing the emoji next to its replacement icon for the rest of the day.
 private val LeadingEmoji = Regex("^[^\\p{L}\\p{N}]+")
 
-private fun String.withoutLeadingEmoji(): String = replace(LeadingEmoji, "")
+internal fun String.withoutLeadingEmoji(): String = replace(LeadingEmoji, "")
 
 /**
  * Custom icon for a challenge, keyed on [DailyChallenge.challengeId] rather than category.
  */
-private fun getChallengeIcon(challenge: DailyChallenge): Int {
+internal fun getChallengeIcon(challenge: DailyChallenge): Int {
     val id = challenge.challengeId
     return when {
         id.startsWith("volume_unique_tracks") -> R.drawable.ic_challenge_tracks
@@ -383,7 +535,7 @@ private fun ProfileSectionHeader(
                 text = title,
                 style =
                     MaterialTheme.typography.titleLarge.copy(
-                        fontFamily = DisplayFontFamily,
+                        fontFamily = AppFontFamily,
                         letterSpacing = (-0.3).sp,
                     ),
                 fontWeight = FontWeight.Bold,
@@ -413,7 +565,7 @@ internal fun MastheadHeroMetric(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
-            text = label.uppercase(Locale.getDefault()),
+            text = label.uppercase(me.avinas.tempo.ui.design.currentLocale()),
             style = KickerSmall,
             color = TextTertiary,
             letterSpacing = 1.2.sp,
@@ -426,7 +578,7 @@ internal fun MastheadHeroMetric(
                 text = value,
                 style =
                     MaterialTheme.typography.displaySmall.copy(
-                        fontFamily = DisplayFontFamily,
+                        fontFamily = AppFontFamily,
                         letterSpacing = (-1.2).sp,
                         fontFeatureSettings = "tnum",
                     ),
@@ -545,8 +697,8 @@ private fun XpChip(
     Row(
         modifier =
             Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .background(pillColor)
+                .clip(RoundedCornerShape(50))
+                .background(pillColor.copy(alpha = 0.14f))
                 .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -554,14 +706,14 @@ private fun XpChip(
         Icon(
             imageVector = if (allDone) Icons.Rounded.CheckCircle else Icons.Rounded.AutoAwesome,
             contentDescription = null,
-            tint = TextOnAccent,
+            tint = pillColor,
             modifier = Modifier.size(13.dp),
         )
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.Bold,
-            color = TextOnAccent,
+            color = pillColor,
             letterSpacing = 0.4.sp,
         )
     }
@@ -572,11 +724,12 @@ private fun StarsChip(
     total: Int,
     max: Int,
 ) {
+    val pillColor = StudioGold
     Row(
         modifier =
             Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .background(StudioGold)
+                .clip(RoundedCornerShape(50))
+                .background(pillColor.copy(alpha = 0.14f))
                 .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -584,53 +737,16 @@ private fun StarsChip(
         Icon(
             imageVector = Icons.Rounded.Star,
             contentDescription = null,
-            tint = TextOnAccent,
+            tint = pillColor,
             modifier = Modifier.size(13.dp),
         )
         Text(
             text = "$total / $max",
             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.Bold,
-            color = TextOnAccent,
+            color = pillColor,
             letterSpacing = 0.4.sp,
         )
-    }
-}
-
-/** Compact identity shown in the top bar once the hero identity scrolls out of view. */
-@Composable
-private fun CollapsingProfileTitle(
-    visible: Boolean,
-    userName: String,
-    level: Int,
-    title: String,
-) {
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { -10 },
-        exit = fadeOut(tween(140)) + slideOutVertically(tween(140)) { -10 },
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(1.dp),
-        ) {
-            Text(
-                text = userName,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "Level $level · $title",
-                style = MaterialTheme.typography.labelSmall,
-                color = StudioAccent,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
     }
 }
 
@@ -719,8 +835,11 @@ private fun ProfileLoadingSkeleton(
 @Composable
 fun ProfileScreen(
     viewModel: ProfileViewModel = hiltViewModel(),
-    onBack: () -> Unit,
+    /** Null when Profile is the You tab: no back button. */
+    onBack: (() -> Unit)? = null,
     onNavigateToSettings: () -> Unit = {},
+    onNavigateToSong: (Long) -> Unit = {},
+    onNavigateToArtist: (String) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -745,6 +864,13 @@ fun ProfileScreen(
         onRemovePhoto = viewModel::removeProfileImage,
         onDismissLevelUp = viewModel::dismissLevelUpCelebration,
         onAcknowledgeBadges = viewModel::acknowledgeBadges,
+        onChallengeClick = viewModel::openChallengeDetail,
+        onDismissChallengeDetail = viewModel::dismissChallengeDetail,
+        onToggleQuickTagView = viewModel::toggleQuickTagView,
+        onQuickTagQueryChange = viewModel::onQuickTagQueryChange,
+        onToggleTrackGenreForChallenge = viewModel::toggleTrackGenreForChallenge,
+        onNavigateToSong = onNavigateToSong,
+        onNavigateToArtist = onNavigateToArtist,
     )
 }
 
@@ -752,7 +878,7 @@ fun ProfileScreen(
 @Composable
 internal fun ProfileScreenContent(
     uiState: ProfileUiState,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     onNavigateToSettings: () -> Unit,
     onRefresh: () -> Unit,
     onRetry: () -> Unit,
@@ -764,6 +890,13 @@ internal fun ProfileScreenContent(
     onRemovePhoto: () -> Unit,
     onDismissLevelUp: () -> Unit,
     onAcknowledgeBadges: (List<String>) -> Unit,
+    onChallengeClick: (DailyChallenge) -> Unit = {},
+    onDismissChallengeDetail: () -> Unit = {},
+    onToggleQuickTagView: (Boolean) -> Unit = {},
+    onQuickTagQueryChange: (String) -> Unit = {},
+    onToggleTrackGenreForChallenge: (Long, String, Boolean) -> Unit = { _, _, _ -> },
+    onNavigateToSong: (Long) -> Unit = {},
+    onNavigateToArtist: (String) -> Unit = {},
     initialTab: Int = 0,
     initialSelectedBadge: Badge? = null,
     initialFirstVisibleItemIndex: Int = 0,
@@ -780,225 +913,56 @@ internal fun ProfileScreenContent(
             initialFirstVisibleItemIndex = initialFirstVisibleItemIndex,
             initialFirstVisibleItemScrollOffset = initialFirstVisibleItemScrollOffset,
         )
-    val heroScrolledPast by remember {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 72 }
+    val density = LocalDensity.current
+    val collapseStartPx = with(density) { 16.dp.toPx() }
+    val collapseRangePx = with(density) { 80.dp.toPx() }
+    val topBarCollapseProgress by remember(collapseStartPx, collapseRangePx) {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) {
+                1f
+            } else {
+                ((listState.firstVisibleItemScrollOffset - collapseStartPx) / collapseRangePx).coerceIn(0f, 1f)
+            }
+        }
     }
     val hideStreaks = LocalHideStreaks.current
-    val reducedMotion = rememberReducedMotion()
 
-    val tierAccent =
-        remember(uiState.userLevel.currentLevel) {
-            studioTierAccent(uiState.userLevel.currentLevel)
-        }
-    val topBarScrimAlpha by animateFloatAsState(
-        targetValue = if (heroScrolledPast) 1f else 0f,
-        animationSpec = if (reducedMotion) snap() else tween(180, easing = FastOutSlowInEasing),
-        label = "profileTopBarScrim",
-    )
+    // One accent per screen: the level tier no longer recolours the profile.
+    val tierAccent = me.avinas.tempo.ui.theme.Tempo.colors.accent
 
-    DeepOceanBackground {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val compact = maxWidth < 380.dp
-            val expanded = maxWidth >= 600.dp
-            val sidePadding =
-                when {
-                    compact -> 16.dp
-                    expanded -> 24.dp
-                    else -> 20.dp
-                }
-            val contentModifier =
-                Modifier
-                    .fillMaxWidth()
-                    .then(if (expanded) Modifier.widthIn(max = ProfileMaxContentWidth) else Modifier)
-                    .padding(horizontal = sidePadding)
-            val badgeColumns =
-                when {
-                    maxWidth >= 840.dp -> 4
-                    expanded -> 3
-                    else -> 2
-                }
-            val tabs = listOf("Quests", "Badges")
-            val heroTopClearance = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 58.dp
+    val contentBottomPadding = me.avinas.tempo.ui.design.rememberContentBottomPadding()
 
-            Box(modifier = Modifier.fillMaxSize()) {
-                // Ambient atmosphere layer linked to avatar/cover image if present
-                if (!uiState.profileImagePath.isNullOrBlank()) {
-                    ArtAtmosphereLayer(
-                        artUrl = uiState.profileImagePath,
-                        tint = StudioAccent,
-                    )
-                }
-
-                PullToRefreshBox(
-                    isRefreshing = uiState.isRefreshing,
-                    onRefresh = onRefresh,
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    if (uiState.isLoading) {
-                        ProfileLoadingSkeleton(
-                            compact = compact,
-                            hideStreaks = hideStreaks,
-                            contentModifier = contentModifier,
-                            heroTopClearance = heroTopClearance,
-                        )
-                    } else {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(bottom = 132.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            item(key = "hero") {
-                                Column(
-                                    modifier = contentModifier,
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    Spacer(modifier = Modifier.height(heroTopClearance))
-                                    HeroProfileSection(
-                                        userLevel = uiState.userLevel,
-                                        userTitle = uiState.userTitle,
-                                        userName = uiState.userName,
-                                        profileImagePath = uiState.profileImagePath,
-                                        tierAccent = tierAccent,
-                                        compact = compact,
-                                        onEditProfile = { showProfileEditDialog = true },
-                                    )
-                                    Spacer(modifier = Modifier.height(14.dp))
-                                }
-                            }
-
-                            item(key = "stats_tabs") {
-                                Column(
-                                    modifier = contentModifier,
-                                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                                ) {
-                                    if (!uiState.error.isNullOrBlank()) {
-                                        ProfileErrorBanner(
-                                            message = uiState.error,
-                                            onRetry = onRetry,
-                                            onDismiss = onDismissError,
-                                        )
-                                    }
-
-                                    MasterStatMasthead(
-                                        userLevel = uiState.userLevel,
-                                        earnedCount = uiState.earnedCount,
-                                        totalCount = uiState.totalCount,
-                                        totalStars = uiState.totalStars,
-                                        streakAtRisk = uiState.streakAtRisk && !hideStreaks,
-                                        streakDurationMinutes = uiState.streakDurationMinutes,
-                                        timeRemaining = uiState.streakTimeRemaining,
-                                        tierAccent = tierAccent,
-                                        compact = compact,
-                                        hideStreaks = hideStreaks,
-                                    )
-
-                                    TabSwitcher(
-                                        tabs = tabs,
-                                        selectedTab = selectedTab,
-                                        onTabSelected = { selectedTab = it },
-                                    )
-                                }
-                            }
-
-                            if (selectedTab == 0) {
-                                if (uiState.challenges.isNotEmpty()) {
-                                    challengesSection(
-                                        challenges = uiState.challenges,
-                                        totalXpAvailable = uiState.challengeXpTotal,
-                                        streakZoneId = uiState.streakZoneId,
-                                        contentModifier = contentModifier,
-                                    )
-                                } else {
-                                    item(key = "empty_challenges") {
-                                        Column(modifier = contentModifier) {
-                                            Spacer(modifier = Modifier.height(18.dp))
-                                            EmptyChallengesState(onRefresh = onRetry)
-                                        }
-                                    }
-                                }
-                            } else {
-                                badgeSection(
-                                    allBadges = uiState.allBadges,
-                                    filteredBadges = uiState.filteredBadges,
-                                    earnedCount = uiState.earnedCount,
-                                    totalCount = uiState.totalCount,
-                                    totalStars = uiState.totalStars,
-                                    maxPossibleStars = uiState.maxPossibleStars,
-                                    categories = uiState.categories,
-                                    selectedCategory = uiState.selectedCategory,
-                                    badgeStatusFilter = uiState.badgeStatusFilter,
-                                    onCategorySelected = onCategorySelected,
-                                    onBadgeStatusFilterSelected = onBadgeStatusFilterSelected,
-                                    onBadgeClick = { badge ->
-                                        selectedBadge = badge
-                                        showBadgeDetails = true
-                                    },
-                                    contentModifier = contentModifier,
-                                    badgeColumns = badgeColumns,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Top Bar Navigation with solid backdrop on scroll so titles never collide with cards
-                Box(
-                    modifier =
-                        Modifier
-                            .align(Alignment.TopCenter)
-                            .fillMaxWidth()
-                            .drawBehind {
-                                if (topBarScrimAlpha > 0f) {
-                                    drawRect(TempoDarkBackground.copy(alpha = topBarScrimAlpha))
-                                }
-                            },
-                    contentAlignment = Alignment.TopCenter,
-                ) {
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .then(if (expanded) Modifier.widthIn(max = ProfileMaxContentWidth) else Modifier)
-                                .statusBarsPadding()
-                                .padding(start = sidePadding, end = sidePadding, top = 6.dp, bottom = 14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        SolidIconButton(
-                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back",
-                            onClick = onBack,
-                        )
-                        Box(
-                            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CollapsingProfileTitle(
-                                visible = heroScrolledPast,
-                                userName = uiState.userName,
-                                level = uiState.userLevel.currentLevel,
-                                title = uiState.userTitle,
-                            )
-                        }
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            SolidIconButton(
-                                icon = Icons.Rounded.Share,
-                                contentDescription = "Share listener rank",
-                                onClick = { showMilestoneShare = true },
-                            )
-                            SolidIconButton(
-                                icon = Icons.Rounded.Settings,
-                                contentDescription = "Settings",
-                                onClick = onNavigateToSettings,
-                            )
-                        }
-                    }
-                }
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            me.avinas.tempo.ui.design.AuroraBackground()
+            PullToRefreshBox(
+                isRefreshing = uiState.isRefreshing,
+                onRefresh = onRefresh,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                YouContent(
+                    state = uiState,
+                    hideStreaks = hideStreaks,
+                    contentBottomPadding = contentBottomPadding,
+                    listState = listState,
+                    onBack = onBack,
+                    onShare = { showMilestoneShare = true },
+                    onSettings = onNavigateToSettings,
+                    onEditProfile = { showProfileEditDialog = true },
+                    onRetry = onRetry,
+                    onDismissError = onDismissError,
+                    onCategorySelected = onCategorySelected,
+                    onStatusSelected = onBadgeStatusFilterSelected,
+                    onChallengeClick = onChallengeClick,
+                    initialTab = if (initialTab == 1) YouTab.Trophies else YouTab.Quests,
+                    onBadgeClick = { badge ->
+                        selectedBadge = badge
+                        showBadgeDetails = true
+                    },
+                )
             }
+
+        }
 
             if (showProfileEditDialog) {
                 ProfileEditDialog(
@@ -1070,9 +1034,27 @@ internal fun ProfileScreenContent(
                     onDismiss = { showMilestoneShare = false },
                 )
             }
+
+            uiState.selectedChallenge?.let { activeChallenge ->
+                ChallengeDetailSheet(
+                    challenge = activeChallenge,
+                    inspection = uiState.challengeInspection,
+                    isLoading = uiState.isLoadingChallengeInspection,
+                    showQuickTagView = uiState.showQuickTagView,
+                    quickTagQuery = uiState.quickTagQuery,
+                    quickTagSearchResults = uiState.quickTagSearchResults,
+                    isSearchingQuickTag = uiState.isSearchingQuickTag,
+                    updatingTagTrackIds = uiState.updatingTagTrackIds,
+                    onToggleQuickTagView = onToggleQuickTagView,
+                    onQuickTagQueryChange = onQuickTagQueryChange,
+                    onToggleTrackGenre = onToggleTrackGenreForChallenge,
+                    onNavigateToSong = onNavigateToSong,
+                    onNavigateToArtist = onNavigateToArtist,
+                    onDismiss = onDismissChallengeDetail,
+                )
+            }
         }
     }
-}
 
 // ──────────────────────────────────────────────────────────────
 // Inline Error Banner
@@ -1157,10 +1139,11 @@ private fun HeroProfileSection(
         animationSpec = if (reducedMotion) snap() else tween(durationMillis = 1000, easing = FastOutSlowInEasing),
         label = "levelProgress",
     )
+    val accent = StudioAccent
     val progressBrush =
-        remember {
+        remember(accent) {
             Brush.horizontalGradient(
-                listOf(StudioAccent, TempoPrimary),
+                listOf(accent, accent),
             )
         }
     val percent = (animatedProgress * 100).roundToInt()
@@ -1205,7 +1188,7 @@ private fun HeroProfileSection(
                     text = userName,
                     style =
                         (if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall).copy(
-                            fontFamily = DisplayFontFamily,
+                            fontFamily = AppFontFamily,
                             letterSpacing = (-0.4).sp,
                         ),
                     fontWeight = FontWeight.Bold,
@@ -1310,7 +1293,7 @@ private fun InnerAvatarCircle(
                 text = userName.firstOrNull()?.toString()?.uppercase() ?: "U",
                 style =
                     MaterialTheme.typography.headlineMedium.copy(
-                        fontFamily = DisplayFontFamily,
+                        fontFamily = AppFontFamily,
                         fontWeight = FontWeight.Bold,
                     ),
                 color = TextPrimary,
@@ -1428,245 +1411,64 @@ private fun MasterStatMasthead(
     compact: Boolean,
     hideStreaks: Boolean = false,
 ) {
-    val reducedMotion = rememberReducedMotion()
+    val c = me.avinas.tempo.ui.theme.Tempo.colors
     var showXpGuide by remember { mutableStateOf(false) }
-
     val currentStreak = userLevel.currentStreak
-    val animatedStreak by animateIntAsState(
-        targetValue = currentStreak,
-        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 800, easing = FastOutSlowInEasing),
-        label = "streakCounter",
-    )
-    val animatedXp by animateIntAsState(
-        targetValue = userLevel.totalXp.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 950, easing = FastOutSlowInEasing),
-        label = "xpCounter",
-    )
-    val animatedEarnedBadges by animateIntAsState(
-        targetValue = earnedCount,
-        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 800, easing = FastOutSlowInEasing),
-        label = "badgeCounter",
-    )
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val xp = when {
+        userLevel.totalXp >= 1_000_000 -> String.format(locale, "%.1fM", userLevel.totalXp / 1_000_000.0)
+        userLevel.totalXp >= 10_000 -> String.format(locale, "%.0fk", userLevel.totalXp / 1_000.0)
+        else -> String.format(locale, "%,d", userLevel.totalXp)
+    }
 
-    val dayWord = if (currentStreak == 1) "day" else "days"
-    val suffix =
-        when {
-            currentStreak <= 0 -> "days · play a track to start"
-            streakAtRisk -> "$dayWord · at risk"
-            else -> "$dayWord in motion"
-        }
-    val riskColor = StudioAlert
-
-    SolidCard(
+    Column(
         modifier = Modifier.fillMaxWidth().animateContentSize(),
-        shape = RoundedCornerShape(22.dp),
-        backgroundColor = SolidCardSurface,
-        borderColor = if (streakAtRisk) SolidAlertBorder else SolidCardBorder,
-        borderWidth = 1.dp,
-        contentPadding = PaddingValues(0.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = if (compact) 16.dp else 18.dp, vertical = 16.dp),
-        ) {
+        if (streakAtRisk && !hideStreaks && timeRemaining.isNotBlank()) {
+            me.avinas.tempo.ui.design.Banner(
+                text = "Play a track in $timeRemaining to keep your streak alive.",
+                icon = Icons.Rounded.LocalFireDepartment,
+                tone = me.avinas.tempo.ui.design.BannerTone.Warning,
+            )
+        }
+        val items = buildList {
             if (!hideStreaks) {
-                MastheadHeroMetric(
-                    label = "Listening rhythm",
-                    value = "$animatedStreak",
-                    suffix = suffix,
-                )
-
-                if (streakAtRisk && timeRemaining.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(SolidAlertSurface)
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.LocalFireDepartment,
-                            contentDescription = null,
-                            tint = riskColor,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = "Play a track in $timeRemaining to keep your streak alive.",
-                            style = CaptionSmall,
-                            color = TextPrimary,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .height(1.dp)
-                            .background(SolidCardBorder),
-                )
-                Spacer(modifier = Modifier.height(12.dp))
+                add(me.avinas.tempo.ui.design.StatItem("${currentStreak}d", "Rhythm", valueColor = if (streakAtRisk) c.warning else null))
+                add(me.avinas.tempo.ui.design.StatItem("${userLevel.longestStreak}d", "Best streak"))
             }
+            add(me.avinas.tempo.ui.design.StatItem(xp, if (showXpGuide) "Hide XP rules" else "Total XP ⓘ", onClick = { showXpGuide = !showXpGuide }))
+            add(me.avinas.tempo.ui.design.StatItem("$earnedCount / $totalCount", "Badges"))
+        }
+        me.avinas.tempo.ui.design.StatStrip(items)
 
-            // Secondary metrics row with vertical hairline dividers
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .height(IntrinsicSize.Min),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (!hideStreaks) {
-                    MastheadSecondaryStat(
-                        label = "Best streak",
-                        value = "${userLevel.longestStreak}d",
-                        subtext = "Personal record",
-                        modifier = Modifier.weight(1f),
-                    )
-
-                    Box(
-                        modifier =
-                            Modifier
-                                .fillMaxHeight()
-                                .width(1.dp)
-                                .background(SolidCardBorder),
-                    )
-                }
-
-                // Total XP with inline "How XP works" progressive disclosure trigger
-                Column(
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .padding(start = if (hideStreaks) 0.dp else if (compact) 10.dp else 14.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(
-                                role = Role.Button,
-                                onClickLabel = "Toggle XP scoring guide",
-                            ) { showXpGuide = !showXpGuide },
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = "TOTAL XP",
-                        style = KickerSmall,
-                        color = TextTertiary,
-                        letterSpacing = 1.sp,
-                    )
-                    Text(
-                        text = String.format(Locale.getDefault(), "%,d", animatedXp),
-                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = if (showXpGuide) "Hide XP rules" else "How XP works",
-                            style = CaptionSmall,
-                            color = StudioAccent,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Icon(
-                            imageVector = Icons.Rounded.Info,
-                            contentDescription = null,
-                            tint = StudioAccent,
-                            modifier = Modifier.size(12.dp),
-                        )
-                    }
-                }
-
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxHeight()
-                            .width(1.dp)
-                            .background(SolidCardBorder),
+        AnimatedVisibility(visible = showXpGuide) {
+            me.avinas.tempo.ui.design.Panel(shape = me.avinas.tempo.ui.design.TempoShapes.md, contentPadding = PaddingValues(14.dp)) {
+                me.avinas.tempo.ui.design.Overline("How XP is earned", color = c.accent)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text =
+                        "${GamificationEngine.XP_FULL_PLAY} XP per full play (≥80%) · " +
+                            "${GamificationEngine.XP_PARTIAL_PLAY} XP partial · " +
+                            "${GamificationEngine.XP_NEW_ARTIST} XP new artist · " +
+                            "up to ${GamificationEngine.MAX_XP_PLAYS_PER_TRACK_PER_DAY} plays/track/day.",
+                    style = me.avinas.tempo.ui.design.TempoType.body,
+                    color = c.textSecondary,
                 )
-
-                MastheadSecondaryStat(
-                    label = "Badges",
-                    value = "$animatedEarnedBadges / $totalCount",
-                    subtext = if (totalStars > 0) "$totalStars stars" else "Earned",
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .padding(start = if (compact) 10.dp else 14.dp),
-                    valueColor = TextPrimary,
-                    subtextColor = if (totalStars > 0) StudioGold else TextSecondary,
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Complete all daily quests in a day for a +${GamificationEngine.DAILY_SWEEP_BONUS_XP} XP sweep bonus.",
+                    style = me.avinas.tempo.ui.design.TempoType.caption,
+                    color = c.textTertiary,
                 )
-            }
-
-            AnimatedVisibility(visible = showXpGuide) {
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(top = 12.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(SolidInnerSurface)
-                            .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        text = "HOW XP IS EARNED",
-                        style = KickerSmall,
-                        color = TempoPrimary,
-                        letterSpacing = 1.sp,
-                    )
-                    Text(
-                        text =
-                            "${GamificationEngine.XP_FULL_PLAY} XP per full play (≥80%) · " +
-                                "${GamificationEngine.XP_PARTIAL_PLAY} XP partial · " +
-                                "${GamificationEngine.XP_NEW_ARTIST} XP new artist · " +
-                                "up to ${GamificationEngine.MAX_XP_PLAYS_PER_TRACK_PER_DAY} plays/track/day.",
-                        style = CaptionSmall,
-                        color = TextSecondary,
-                    )
-                    Text(
-                        text = "Complete all daily quests in a day for a +${GamificationEngine.DAILY_SWEEP_BONUS_XP} XP sweep bonus.",
-                        style = CaptionSmall,
-                        color = TextTertiary,
-                    )
-                }
             }
         }
     }
 }
 
 // ──────────────────────────────────────────────────────────────
-// Segmented tab switcher
-//
-// A recessed tray with one key that slides between the slots. Light comes from
-// the top-left: the near wall casts onto the floor, the far wall catches bounce.
-// The key gets a bright top edge, a dark bottom edge and its own shadow. The
-// selected label sits on the key; the idle ones sit in the tray.
+// Segmented tab switcher (True G1 Frosted Tray + Obsidian Key)
 // ──────────────────────────────────────────────────────────────
-
-/** Tray floor — neutral matte obsidian, darkest at the wall turned away from the light. */
-private val TrayFloorTop = Color(0xFF070909)
-private val TrayFloorMid = Color(0xFF0D1010)
-private val TrayFloorBottom = TempoDarkSurfaceElevated
-
-/** Key body — raised anodized Dusty Rose primary key lit from the top-left. */
-private val ToggleKeyTop = TempoPrimary
-private val ToggleKeyMid = HomeAccentMuted
-private val ToggleKeyBottom = TempoPrimaryDim
-
-/** Contact ink: the bed the key stands on, and the tray's silhouette. */
-private val ToggleInk = Color(0xFF030404)
 
 @Composable
 internal fun TabSwitcher(
@@ -1674,169 +1476,19 @@ internal fun TabSwitcher(
     selectedTab: Int,
     onTabSelected: (Int) -> Unit,
 ) {
-    val haptics = LocalHapticFeedback.current
-    val density = LocalDensity.current
-    val reducedMotion = rememberReducedMotion()
-    val keySlot by animateFloatAsState(
-        targetValue = selectedTab.toFloat(),
-        animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow),
-        label = "tabKeySlot",
+    me.avinas.tempo.ui.design.TempoTabs(
+        tabs = tabs.indices.toList(),
+        selected = selectedTab,
+        onSelect = onTabSelected,
+        label = { tabs[it] },
     )
-    // Idle labels sit recessed into the tray floor; selected dark ink stays crisp on the primary key.
-    val cutShadow =
-        remember(density) {
-            with(density) { Shadow(Color.White.copy(alpha = 0.06f), Offset(0f, 1.dp.toPx()), 1.dp.toPx()) }
-        }
-
-    Box(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp)),
-    ) {
-        Canvas(modifier = Modifier.matchParentSize()) {
-            val trayRadius = 18.dp.toPx()
-            val gutter = 4.dp.toPx()
-            val keyRadius = 14.dp.toPx()
-            val keyWidth = (size.width - gutter * 2f) / tabs.size
-            val keyHeight = size.height - gutter * 2f
-            val keyX = gutter + keyWidth * keySlot
-            val keyY = gutter
-
-            // Tray floor.
-            drawRoundRect(
-                brush =
-                    Brush.verticalGradient(
-                        0f to TrayFloorTop,
-                        0.55f to TrayFloorMid,
-                        1f to TrayFloorBottom,
-                    ),
-                cornerRadius = CornerRadius(trayRadius, trayRadius),
-            )
-            // Wall shadow on the floor and bounce on the far wall. One full-height
-            // pass so corners never double up.
-            drawRoundRect(
-                brush =
-                    Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.62f),
-                        0.30f to Color.Black.copy(alpha = 0.18f),
-                        0.46f to Color.Transparent,
-                        0.84f to Color.Transparent,
-                        1f to Color.White.copy(alpha = 0.10f),
-                    ),
-                cornerRadius = CornerRadius(trayRadius, trayRadius),
-            )
-            // Tray rim: dark where the wall faces the light, bright at the lip.
-            drawRoundRect(
-                brush =
-                    Brush.verticalGradient(
-                        0f to ToggleInk.copy(alpha = 0.80f),
-                        0.55f to ToggleInk.copy(alpha = 0.30f),
-                        1f to Color.White.copy(alpha = 0.09f),
-                    ),
-                topLeft = Offset(0.5.dp.toPx(), 0.5.dp.toPx()),
-                size = Size(size.width - 1.dp.toPx(), size.height - 1.dp.toPx()),
-                cornerRadius = CornerRadius(trayRadius, trayRadius),
-                style = Stroke(width = 1.dp.toPx()),
-            )
-            // Contact shadow: the key stands off the floor, and because the light
-            // comes from the top-left the ink pools down and to the right of it.
-            drawRoundRect(
-                color = ToggleInk.copy(alpha = 0.45f),
-                topLeft = Offset(keyX + 2.5.dp.toPx(), keyY + 3.dp.toPx()),
-                size = Size(keyWidth - 1.dp.toPx(), keyHeight),
-                cornerRadius = CornerRadius(keyRadius, keyRadius),
-            )
-            drawRoundRect(
-                color = ToggleInk.copy(alpha = 0.55f),
-                topLeft = Offset(keyX + 1.dp.toPx(), keyY + 1.5.dp.toPx()),
-                size = Size(keyWidth - 1.dp.toPx(), keyHeight + 1.dp.toPx()),
-                cornerRadius = CornerRadius(keyRadius, keyRadius),
-            )
-            // Key face.
-            drawRoundRect(
-                brush =
-                    Brush.verticalGradient(
-                        0f to ToggleKeyTop,
-                        0.42f to ToggleKeyMid,
-                        1f to ToggleKeyBottom,
-                    ),
-                topLeft = Offset(keyX, keyY),
-                size = Size(keyWidth, keyHeight),
-                cornerRadius = CornerRadius(keyRadius, keyRadius),
-            )
-            // Light raking across the crown from the top-left corner.
-            drawRoundRect(
-                brush =
-                    Brush.linearGradient(
-                        colors = listOf(Color.White.copy(alpha = 0.16f), Color.Transparent),
-                        start = Offset(keyX, keyY),
-                        end = Offset(keyX + keyWidth * 0.7f, keyY + keyHeight),
-                    ),
-                topLeft = Offset(keyX, keyY),
-                size = Size(keyWidth, keyHeight),
-                cornerRadius = CornerRadius(keyRadius, keyRadius),
-            )
-            // Moulding line: lit at the crown, inked at the lip.
-            drawRoundRect(
-                brush =
-                    Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = 0.42f),
-                        0.26f to Color.White.copy(alpha = 0.07f),
-                        0.60f to ToggleInk.copy(alpha = 0.12f),
-                        1f to ToggleInk.copy(alpha = 0.60f),
-                    ),
-                topLeft = Offset(keyX + 0.5.dp.toPx(), keyY + 0.5.dp.toPx()),
-                size = Size(keyWidth - 1.dp.toPx(), keyHeight - 1.dp.toPx()),
-                cornerRadius = CornerRadius(keyRadius, keyRadius),
-                style = Stroke(width = 1.dp.toPx()),
-            )
-        }
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(4.dp),
-        ) {
-            tabs.forEachIndexed { index, title ->
-                val selected = selectedTab == index
-                Text(
-                    text = title,
-                    style =
-                        if (selected) {
-                            MaterialTheme.typography.titleSmall
-                        } else {
-                            MaterialTheme.typography.titleSmall.copy(shadow = cutShadow)
-                        },
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (selected) TextOnAccent else TextSecondary,
-                    maxLines = 1,
-                    textAlign = TextAlign.Center,
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .selectable(
-                                selected = selected,
-                                interactionSource = null,
-                                indication = null,
-                                role = Role.Tab,
-                            ) {
-                                if (!selected) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                                onTabSelected(index)
-                            }.padding(vertical = 12.dp, horizontal = 8.dp),
-                )
-            }
-        }
-    }
 }
 
 // ──────────────────────────────────────────────────────────────
 // Daily Challenges (Quests) Section
 // ──────────────────────────────────────────────────────────────
 
-private fun computeResetCountdownLabel(zoneIdString: String): String {
+internal fun computeResetCountdownLabel(zoneIdString: String): String {
     val zone = runCatching { ZoneId.of(zoneIdString) }.getOrDefault(ZoneId.systemDefault())
     val now = ZonedDateTime.now(zone)
     val midnight = now.toLocalDate().plusDays(1).atStartOfDay(zone)
@@ -1880,19 +1532,26 @@ private fun LazyListScope.challengesSection(
                 subtitle = "$completedCount of ${challenges.size} complete · $resetLabel$sweepHint",
                 trailing = { XpChip(earnedXp = earnedXp, totalXp = totalXpAvailable) },
             )
-            Spacer(modifier = Modifier.height(12.dp))
-            ProgressTrack(
-                progress = if (challenges.isEmpty()) 0f else completedCount.toFloat() / challenges.size,
-                modifier = Modifier.fillMaxWidth(),
-                color = StudioAccent,
-            )
             Spacer(modifier = Modifier.height(14.dp))
         }
     }
-    itemsIndexed(challenges, key = { _, c -> "challenge_${c.id}" }) { _, challenge ->
+    // One grouped list: rows share a surface and are split by hairlines, not boxed one by one.
+    itemsIndexed(challenges, key = { _, c -> "challenge_${c.id}" }) { index, challenge ->
+        val c = TempoTokens.colors
+        val r = 20.dp
+        val shape = RoundedCornerShape(
+            topStart = if (index == 0) r else 0.dp,
+            topEnd = if (index == 0) r else 0.dp,
+            bottomStart = if (index == challenges.lastIndex) r else 0.dp,
+            bottomEnd = if (index == challenges.lastIndex) r else 0.dp,
+        )
         Column(modifier = contentModifier) {
-            ChallengeCard(challenge = challenge)
-            Spacer(modifier = Modifier.height(12.dp))
+            Column(Modifier.fillMaxWidth().clip(shape).background(c.surface1)) {
+                ChallengeCard(challenge = challenge)
+                if (index != challenges.lastIndex) {
+                    me.avinas.tempo.ui.design.HairlineDivider(modifier = Modifier.padding(start = 68.dp))
+                }
+            }
         }
     }
 }
@@ -1969,158 +1628,83 @@ private fun ChallengePercentText(
 
 @Composable
 private fun ChallengeCard(challenge: DailyChallenge) {
+    val c = me.avinas.tempo.ui.theme.Tempo.colors
     val isCompleted = challenge.isCompleted
-    val semanticColor = if (isCompleted) StudioSuccess else getDifficultyColor(challenge.difficulty)
-    val trackColor = if (isCompleted) StudioSuccess else StudioAccent
-    val reducedMotion = rememberReducedMotion()
-    val animatedProgress by animateFloatAsState(
-        targetValue = challenge.progressFraction,
-        animationSpec = if (reducedMotion) snap() else tween(800, easing = FastOutSlowInEasing),
-        label = "challengeProgress",
-    )
-
-    SolidCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        contentPadding = PaddingValues(16.dp),
-    ) {
-        Column(
+    val difficultyDots = when (challenge.difficulty) {
+        "EASY" -> 1
+        "MEDIUM" -> 2
+        "HARD" -> 3
+        else -> 0
+    }
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val difficultyLabel = challenge.difficulty.lowercase(locale).replaceFirstChar { it.titlecase(locale) }
+    Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top,
         ) {
-            // Top metadata row: Solid semantic difficulty pill + solid neutral XP pill
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(me.avinas.tempo.ui.design.TempoShapes.sm)
+                    .background(if (isCompleted) c.positive.copy(alpha = 0.14f) else c.surface3),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier =
-                        Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(semanticColor)
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
-                ) {
-                    Text(
-                        text = challenge.difficulty.uppercase(Locale.getDefault()),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = TextOnAccent,
-                        letterSpacing = 0.7.sp,
-                    )
-                }
-
-                Row(
-                    modifier =
-                        Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(NeutralPillSurface)
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        tint = if (isCompleted) StudioSuccess else StudioGold,
-                        modifier = Modifier.size(12.dp),
-                    )
-                    Text(
-                        text = "+${challenge.xpReward} XP",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary,
-                        letterSpacing = 0.4.sp,
-                    )
-                }
-            }
-
-            // Core content row: Sunken Icon + Title & Description
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier =
-                        Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(SolidInnerSurface),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painter = painterResource(getChallengeIcon(challenge)),
-                        contentDescription = null,
-                        tint = if (isCompleted) StudioSuccess else TextPrimary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Text(
-                        text = challenge.title.withoutLeadingEmoji(),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextPrimary,
-                    )
-                    Text(
-                        text = challenge.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
-                        lineHeight = 18.sp,
-                    )
-                }
-            }
-
-            ProgressTrack(
-                progress = animatedProgress,
-                modifier = Modifier.fillMaxWidth(),
-                color = trackColor,
-                height = 5.dp,
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "${challenge.currentProgress} / ${challenge.targetValue}",
-                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (isCompleted) StudioSuccess else TextSecondary,
+                Icon(
+                    painter = if (isCompleted) androidx.compose.ui.graphics.vector.rememberVectorPainter(Icons.Rounded.CheckCircle) else painterResource(getChallengeIcon(challenge)),
+                    contentDescription = null,
+                    tint = if (isCompleted) c.positive else c.textSecondary,
+                    modifier = Modifier.size(20.dp),
                 )
-
-                if (isCompleted) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier =
-                            Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(StudioSuccess)
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
-                            contentDescription = null,
-                            tint = TextOnAccent,
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Text(
-                            text = "Completed",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = TextOnAccent,
-                        )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = challenge.title.withoutLeadingEmoji(),
+                    style = me.avinas.tempo.ui.design.TempoType.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (isCompleted) c.textSecondary else c.textPrimary,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = challenge.description,
+                    style = me.avinas.tempo.ui.design.TempoType.body,
+                    color = c.textSecondary,
+                )
+                if (difficultyDots > 0) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        repeat(3) { i ->
+                            Box(Modifier.size(5.dp).clip(CircleShape).background(if (i < difficultyDots) c.textSecondary else c.surface3))
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        Text(difficultyLabel, style = me.avinas.tempo.ui.design.TempoType.caption, color = c.textTertiary)
                     }
-                } else {
-                    ChallengePercentText(progress = animatedProgress, accent = TextSecondary)
                 }
             }
+            Text(
+                text = "+${challenge.xpReward} XP",
+                style = me.avinas.tempo.ui.design.TempoType.captionNum.copy(fontWeight = FontWeight.SemiBold),
+                color = if (isCompleted) c.textTertiary else c.accent,
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        me.avinas.tempo.ui.design.TempoProgressBar(
+            progress = challenge.progressFraction,
+            color = if (isCompleted) c.positive else c.accent,
+            modifier = Modifier.padding(start = 52.dp),
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth().padding(start = 52.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+                text = "${challenge.currentProgress} / ${challenge.targetValue}",
+                style = me.avinas.tempo.ui.design.TempoType.captionNum,
+                color = c.textTertiary,
+            )
+            Text(
+                text = if (isCompleted) stringResource(R.string.profile_quest_completed) else "${(challenge.progressFraction * 100).roundToInt()}%",
+                style = me.avinas.tempo.ui.design.TempoType.captionNum.copy(fontWeight = FontWeight.SemiBold),
+                color = if (isCompleted) c.positive else c.textSecondary,
+            )
         }
     }
 }
@@ -2178,88 +1762,57 @@ private fun LazyListScope.badgeSection(
             ProgressTrack(progress = collectionProgress, modifier = Modifier.fillMaxWidth(), color = StudioGold)
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Status filter row: All / Earned / In Progress (solid borderless pills)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                BadgeStatusFilter.entries.forEach { filter ->
-                    val selected = badgeStatusFilter == filter
-                    Box(
-                        modifier =
-                            Modifier
-                                .heightIn(min = 38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (selected) TempoPrimary else NeutralPillSurface)
-                                .selectable(
-                                    selected = selected,
-                                    role = Role.Tab,
-                                ) { onBadgeStatusFilterSelected(filter) }
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = filter.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) TextOnAccent else TextSecondary,
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            // Category Filter Chips with earned/total counts (solid borderless pills)
+            // One filter row: status chips, then a category menu.
+            var categoryMenuOpen by remember { mutableStateOf(false) }
             Row(
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                FilterChip(
-                    selected = selectedCategory == null,
-                    onClick = { onCategorySelected(null) },
-                    label = {
-                        Text(
-                            text = "All ($earnedCount/$totalCount)",
-                            fontWeight = if (selectedCategory == null) FontWeight.Bold else FontWeight.Medium,
-                        )
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    colors =
-                        FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = TempoPrimary,
-                            containerColor = NeutralPillSurface,
-                            labelColor = TextSecondary,
-                            selectedLabelColor = TextOnAccent,
-                        ),
-                    border = null,
-                )
-                categories.forEach { category ->
-                    val catTotal = allBadges.count { it.category == category }
-                    val catEarned = allBadges.count { it.category == category && it.isEarned }
-                    val isSelected = selectedCategory == category
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { onCategorySelected(category) },
-                        label = {
-                            Text(
-                                text = "${getCategoryLabel(category)} ($catEarned/$catTotal)",
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            )
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        colors =
-                            FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = TempoPrimary,
-                                containerColor = NeutralPillSurface,
-                                labelColor = TextSecondary,
-                                selectedLabelColor = TextOnAccent,
-                            ),
-                        border = null,
+                BadgeStatusFilter.entries.forEach { filter ->
+                    me.avinas.tempo.ui.design.TempoChip(
+                        text = filter.label,
+                        selected = badgeStatusFilter == filter,
+                        onClick = { onBadgeStatusFilterSelected(filter) },
                     )
+                }
+                Box {
+                    me.avinas.tempo.ui.design.TempoChip(
+                        text = selectedCategory?.let { getCategoryLabel(it) } ?: "All categories",
+                        selected = selectedCategory != null,
+                        onClick = { categoryMenuOpen = true },
+                        trailingIcon = Icons.Rounded.KeyboardArrowDown,
+                    )
+                    me.avinas.tempo.ui.components.TempoDropdownMenu(
+                        expanded = categoryMenuOpen,
+                        onDismissRequest = { categoryMenuOpen = false },
+                    ) {
+                        me.avinas.tempo.ui.components.TempoDropdownMenuItem(
+                            title = "All categories",
+                            trailingText = "$earnedCount/$totalCount",
+                            isSelected = selectedCategory == null,
+                            onClick = {
+                                categoryMenuOpen = false
+                                onCategorySelected(null)
+                            },
+                        )
+                        categories.forEach { category ->
+                            val catTotal = allBadges.count { it.category == category }
+                            val catEarned = allBadges.count { it.category == category && it.isEarned }
+                            me.avinas.tempo.ui.components.TempoDropdownMenuItem(
+                                title = getCategoryLabel(category),
+                                trailingText = "$catEarned/$catTotal",
+                                isSelected = selectedCategory == category,
+                                onClick = {
+                                    categoryMenuOpen = false
+                                    onCategorySelected(category)
+                                },
+                            )
+                        }
+                    }
                 }
             }
 
@@ -2386,7 +1939,8 @@ private fun SpotlightBadgeCard(
     isAlmostThere: Boolean,
     onClick: () -> Unit,
 ) {
-    val accent = StudioAccent
+    val palette = LocalFrostedGlassPalette.current
+    val accent = palette.cardAccentInk
     val remaining = (badge.maxProgress - badge.progress).coerceAtLeast(0)
     val progressLabel = "${badge.progress} / ${badge.maxProgress}"
     val reducedMotion = rememberReducedMotion()
@@ -2397,7 +1951,7 @@ private fun SpotlightBadgeCard(
     )
 
     val haptic = LocalHapticFeedback.current
-    SolidCard(
+    FrostedSurfaceCard(
         modifier =
             Modifier
                 .fillMaxWidth()
@@ -2412,6 +1966,9 @@ private fun SpotlightBadgeCard(
                     pressedScale = 0.96f,
                 ),
         shape = RoundedCornerShape(20.dp),
+        style = ProfileGlassStyle.MachinedG1,
+        tintColor = TempoPrimary,
+        tintStrength = 0.16f,
         contentPadding = PaddingValues(16.dp),
     ) {
         Column(
@@ -2446,7 +2003,7 @@ private fun SpotlightBadgeCard(
                     text = progressLabel,
                     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Bold,
-                    color = TextSecondary,
+                    color = palette.inkSecondary,
                 )
             }
 
@@ -2468,14 +2025,14 @@ private fun SpotlightBadgeCard(
                         text = badge.name,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = TextPrimary,
+                        color = palette.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = badge.description,
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
+                        color = palette.inkSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -2487,7 +2044,7 @@ private fun SpotlightBadgeCard(
                                 "Push $remaining more for ★${badge.stars + 1}."
                             },
                         style = CaptionSmall,
-                        color = TextTertiary,
+                        color = palette.inkMuted,
                     )
                 }
             }
@@ -2496,6 +2053,7 @@ private fun SpotlightBadgeCard(
                 progress = animatedProgress,
                 modifier = Modifier.fillMaxWidth(),
                 color = accent,
+                trackColor = palette.track,
                 height = 5.dp,
             )
         }
@@ -2508,15 +2066,17 @@ private fun BadgeCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val palette = LocalFrostedGlassPalette.current
     val isEarned = badge.isEarned
     val intrinsicColor = getUniqueBadgeColor(badge.badgeId)
     val rarity = remember(badge.badgeId) { GamificationEngine.getRarity(badge.badgeId) }
     val rarityTextColor =
-        remember(isEarned, rarity) {
+        remember(isEarned, rarity, palette) {
             when {
-                !isEarned -> TextTertiary
-                rarity == GamificationEngine.BadgeRarity.LEGENDARY || rarity == GamificationEngine.BadgeRarity.MYTHIC -> StudioGold
-                else -> TextSecondary
+                !isEarned -> TextSecondary
+                rarity == GamificationEngine.BadgeRarity.LEGENDARY || rarity == GamificationEngine.BadgeRarity.MYTHIC -> palette.goldInk
+                rarity == GamificationEngine.BadgeRarity.EPIC -> palette.cardAccentInk
+                else -> palette.inkSecondary
             }
         }
     val isBeginner = badge.badgeId in GamificationEngine.BEGINNER_BADGES
@@ -2536,7 +2096,7 @@ private fun BadgeCard(
         }
 
     val haptic = LocalHapticFeedback.current
-    SolidCard(
+    FrostedSurfaceCard(
         modifier =
             modifier
                 .semantics(mergeDescendants = true) {
@@ -2554,6 +2114,8 @@ private fun BadgeCard(
                     pressedScale = 0.96f,
                 ),
         shape = RoundedCornerShape(18.dp),
+        style = if (isEarned) ProfileGlassStyle.MachinedG1 else ProfileGlassStyle.GhostG1,
+        elevation = 3.dp,
         contentPadding = PaddingValues(14.dp),
     ) {
         Column(
@@ -2575,7 +2137,7 @@ private fun BadgeCard(
                     text = badge.name,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = if (isEarned) TextPrimary else TextSecondary,
+                    color = if (isEarned) palette.ink else TextPrimary.copy(alpha = 0.86f),
                     textAlign = TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -2592,7 +2154,7 @@ private fun BadgeCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Footer: Star rating + compact progress (calm studio palette)
+            // Footer: Star rating + compact progress (Machined on earned, frosted veil on locked)
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -2604,7 +2166,7 @@ private fun BadgeCard(
                             text = "UNLOCKED",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = StudioSuccess,
+                            color = palette.successInk,
                             letterSpacing = 0.9.sp,
                         )
                     } else {
@@ -2612,9 +2174,9 @@ private fun BadgeCard(
                             for (i in 1..5) {
                                 val starColor =
                                     if (i <= badge.stars) {
-                                        StudioGold
+                                        palette.starGold
                                     } else {
-                                        Color.White.copy(alpha = 0.14f)
+                                        palette.starEmpty
                                     }
                                 Icon(
                                     imageVector = if (i <= badge.stars) Icons.Rounded.Star else Icons.Rounded.StarOutline,
@@ -2629,20 +2191,21 @@ private fun BadgeCard(
                                 text = "MAXED",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = StudioGold,
+                                color = palette.goldInk,
                                 letterSpacing = 0.9.sp,
                             )
                         } else {
                             ProgressTrack(
                                 progress = animatedProgress,
                                 modifier = Modifier.fillMaxWidth(),
-                                color = StudioAccent,
+                                color = palette.cardAccentInk,
+                                trackColor = palette.track,
                                 height = 4.dp,
                             )
                             Text(
                                 text = "${badge.progress} / ${badge.maxProgress}",
                                 style = CaptionSmall.copy(fontFeatureSettings = "tnum"),
-                                color = TextSecondary,
+                                color = palette.inkSecondary,
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
@@ -2651,7 +2214,8 @@ private fun BadgeCard(
                     ProgressTrack(
                         progress = animatedProgress,
                         modifier = Modifier.fillMaxWidth(),
-                        color = TextTertiary,
+                        color = TextSecondary.copy(alpha = 0.70f),
+                        trackColor = Color.White.copy(alpha = 0.14f),
                         height = 4.dp,
                     )
                     Text(
@@ -3053,7 +2617,7 @@ fun BadgeDetailsOverlay(
                         text = badge.name,
                         style =
                             MaterialTheme.typography.headlineSmall.copy(
-                                fontFamily = DisplayFontFamily,
+                                fontFamily = AppFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = (-0.5).sp,
                             ),
@@ -3090,7 +2654,7 @@ fun BadgeDetailsOverlay(
                             contentColor = rarityLabelColor,
                         )
                         DetailsChip(
-                            text = getCategoryLabel(badge.category).uppercase(Locale.getDefault()),
+                            text = localizedCategoryLabel(badge.category).uppercase(me.avinas.tempo.ui.design.currentLocale()),
                             backgroundColor = NeutralPillSurface,
                             contentColor = TextPrimary,
                         )

@@ -1,12 +1,6 @@
 package me.avinas.tempo.ui.settings
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Album
@@ -34,10 +28,12 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Merge
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsNone
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.StarOutline
@@ -47,57 +43,33 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.VolunteerActivism
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import me.avinas.tempo.R
-import me.avinas.tempo.ui.components.CachedAsyncImage
-import me.avinas.tempo.ui.components.GlassCard
-import me.avinas.tempo.ui.components.GlassCardVariant
-import me.avinas.tempo.ui.components.NeoSearchEmptyState
-import me.avinas.tempo.ui.components.SettingsGroupCard
-import me.avinas.tempo.ui.components.SettingsHubRow
-import me.avinas.tempo.ui.components.SettingsInsetDivider
-import me.avinas.tempo.ui.components.SettingsOption
-import me.avinas.tempo.ui.components.SettingsSearchBar
-import me.avinas.tempo.ui.components.SettingsSectionHeader
-import me.avinas.tempo.ui.components.SettingsStatusBanner
-import me.avinas.tempo.ui.components.SettingsSwitch
-import me.avinas.tempo.ui.components.TactileActionPill
-import me.avinas.tempo.ui.theme.Divider as ThemeDivider
-import me.avinas.tempo.ui.theme.GlassBorderMedium
-import me.avinas.tempo.ui.theme.GlassBorderTint
-import me.avinas.tempo.ui.theme.TempoDarkSurfaceElevated
-import me.avinas.tempo.ui.theme.TempoDarkSurfaceSunken
-import me.avinas.tempo.ui.theme.TempoError
-import me.avinas.tempo.ui.theme.TempoPrimary
-import me.avinas.tempo.ui.theme.TempoSuccess
-import me.avinas.tempo.ui.theme.TempoWarning
-import me.avinas.tempo.ui.theme.TextPrimary
-import me.avinas.tempo.ui.theme.TextSecondary
-import me.avinas.tempo.ui.theme.TextTertiary
+import me.avinas.tempo.data.drive.BackupInterval
+import me.avinas.tempo.data.drive.BackupStatus
+import me.avinas.tempo.ui.design.GroupStack
+import me.avinas.tempo.ui.design.InlineMessage
+import me.avinas.tempo.ui.design.Notice
+import me.avinas.tempo.ui.design.NoticeTone
+import me.avinas.tempo.ui.design.RowGroup
+import me.avinas.tempo.ui.design.SearchField
+import me.avinas.tempo.ui.design.SettingsGroupGap
+import me.avinas.tempo.ui.design.SettingsRow
+import me.avinas.tempo.ui.design.SwitchRow
+import me.avinas.tempo.ui.design.TempoType
+import me.avinas.tempo.ui.design.ValueTone
+import me.avinas.tempo.ui.theme.Tempo
 import me.avinas.tempo.utils.OemBackgroundHelper
 
-private val HubCardShape = RoundedCornerShape(20.dp)
 private const val TOTAL_IMPORT_SOURCES = 8
 
 @Immutable
@@ -116,10 +88,10 @@ private sealed interface SearchResultEntry {
         override val subtitle: String?,
         override val keywords: String,
         override val icon: ImageVector,
-        val textColor: Color = TextPrimary,
+        val destructive: Boolean = false,
         val showArrow: Boolean = true,
-        val badgeText: String? = null,
-        val badgeColor: Color = TempoPrimary,
+        val value: String? = null,
+        val tone: ValueTone = ValueTone.Neutral,
         val onClick: (() -> Unit)? = null,
     ) : SearchResultEntry
 
@@ -133,6 +105,49 @@ private sealed interface SearchResultEntry {
         val checked: Boolean,
         val onCheckedChange: (Boolean) -> Unit,
     ) : SearchResultEntry
+}
+
+@Immutable
+private data class BackupHubSummary(
+    val subtitle: String,
+    val badgeText: String?,
+    val tone: ValueTone,
+    val failed: Boolean,
+)
+
+@Composable
+private fun rememberBackupHubSummary(uiState: SettingsUiState): BackupHubSummary {
+    val intervalLabel = when (uiState.backupInterval) {
+        BackupInterval.DAILY -> stringResource(R.string.settings_hub_backup_interval_daily)
+        BackupInterval.WEEKLY -> stringResource(R.string.settings_hub_backup_interval_weekly)
+        BackupInterval.MONTHLY -> stringResource(R.string.settings_hub_backup_interval_monthly)
+        BackupInterval.MANUAL -> null
+    }
+    val subtitle = when {
+        uiState.isGoogleDriveBackupEnabled && intervalLabel != null ->
+            stringResource(R.string.settings_hub_backup_drive_scheduled, intervalLabel)
+        uiState.isGoogleDriveBackupEnabled ->
+            stringResource(R.string.settings_hub_backup_drive_manual)
+        intervalLabel != null ->
+            stringResource(R.string.settings_hub_backup_auto_scheduled, intervalLabel)
+        else -> stringResource(R.string.settings_hub_backup_subtitle)
+    }
+    val failed = uiState.lastBackupStatus == BackupStatus.FAILED
+    val badgeText = when {
+        failed -> stringResource(R.string.settings_status_backup_failed)
+        uiState.backupInterval != BackupInterval.MANUAL -> stringResource(R.string.settings_status_auto)
+        uiState.isGoogleDriveBackupEnabled -> stringResource(R.string.settings_status_connected)
+        else -> null
+    }
+    val tone = if (failed) ValueTone.Warning else ValueTone.Neutral
+    return remember(subtitle, badgeText, tone, failed) {
+        BackupHubSummary(
+            subtitle = subtitle,
+            badgeText = badgeText,
+            tone = tone,
+            failed = failed,
+        )
+    }
 }
 
 @Composable
@@ -149,6 +164,7 @@ internal fun SettingsHubContent(
     isBatteryCritical: Boolean,
     currentLanguageName: String,
     selectedCoverSourceName: String,
+    selectedFrostedGlassName: String,
     versionName: String,
     minimumPlayDurationMs: Long,
     defaultMaxMusicDurationMs: Long?,
@@ -166,6 +182,7 @@ internal fun SettingsHubContent(
     onTrackUnrecognizedChange: (Boolean) -> Unit,
     onOpenLanguageDialog: () -> Unit,
     onOpenCoverSourceDialog: () -> Unit,
+    onOpenFrostedGlassDialog: () -> Unit,
     onOpenDesktop: () -> Unit,
     onOpenLastFmImport: () -> Unit,
     onOpenListenBrainzImport: () -> Unit,
@@ -196,13 +213,14 @@ internal fun SettingsHubContent(
     onRequestResetAnalyticsId: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        SettingsSearchBar(
+        SearchField(
             query = searchQuery,
             onQueryChange = onSearchQueryChange,
             placeholder = stringResource(R.string.settings_search_placeholder),
+            clearDescription = stringResource(R.string.settings_search_clear),
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(24.dp))
 
         if (searchQuery.isNotBlank()) {
             SettingsSearchResults(
@@ -218,6 +236,7 @@ internal fun SettingsHubContent(
                 isBatteryCritical = isBatteryCritical,
                 currentLanguageName = currentLanguageName,
                 selectedCoverSourceName = selectedCoverSourceName,
+                selectedFrostedGlassName = selectedFrostedGlassName,
                 versionName = versionName,
                 minimumPlayDurationMs = minimumPlayDurationMs,
                 defaultMaxMusicDurationMs = defaultMaxMusicDurationMs,
@@ -233,6 +252,7 @@ internal fun SettingsHubContent(
                 onTrackUnrecognizedChange = onTrackUnrecognizedChange,
                 onOpenLanguageDialog = onOpenLanguageDialog,
                 onOpenCoverSourceDialog = onOpenCoverSourceDialog,
+                onOpenFrostedGlassDialog = onOpenFrostedGlassDialog,
                 onOpenDesktop = onOpenDesktop,
                 onOpenLastFmImport = onOpenLastFmImport,
                 onOpenListenBrainzImport = onOpenListenBrainzImport,
@@ -263,49 +283,29 @@ internal fun SettingsHubContent(
                 onRequestResetAnalyticsId = onRequestResetAnalyticsId,
             )
         } else {
-            ProfileHeroCard(
-                userName = uiState.userName,
-                profileImagePath = uiState.profileImagePath,
-                onCardClick = onOpenProfileDialog,
-                onAvatarClick = onPickProfilePhoto,
-            )
-
-            // Conditional attention banner — only surfaces when user action is needed
+            // Only surfaces when the user has to act.
             if (!notificationListenerEnabled) {
-                Spacer(modifier = Modifier.height(14.dp))
-                SettingsStatusBanner(
+                Notice(
                     icon = Icons.Rounded.WarningAmber,
+                    tone = NoticeTone.Warning,
                     title = stringResource(R.string.settings_banner_permission_title),
-                    subtitle = stringResource(R.string.settings_banner_permission_desc),
+                    text = stringResource(R.string.settings_banner_permission_desc),
                     actionLabel = stringResource(R.string.settings_banner_permission_action),
-                    accentColor = TempoWarning,
-                    onClick = onOpenNotificationListenerSettings,
+                    onAction = onOpenNotificationListenerSettings,
                 )
+                Spacer(modifier = Modifier.height(24.dp))
             } else if (needsBackgroundProtection) {
-                Spacer(modifier = Modifier.height(14.dp))
-                SettingsStatusBanner(
+                val xiaomi = isXiaomiDevice && autostartState == OemBackgroundHelper.AutostartState.DISABLED
+                Notice(
                     icon = Icons.Rounded.Security,
-                    title = stringResource(
-                        if (isXiaomiDevice && autostartState == OemBackgroundHelper.AutostartState.DISABLED) {
-                            R.string.settings_banner_xiaomi_title
-                        } else {
-                            R.string.settings_banner_bg_title
-                        },
-                    ),
-                    subtitle = stringResource(
-                        if (isXiaomiDevice && autostartState == OemBackgroundHelper.AutostartState.DISABLED) {
-                            R.string.settings_banner_xiaomi_desc
-                        } else {
-                            R.string.settings_banner_bg_desc
-                        },
-                    ),
+                    tone = NoticeTone.Warning,
+                    title = stringResource(if (xiaomi) R.string.settings_banner_xiaomi_title else R.string.settings_banner_bg_title),
+                    text = stringResource(if (xiaomi) R.string.settings_banner_xiaomi_desc else R.string.settings_banner_bg_desc),
                     actionLabel = stringResource(R.string.settings_banner_xiaomi_action),
-                    accentColor = TempoWarning,
-                    onClick = onOpenBackgroundProtection,
+                    onAction = onOpenBackgroundProtection,
                 )
+                Spacer(modifier = Modifier.height(24.dp))
             }
-
-            Spacer(modifier = Modifier.height(22.dp))
 
             // Group 1: Core Experience
             val trackingNeedsAttention = !notificationListenerEnabled || needsBackgroundProtection
@@ -329,57 +329,6 @@ internal fun SettingsHubContent(
                 uiState.dailyChallengesEnabled.takeIf { uiState.isGamificationEnabled },
                 uiState.achievementsEnabled.takeIf { uiState.isGamificationEnabled },
             ).count { it }
-            val notificationsSubtitle = if (enabledNotifCount == 0) {
-                stringResource(R.string.settings_hub_notifications_all_off)
-            } else {
-                stringResource(R.string.settings_hub_notifications_summary, enabledNotifCount, totalNotifCount)
-            }
-
-            val gamificationLabel = if (uiState.isGamificationEnabled) {
-                stringResource(R.string.settings_hub_experience_gamification_on)
-            } else {
-                stringResource(R.string.settings_hub_experience_gamification_off)
-            }
-            val experienceSubtitle = "$currentLanguageName · $gamificationLabel"
-
-            SettingsSectionHeader(stringResource(R.string.settings_group_core))
-            SettingsGroupCard {
-                SettingsHubRow(
-                    icon = Icons.Rounded.GraphicEq,
-                    title = stringResource(R.string.settings_hub_tracking_title),
-                    subtitle = trackingSubtitle,
-                    iconTint = if (trackingNeedsAttention) TempoWarning else TempoPrimary,
-                    iconContainerColor = if (trackingNeedsAttention) {
-                        TempoWarning.copy(alpha = 0.12f)
-                    } else {
-                        TempoPrimary.copy(alpha = 0.10f)
-                    },
-                    iconBorderColor = if (trackingNeedsAttention) {
-                        TempoWarning.copy(alpha = 0.25f)
-                    } else {
-                        GlassBorderTint
-                    },
-                    statusDotColor = if (trackingNeedsAttention) TempoWarning else TempoSuccess,
-                    onClick = { onOpenPage(SettingsPage.TRACKING) },
-                )
-                SettingsInsetDivider(startIndent = 68.dp)
-                SettingsHubRow(
-                    icon = Icons.Rounded.NotificationsNone,
-                    title = stringResource(R.string.settings_notifications),
-                    subtitle = notificationsSubtitle,
-                    onClick = { onOpenPage(SettingsPage.NOTIFICATIONS) },
-                )
-                SettingsInsetDivider(startIndent = 68.dp)
-                SettingsHubRow(
-                    icon = Icons.Rounded.Tune,
-                    title = stringResource(R.string.settings_hub_experience_title),
-                    subtitle = experienceSubtitle,
-                    onClick = { onOpenPage(SettingsPage.EXPERIENCE) },
-                )
-            }
-
-            Spacer(modifier = Modifier.height(22.dp))
-
             // Group 2: Connections & Import
             val bothLiveSyncConnected = uiState.isLastFmConnected && uiState.isListenBrainzConnected
             val importSubtitle = when {
@@ -406,182 +355,136 @@ internal fun SettingsHubContent(
                     stringResource(R.string.settings_status_connected)
                 else -> null
             }
-            val importBadgeColor =
-                if (uiState.isLastFmConnected && !uiState.hasLastFmApiKey) TempoWarning else TempoSuccess
+            val importKeyNeeded = uiState.isLastFmConnected && !uiState.hasLastFmApiKey
             val desktopBadgeText = when {
                 isBatteryCritical -> stringResource(R.string.settings_status_critical_battery, batteryLevel)
                 isLowBattery -> stringResource(R.string.settings_status_low_battery, batteryLevel)
                 else -> null
             }
-            val desktopBadgeColor = if (isBatteryCritical) TempoError else TempoWarning
+            val desktopBadgeTone = if (isBatteryCritical) ValueTone.Negative else ValueTone.Warning
 
-            SettingsSectionHeader(stringResource(R.string.settings_group_connections))
-            SettingsGroupCard {
-                SettingsHubRow(
-                    icon = Icons.Rounded.CloudDownload,
-                    title = stringResource(R.string.settings_hub_import_title),
-                    subtitle = importSubtitle,
-                    badgeText = importBadgeText,
-                    badgeColor = importBadgeColor,
-                    onClick = { onOpenPage(SettingsPage.IMPORT_HISTORY) },
+            val backupSummary = rememberBackupHubSummary(uiState)
+            val groupGap = SettingsGroupGap
+
+            val trackingValue = stringResource(
+                when {
+                    !notificationListenerEnabled -> R.string.settings_status_required
+                    needsBackgroundProtection -> R.string.settings_status_action_needed
+                    else -> R.string.settings_hub_tracking_active
+                },
+            )
+            val onText = stringResource(R.string.ln_settings_on)
+            val offText = stringResource(R.string.ln_settings_off)
+
+            RowGroup(label = stringResource(R.string.ln_settings_group_listening)) {
+                Divider()
+                SettingsRow(
+                    title = stringResource(R.string.settings_hub_tracking_title),
+                    icon = Icons.Rounded.GraphicEq,
+                    value = trackingValue,
+                    valueTone = if (trackingNeedsAttention) ValueTone.Warning else ValueTone.Neutral,
+                    onClick = { onOpenPage(SettingsPage.TRACKING) },
                 )
-                SettingsInsetDivider(startIndent = 68.dp)
-                SettingsHubRow(
-                    icon = Icons.Rounded.Devices,
-                    title = stringResource(R.string.desktop_link_settings_title),
-                    subtitle = stringResource(R.string.desktop_link_settings_subtitle),
-                    badgeText = desktopBadgeText,
-                    badgeColor = desktopBadgeColor,
-                    onClick = onOpenDesktop,
+                Divider()
+                SettingsRow(
+                    title = stringResource(R.string.settings_manage_apps),
+                    icon = Icons.Rounded.Apps,
+                    onClick = onOpenSupportedApps,
+                )
+                Divider()
+                SettingsRow(
+                    title = stringResource(R.string.settings_notifications),
+                    icon = Icons.Rounded.NotificationsNone,
+                    value = if (enabledNotifCount == 0) offText else stringResource(R.string.settings_hub_notifications_summary, enabledNotifCount, totalNotifCount),
+                    onClick = { onOpenPage(SettingsPage.NOTIFICATIONS) },
                 )
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(groupGap))
+            RowGroup(label = stringResource(R.string.ln_settings_group_look)) {
+                Divider()
+                SettingsRow(
+                    title = stringResource(R.string.settings_appearance_title),
+                    icon = Icons.Rounded.Palette,
+                    value = selectedFrostedGlassName,
+                    onClick = { onOpenPage(SettingsPage.APPEARANCE) },
+                )
+                Divider()
+                SettingsRow(
+                    title = stringResource(R.string.settings_language_title),
+                    icon = Icons.Rounded.Language,
+                    value = currentLanguageName,
+                    onClick = onOpenLanguageDialog,
+                )
+                Divider()
+                SettingsRow(
+                    title = stringResource(R.string.ln_settings_levels_title),
+                    icon = Icons.Rounded.EmojiEvents,
+                    value = if (uiState.isGamificationEnabled) onText else offText,
+                    onClick = { onOpenPage(SettingsPage.EXPERIENCE) },
+                )
+            }
 
-            // Group 3: Data & App
-            SettingsSectionHeader(stringResource(R.string.settings_group_data_app))
-            SettingsGroupCard {
-                SettingsHubRow(
-                    icon = Icons.Rounded.Shield,
+            Spacer(modifier = Modifier.height(groupGap))
+            RowGroup(label = stringResource(R.string.ln_settings_group_data)) {
+                Divider()
+                SettingsRow(
+                    title = stringResource(R.string.settings_hub_import_title),
+                    icon = Icons.Rounded.CloudDownload,
+                    subtitle = importSubtitle,
+                    value = importBadgeText,
+                    valueTone = if (importKeyNeeded) ValueTone.Warning else ValueTone.Neutral,
+                    attention = uiState.isLastFmConnected && !uiState.hasLastFmApiKey,
+                    onClick = { onOpenPage(SettingsPage.IMPORT_HISTORY) },
+                )
+                Divider()
+                SettingsRow(
+                    title = stringResource(R.string.desktop_link_settings_title),
+                    icon = Icons.Rounded.Devices,
+                    subtitle = stringResource(R.string.desktop_link_settings_subtitle),
+                    value = desktopBadgeText,
+                    valueTone = desktopBadgeTone,
+                    attention = desktopBadgeText != null,
+                    onClick = onOpenDesktop,
+                )
+                Divider()
+                SettingsRow(
+                    title = stringResource(R.string.settings_backup_restore),
+                    icon = Icons.Rounded.Backup,
+                    subtitle = backupSummary.subtitle,
+                    value = backupSummary.badgeText,
+                    valueTone = backupSummary.tone,
+                    attention = backupSummary.failed,
+                    onClick = onOpenBackup,
+                )
+                Divider()
+                SettingsRow(
                     title = stringResource(R.string.settings_hub_data_title),
+                    icon = Icons.Rounded.Shield,
                     subtitle = stringResource(R.string.settings_hub_data_subtitle),
                     onClick = { onOpenPage(SettingsPage.DATA_PRIVACY) },
                 )
-                SettingsInsetDivider(startIndent = 68.dp)
-                SettingsHubRow(
-                    icon = Icons.Rounded.Info,
+            }
+
+            Spacer(modifier = Modifier.height(groupGap))
+            RowGroup(label = stringResource(R.string.ln_settings_group_about)) {
+                Divider()
+                SettingsRow(
                     title = stringResource(R.string.settings_hub_about_title),
-                    subtitle = stringResource(R.string.settings_hub_about_subtitle),
+                    icon = Icons.Rounded.Info,
+                    value = versionName,
                     onClick = { onOpenPage(SettingsPage.ABOUT) },
                 )
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(28.dp))
             Text(
-                text = stringResource(R.string.settings_version_footer, versionName),
-                style = MaterialTheme.typography.bodySmall,
-                color = TextTertiary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
+                text = stringResource(R.string.ln_settings_footer),
+                style = TempoType.phrase.copy(fontSize = 20.sp, lineHeight = 26.sp),
+                color = Tempo.colors.textTertiary,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             )
             Spacer(modifier = Modifier.height(16.dp))
-        }
-    }
-}
-
-@Composable
-private fun ProfileHeroCard(
-    userName: String,
-    profileImagePath: String?,
-    onCardClick: () -> Unit,
-    onAvatarClick: () -> Unit,
-) {
-    val changePhotoDesc = stringResource(R.string.settings_change_photo)
-    GlassCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = HubCardShape,
-        contentPadding = PaddingValues(14.dp),
-        variant = GlassCardVariant.HighProminence,
-        accentColor = TempoPrimary,
-        accentStrength = 0.04f,
-        borderColor = GlassBorderTint,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(58.dp)
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = onAvatarClick)
-                    .semantics { contentDescription = changePhotoDesc },
-                contentAlignment = Alignment.BottomEnd,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(CircleShape)
-                        .background(TempoDarkSurfaceSunken, CircleShape)
-                        .border(1.dp, GlassBorderMedium, CircleShape)
-                        .padding(3.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(CircleShape)
-                            .background(TempoDarkSurfaceElevated, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (profileImagePath.isNullOrBlank()) {
-                            Text(
-                                text = userName.firstOrNull()?.uppercase() ?: "U",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = TextPrimary,
-                            )
-                        } else {
-                            CachedAsyncImage(
-                                imageUrl = profileImagePath,
-                                contentDescription = null,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop,
-                            )
-                        }
-                    }
-                }
-                Surface(
-                    shape = CircleShape,
-                    color = TempoDarkSurfaceSunken,
-                    border = BorderStroke(1.dp, ThemeDivider),
-                    modifier = Modifier.size(20.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = null,
-                            tint = TextSecondary,
-                            modifier = Modifier.size(11.dp),
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 56.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(role = Role.Button, onClick = onCardClick)
-                    .semantics(mergeDescendants = true) {}
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = userName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = stringResource(R.string.settings_profile_edit_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(10.dp))
-
-                TactileActionPill(
-                    text = stringResource(R.string.settings_edit),
-                )
-            }
         }
     }
 }
@@ -600,6 +503,7 @@ private fun SettingsSearchResults(
     isBatteryCritical: Boolean,
     currentLanguageName: String,
     selectedCoverSourceName: String,
+    selectedFrostedGlassName: String,
     versionName: String,
     minimumPlayDurationMs: Long,
     defaultMaxMusicDurationMs: Long?,
@@ -615,6 +519,7 @@ private fun SettingsSearchResults(
     onTrackUnrecognizedChange: (Boolean) -> Unit,
     onOpenLanguageDialog: () -> Unit,
     onOpenCoverSourceDialog: () -> Unit,
+    onOpenFrostedGlassDialog: () -> Unit,
     onOpenDesktop: () -> Unit,
     onOpenLastFmImport: () -> Unit,
     onOpenListenBrainzImport: () -> Unit,
@@ -644,12 +549,14 @@ private fun SettingsSearchResults(
     onToggleAnalytics: (Boolean) -> Unit,
     onRequestResetAnalyticsId: () -> Unit,
 ) {
+    val backupSummary = rememberBackupHubSummary(uiState)
     val entries = buildList<SearchResultEntry> {
         val catProfile = stringResource(R.string.settings_profile)
         val catTracking = stringResource(R.string.settings_hub_tracking_title)
         val catNotif = stringResource(R.string.settings_notifications)
-        val catExperience = stringResource(R.string.settings_hub_experience_title)
+        val catExperience = stringResource(R.string.ln_settings_levels_title)
         val catConnections = stringResource(R.string.settings_group_connections)
+        val catDataApp = stringResource(R.string.settings_group_data_app)
         val catData = stringResource(R.string.settings_hub_data_title)
         val catAbout = stringResource(R.string.settings_hub_about_title)
 
@@ -673,12 +580,12 @@ private fun SettingsSearchResults(
                 subtitle = stringResource(R.string.settings_manage_permissions_desc),
                 keywords = stringResource(R.string.settings_search_kw_permissions),
                 icon = Icons.Rounded.NotificationsActive,
-                badgeText = if (notificationListenerEnabled) {
+                value = if (notificationListenerEnabled) {
                     stringResource(R.string.settings_status_enabled)
                 } else {
                     stringResource(R.string.settings_status_required)
                 },
-                badgeColor = if (notificationListenerEnabled) TempoSuccess else TempoWarning,
+                tone = if (notificationListenerEnabled) ValueTone.Neutral else ValueTone.Warning,
                 onClick = onOpenNotificationListenerSettings,
             ),
         )
@@ -755,12 +662,12 @@ private fun SettingsSearchResults(
                 subtitle = stringResource(R.string.settings_prevent_killed),
                 keywords = stringResource(R.string.settings_search_kw_bg_protection),
                 icon = Icons.Rounded.Security,
-                badgeText = if (needsBackgroundProtection) {
+                value = if (needsBackgroundProtection) {
                     stringResource(R.string.settings_status_action_needed)
                 } else {
                     stringResource(R.string.settings_status_protected)
                 },
-                badgeColor = if (needsBackgroundProtection) TempoWarning else TempoSuccess,
+                tone = if (needsBackgroundProtection) ValueTone.Warning else ValueTone.Neutral,
                 onClick = onOpenBackgroundProtection,
             ),
         )
@@ -858,6 +765,17 @@ private fun SettingsSearchResults(
 
         add(
             SearchResultEntry.Action(
+                key = "frosted_glass_style",
+                category = catExperience,
+                title = stringResource(R.string.settings_appearance_title),
+                subtitle = selectedFrostedGlassName,
+                keywords = stringResource(R.string.settings_search_kw_frosted_glass),
+                icon = Icons.Rounded.Palette,
+                onClick = onOpenFrostedGlassDialog,
+            ),
+        )
+        add(
+            SearchResultEntry.Action(
                 key = "language",
                 category = catExperience,
                 title = stringResource(R.string.settings_language_title),
@@ -923,7 +841,7 @@ private fun SettingsSearchResults(
                 },
                 keywords = stringResource(R.string.settings_search_kw_lastfm),
                 icon = Icons.Rounded.CloudDownload,
-                badgeText = if (uiState.isLastFmConnected) {
+                value = if (uiState.isLastFmConnected) {
                     if (uiState.hasLastFmApiKey) {
                         stringResource(R.string.settings_status_connected)
                     } else {
@@ -932,7 +850,7 @@ private fun SettingsSearchResults(
                 } else {
                     null
                 },
-                badgeColor = if (uiState.hasLastFmApiKey) TempoSuccess else TempoWarning,
+                tone = if (uiState.hasLastFmApiKey) ValueTone.Neutral else ValueTone.Warning,
                 onClick = onOpenLastFmImport,
             ),
         )
@@ -951,12 +869,11 @@ private fun SettingsSearchResults(
                 subtitle = stringResource(R.string.settings_import_row_listenbrainz_desc),
                 keywords = stringResource(R.string.settings_search_kw_listenbrainz),
                 icon = Icons.Rounded.CloudDownload,
-                badgeText = if (uiState.isListenBrainzConnected) {
+                value = if (uiState.isListenBrainzConnected) {
                     stringResource(R.string.settings_status_connected)
                 } else {
                     null
                 },
-                badgeColor = TempoSuccess,
                 onClick = onOpenListenBrainzImport,
             ),
         )
@@ -1031,7 +948,7 @@ private fun SettingsSearchResults(
             isLowBattery -> stringResource(R.string.settings_status_low_battery, batteryLevel)
             else -> null
         }
-        val desktopBadgeColor = if (isBatteryCritical) TempoError else TempoWarning
+        val desktopBadgeTone = if (isBatteryCritical) ValueTone.Negative else ValueTone.Warning
         add(
             SearchResultEntry.Action(
                 key = "desktop_sync",
@@ -1040,8 +957,8 @@ private fun SettingsSearchResults(
                 subtitle = stringResource(R.string.desktop_link_settings_subtitle),
                 keywords = stringResource(R.string.settings_search_kw_desktop),
                 icon = Icons.Rounded.Devices,
-                badgeText = desktopBadgeText,
-                badgeColor = desktopBadgeColor,
+                value = desktopBadgeText,
+                tone = desktopBadgeTone,
                 onClick = onOpenDesktop,
             ),
         )
@@ -1049,11 +966,13 @@ private fun SettingsSearchResults(
         add(
             SearchResultEntry.Action(
                 key = "backup_restore",
-                category = catData,
+                category = catDataApp,
                 title = stringResource(R.string.settings_backup_restore),
-                subtitle = stringResource(R.string.settings_backup_restore_desc),
+                subtitle = backupSummary.subtitle,
                 keywords = stringResource(R.string.settings_search_kw_backup),
                 icon = Icons.Rounded.Backup,
+                value = backupSummary.badgeText,
+                tone = backupSummary.tone,
                 onClick = onOpenBackup,
             ),
         )
@@ -1136,7 +1055,7 @@ private fun SettingsSearchResults(
                 subtitle = stringResource(R.string.settings_clear_all_desc),
                 keywords = stringResource(R.string.settings_search_kw_clear_all),
                 icon = Icons.Rounded.DeleteForever,
-                textColor = TempoError,
+                destructive = true,
                 showArrow = false,
                 onClick = onOpenClearDataDialog,
             ),
@@ -1212,58 +1131,53 @@ private fun SettingsSearchResults(
     }
 
     val normalized = query.trim()
+    // Titles win: when anything is named like the query, only those rows show. Otherwise fall back
+    // to the looser match (subtitle, page name, keywords) so "battery" still finds the right switch.
     val grouped = remember(normalized, entries) {
-        entries.filter { entry ->
-            entry.title.contains(normalized, ignoreCase = true) ||
+        val byTitle = entries.filter { it.title.contains(normalized, ignoreCase = true) }
+        val matches = byTitle.ifEmpty {
+            entries.filter { entry ->
                 (entry.subtitle?.contains(normalized, ignoreCase = true) == true) ||
-                entry.category.contains(normalized, ignoreCase = true) ||
-                entry.keywords.contains(normalized, ignoreCase = true)
-        }.groupBy { it.category }
+                    entry.category.contains(normalized, ignoreCase = true) ||
+                    entry.keywords.contains(normalized, ignoreCase = true)
+            }
+        }
+        matches.groupBy { it.category }
     }
 
     if (grouped.isEmpty()) {
-        NeoSearchEmptyState(
+        InlineMessage(
+            icon = Icons.Rounded.SearchOff,
             title = stringResource(R.string.settings_search_empty_title),
-            subtitle = stringResource(R.string.settings_search_empty_desc),
+            text = stringResource(R.string.settings_search_empty_desc),
             actionLabel = stringResource(R.string.settings_search_clear),
             onAction = onClearSearch,
         )
     } else {
-        grouped.entries.forEachIndexed { groupIndex, (category, items) ->
-            if (groupIndex > 0) {
-                Spacer(modifier = Modifier.height(20.dp))
-            }
-            SettingsSectionHeader(category)
-            SettingsGroupCard {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    items.forEachIndexed { itemIndex, entry ->
-                        if (itemIndex > 0) {
-                            SettingsInsetDivider(hasLeadingIcon = true)
-                        }
+        GroupStack {
+            grouped.entries.forEach { (category, items) ->
+                RowGroup(label = category) {
+                    items.forEach { entry ->
+                        Divider()
                         when (entry) {
-                            is SearchResultEntry.Toggle -> {
-                                SettingsSwitch(
-                                    title = entry.title,
-                                    subtitle = entry.subtitle,
-                                    checked = entry.checked,
-                                    onCheckedChange = entry.onCheckedChange,
-                                    icon = entry.icon,
-                                )
-                            }
+                            is SearchResultEntry.Toggle -> SwitchRow(
+                                title = entry.title,
+                                subtitle = entry.subtitle,
+                                checked = entry.checked,
+                                onCheckedChange = entry.onCheckedChange,
+                                icon = entry.icon,
+                            )
 
-                            is SearchResultEntry.Action -> {
-                                SettingsOption(
-                                    title = entry.title,
-                                    subtitle = entry.subtitle,
-                                    onClick = entry.onClick,
-                                    textColor = entry.textColor,
-                                    showArrow = entry.showArrow && entry.onClick != null,
-                                    icon = entry.icon,
-                                    iconTint = if (entry.textColor != TextPrimary) entry.textColor else TextSecondary,
-                                    badgeText = entry.badgeText,
-                                    badgeColor = entry.badgeColor,
-                                )
-                            }
+                            is SearchResultEntry.Action -> SettingsRow(
+                                title = entry.title,
+                                subtitle = entry.subtitle,
+                                icon = entry.icon,
+                                value = entry.value,
+                                valueTone = entry.tone,
+                                destructive = entry.destructive,
+                                showChevron = entry.showArrow,
+                                onClick = entry.onClick,
+                            )
                         }
                     }
                 }

@@ -6,7 +6,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.avinas.tempo.R
+import me.avinas.tempo.ui.design.TempoType
+import me.avinas.tempo.ui.theme.Tempo
 import me.avinas.tempo.data.spotify.SpotifyJsonImportService
 import me.avinas.tempo.ui.components.importflow.ImportCompletedCard
 import me.avinas.tempo.ui.components.importflow.ImportErrorCard
@@ -38,9 +39,6 @@ import me.avinas.tempo.ui.components.importflow.ImportScreenScaffold
 import me.avinas.tempo.ui.components.importflow.UriListSaver
 import me.avinas.tempo.ui.components.importflow.formatImportCount
 import me.avinas.tempo.ui.components.importflow.rememberImportSelectionLabel
-import me.avinas.tempo.ui.theme.SpotifyGreen
-import me.avinas.tempo.ui.theme.TempoPrimary
-import me.avinas.tempo.ui.theme.TextSecondary
 
 private val SPOTIFY_IMPORT_MIME_TYPES =
     arrayOf("application/zip", "application/json", "text/plain", "*/*")
@@ -73,7 +71,6 @@ fun SpotifyJsonImportScreen(
     ImportScreenScaffold(
         title = stringResource(R.string.settings_import_spotify_json),
         serviceIcon = spotifyIcon,
-        serviceAccent = SpotifyGreen,
         onNavigateBack = onNavigateBack,
         onBackOverride =
             if (isTerminalState) {
@@ -101,7 +98,7 @@ fun SpotifyJsonImportScreen(
                                     TextLinkStyles(
                                         style =
                                             SpanStyle(
-                                                color = TempoPrimary,
+                                                color = Tempo.colors.textPrimary,
                                                 textDecoration = TextDecoration.Underline,
                                             ),
                                     ),
@@ -114,7 +111,6 @@ fun SpotifyJsonImportScreen(
 
                 ImportFileHeroCard(
                     serviceIcon = spotifyIcon,
-                    serviceAccent = SpotifyGreen,
                     title = stringResource(R.string.spotify_json_import_intro_title),
                     description = description,
                     selectLabel = stringResource(R.string.spotify_json_import_select_files),
@@ -166,7 +162,6 @@ fun SpotifyJsonImportScreen(
 
                 ImportProgressCard(
                     serviceIcon = spotifyIcon,
-                    serviceAccent = SpotifyGreen,
                     title = stringResource(R.string.spotify_json_import_importing),
                     message = message,
                     progress = progress,
@@ -219,7 +214,7 @@ private fun SpotifyHowToCard() {
                         TextLinkStyles(
                             style =
                                 SpanStyle(
-                                    color = TempoPrimary,
+                                    color = Tempo.colors.textPrimary,
                                     textDecoration = TextDecoration.Underline,
                                 ),
                         ),
@@ -232,8 +227,8 @@ private fun SpotifyHowToCard() {
     ImportHowToCard(title = stringResource(R.string.spotify_json_import_how_to_title)) {
         Text(
             text = step1,
-            style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary,
+            style = TempoType.body,
+            color = Tempo.colors.textSecondary,
             modifier = Modifier.padding(vertical = 2.dp),
         )
         listOf(
@@ -244,8 +239,8 @@ private fun SpotifyHowToCard() {
         ).forEach { step ->
             Text(
                 text = step,
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
+                style = TempoType.body,
+                color = Tempo.colors.textSecondary,
                 modifier = Modifier.padding(vertical = 2.dp),
             )
         }

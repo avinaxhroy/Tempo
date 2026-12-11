@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Library editing: merge, move, albums, placeholder fix. Every entry has de/es/fr/hu/pt/ru versions. -->
+<resources>
+    <string name="le_select">Выбрать</string>
+    <string name="le_select_all">Все</string>
+    <string name="le_clear_all">Снять</string>
+    <string name="le_done">Готово</string>
+    <string name="le_back">Назад</string>
+    <string name="le_select_hint">Нажимайте на песни, чтобы добавить</string>
+    <string name="le_action_move">Артист</string>
+    <string name="le_action_album">Альбом</string>
+    <string name="le_action_merge">Объединить</string>
+    <string name="le_clear_search">Очистить поиск</string>
+    <string name="le_edit_failed">Не получилось. Ничего не изменилось, можно попробовать ещё раз.</string>
+    <string name="le_merge_artists_title">Объединить артистов</string>
+    <string name="le_merge_artists_body">Отметьте всех артистов, которые совпадают с %1$s. Можно выбрать несколько.</string>
+    <string name="le_search_artists_hint">Поиск по вашим артистам</string>
+    <string name="le_merge_search_empty">Введите имя. Регистр, диакритика и знаки препинания не важны.</string>
+    <string name="le_no_artists_found">В вашей библиотеке нет артиста «%1$s».</string>
+    <string name="le_merge_pick_hint">Отметьте дубликаты</string>
+    <string name="le_merge_keep_title">Какое имя оставить?</string>
+    <string name="le_merge_keep_body">Все прослушивания, песни и альбомы перейдут к этому артисту. Другие имена станут псевдонимами, и будущие прослушивания тоже попадут сюда. Отменить нельзя.</string>
+    <string name="le_merging_artists">Объединяем артистов…</string>
+    <string name="le_merge_failed">Объединение прервалось. Список обновлён, выберите артистов ещё раз.</string>
+    <string name="le_artist_not_saved">Этого артиста ещё нет в библиотеке, поэтому объединить нельзя. Откройте его из чартов.</string>
+    <string name="le_move_to_artist_title">Перенести к артисту</string>
+    <string name="le_move_to_artist_body">Выберите исполнителя или введите новое имя. Приглашённые артисты сохранятся.</string>
+    <string name="le_search_or_new_artist_hint">Найдите или введите нового артиста</string>
+    <string name="le_move_search_empty">Начните вводить. Если артиста ещё нет в библиотеке, его можно создать здесь.</string>
+    <string name="le_create_artist">Создать «%1$s»</string>
+    <string name="le_move_pick_hint">Выберите артиста</string>
+    <string name="le_add_to_album_title">Добавить в альбом</string>
+    <string name="le_new_album_label">Новый альбом</string>
+    <string name="le_new_album_placeholder">Концертные записи, Каверы…</string>
+    <string name="le_new_album_supporting">Создан вами, артист: %1$s. Плееры не будут переносить песни обратно.</string>
+    <string name="le_existing_albums">Или выберите альбом артиста %1$s</string>
+    <string name="le_custom_album">Ваш альбом</string>
+    <string name="le_album_pick_hint">Назовите новый альбом или выберите</string>
+    <string name="le_merge_songs_title">Объединить в одну песню</string>
+    <string name="le_merge_songs_body">Выберите версию, которую оставить. Прослушивания остальных перейдут к ней, а названия станут псевдонимами. Отменить нельзя.</string>
+    <string name="le_preview_unavailable">Фрагмент этой песни больше недоступен.</string>
+    <string name="le_label_youtube_music">YouTube Music</string>
+    <string name="le_open_youtube_music">Открыть в YouTube Music</string>
+    <string name="le_youtube_not_found">Не удалось открыть YouTube Music ни в приложении, ни в браузере.</string>
+    <string name="le_split_single_group_info">У всех песен здесь одно и то же имя артиста, делить по имени нечего. Чтобы раскидать песни по разным артистам, откройте «Все песни», нажмите «Выбрать» и используйте «Артист».</string>
+    <string name="le_fix_notice_title">Это не настоящий артист</string>
+    <string name="le_fix_notice_body">«%1$s» — это метка из импорта, а не артист. Tempo может найти настоящих исполнителей.</string>
+    <string name="le_fix_notice_action">Найти настоящих артистов</string>
+    <string name="le_fix_title">Найти настоящих артистов</string>
+    <string name="le_fix_privacy">В YouTube отправляется только ID видео каждой песни. Больше ничего не покидает телефон.</string>
+    <string name="le_fix_progress">Проверено %1$d из %2$d</string>
+    <string name="le_fix_apply_note">Неотмеченные песни останутся на месте. Их можно перенести вручную.</string>
+    <string name="le_fix_no_videos">Ни у одной песни в «%1$s» нет сохранённого видео YouTube, искать нечего. Откройте «Все песни», нажмите «Выбрать» и используйте «Артист».</string>
+    <string name="le_fix_suggestion">→ %1$s · %2$s</string>
+    <string name="le_fix_source_channel">канал артиста</string>
+    <string name="le_fix_source_title">из названия видео</string>
+    <string name="le_fix_source_uploader">загрузивший, проверьте</string>
+    <string name="le_fix_looking">Ищем…</string>
+    <string name="le_fix_not_found">Не найдено. Откройте, чтобы послушать</string>
+    <string name="le_fix_no_video">Видео не сохранено. Найдите, чтобы послушать</string>
+    <string name="le_merge_albums_title">Какой альбом оставить?</string>
+    <string name="le_merge_albums_body">Песни из других альбомов перейдут в этот. Совпадающие песни объединятся. Отменить нельзя.</string>
+    <string name="le_stats_select_hint">Нажимайте на строки, чтобы выбрать. Для объединения нужно две или больше.</string>
+    <string name="le_action_merge_artists">Объединить артистов</string>
+    <string name="le_action_merge_albums">Объединить альбомы</string>
+    <plurals name="le_play_count">
+        <item quantity="one">%d прослушивание</item>
+        <item quantity="few">%d прослушивания</item>
+        <item quantity="many">%d прослушиваний</item>
+        <item quantity="other">%d прослушивания</item>
+    </plurals>
+    <plurals name="le_selected_songs">
+        <item quantity="one">Выбрана %d песня</item>
+        <item quantity="few">Выбрано %d песни</item>
+        <item quantity="many">Выбрано %d песен</item>
+        <item quantity="other">Выбрано %d песни</item>
+    </plurals>
+    <plurals name="le_n_selected">
+        <item quantity="one">Выбрано: %d</item>
+        <item quantity="few">Выбрано: %d</item>
+        <item quantity="many">Выбрано: %d</item>
+        <item quantity="other">Выбрано: %d</item>
+    </plurals>
+    <plurals name="le_merge_n_artists">
+        <item quantity="one">Объединить %d артиста</item>
+        <item quantity="few">Объединить %d артиста</item>
+        <item quantity="many">Объединить %d артистов</item>
+        <item quantity="other">Объединить %d артистов</item>
+    </plurals>
+    <plurals name="le_move_n_songs_to">
+        <item quantity="one">Перенести %1$d песню к %2$s</item>
+        <item quantity="few">Перенести %1$d песни к %2$s</item>
+        <item quantity="many">Перенести %1$d песен к %2$s</item>
+        <item quantity="other">Перенести %1$d песни к %2$s</item>
+    </plurals>
+    <plurals name="le_add_n_songs_to">
+        <item quantity="one">Добавить %1$d песню в %2$s</item>
+        <item quantity="few">Добавить %1$d песни в %2$s</item>
+        <item quantity="many">Добавить %1$d песен в %2$s</item>
+        <item quantity="other">Добавить %1$d песни в %2$s</item>
+    </plurals>
+    <plurals name="le_create_album_with_n_songs">
+        <item quantity="one">Создать %2$s с %1$d песней</item>
+        <item quantity="few">Создать %2$s с %1$d песнями</item>
+        <item quantity="many">Создать %2$s с %1$d песнями</item>
+        <item quantity="other">Создать %2$s с %1$d песнями</item>
+    </plurals>
+    <plurals name="le_merge_n_songs">
+        <item quantity="one">Объединить %d песню</item>
+        <item quantity="few">Объединить %d песни</item>
+        <item quantity="many">Объединить %d песен</item>
+        <item quantity="other">Объединить %d песни</item>
+    </plurals>
+    <plurals name="le_moved_songs">
+        <item quantity="one">%1$d песня перенесена к %2$s.</item>
+        <item quantity="few">%1$d песни перенесены к %2$s.</item>
+        <item quantity="many">%1$d песен перенесено к %2$s.</item>
+        <item quantity="other">%1$d песни перенесены к %2$s.</item>
+    </plurals>
+    <plurals name="le_moved_songs_to_artists">
+        <item quantity="one">%1$d песня распределена по артистам: %2$d.</item>
+        <item quantity="few">%1$d песни распределены по артистам: %2$d.</item>
+        <item quantity="many">%1$d песен распределено по артистам: %2$d.</item>
+        <item quantity="other">%1$d песни распределены по артистам: %2$d.</item>
+    </plurals>
+    <plurals name="le_merged_duplicates">
+        <item quantity="one">%d уже была там и объединена.</item>
+        <item quantity="few">%d уже были там и объединены.</item>
+        <item quantity="many">%d уже были там и объединены.</item>
+        <item quantity="other">%d уже были там и объединены.</item>
+    </plurals>
+    <plurals name="le_failed_songs">
+        <item quantity="one">%d не удалось перенести.</item>
+        <item quantity="few">%d не удалось перенести.</item>
+        <item quantity="many">%d не удалось перенести.</item>
+        <item quantity="other">%d не удалось перенести.</item>
+    </plurals>
+    <plurals name="le_added_to_album">
+        <item quantity="one">%1$d песня добавлена в %2$s.</item>
+        <item quantity="few">%1$d песни добавлены в %2$s.</item>
+        <item quantity="many">%1$d песен добавлено в %2$s.</item>
+        <item quantity="other">%1$d песни добавлены в %2$s.</item>
+    </plurals>
+    <plurals name="le_merged_songs">
+        <item quantity="one">%d песня объединена в одну.</item>
+        <item quantity="few">%d песни объединены в одну.</item>
+        <item quantity="many">%d песен объединено в одну.</item>
+        <item quantity="other">%d песни объединены в одну.</item>
+    </plurals>
+    <plurals name="le_fix_lookup_n">
+        <item quantity="one">Найти %d песню</item>
+        <item quantity="few">Найти %d песни</item>
+        <item quantity="many">Найти %d песен</item>
+        <item quantity="other">Найти %d песни</item>
+    </plurals>
+    <plurals name="le_fix_apply_n">
+        <item quantity="one">Перенести %d песню</item>
+        <item quantity="few">Перенести %d песни</item>
+        <item quantity="many">Перенести %d песен</item>
+        <item quantity="other">Перенести %d песни</item>
+    </plurals>
+    <plurals name="le_fix_intro">
+        <item quantity="one">%1$d песня лежит в «%2$s». Tempo может спросить у YouTube, кто её загрузил, и предложить артиста. Вы проверите каждое предложение, прежде чем что-то изменится.</item>
+        <item quantity="few">%1$d песни лежат в «%2$s». Tempo может спросить у YouTube, кто их загрузил, и предложить артистов. Вы проверите каждое предложение, прежде чем что-то изменится.</item>
+        <item quantity="many">%1$d песен лежат в «%2$s». Tempo может спросить у YouTube, кто их загрузил, и предложить артистов. Вы проверите каждое предложение, прежде чем что-то изменится.</item>
+        <item quantity="other">%1$d песни лежат в «%2$s». Tempo может спросить у YouTube, кто их загрузил, и предложить артистов. Вы проверите каждое предложение, прежде чем что-то изменится.</item>
+    </plurals>
+    <plurals name="le_selected_albums">
+        <item quantity="one">Выбран %d альбом</item>
+        <item quantity="few">Выбрано %d альбома</item>
+        <item quantity="many">Выбрано %d альбомов</item>
+        <item quantity="other">Выбрано %d альбома</item>
+    </plurals>
+    <plurals name="le_merge_n_albums">
+        <item quantity="one">Объединить %d альбом</item>
+        <item quantity="few">Объединить %d альбома</item>
+        <item quantity="many">Объединить %d альбомов</item>
+        <item quantity="other">Объединить %d альбома</item>
+    </plurals>
+    <plurals name="le_merged_albums">
+        <item quantity="one">%1$d альбом объединён в %2$s.</item>
+        <item quantity="few">%1$d альбома объединены в %2$s.</item>
+        <item quantity="many">%1$d альбомов объединено в %2$s.</item>
+        <item quantity="other">%1$d альбома объединены в %2$s.</item>
+    </plurals>
+    <plurals name="le_merged_artists">
+        <item quantity="one">%d артист объединён в одного.</item>
+        <item quantity="few">%d артиста объединены в одного.</item>
+        <item quantity="many">%d артистов объединено в одного.</item>
+        <item quantity="other">%d артиста объединены в одного.</item>
+    </plurals>
+</resources>

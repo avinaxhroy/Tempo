@@ -253,8 +253,11 @@ class ProfileScreenScreenshotTest {
             }
             compose.waitForIdle()
             if (uiState.profileImagePath != null) {
-                Thread.sleep(300)
-                compose.waitForIdle()
+                repeat(4) {
+                    Thread.sleep(250)
+                    compose.mainClock.advanceTimeBy(600)
+                    compose.waitForIdle()
+                }
             }
             compose.onNodeWithTag(tag).captureRoboImage("build/outputs/roborazzi/$filename")
         } finally {
@@ -332,5 +335,56 @@ class ProfileScreenScreenshotTest {
             initialTab = 1,
             initialSelectedBadge = nightOwl,
         )
+    }
+
+    private fun linerState(gamified: Boolean = true) = baseUiState().copy(
+        monthActiveDays = (1..java.time.LocalDate.now().dayOfMonth).filter { it % 5 != 0 }.map { java.time.LocalDate.now().withDayOfMonth(it) }.toSet(),
+        allTimeListeningMs = 368L * 3_600_000,
+        allTimeArtists = 412,
+        allTimeTracks = 2_380,
+        listeningSince = 1_710_000_000_000L,
+        gamificationEnabled = gamified,
+    )
+
+    @Test
+    @Config(qualifiers = "w411dp-h1700dp-xxhdpi")
+    fun linerYouFull() {
+        capture("liner_you_full.png", linerState())
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1000dp-xxhdpi")
+    fun linerYouGamificationOff() {
+        capture("liner_you_gamification_off.png", linerState(gamified = false))
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1900dp-xxhdpi")
+    fun linerTrophyRoom() {
+        capture("liner_trophy_room.png", linerState(), initialTab = 1)
+    }
+
+    private fun localCover(name: String, colors: IntArray): String {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val file = File(context.cacheDir, "$name.png")
+        val bmp = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
+        val paint = Paint().apply { shader = LinearGradient(0f, 0f, 128f, 128f, colors, null, Shader.TileMode.CLAMP) }
+        Canvas(bmp).drawRect(0f, 0f, 128f, 128f, paint)
+        file.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return "file://${file.absolutePath}"
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    fun linerYouWithPhotoAtmosphere() {
+        val photo = localCover("liner_photo", intArrayOf(0xFFF2D7C9.toInt(), 0xFF8C5A3C.toInt(), 0xFF3B2A22.toInt()))
+        capture("liner_you_photo.png", linerState().copy(profileImagePath = photo))
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1500dp-xxhdpi")
+    fun linerYouWithVividPhoto() {
+        val photo = localCover("liner_photo_vivid", intArrayOf(0xFFE53935.toInt(), 0xFF1E88E5.toInt(), 0xFF43A047.toInt()))
+        capture("liner_you_photo_vivid.png", linerState().copy(profileImagePath = photo), initialFirstVisibleItemIndex = 3)
     }
 }

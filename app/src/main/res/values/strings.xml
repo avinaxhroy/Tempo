@@ -59,10 +59,11 @@
     <string name="home_lvl">LVL</string>
 
     <!-- Rate App -->
+    <string name="rate_watermark" translatable="false">Tempo · Google Play</string>
     <string name="rate_enjoying">Enjoying Tempo?</string>
-    <string name="rate_message">Your feedback helps us improve the app and reach more music lovers like you.</string>
-    <string name="rate_badge_on_play">On Google Play</string>
-    <string name="rate_cta_review">Review on Play Store</string>
+    <string name="rate_message">Leave a quick note on Google Play.</string>
+    <string name="rate_cta_review">Leave a review</string>
+    <string name="rate_submitting">Opening review…</string>
     <string name="rate_maybe_later">Maybe later</string>
     <string name="rate_close">Close</string>
     
@@ -99,7 +100,7 @@
     <string name="mockup_notif_caption">Find Tempo → turn it on → tap Allow</string>
     <string name="mockup_notif_a11y">Preview of Android Notification access settings showing Tempo being toggled on</string>
     <string name="mockup_battery_prompt_title">Allow Tempo to always run in background?</string>
-    <string name="mockup_battery_prompt_body">Tempo tracks music while your screen is off. Uses less than 1% battery daily.</string>
+    <string name="mockup_battery_prompt_body" formatted="false">Tempo tracks music while your screen is off. Uses less than 1% battery daily.</string>
     <string name="mockup_dont_allow">Don\'t allow</string>
     <string name="mockup_allow">Allow</string>
     <string name="mockup_battery_caption">Tap Allow in the dialog</string>
@@ -108,7 +109,7 @@
     <!-- Onboarding: Welcome screen -->
     <string name="welcome_headline_1">Every listen,</string>
     <string name="welcome_headline_2">a little more you</string>
-    <string name="welcome_description">Automatic listening stats for Spotify, YouTube Music, and 20+ apps — 100% on your device.</string>
+    <string name="welcome_description" formatted="false">Automatic listening stats for Spotify, YouTube Music, and 20+ apps — 100% on your device.</string>
     <string name="welcome_get_started">Get Started</string>
     <string name="welcome_skip">Skip</string>
 
@@ -174,7 +175,7 @@
     <string name="perm_we_ignore">We ignore chats,\nOTPs, emails, and\neverything else</string>
     <string name="perm_enable_access">Enable Notification Access</string>
     <string name="perm_do_later">I\'ll do this later</string>
-    <string name="perm_runs_efficient">Runs quietly in the background • Uses &lt;1% battery daily</string>
+    <string name="perm_runs_efficient" formatted="false">Runs quietly in the background • Uses &lt;1% battery daily</string>
     <string name="perm_not_granted_title">Notification access is still off</string>
     <string name="perm_not_granted_body">Find Tempo in the list and toggle it on. On Android 13+, if the switch is grayed out, open App Info → ⋮ → Allow restricted settings.</string>
     <string name="perm_open_app_info">Open App Info</string>
@@ -597,9 +598,9 @@
 
     <!-- Standing kickers: artist card -->
     <string name="share_kicker_all_time_artist">👑 #1 ALL-TIME ARTIST</string>
-    <string name="share_kicker_top_1_percent">👑 TOP 1% IN YOUR LIBRARY</string>
-    <string name="share_kicker_top_5_percent">🌟 TOP 5% IN YOUR LIBRARY</string>
-    <string name="share_kicker_top_10_percent">🔥 TOP 10% IN YOUR LIBRARY</string>
+    <string name="share_kicker_top_1_percent" formatted="false">👑 TOP 1% IN YOUR LIBRARY</string>
+    <string name="share_kicker_top_5_percent" formatted="false">🌟 TOP 5% IN YOUR LIBRARY</string>
+    <string name="share_kicker_top_10_percent" formatted="false">🔥 TOP 10% IN YOUR LIBRARY</string>
     <string name="share_kicker_century_club_artist">⚡ CENTURY CLUB • 500+ SPINS</string>
     <string name="share_kicker_heavy_rotation_artist">⚡ HEAVY ROTATION • 200+ SPINS</string>
     <string name="share_kicker_rotation_regular">🎧 ROTATION REGULAR</string>
@@ -784,6 +785,8 @@
     <string name="settings_language_hungarian">Magyar</string>
     <string name="settings_language_russian">Русский</string>
     <string name="settings_language_portuguese">Português</string>
+    <string name="settings_language_spanish">Español</string>
+    <string name="settings_language_chinese">中文</string>
     <string name="settings_select_language">Select Language</string>
     <string name="settings_daily_summary">Daily summary</string>
     <string name="settings_daily_summary_desc">Get a summary of your listening each day at 8 PM</string>
@@ -849,6 +852,17 @@
     <!-- Shared -->
     <string name="desktop_auth_token">Token</string>
     <string name="desktop_copy_code">Copy Token</string>
+    <string name="desktop_quick_connect_title">Quick Connect Code</string>
+    <string name="desktop_quick_connect_subtitle">Works on Wi-Fi, Personal Hotspot, USB Tethering &amp; Wired LAN</string>
+    <string name="desktop_quick_connect_button">Generate &amp; Copy Code</string>
+    <string name="desktop_quick_connect_copy_paired">Copy Quick Connect Code</string>
+    <string name="desktop_quick_connect_copied">Quick Connect code copied. Paste it in the Tempo browser extension.</string>
+    <string name="desktop_short_pair_code_title">Pair Code</string>
+    <string name="desktop_short_pair_code_hint">Browser extension still connecting? Type this code in the extension to link instantly.</string>
+    <string name="desktop_short_pair_code_copied">Pair code copied</string>
+    <string name="desktop_token_copied">Token copied to clipboard</string>
+    <string name="desktop_live_browser_playing">Live in Browser</string>
+    <string name="desktop_active_interfaces">Available Local Addresses</string>
     <string name="desktop_last_sync">Last sync</string>
     <!-- Desktop Stats -->
     <string name="desktop_stats_title">Desktop Sync Stats</string>
@@ -1016,6 +1030,7 @@
     <string name="extension_import_retry">Try again</string>
     <string name="settings_name_dialog_body">Choose the display name shown in your personal profile and stories.</string>
     <string name="settings_no_browser">No browser found</string>
+    <string name="settings_play_store_unavailable">Google Play or browser not found</string>
 
     <!-- Spotlight story slide labels (Wrapped / Year in Review type) -->
     <string name="spotlight_this_year_title">Your %1$d Spotlight</string>
@@ -1432,15 +1447,15 @@
     <string name="details_unknown_album">Unknown Album</string>
 
     <!-- Fan Status Percentiles -->
-    <string name="fan_status_top_1">Top 1% Artist</string>
+    <string name="fan_status_top_1" formatted="false">Top 1% Artist</string>
     <string name="fan_status_top_1_desc">This is one of your absolute favorites!</string>
-    <string name="fan_status_top_5">Top 5% Artist</string>
+    <string name="fan_status_top_5" formatted="false">Top 5% Artist</string>
     <string name="fan_status_top_5_desc">You listen to them more than most.</string>
-    <string name="fan_status_top_10">Top 10% Artist</string>
+    <string name="fan_status_top_10" formatted="false">Top 10% Artist</string>
     <string name="fan_status_top_10_desc">Definitely one of your top picks.</string>
-    <string name="fan_status_top_25">Top 25% Artist</string>
+    <string name="fan_status_top_25" formatted="false">Top 25% Artist</string>
     <string name="fan_status_top_25_desc">A solid part of your rotation.</string>
-    <string name="fan_status_top_50">Top 50% Artist</string>
+    <string name="fan_status_top_50" formatted="false">Top 50% Artist</string>
     <string name="fan_status_top_50_desc">You listen to them occasionally.</string>
     <!-- Fan Status Counts -->
     <string name="fan_status_ultimate">Ultimate Stan</string>
@@ -1681,6 +1696,7 @@
     <string name="details_action_song_options">Song options</string>
     <string name="details_action_close">Close</string>
     <string name="details_cover_artwork_cd">Cover for %1$s</string>
+    <string name="details_featuring_label">feat.</string>
     <string name="details_favorite_track_cd">Favorite track</string>
     <string name="details_preview_play_cd">Play preview</string>
     <string name="details_preview_pause_cd">Pause preview</string>
@@ -2050,8 +2066,16 @@
     <string name="settings_hub_import_both_connected">Last.fm &amp; ListenBrainz · %1$d other sources</string>
     <string name="settings_hub_import_default">Last.fm, Spotify, Apple Music &amp; %1$d more</string>
 
-    <string name="settings_hub_data_title">Data, backup &amp; privacy</string>
-    <string name="settings_hub_data_subtitle">Backup, artwork, smart merge &amp; reset</string>
+    <string name="settings_hub_backup_subtitle">Google Drive, local export &amp; restore</string>
+    <string name="settings_hub_backup_drive_scheduled">Google Drive · %1$s</string>
+    <string name="settings_hub_backup_drive_manual">Google Drive · Manual</string>
+    <string name="settings_hub_backup_auto_scheduled">Automatic backup · %1$s</string>
+    <string name="settings_hub_backup_interval_daily">Daily</string>
+    <string name="settings_hub_backup_interval_weekly">Weekly</string>
+    <string name="settings_hub_backup_interval_monthly">Monthly</string>
+
+    <string name="settings_hub_data_title">Data &amp; privacy</string>
+    <string name="settings_hub_data_subtitle">Artwork, smart merge, diagnostics &amp; reset</string>
 
     <string name="settings_hub_about_title">About &amp; community</string>
     <string name="settings_hub_about_subtitle">Community, source code &amp; privacy</string>
@@ -2072,6 +2096,8 @@
     <string name="settings_status_connected">Connected</string>
     <string name="settings_status_low_battery">Low (%1$d%%)</string>
     <string name="settings_status_critical_battery">Paused (%1$d%%)</string>
+    <string name="settings_status_auto">Auto</string>
+    <string name="settings_status_backup_failed">Failed</string>
 
     <string name="settings_section_status_access">Status &amp; Access</string>
     <string name="settings_section_artwork_power">Artwork &amp; Power</string>
@@ -2081,8 +2107,8 @@
     <string name="settings_section_live_sync">Live Sync</string>
     <string name="settings_section_platform_exports">Platform Exports</string>
     <string name="settings_section_browser">Browser</string>
-    <string name="settings_section_backup_library">Backup &amp; Library</string>
-    <string name="settings_section_privacy_telemetry">Privacy &amp; Telemetry</string>
+    <string name="settings_section_library_diagnostics">Library &amp; Diagnostics</string>
+    <string name="settings_section_privacy_telemetry">Privacy &amp; App Health</string>
     <string name="settings_section_danger_zone">Danger Zone</string>
     <string name="settings_section_app_info">App Info</string>
 
@@ -2270,7 +2296,7 @@
     <string name="settings_backup_first">Back up first</string>
     <string name="settings_clearing_data">Clearing data…</string>
     <string name="settings_analytics_reset_confirm_title">Reset analytics ID?</string>
-    <string name="settings_analytics_reset_confirm_body">This replaces the random ID used to count active installs. Anything recorded before becomes unlinkable to future reports.</string>
+    <string name="settings_analytics_reset_confirm_body">This generates a new random ID for anonymous app-health stats so past reports can\'t be linked to future ones.</string>
     <string name="settings_analytics_reset_confirm_action">Reset ID</string>
     <string name="settings_cover_source_updated">Preferred cover source updated</string>
     <string name="settings_cover_source_refreshing">Cover source updated · Refreshing %1$d covers in background</string>
@@ -2299,7 +2325,7 @@
     <string name="settings_search_kw_weekly_recap">notification weekly recap sunday</string>
     <string name="settings_search_kw_daily_challenges">notification challenges reminders</string>
     <string name="settings_search_kw_achievements">notification badges milestones achievements</string>
-    <string name="settings_search_kw_language">locale language english french german hungarian portuguese russian</string>
+    <string name="settings_search_kw_language">locale language english french german hungarian portuguese russian spanish español chinese 中文</string>
     <string name="settings_search_kw_extended_audio">mood preview audio analysis experimental</string>
     <string name="settings_search_kw_gamification">xp levels badges challenges gamification</string>
     <string name="settings_search_kw_hide_streaks">streaks hide counter share</string>
@@ -2631,4 +2657,14 @@
         <item quantity="one">%1$d album</item>
         <item quantity="other">%1$d albums</item>
     </plurals>
+
+    <!-- Frosted glass appearance -->
+    <string name="settings_section_appearance">Appearance</string>
+    <string name="settings_frosted_glass_title">Frosted glass style</string>
+    <string name="settings_frosted_glass_dialog_desc">Choose the frosted glass tint used for floating bars, controls, and profile cards.</string>
+    <string name="settings_frosted_glass_warm_blush_cream">Warm Blush Cream</string>
+    <string name="settings_frosted_glass_warm_blush_cream_desc">Translucent rose-cream silk glass with dark ink and gentle glare control</string>
+    <string name="settings_frosted_glass_dusty_rose_smoke">Dusty Rose Smoke</string>
+    <string name="settings_frosted_glass_dusty_rose_smoke_desc">Dark rose-tinted smoked glass with soft light ink for low-light comfort</string>
+    <string name="settings_search_kw_frosted_glass">frosted glass style theme appearance cream blush smoke rose glare dark light</string>
 </resources>

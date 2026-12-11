@@ -498,4 +498,58 @@ class YouTubeMusicImportRobustnessTest {
         assertEquals("HTML Track 0", result.parsed.first().trackName)
         assertEquals("HTML Track 1999", result.parsed.last().trackName)
     }
+
+    @Test
+    fun `chinese takeout json and html entries parse timestamps prefixes and topic suffixes`() {
+        val service = newService()
+        assertTrue(YouTubeMusicImportService.isWatchHistoryEntryName("Takeout/YouTube 和 YouTube Music/观看记录/观看记录.json"))
+        assertTrue(YouTubeMusicImportService.isBlockedNonHistoryEntryName("Takeout/YouTube 和 YouTube Music/搜索记录/搜索记录.json"))
+
+        val json = """
+            [
+              {
+                "header": "YouTube Music",
+                "title": "观看了《晴天》",
+                "titleUrl": "https://music.youtube.com/watch?v=zhjson00001",
+                "time": "2024-06-15T10:30:00Z",
+                "subtitles": [{"name": "周杰伦 - 主题", "url": "https://www.youtube.com/channel/UCzh1"}]
+              },
+              {
+                "header": "YouTube Music",
+                "title": "已删除的视频",
+                "titleUrl": "https://music.youtube.com/watch?v=zhjson00002",
+                "time": "2024-06-15T10:35:00Z"
+              }
+            ]
+        """.trimIndent()
+        val jsonResult = service.parseSourceSync(
+            ByteArrayInputStream(json.toByteArray(Charsets.UTF_8)).source().buffer(),
+            "观看记录.json",
+        )
+        assertTrue(jsonResult.errors.isEmpty())
+        assertEquals(1, jsonResult.parsed.size)
+        assertEquals("晴天", jsonResult.parsed[0].trackName)
+        assertEquals("周杰伦", jsonResult.parsed[0].artistName)
+
+        val html = """
+            <!DOCTYPE html><html><body>
+            <div class="outer-cell mdl-cell">
+              <div class="header-cell"><p>YouTube Music</p></div>
+              <div class="content-cell">观看了 <a href="https://music.youtube.com/watch?v=zhhtml00001">七里香</a><br>
+              <a href="https://www.youtube.com/channel/UCzh2">周杰伦 - 主题</a><br>
+              2024年6月15日 下午2:30:25 GMT+8</div>
+              <div class="content-cell mdl-typography--caption"><b>Products:</b> YouTube Music</div>
+            </div>
+            </body></html>
+        """.trimIndent()
+        val htmlResult = service.parseHtmlStreamSync(
+            ByteArrayInputStream(html.toByteArray(Charsets.UTF_8)),
+            "观看记录.html",
+        )
+        assertTrue("Unexpected errors: ${htmlResult.errors}", htmlResult.errors.isEmpty())
+        assertEquals(1, htmlResult.parsed.size)
+        assertEquals("七里香", htmlResult.parsed[0].trackName)
+        assertEquals("周杰伦", htmlResult.parsed[0].artistName)
+        assertTrue(htmlResult.parsed[0].endTimeMillis > 0L)
+    }
 }

@@ -36,9 +36,9 @@ import javax.inject.Inject
 import me.avinas.tempo.data.analytics.AnalyticsTracker
 import me.avinas.tempo.data.analytics.FeatureFirstUsed
 import me.avinas.tempo.data.analytics.TempoFeature
+import me.avinas.tempo.ui.design.localizedDateFormatter
 import java.util.Locale
 
-private val GroupDateFormatter = DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.getDefault())
 private const val ARCHIVE_PAGE_SIZE = 50
 
 enum class HistoryTimeRange {
@@ -717,7 +717,7 @@ class HistoryViewModel @Inject constructor(
     private fun groupHistoryItems(items: List<HistoryItem>): Map<HistoryDayKey, List<HistoryItem>> {
         val today = Instant.now().atZone(ZoneId.systemDefault()).toLocalDate()
         val yesterday = today.minusDays(1)
-        val dateFormatter = GroupDateFormatter
+        val dateFormatter = localizedDateFormatter("MMMM d, yyyy", Locale.getDefault())
 
         return items.groupBy { item ->
             val itemDate = Instant.ofEpochMilli(item.timestamp).atZone(ZoneId.systemDefault()).toLocalDate()

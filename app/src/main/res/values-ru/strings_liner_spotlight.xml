@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sp_p_story">Твоя история</string>
+    <string name="ln_spotlight_play">Смотреть историю</string>
+    <plurals name="ln_spotlight_days_to_go">
+        <item quantity="one">Остался %d день</item>
+        <item quantity="few">Осталось %d дня</item>
+        <item quantity="many">Осталось %d дней</item>
+        <item quantity="other">Осталось %d дня</item>
+    </plurals>
+    <string name="ln_spotlight_findings">Что выделилось</string>
+    <string name="ln_spotlight_findings_empty">За этот период пока ничего не выделяется. Слушай дальше или выбери другой период.</string>
+    <string name="ln_spotlight_share_cd">Поделиться карточкой</string>
+    <string name="ln_spotlight_footer">Вот что выделилось.</string>
+
+    <string name="sp_p_hours">Твои часы</string>
+    <string name="sp_p_week">Твоя неделя</string>
+    <string name="sp_p_weekdays">Будни</string>
+    <string name="sp_p_weekends">Выходные</string>
+    <string name="sp_p_lost">Забытый фаворит</string>
+    <string name="sp_p_session">Самая долгая сессия</string>
+    <string name="sp_p_session_phrase">без перерыва</string>
+    <string name="sp_p_new">Новое увлечение</string>
+    <string name="sp_p_first">Первая находка</string>
+    <string name="sp_p_depth">Не только хиты</string>
+    <string name="sp_p_horizon">Новое и знакомое</string>
+    <string name="sp_p_peak">Пиковые часы</string>
+    <string name="sp_s_hours_night">%1$s · %2$d%% после заката</string>
+    <string name="sp_s_hours_day">%1$s · %2$d%% днём</string>
+    <string name="sp_s_week_weekend">прослушиваний в день по выходным · %1$s</string>
+    <string name="sp_s_week_weekday">прослушиваний в день по будням · %1$s</string>
+    <string name="sp_s_lost">с тех пор как ты слушал %1$s</string>
+    <string name="sp_s_new">прослушиваний с момента знакомства · %1$d%% всего прослушивания</string>
+    <string name="sp_s_first">твоё первое прослушивание %1$s</string>
+    <string name="sp_s_depth">треков в глубине %1$s</string>
+    <string name="sp_s_horizon">новое для тебя · %1$s</string>
+    <string name="sp_s_peak">%1$s прослушивания в этом промежутке</string>
+</resources>

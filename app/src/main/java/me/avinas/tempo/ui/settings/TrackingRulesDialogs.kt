@@ -3,13 +3,20 @@ package me.avinas.tempo.ui.settings
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -18,17 +25,25 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.HourglassBottom
+import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,9 +57,6 @@ import me.avinas.tempo.data.preferences.TrackingRulesPreferences
 import me.avinas.tempo.data.preferences.TrackingRulesPreferences.ContentOverrideType
 import me.avinas.tempo.data.preferences.TrackingRulesPreferences.DurationMode
 import me.avinas.tempo.data.repository.ContentOverrideManager
-import me.avinas.tempo.ui.components.NeoSearchEmptyState
-import me.avinas.tempo.ui.components.SettingsSearchBar
-import me.avinas.tempo.ui.components.TactileActionButton
 import me.avinas.tempo.ui.components.TempoDialogBody
 import me.avinas.tempo.ui.components.TempoDialogButtonRow
 import me.avinas.tempo.ui.components.TempoDialogIcon
@@ -52,20 +64,18 @@ import me.avinas.tempo.ui.components.TempoDialogSecondaryButton
 import me.avinas.tempo.ui.components.TempoDialogSurface
 import me.avinas.tempo.ui.components.TempoDialogTextField
 import me.avinas.tempo.ui.components.TempoDialogTitle
-import me.avinas.tempo.ui.components.TempoTactileSwitch
-import me.avinas.tempo.ui.theme.GlassBorderSoft
-import me.avinas.tempo.ui.theme.GlassFrostSoft
-import me.avinas.tempo.ui.theme.TempoDarkSurfaceElevated
-import me.avinas.tempo.ui.theme.TempoDarkSurfaceSunken
-import me.avinas.tempo.ui.theme.TempoError
-import me.avinas.tempo.ui.theme.TempoPrimary
-import me.avinas.tempo.ui.theme.TextPrimary
-import me.avinas.tempo.ui.theme.TextSecondary
-import me.avinas.tempo.ui.theme.TextTertiary
-
-private val DialogOptionShape = RoundedCornerShape(12.dp)
-private val OverrideRowShape = RoundedCornerShape(12.dp)
-private val AppRowShape = RoundedCornerShape(10.dp)
+import me.avinas.tempo.ui.design.ButtonTone
+import me.avinas.tempo.ui.design.FormField
+import me.avinas.tempo.ui.design.HairlineDivider
+import me.avinas.tempo.ui.design.InlineMessage
+import me.avinas.tempo.ui.design.OptionRow
+import me.avinas.tempo.ui.design.RowButton
+import me.avinas.tempo.ui.design.SearchField
+import me.avinas.tempo.ui.design.SwitchRow
+import me.avinas.tempo.ui.design.TempoShapes
+import me.avinas.tempo.ui.design.TempoSpinner
+import me.avinas.tempo.ui.design.TempoType
+import me.avinas.tempo.ui.theme.Tempo
 
 @Composable
 internal fun MinimumPlayDurationDialog(
@@ -85,11 +95,7 @@ internal fun MinimumPlayDurationDialog(
                     .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                TempoDialogIcon(
-                    icon = Icons.Rounded.HourglassBottom,
-                    tint = TempoPrimary,
-                    size = 48,
-                )
+                TempoDialogIcon(icon = Icons.Rounded.HourglassBottom, tint = Tempo.colors.accent)
                 Spacer(modifier = Modifier.height(14.dp))
                 TempoDialogTitle(text = stringResource(R.string.tracking_minimum_listening_time))
                 Spacer(modifier = Modifier.height(6.dp))
@@ -139,6 +145,7 @@ internal fun DefaultMaxDurationDialogContent(
     onDismiss: () -> Unit,
     onSave: (Long?) -> Unit,
 ) {
+    val c = Tempo.colors
     var noLimit by remember(initialMs) { mutableStateOf(initialMs == null) }
     var minutesText by remember(initialMs) {
         mutableStateOf(((initialMs ?: TrackingRulesPreferences.DEFAULT_MAX_MUSIC_DURATION_MS) / 60_000L).toString())
@@ -157,38 +164,19 @@ internal fun DefaultMaxDurationDialogContent(
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            TempoDialogIcon(
-                icon = Icons.Rounded.Timer,
-                tint = TempoPrimary,
-                size = 48,
-            )
+            TempoDialogIcon(icon = Icons.Rounded.Timer, tint = c.accent)
             Spacer(modifier = Modifier.height(14.dp))
             TempoDialogTitle(text = stringResource(R.string.tracking_default_max_duration))
             Spacer(modifier = Modifier.height(6.dp))
             TempoDialogBody(text = stringResource(R.string.tracking_default_max_description))
             Spacer(modifier = Modifier.height(18.dp))
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(DialogOptionShape)
-                    .background(if (noLimit) TempoDarkSurfaceElevated else TempoDarkSurfaceSunken.copy(alpha = 0.5f))
-                    .toggleable(
-                        value = noLimit,
-                        role = Role.Switch,
-                        onValueChange = { noLimit = it },
-                    )
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.tracking_no_maximum_duration),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = TextPrimary,
-                    modifier = Modifier.weight(1f),
+            Column(Modifier.fillMaxWidth().clip(TempoShapes.md).background(c.surface2)) {
+                SwitchRow(
+                    title = stringResource(R.string.tracking_no_maximum_duration),
+                    checked = noLimit,
+                    onCheckedChange = { noLimit = it },
                 )
-                Spacer(modifier = Modifier.width(12.dp))
-                TempoTactileSwitch(checked = noLimit)
             }
 
             if (!noLimit) {
@@ -205,9 +193,9 @@ internal fun DefaultMaxDurationDialogContent(
                     text = stringResource(
                         if (isValid) R.string.tracking_default_twenty_minutes else R.string.tracking_duration_invalid_error,
                     ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (isValid) TextTertiary else TempoError,
-                    modifier = Modifier.fillMaxWidth(),
+                    style = TempoType.caption,
+                    color = if (isValid) c.textTertiary else c.negative,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                 )
             }
 
@@ -230,6 +218,7 @@ internal fun AppDurationDialog(
     onDismiss: () -> Unit,
     onSaved: () -> Unit,
 ) {
+    val c = Tempo.colors
     var mode by remember(app.packageName) {
         mutableStateOf(trackingRules.getAppDurationMode(app.packageName))
     }
@@ -255,33 +244,28 @@ internal fun AppDurationDialog(
                     .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                TempoDialogIcon(
-                    icon = Icons.Rounded.Timer,
-                    tint = TempoPrimary,
-                    size = 48,
-                )
+                TempoDialogIcon(icon = Icons.Rounded.Timer, tint = c.accent)
                 Spacer(modifier = Modifier.height(14.dp))
                 TempoDialogTitle(text = stringResource(R.string.tracking_app_duration_limit, app.displayName))
                 Spacer(modifier = Modifier.height(16.dp))
 
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    DurationModeRow(
+                Column(Modifier.fillMaxWidth().clip(TempoShapes.md).background(c.surface2)) {
+                    OptionRow(
                         selected = mode == DurationMode.GLOBAL,
                         title = stringResource(R.string.tracking_use_global_limit),
                         subtitle = trackingRules.defaultMaxMusicDurationMs?.let(::formatDuration)
                             ?: stringResource(R.string.tracking_no_limit),
                         onClick = { mode = DurationMode.GLOBAL },
                     )
-                    DurationModeRow(
+                    HairlineDivider(startIndent = 16.dp)
+                    OptionRow(
                         selected = mode == DurationMode.NO_LIMIT,
                         title = stringResource(R.string.tracking_no_limit),
                         subtitle = stringResource(R.string.tracking_no_limit_app_description),
                         onClick = { mode = DurationMode.NO_LIMIT },
                     )
-                    DurationModeRow(
+                    HairlineDivider(startIndent = 16.dp)
+                    OptionRow(
                         selected = mode == DurationMode.CUSTOM,
                         title = stringResource(R.string.tracking_custom_limit),
                         subtitle = stringResource(R.string.tracking_custom_limit_description),
@@ -323,49 +307,6 @@ internal fun AppDurationDialog(
 }
 
 @Composable
-private fun DurationModeRow(
-    selected: Boolean,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(DialogOptionShape)
-            .background(if (selected) TempoDarkSurfaceElevated else Color.Transparent)
-            .selectable(
-                selected = selected,
-                onClick = onClick,
-                role = Role.RadioButton,
-            )
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(
-            selected = selected,
-            onClick = null,
-            colors = RadioButtonDefaults.colors(selectedColor = TempoPrimary),
-        )
-        Spacer(modifier = Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                color = TextPrimary,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
-            )
-        }
-    }
-}
-
-@Composable
 private fun DurationFields(
     minutesText: String,
     secondsText: String,
@@ -377,30 +318,15 @@ private fun DurationFields(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        OutlinedTextField(
+        FormField(
             value = minutesText,
             onValueChange = { onMinutesChange(it.filter(Char::isDigit).take(4)) },
             modifier = Modifier.weight(1f),
-            label = { Text(stringResource(R.string.tracking_minutes), style = MaterialTheme.typography.bodyMedium) },
-            singleLine = true,
+            label = stringResource(R.string.tracking_minutes),
             isError = isError,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            shape = DialogOptionShape,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = TextPrimary,
-                unfocusedTextColor = TextPrimary,
-                focusedBorderColor = TempoPrimary,
-                unfocusedBorderColor = GlassBorderSoft,
-                focusedLabelColor = TempoPrimary,
-                unfocusedLabelColor = TextTertiary,
-                cursorColor = TempoPrimary,
-                focusedContainerColor = TempoDarkSurfaceSunken,
-                unfocusedContainerColor = TempoDarkSurfaceSunken,
-                errorBorderColor = TempoError,
-                errorContainerColor = TempoDarkSurfaceSunken,
-            ),
         )
-        OutlinedTextField(
+        FormField(
             value = secondsText,
             onValueChange = {
                 val digits = it.filter(Char::isDigit).take(2)
@@ -408,24 +334,9 @@ private fun DurationFields(
                 if (parsed == null || parsed <= 59) onSecondsChange(digits)
             },
             modifier = Modifier.weight(1f),
-            label = { Text(stringResource(R.string.tracking_seconds), style = MaterialTheme.typography.bodyMedium) },
-            singleLine = true,
+            label = stringResource(R.string.tracking_seconds),
             isError = isError,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            shape = DialogOptionShape,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = TextPrimary,
-                unfocusedTextColor = TextPrimary,
-                focusedBorderColor = TempoPrimary,
-                unfocusedBorderColor = GlassBorderSoft,
-                focusedLabelColor = TempoPrimary,
-                unfocusedLabelColor = TextTertiary,
-                cursorColor = TempoPrimary,
-                focusedContainerColor = TempoDarkSurfaceSunken,
-                unfocusedContainerColor = TempoDarkSurfaceSunken,
-                errorBorderColor = TempoError,
-                errorContainerColor = TempoDarkSurfaceSunken,
-            ),
         )
     }
 }
@@ -454,6 +365,7 @@ internal fun ContentOverridesDialogContent(
     onDelete: (ManualContentMark) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val c = Tempo.colors
     var title by remember { mutableStateOf("") }
     var artist by remember { mutableStateOf("") }
     var type by remember { mutableStateOf(ContentOverrideType.MUSIC) }
@@ -466,11 +378,7 @@ internal fun ContentOverridesDialogContent(
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            TempoDialogIcon(
-                icon = Icons.Rounded.FilterAlt,
-                tint = TempoPrimary,
-                size = 48,
-            )
+            TempoDialogIcon(icon = Icons.Rounded.FilterAlt, tint = c.accent)
             Spacer(modifier = Modifier.height(14.dp))
             TempoDialogTitle(text = stringResource(R.string.tracking_content_exceptions))
             Spacer(modifier = Modifier.height(6.dp))
@@ -490,17 +398,15 @@ internal fun ContentOverridesDialogContent(
             )
 
             Spacer(modifier = Modifier.height(12.dp))
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                DurationModeRow(
+            Column(Modifier.fillMaxWidth().clip(TempoShapes.md).background(c.surface2)) {
+                OptionRow(
                     selected = type == ContentOverrideType.MUSIC,
                     title = stringResource(R.string.tracking_always_music),
                     subtitle = stringResource(R.string.tracking_always_music_description),
                     onClick = { type = ContentOverrideType.MUSIC },
                 )
-                DurationModeRow(
+                HairlineDivider(startIndent = 16.dp)
+                OptionRow(
                     selected = type == ContentOverrideType.VIDEO,
                     title = stringResource(R.string.tracking_video_non_music),
                     subtitle = stringResource(R.string.tracking_video_non_music_description),
@@ -517,15 +423,16 @@ internal fun ContentOverridesDialogContent(
                 if (!canAdd) {
                     Text(
                         text = stringResource(R.string.tracking_content_override_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextTertiary,
-                        modifier = Modifier.weight(1f),
+                        style = TempoType.caption,
+                        color = c.textTertiary,
+                        modifier = Modifier.weight(1f).padding(start = 4.dp),
                     )
                 } else {
                     Spacer(modifier = Modifier.weight(1f))
                 }
-                TactileActionButton(
+                RowButton(
                     text = stringResource(R.string.tracking_add_rule),
+                    tone = ButtonTone.Primary,
                     enabled = canAdd,
                     onClick = {
                         if (canAdd) {
@@ -538,15 +445,11 @@ internal fun ContentOverridesDialogContent(
             }
 
             if (rules.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(14.dp))
-                HorizontalDivider(color = GlassBorderSoft)
                 Spacer(modifier = Modifier.height(10.dp))
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    rules.forEach { rule ->
+                Column(Modifier.fillMaxWidth().clip(TempoShapes.md).background(c.surface2)) {
+                    rules.forEachIndexed { index, rule ->
                         key(rule.id) {
+                            if (index > 0) HairlineDivider(startIndent = 16.dp)
                             ContentOverrideItem(
                                 rule = rule,
                                 onDelete = { onDelete(rule) },
@@ -570,15 +473,15 @@ private fun ContentOverrideItem(
     rule: ManualContentMark,
     onDelete: () -> Unit,
 ) {
+    val c = Tempo.colors
     val isAlwaysMusic = rule.contentType == ContentOverrideManager.CONTENT_TYPE_ALWAYS_MUSIC
     val anyTitle = stringResource(R.string.tracking_any_title)
     val anyArtist = stringResource(R.string.tracking_any_artist)
+    val deleteLabel = stringResource(R.string.tracking_delete_rule)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(OverrideRowShape)
-            .background(TempoDarkSurfaceSunken)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -588,29 +491,30 @@ private fun ContentOverrideItem(
                 } else {
                     stringResource(R.string.tracking_video_non_music)
                 },
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = if (isAlwaysMusic) TempoPrimary else TextSecondary,
+                style = TempoType.caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                color = c.textSecondary,
             )
-            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = buildString {
                     append(if (rule.originalTitle.isBlank()) anyTitle else rule.originalTitle)
                     append(" • ")
                     append(if (rule.originalArtist.isBlank()) anyArtist else rule.originalArtist)
                 },
-                style = MaterialTheme.typography.bodySmall,
-                color = TextPrimary,
+                style = TempoType.body,
+                color = c.textPrimary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        IconButton(onClick = onDelete) {
-            Icon(
-                imageVector = Icons.Rounded.DeleteOutline,
-                contentDescription = stringResource(R.string.tracking_delete_rule),
-                tint = TextTertiary,
-            )
+        Box(
+            Modifier
+                .size(48.dp)
+                .clip(TempoShapes.full)
+                .clickable(role = Role.Button, onClick = onDelete)
+                .semantics { contentDescription = deleteLabel },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Rounded.DeleteOutline, null, tint = c.textTertiary, modifier = Modifier.size(20.dp))
         }
     }
 }
@@ -620,6 +524,7 @@ internal fun AddAppDialog(
     onDismiss: () -> Unit,
     onAddApp: (packageName: String, displayName: String) -> Unit,
 ) {
+    val c = Tempo.colors
     val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
 
@@ -667,21 +572,18 @@ internal fun AddAppDialog(
 
     Dialog(onDismissRequest = onDismiss) {
         TempoDialogSurface {
-            TempoDialogIcon(
-                icon = Icons.Rounded.Apps,
-                tint = TempoPrimary,
-                size = 44,
-            )
+            TempoDialogIcon(icon = Icons.Rounded.Apps, tint = c.accent)
             Spacer(modifier = Modifier.height(12.dp))
             TempoDialogTitle(text = stringResource(R.string.supported_apps_add_title))
             Spacer(modifier = Modifier.height(4.dp))
             TempoDialogBody(text = stringResource(R.string.supported_apps_add_desc))
             Spacer(modifier = Modifier.height(14.dp))
 
-            SettingsSearchBar(
+            SearchField(
                 query = searchQuery,
                 onQueryChange = { searchQuery = it },
                 placeholder = stringResource(R.string.supported_apps_add_search_placeholder),
+                clearDescription = stringResource(R.string.settings_search_clear),
             )
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -690,7 +592,6 @@ internal fun AddAppDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 120.dp, max = 280.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(
                     items = filteredApps,
@@ -699,7 +600,8 @@ internal fun AddAppDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(AppRowShape)
+                            .heightIn(min = 56.dp)
+                            .clip(TempoShapes.sm)
                             .clickable { onAddApp(packageName, displayName) }
                             .padding(horizontal = 8.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -714,15 +616,15 @@ internal fun AddAppDialog(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = displayName,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = TextPrimary,
+                                style = TempoType.bodyStrong,
+                                color = c.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = packageName,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextTertiary,
+                                style = TempoType.caption,
+                                color = c.textTertiary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -732,7 +634,7 @@ internal fun AddAppDialog(
                         Icon(
                             imageVector = Icons.Rounded.Add,
                             contentDescription = stringResource(R.string.supported_apps_allow),
-                            tint = TempoPrimary,
+                            tint = c.textSecondary,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -746,18 +648,15 @@ internal fun AddAppDialog(
                                 .padding(28.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            CircularProgressIndicator(
-                                color = TempoPrimary,
-                                modifier = Modifier.size(28.dp),
-                                strokeWidth = 2.5.dp,
-                            )
+                            TempoSpinner(size = 28.dp)
                         }
                     }
                 } else if (filteredApps.isEmpty()) {
                     item {
-                        NeoSearchEmptyState(
-                            title = stringResource(R.string.supported_apps_empty_title),
-                            compact = true,
+                        InlineMessage(
+                            icon = Icons.Rounded.SearchOff,
+                            text = stringResource(R.string.supported_apps_empty_title),
+                            modifier = Modifier.padding(vertical = 16.dp, horizontal = 8.dp),
                         )
                     }
                 }

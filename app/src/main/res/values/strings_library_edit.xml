@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Library editing: merge, move, albums, placeholder fix. Every entry has de/es/fr/hu/pt/ru versions. -->
+<resources>
+    <string name="le_select">Select</string>
+    <string name="le_select_all">Select all</string>
+    <string name="le_clear_all">Clear</string>
+    <string name="le_done">Done</string>
+    <string name="le_back">Back</string>
+    <string name="le_select_hint">Tap songs to add them</string>
+    <string name="le_action_move">Set artist</string>
+    <string name="le_action_album">To album</string>
+    <string name="le_action_merge">Merge</string>
+    <string name="le_clear_search">Clear search</string>
+    <string name="le_edit_failed">That didn\'t work. Nothing was changed, so you can try again.</string>
+    <string name="le_merge_artists_title">Merge artists</string>
+    <string name="le_merge_artists_body">Tick every artist that is the same as %1$s. You can pick several.</string>
+    <string name="le_search_artists_hint">Search your artists</string>
+    <string name="le_merge_search_empty">Type a name. Accents and punctuation don\'t matter.</string>
+    <string name="le_no_artists_found">No artist in your library matches “%1$s”.</string>
+    <string name="le_merge_pick_hint">Tick the duplicates</string>
+    <string name="le_merge_keep_title">Which name stays?</string>
+    <string name="le_merge_keep_body">All plays, songs and albums move to this artist. The other names become aliases, so their future plays land here too. This can\'t be undone.</string>
+    <string name="le_merging_artists">Merging artists…</string>
+    <string name="le_merge_failed">The merge stopped partway. The list is refreshed; pick the artists again to finish.</string>
+    <string name="le_artist_not_saved">This artist isn\'t saved in your library yet, so it can\'t be merged. Open it from your charts instead.</string>
+    <string name="le_move_to_artist_title">Move to artist</string>
+    <string name="le_move_to_artist_body">Pick who these songs are by, or type a new name. Featured artists stay as they are.</string>
+    <string name="le_search_or_new_artist_hint">Search or type a new artist</string>
+    <string name="le_move_search_empty">Start typing. If the artist isn\'t in your library yet, you can create it here.</string>
+    <string name="le_create_artist">Create “%1$s”</string>
+    <string name="le_move_pick_hint">Pick an artist</string>
+    <string name="le_add_to_album_title">Add to album</string>
+    <string name="le_new_album_label">New album</string>
+    <string name="le_new_album_placeholder">Live sessions, Covers…</string>
+    <string name="le_new_album_supporting">Made by you, credited to %1$s. Players won\'t move these songs back out of it.</string>
+    <string name="le_existing_albums">Or pick one of %1$s\'s albums</string>
+    <string name="le_custom_album">Your album</string>
+    <string name="le_album_pick_hint">Name a new album or pick one</string>
+    <string name="le_merge_songs_title">Merge into one song</string>
+    <string name="le_merge_songs_body">Pick the version to keep. Plays from the others move to it, and their titles become aliases. This can\'t be undone.</string>
+    <string name="le_preview_unavailable">The preview for this song isn\'t available any more.</string>
+    <string name="le_label_youtube_music">YouTube Music</string>
+    <string name="le_open_youtube_music">Open in YouTube Music</string>
+    <string name="le_youtube_not_found">No app or browser could open YouTube Music.</string>
+    <string name="le_split_single_group_info">Every song here carries the same artist name, so there is nothing to split by name. To send songs to different artists, open All songs, tap Select, and use Set artist.</string>
+    <string name="le_fix_notice_title">This isn\'t a real artist</string>
+    <string name="le_fix_notice_body">“%1$s” is a label from your import, not an artist. Tempo can find who each song is really by.</string>
+    <string name="le_fix_notice_action">Find real artists</string>
+    <string name="le_fix_title">Find the real artists</string>
+    <string name="le_fix_privacy">Only each song\'s YouTube video ID is sent to YouTube. Nothing else leaves your phone.</string>
+    <string name="le_fix_progress">Checked %1$d of %2$d</string>
+    <string name="le_fix_apply_note">Unticked songs stay where they are. You can still move them by hand.</string>
+    <string name="le_fix_no_videos">None of the songs under “%1$s” have a YouTube video saved, so there is nothing to look up. Open All songs, tap Select and use Set artist to move them.</string>
+    <string name="le_fix_suggestion">→ %1$s · %2$s</string>
+    <string name="le_fix_source_channel">artist channel</string>
+    <string name="le_fix_source_title">from the video title</string>
+    <string name="le_fix_source_uploader">uploader, check it</string>
+    <string name="le_fix_looking">Looking it up…</string>
+    <string name="le_fix_not_found">No match. Open it to listen</string>
+    <string name="le_fix_no_video">No video saved. Search to listen</string>
+    <string name="le_merge_albums_title">Which album stays?</string>
+    <string name="le_merge_albums_body">Songs from the other albums move into this one. Songs that are on both are merged. This can\'t be undone.</string>
+    <string name="le_stats_select_hint">Tap rows to select them. Pick two or more to merge.</string>
+    <string name="le_action_merge_artists">Merge artists</string>
+    <string name="le_action_merge_albums">Merge albums</string>
+    <plurals name="le_play_count">
+        <item quantity="one">%d play</item>
+        <item quantity="other">%d plays</item>
+    </plurals>
+    <plurals name="le_selected_songs">
+        <item quantity="one">%d song selected</item>
+        <item quantity="other">%d songs selected</item>
+    </plurals>
+    <plurals name="le_n_selected">
+        <item quantity="one">%d selected</item>
+        <item quantity="other">%d selected</item>
+    </plurals>
+    <plurals name="le_merge_n_artists">
+        <item quantity="one">Merge %d artist</item>
+        <item quantity="other">Merge %d artists</item>
+    </plurals>
+    <plurals name="le_move_n_songs_to">
+        <item quantity="one">Move %1$d song to %2$s</item>
+        <item quantity="other">Move %1$d songs to %2$s</item>
+    </plurals>
+    <plurals name="le_add_n_songs_to">
+        <item quantity="one">Add %1$d song to %2$s</item>
+        <item quantity="other">Add %1$d songs to %2$s</item>
+    </plurals>
+    <plurals name="le_create_album_with_n_songs">
+        <item quantity="one">Create %2$s with %1$d song</item>
+        <item quantity="other">Create %2$s with %1$d songs</item>
+    </plurals>
+    <plurals name="le_merge_n_songs">
+        <item quantity="one">Merge %d song</item>
+        <item quantity="other">Merge %d songs</item>
+    </plurals>
+    <plurals name="le_moved_songs">
+        <item quantity="one">Moved %1$d song to %2$s.</item>
+        <item quantity="other">Moved %1$d songs to %2$s.</item>
+    </plurals>
+    <plurals name="le_moved_songs_to_artists">
+        <item quantity="one">Moved %1$d song to %2$d artists.</item>
+        <item quantity="other">Moved %1$d songs to %2$d artists.</item>
+    </plurals>
+    <plurals name="le_merged_duplicates">
+        <item quantity="one">%d was already there and got merged.</item>
+        <item quantity="other">%d were already there and got merged.</item>
+    </plurals>
+    <plurals name="le_failed_songs">
+        <item quantity="one">%d couldn\'t be moved.</item>
+        <item quantity="other">%d couldn\'t be moved.</item>
+    </plurals>
+    <plurals name="le_added_to_album">
+        <item quantity="one">Added %1$d song to %2$s.</item>
+        <item quantity="other">Added %1$d songs to %2$s.</item>
+    </plurals>
+    <plurals name="le_merged_songs">
+        <item quantity="one">Merged %d song into one.</item>
+        <item quantity="other">Merged %d songs into one.</item>
+    </plurals>
+    <plurals name="le_fix_lookup_n">
+        <item quantity="one">Look up %d song</item>
+        <item quantity="other">Look up %d songs</item>
+    </plurals>
+    <plurals name="le_fix_apply_n">
+        <item quantity="one">Move %d song</item>
+        <item quantity="other">Move %d songs</item>
+    </plurals>
+    <plurals name="le_fix_intro">
+        <item quantity="one">%1$d song is filed under “%2$s”. Tempo can ask YouTube who uploaded it and suggest the artist. You review every suggestion before anything moves.</item>
+        <item quantity="other">%1$d songs are filed under “%2$s”. Tempo can ask YouTube who uploaded each one and suggest the artist. You review every suggestion before anything moves.</item>
+    </plurals>
+    <plurals name="le_selected_albums">
+        <item quantity="one">%d album selected</item>
+        <item quantity="other">%d albums selected</item>
+    </plurals>
+    <plurals name="le_merge_n_albums">
+        <item quantity="one">Merge %d album</item>
+        <item quantity="other">Merge %d albums</item>
+    </plurals>
+    <plurals name="le_merged_albums">
+        <item quantity="one">Merged %1$d album into %2$s.</item>
+        <item quantity="other">Merged %1$d albums into %2$s.</item>
+    </plurals>
+    <plurals name="le_merged_artists">
+        <item quantity="one">Merged %d artist into one.</item>
+        <item quantity="other">Merged %d artists into one.</item>
+    </plurals>
+</resources>

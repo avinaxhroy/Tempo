@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="analytics_disclosure_title">匿名应用健康统计</string>
+    <string name="analytics_disclosure_body">Tempo 可以发送匿名应用健康统计数据，包括崩溃、错误和功能使用情况。无需账号、无广告 ID，也绝不包含你的听歌记录。</string>
+    <string name="analytics_disclosure_settings_hint">你可随时在「设置 → 数据与隐私」中关闭此项。</string>
+    <string name="analytics_disclosure_turn_off">关闭</string>
+    <string name="analytics_disclosure_got_it">知道了</string>
+
+    <string name="settings_analytics_toggle">匿名应用健康统计</string>
+    <string name="settings_analytics_toggle_desc">通过匿名的崩溃、错误与功能使用摘要帮助改进 Tempo。无需账号、无广告 ID，绝不包含听歌记录。</string>
+    <string name="settings_analytics_reset_id">重置分析 ID</string>
+    <string name="settings_analytics_reset_id_desc">为匿名应用健康统计生成新的随机 ID，使过往报告无法与后续报告关联。</string>
+    <string name="settings_analytics_reset_id_done">分析 ID 已更换</string>
+    <string name="settings_data_diagnostics">数据与诊断</string>
+    <string name="settings_data_diagnostics_desc">应用健康报告与本地诊断</string>
+
+    <string name="your_data_intro">你的听歌记录始终保存在本地手机上。下方可查看可选的应用健康报告内容，或生成本地诊断摘要以便排查问题。</string>
+    <string name="what_we_collect_title">匿名应用健康统计</string>
+    <string name="what_we_collect_intro">用于统计崩溃、错误与功能使用情况的可选匿名摘要。绝不包含歌曲、艺人、专辑、账号、广告 ID 或位置信息。</string>
+    <string name="what_we_collect_status_inactive">状态：当前版本未启用 —— 源码构建与调试版本绝不会发送报告。</string>
+    <string name="what_we_collect_status_on">状态：已开启 —— 你可随时在「设置 → 数据与隐私」中关闭。</string>
+    <string name="what_we_collect_status_off">状态：已关闭 —— 不会缓存或发送任何数据。</string>
+    <string name="what_we_collect_properties">每份报告仅包含应用版本、Android 版本、语言以及一个随机安装 ID（发生崩溃时另附设备型号）。所有计数、容量和时长均以宽泛区间上报。</string>
+    <string name="what_we_collect_fields">字段：%1$s</string>
+    <string name="what_we_collect_footer">你可随时在「设置 → 数据与隐私」中关闭应用健康统计或重置随机安装 ID。关闭后将立即删除未发送的缓存事件并重置 ID。</string>
+</resources>

@@ -209,6 +209,16 @@ class SegmentReplayTracker {
     }
 
     /**
+     * Restores previously heard timeline coverage `[startMs, endMs]` when continuing an
+     * interrupted mid-song session so looping to 0:00 after finishing still triggers full replay.
+     */
+    fun restorePlayedRange(startMs: Long, endMs: Long) {
+        if (startMs >= 0L && endMs > startMs) {
+            addPlayedInterval(startMs, endMs)
+        }
+    }
+
+    /**
      * Records normal forward playback `[fromMs, toMs]`. Extends the active replay segment if the
      * user previously rewound into already-played territory.
      */

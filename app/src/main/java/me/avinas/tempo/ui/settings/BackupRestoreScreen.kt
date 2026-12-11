@@ -2,65 +2,97 @@ package me.avinas.tempo.ui.settings
 
 import android.app.Activity
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import kotlinx.coroutines.launch
-import me.avinas.tempo.ui.components.CachedAsyncImage
-import me.avinas.tempo.data.drive.*
+import me.avinas.tempo.R
+import me.avinas.tempo.data.drive.BackupInterval
+import me.avinas.tempo.data.drive.BackupSettings
+import me.avinas.tempo.data.drive.DriveBackupInfo
+import me.avinas.tempo.data.drive.GoogleAccount
 import me.avinas.tempo.data.importexport.ImportConflictStrategy
 import me.avinas.tempo.data.importexport.ImportExportResult
-import me.avinas.tempo.ui.components.DeepOceanBackground
-import me.avinas.tempo.ui.components.GlassCard
-import me.avinas.tempo.ui.components.GlassCardVariant
-import me.avinas.tempo.ui.components.SettingsSwitch
-import me.avinas.tempo.ui.components.SettingsSectionHeader
-import me.avinas.tempo.ui.components.TempoSnackbar
-import me.avinas.tempo.ui.theme.*
+import me.avinas.tempo.ui.components.CachedAsyncImage
+import me.avinas.tempo.ui.components.TempoDialogBody
+import me.avinas.tempo.ui.components.TempoDialogButtonRow
+import me.avinas.tempo.ui.components.TempoDialogIcon
+import me.avinas.tempo.ui.components.TempoDialogPrimaryButton
+import me.avinas.tempo.ui.components.TempoDialogSecondaryButton
+import me.avinas.tempo.ui.components.TempoDialogSurface
+import me.avinas.tempo.ui.components.TempoDialogTitle
 import me.avinas.tempo.ui.components.TempoDropdownMenu
 import me.avinas.tempo.ui.components.TempoDropdownMenuItem
-import me.avinas.tempo.ui.components.TempoIcons
+import me.avinas.tempo.ui.components.TempoSnackbar
+import me.avinas.tempo.ui.design.ButtonTone
+import me.avinas.tempo.ui.design.FieldIconButton
+import me.avinas.tempo.ui.design.GhostButton
+import me.avinas.tempo.ui.design.GroupStack
+import me.avinas.tempo.ui.design.HeroCard
+import me.avinas.tempo.ui.design.Notice
+import me.avinas.tempo.ui.design.RowButton
+import me.avinas.tempo.ui.design.RowGroup
+import me.avinas.tempo.ui.design.SettingsPageScaffold
+import me.avinas.tempo.ui.design.SettingsRow
+import me.avinas.tempo.ui.design.StatColumn
+import me.avinas.tempo.ui.design.SwitchRow
+import me.avinas.tempo.ui.design.TempoProgressBar
+import me.avinas.tempo.ui.design.TempoSpinner
+import me.avinas.tempo.ui.design.TempoType
+import me.avinas.tempo.ui.theme.Tempo
 import me.avinas.tempo.utils.FormatUtils.formatBytes
 import java.text.SimpleDateFormat
-import java.util.*
-import androidx.compose.ui.res.stringResource
-import me.avinas.tempo.R
+import java.util.Date
+import java.util.Locale
 
 /**
  * Dedicated Backup & Restore screen with Google Drive integration.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BackupRestoreScreen(
     onNavigateBack: () -> Unit,
@@ -191,351 +223,192 @@ fun BackupRestoreScreen(
         }
     }
     
-    Scaffold(
-        containerColor = Color.Transparent,
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.settings_backup_restore), color = TextPrimary) },
-                navigationIcon = {
-                    IconButton(
-                        onClick = onNavigateBack,
-                        enabled = !isOperationActive
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.settings_back),
-                            tint = TextPrimary
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    titleContentColor = TextPrimary,
-                    navigationIconContentColor = TextPrimary
-                )
+    BackupRestoreContent(
+        uiState = uiState,
+        isSignedIn = isSignedIn,
+        googleAccount = googleAccount,
+        driveBackups = driveBackups,
+        backupSettings = backupSettings,
+        driveOperation = driveOperation,
+        isOperationActive = isOperationActive,
+        snackbarHostState = snackbarHostState,
+        onBack = onNavigateBack,
+        onSignIn = viewModel::requestSignIn,
+        onSignOut = viewModel::signOut,
+        onBackupNow = viewModel::backupToDrive,
+        onRestore = viewModel::startDriveRestore,
+        onDelete = viewModel::deleteDriveBackup,
+        onRefresh = viewModel::loadDriveBackups,
+        onSetInterval = viewModel::setBackupInterval,
+        onSetWifiOnly = viewModel::setWifiOnly,
+        onToggleLocalImages = viewModel::toggleIncludeLocalImages,
+        onChooseFolder = viewModel::chooseLocalBackupFolder,
+        onExport = { exportLauncher.launch("tempo_backup_${System.currentTimeMillis()}.zip") },
+        onImport = {
+            importLauncher.launch(
+                arrayOf("application/zip", "application/x-zip", "application/x-zip-compressed", "application/octet-stream"),
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) { TempoSnackbar(it) } }
-    ) { padding ->
-        DeepOceanBackground {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp)
-            ) {
-                // Data Overview Section
-                DataOverviewSection(uiState)
-                
-                Spacer(modifier = Modifier.height(24.dp))
-                
-                // Google Drive Section
-                GoogleDriveSection(
-                    isSignedIn = isSignedIn,
-                    googleAccount = googleAccount,
-                    driveBackups = driveBackups,
-                    backupSettings = backupSettings,
-                    driveOperation = driveOperation,
-                    onSignIn = viewModel::requestSignIn,
-                    onSignOut = viewModel::signOut,
-                    onBackupNow = viewModel::backupToDrive,
-                    onRestore = viewModel::startDriveRestore,
-                    onDelete = viewModel::deleteDriveBackup,
-                    onRefreshBackups = viewModel::loadDriveBackups
-                )
+    )
 
-                Spacer(modifier = Modifier.height(24.dp))
+    importExportProgress?.let { progress -> ImportProgressDialog(progress = progress) }
 
-                AutomaticBackupSection(
-                    backupSettings = backupSettings,
-                    onSetInterval = viewModel::setBackupInterval,
-                    onSetWifiOnly = viewModel::setWifiOnly
-                )
-                
-                Spacer(modifier = Modifier.height(24.dp))
-                
-                // Local Backup Section
-                LocalBackupSection(
-                    uiState = uiState,
-                    onToggleLocalImages = viewModel::toggleIncludeLocalImages,
-                    onChooseAutoBackupFolder = viewModel::chooseLocalBackupFolder,
-                    onExport = {
-                        exportLauncher.launch("tempo_backup_${System.currentTimeMillis()}.zip")
-                    },
-                    onImport = {
-                        importLauncher.launch(
-                            arrayOf(
-                                "application/zip",
-                                "application/x-zip",
-                                "application/x-zip-compressed",
-                                "application/octet-stream"
-                            )
-                        )
-                    }
-                )
-                
-                Spacer(modifier = Modifier.height(24.dp))
-                
-                // Info Card
-                BackupTipsCard()
-                
-                Spacer(modifier = Modifier.height(32.dp))
-            }
-        }
-    }
-    
-    // Progress Dialog
-    importExportProgress?.let { progress ->
-        AlertDialog(
-            onDismissRequest = { /* Cannot dismiss while in progress */ },
-            containerColor = TempoSurfaceDialog,
-            shape = RoundedCornerShape(24.dp),
-            title = {
-                Text(
-                    if (progress.phase.contains("Import", ignoreCase = true)) "Importing..."
-                    else "Exporting...",
-                    color = TextPrimary,
-                    fontWeight = FontWeight.SemiBold
-                )
-            },
-            text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = progress.phase,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    if (progress.isIndeterminate || progress.total <= 0) {
-                        CircularProgressIndicator(color = TempoPrimary, strokeWidth = 2.dp)
-                    } else {
-                        LinearProgressIndicator(
-                            progress = { (progress.current.toFloat() / progress.total.toFloat()).coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
-                            color = TempoPrimary,
-                            trackColor = GlassFrostSoft
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "${progress.current}/${progress.total}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextTertiary
-                        )
-                    }
-                }
-            },
-            confirmButton = { }
-        )
-    }
-    
-    // Local Conflict Resolution Dialog
     conflictDialogUri?.let { uri ->
-        AlertDialog(
-            onDismissRequest = { viewModel.cancelImport() },
-            containerColor = TempoSurfaceDialog,
-            shape = RoundedCornerShape(24.dp),
-            title = { Text("Import Options", color = TextPrimary, fontWeight = FontWeight.SemiBold) },
-            text = {
-                Text("What should happen when importing data that already exists in the app?", color = TextSecondary)
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { viewModel.importData(uri, ImportConflictStrategy.REPLACE) }
-                ) {
-                    Text("Replace Existing", color = TempoPrimary, fontWeight = FontWeight.SemiBold)
-                }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = { viewModel.cancelImport() }) {
-                        Text("Cancel", color = TextTertiary)
-                    }
-                    TextButton(
-                        onClick = { viewModel.importData(uri, ImportConflictStrategy.SKIP) }
-                    ) {
-                        Text("Skip Duplicates", color = TextSecondary)
-                    }
-                }
-            }
+        ImportConflictDialog(
+            onReplace = { viewModel.importData(uri, ImportConflictStrategy.REPLACE) },
+            onSkip = { viewModel.importData(uri, ImportConflictStrategy.SKIP) },
+            onCancel = { viewModel.cancelImport() },
         )
     }
-    
-    // Drive Restore Confirmation Dialog
+
     driveRestoreDialog?.let { backup ->
-        AlertDialog(
-            onDismissRequest = { viewModel.cancelDriveRestore() },
-            containerColor = TempoSurfaceDialog,
-            shape = RoundedCornerShape(24.dp),
-            icon = { Icon(Icons.Default.CloudDownload, contentDescription = null, tint = TempoPrimary) },
-            title = { Text("Restore from Cloud", color = TextPrimary, fontWeight = FontWeight.SemiBold) },
-            text = {
-                Column {
-                    Text("Restore backup from ${formatDate(backup.createdAt)}?", color = TextSecondary)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Size: ${formatBytes(backup.sizeBytes)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextTertiary
-                    )
-                    if (backup.appVersion != null) {
-                        Text(
-                            text = "App version: ${backup.appVersion}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextTertiary
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = "How should duplicates be handled?",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { viewModel.restoreFromDrive(backup, ImportConflictStrategy.REPLACE) }
-                ) {
-                    Text("Replace Existing", color = TempoPrimary, fontWeight = FontWeight.SemiBold)
-                }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = { viewModel.cancelDriveRestore() }) {
-                        Text("Cancel", color = TextTertiary)
-                    }
-                    TextButton(
-                        onClick = { viewModel.restoreFromDrive(backup, ImportConflictStrategy.SKIP) }
-                    ) {
-                        Text("Skip Duplicates", color = TextSecondary)
-                    }
-                }
+        Dialog(onDismissRequest = { viewModel.cancelDriveRestore() }) {
+            TempoDialogSurface {
+                TempoDialogIcon(icon = Icons.Rounded.CloudDownload, tint = Tempo.colors.accent)
+                Spacer(Modifier.height(14.dp))
+                TempoDialogTitle("Restore from Cloud")
+                Spacer(Modifier.height(8.dp))
+                TempoDialogBody(
+                    buildString {
+                        append("Restore backup from ${formatDate(backup.createdAt)}?")
+                        append("\nSize: ${formatBytes(backup.sizeBytes)}")
+                        if (backup.appVersion != null) append("\nApp version: ${backup.appVersion}")
+                        append("\n\nHow should duplicates be handled?")
+                    },
+                )
+                Spacer(Modifier.height(22.dp))
+                TempoDialogPrimaryButton("Replace Existing", { viewModel.restoreFromDrive(backup, ImportConflictStrategy.REPLACE) })
+                Spacer(Modifier.height(8.dp))
+                TempoDialogSecondaryButton("Skip Duplicates", { viewModel.restoreFromDrive(backup, ImportConflictStrategy.SKIP) })
+                Spacer(Modifier.height(4.dp))
+                GhostButton("Cancel", { viewModel.cancelDriveRestore() }, color = Tempo.colors.textTertiary)
             }
-        )
+        }
     }
-    
-    // Drive Operation Progress Dialog
+
     when (val op = driveOperation) {
-        is DriveOperationState.SigningIn,
-        is DriveOperationState.Loading,
-        is DriveOperationState.Restoring -> {
-            AlertDialog(
-                onDismissRequest = { },
-                containerColor = TempoSurfaceDialog,
-                shape = RoundedCornerShape(24.dp),
-                title = {
-                    Text(
-                        when (op) {
-                            DriveOperationState.SigningIn -> "Signing in..."
-                            DriveOperationState.Loading -> "Loading..."
-                            DriveOperationState.Restoring -> "Restoring..."
-                            else -> ""
-                        },
-                        color = TextPrimary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                },
-                text = {
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(color = TempoPrimary, strokeWidth = 2.dp)
-                    }
-                },
-                confirmButton = { }
+        is DriveOperationState.SigningIn -> OperationDialog("Signing in...", null)
+        is DriveOperationState.Loading -> OperationDialog("Loading...", null)
+        is DriveOperationState.Restoring -> OperationDialog("Restoring...", null)
+        is DriveOperationState.Uploading -> OperationDialog("Uploading to Google Drive...", op.progress)
+        is DriveOperationState.Downloading -> OperationDialog("Downloading from Google Drive...", op.progress)
+        else -> {}
+    }
+}
+
+@Composable
+internal fun BackupRestoreContent(
+    uiState: BackupRestoreUiState,
+    isSignedIn: Boolean,
+    googleAccount: GoogleAccount?,
+    driveBackups: List<DriveBackupInfo>,
+    backupSettings: BackupSettings,
+    driveOperation: DriveOperationState,
+    isOperationActive: Boolean,
+    snackbarHostState: SnackbarHostState,
+    onBack: () -> Unit,
+    onSignIn: () -> Unit,
+    onSignOut: () -> Unit,
+    onBackupNow: () -> Unit,
+    onRestore: (DriveBackupInfo) -> Unit,
+    onDelete: (DriveBackupInfo) -> Unit,
+    onRefresh: () -> Unit,
+    onSetInterval: (BackupInterval) -> Unit,
+    onSetWifiOnly: (Boolean) -> Unit,
+    onToggleLocalImages: (Boolean) -> Unit,
+    onChooseFolder: () -> Unit,
+    onExport: () -> Unit,
+    onImport: () -> Unit,
+) {
+    SettingsPageScaffold(
+        title = stringResource(R.string.settings_backup_restore),
+        onBack = onBack,
+        backEnabled = !isOperationActive,
+        snackbarHost = { SnackbarHost(snackbarHostState) { TempoSnackbar(it) } },
+    ) {
+        GroupStack {
+            if (backupSettings.lastBackupStatus == me.avinas.tempo.data.drive.BackupStatus.FAILED) {
+                Notice(
+                    icon = Icons.Rounded.CloudUpload,
+                    tone = me.avinas.tempo.ui.design.NoticeTone.Warning,
+                    text = stringResource(R.string.ln_backup_failed),
+                )
+            }
+
+            DataOverviewSection(uiState)
+
+            GoogleDriveSection(
+                isSignedIn = isSignedIn,
+                googleAccount = googleAccount,
+                backupSettings = backupSettings,
+                driveOperation = driveOperation,
+                onSignIn = onSignIn,
+                onSignOut = onSignOut,
+                onBackupNow = onBackupNow,
+            )
+
+            if (isSignedIn && driveBackups.isNotEmpty()) {
+                DriveHistorySection(
+                    driveBackups = driveBackups,
+                    onRestore = onRestore,
+                    onDelete = onDelete,
+                    onRefresh = onRefresh,
+                )
+            }
+
+            AutomaticBackupSection(
+                backupSettings = backupSettings,
+                onSetInterval = onSetInterval,
+                onSetWifiOnly = onSetWifiOnly,
+                onChooseFolder = onChooseFolder,
+            )
+
+            LocalBackupSection(
+                uiState = uiState,
+                onToggleLocalImages = onToggleLocalImages,
+                onExport = onExport,
+                onImport = onImport,
+            )
+
+            Notice(
+                icon = Icons.Rounded.Info,
+                text = "Google Drive backups are stored in your Drive account. Only the 5 most recent backups are kept. " +
+                    "Album art from streaming services will be re-downloaded; local album art is only included if toggled on.",
             )
         }
-        is DriveOperationState.Uploading -> {
-            AlertDialog(
-                onDismissRequest = { },
-                containerColor = TempoSurfaceDialog,
-                shape = RoundedCornerShape(24.dp),
-                title = { Text("Uploading to Google Drive...", color = TextPrimary, fontWeight = FontWeight.SemiBold) },
-                text = {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        LinearProgressIndicator(
-                            progress = { op.progress.coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
-                            color = TempoPrimary,
-                            trackColor = GlassFrostSoft
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text("${(op.progress * 100).toInt()}%", color = TextTertiary)
-                    }
-                },
-                confirmButton = { }
-            )
+    }
+}
+
+/** A modal that blocks while a Drive operation runs: a bar when its progress is known, a spinner when not. */
+@Composable
+private fun OperationDialog(title: String, progress: Float?) {
+    val c = Tempo.colors
+    Dialog(onDismissRequest = {}) {
+        TempoDialogSurface {
+            TempoDialogTitle(title)
+            Spacer(Modifier.height(20.dp))
+            if (progress == null) {
+                TempoSpinner(size = 28.dp)
+            } else {
+                TempoProgressBar(progress = progress, height = 6.dp)
+                Spacer(Modifier.height(8.dp))
+                Text("${(progress * 100).toInt()}%", style = TempoType.captionNum, color = c.textTertiary)
+            }
         }
-        is DriveOperationState.Downloading -> {
-            AlertDialog(
-                onDismissRequest = { },
-                containerColor = TempoSurfaceDialog,
-                shape = RoundedCornerShape(24.dp),
-                title = { Text("Downloading from Google Drive...", color = TextPrimary, fontWeight = FontWeight.SemiBold) },
-                text = {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        LinearProgressIndicator(
-                            progress = { op.progress.coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
-                            color = TempoPrimary,
-                            trackColor = GlassFrostSoft
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text("${(op.progress * 100).toInt()}%", color = TextTertiary)
-                    }
-                },
-                confirmButton = { }
-            )
-        }
-        else -> { }
     }
 }
 
 @Composable
 private fun DataOverviewSection(uiState: BackupRestoreUiState) {
-    SettingsSectionHeader(stringResource(R.string.backup_restore_data_header))
-    
-    GlassCard(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(16.dp),
-        variant = GlassCardVariant.LowProminence
-    ) {
-        AnimatedVisibility(
-            visible = !uiState.isLoading,
-            enter = fadeIn(),
-            exit = fadeOut()
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                DataStatItem(Icons.Default.MusicNote, uiState.trackCount, stringResource(R.string.backup_restore_tracks_label))
-                DataStatItem(Icons.Default.Person, uiState.artistCount, stringResource(R.string.backup_restore_artists_label))
-                DataStatItem(Icons.Default.History, uiState.eventCount, stringResource(R.string.backup_restore_plays_label))
-                DataStatItem(Icons.Default.Image, uiState.localImageCount, stringResource(R.string.backup_restore_images_label))
-            }
-        }
-        
+    HeroCard {
         if (uiState.isLoading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(80.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(color = TempoPrimary, modifier = Modifier.size(32.dp))
+            Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) { TempoSpinner() }
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                StatColumn(formatCount(uiState.trackCount), stringResource(R.string.backup_restore_tracks_label), Modifier.weight(1f))
+                StatColumn(formatCount(uiState.artistCount), stringResource(R.string.backup_restore_artists_label), Modifier.weight(1f))
+                StatColumn(formatCount(uiState.eventCount), stringResource(R.string.backup_restore_plays_label), Modifier.weight(1f))
+                StatColumn(formatCount(uiState.localImageCount), stringResource(R.string.backup_restore_images_label), Modifier.weight(1f))
             }
         }
     }
@@ -545,200 +418,95 @@ private fun DataOverviewSection(uiState: BackupRestoreUiState) {
 private fun GoogleDriveSection(
     isSignedIn: Boolean,
     googleAccount: GoogleAccount?,
-    driveBackups: List<DriveBackupInfo>,
     backupSettings: BackupSettings,
     driveOperation: DriveOperationState,
     onSignIn: () -> Unit,
     onSignOut: () -> Unit,
     onBackupNow: () -> Unit,
-    onRestore: (DriveBackupInfo) -> Unit,
-    onDelete: (DriveBackupInfo) -> Unit,
-    onRefreshBackups: () -> Unit
 ) {
-    SettingsSectionHeader("Google Drive")
-    
-    GlassCard(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(0.dp),
-        variant = GlassCardVariant.LowProminence
-    ) {
-        Column {
-            if (!isSignedIn) {
-                // Sign in prompt
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onSignIn() }
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .background(
-                                color = TempoInfo.copy(alpha = 0.2f),
-                                shape = CircleShape
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Default.Cloud,
-                            contentDescription = null,
-                            tint = TempoInfo,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                    
-                    Spacer(modifier = Modifier.width(16.dp))
-                    
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Connect Google Account",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = TextPrimary
-                        )
-                        Text(
-                            text = "Back up your data to Google Drive",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
-                        )
-                    }
-                    
-                    Icon(
-                        Icons.Default.ChevronRight,
-                        contentDescription = null,
-                        tint = TextTertiary
-                    )
-                }
-            } else {
-                // Signed in account info
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Profile picture or placeholder
+    val c = Tempo.colors
+    RowGroup(label = "Google Drive") {
+        Divider()
+        if (!isSignedIn) {
+            SettingsRow(
+                title = "Connect Google Account",
+                subtitle = "Back up your data to Google Drive",
+                icon = Icons.Rounded.Cloud,
+                onClick = onSignIn,
+            )
+        } else {
+            SettingsRow(
+                title = googleAccount?.displayName ?: "Google Account",
+                subtitle = googleAccount?.email ?: "",
+                leading = {
                     if (googleAccount?.photoUrl != null) {
                         CachedAsyncImage(
                             imageUrl = googleAccount.photoUrl.toString(),
                             contentDescription = "Profile",
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape),
-                            contentScale = ContentScale.Crop
+                            modifier = Modifier.size(36.dp).clip(CircleShape),
+                            contentScale = ContentScale.Crop,
                         )
                     } else {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .background(TempoInfo, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = googleAccount?.email?.first()?.uppercase() ?: "G",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = TextPrimary
-                            )
+                        Box(Modifier.size(36.dp).clip(CircleShape).background(c.surface3), contentAlignment = Alignment.Center) {
+                            Text(googleAccount?.email?.firstOrNull()?.uppercase() ?: "G", style = TempoType.bodyStrong, color = c.textPrimary)
                         }
                     }
-                    
-                    Spacer(modifier = Modifier.width(16.dp))
-                    
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = googleAccount?.displayName ?: "Google Account",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = TextPrimary
-                        )
-                        Text(
-                            text = googleAccount?.email ?: "",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    
-                    TextButton(onClick = onSignOut) {
-                        Text("Sign Out", color = TextSecondary)
-                    }
-                }
-                
-                HorizontalDivider(color = GlassBorderSoft)
-                
-                // Backup Now button
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Backup to Drive",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = TextPrimary
-                        )
-                        if (backupSettings.lastBackupTime != null) {
-                            Text(
-                                text = "Last backup: ${formatRelativeTime(backupSettings.lastBackupTime)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
-                            )
-                        }
-                    }
-                    
-                    Button(
+                },
+                showChevron = false,
+                trailing = { GhostButton("Sign Out", onSignOut, color = c.textSecondary) },
+            )
+            Divider()
+            SettingsRow(
+                title = "Backup to Drive",
+                subtitle = backupSettings.lastBackupTime?.let { "Last backup: ${formatRelativeTime(it)}" },
+                icon = Icons.Rounded.CloudUpload,
+                showChevron = false,
+                trailing = {
+                    RowButton(
+                        text = "Backup Now",
                         onClick = onBackupNow,
-                        enabled = !driveOperation.isBusy &&
-                            backupSettings.isGoogleDriveEnabled,
-                        colors = ButtonDefaults.buttonColors(containerColor = TempoInfo),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Backup Now")
-                    }
-                }
-                
-                // Backup history
-                if (driveBackups.isNotEmpty()) {
-                    HorizontalDivider(color = GlassBorderSoft)
-                    
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Backup History (${driveBackups.size})",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = TextSecondary
-                        )
-                        
-                        IconButton(onClick = onRefreshBackups, modifier = Modifier.size(24.dp)) {
-                            Icon(
-                                Icons.Default.Refresh,
-                                contentDescription = "Refresh",
-                                tint = TextSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                    
-                    driveBackups.forEach { backup ->
-                        DriveBackupItem(
-                            backup = backup,
-                            onRestore = { onRestore(backup) },
-                            onDelete = { onDelete(backup) }
-                        )
-                    }
-                }
-            }
+                        tone = ButtonTone.Primary,
+                        enabled = !driveOperation.isBusy && backupSettings.isGoogleDriveEnabled,
+                    )
+                },
+            )
         }
+    }
+}
+
+@Composable
+private fun DriveHistorySection(
+    driveBackups: List<DriveBackupInfo>,
+    onRestore: (DriveBackupInfo) -> Unit,
+    onDelete: (DriveBackupInfo) -> Unit,
+    onRefresh: () -> Unit,
+) {
+    val c = Tempo.colors
+    RowGroup(label = "Backup History (${driveBackups.size})") {
+        driveBackups.forEach { backup ->
+            Divider()
+            SettingsRow(
+                title = formatDate(backup.createdAt),
+                subtitle = buildString {
+                    append(formatBytes(backup.sizeBytes))
+                    if (backup.deviceName != null) append(" • ${backup.deviceName}")
+                },
+                showChevron = false,
+                trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        FieldIconButton(Icons.Rounded.CloudDownload, "Restore", { onRestore(backup) })
+                        FieldIconButton(Icons.Rounded.DeleteOutline, "Delete", { onDelete(backup) })
+                    }
+                },
+            )
+        }
+        Divider()
+        SettingsRow(
+            title = "Refresh",
+            icon = Icons.Rounded.Refresh,
+            showChevron = false,
+            onClick = onRefresh,
+        )
     }
 }
 
@@ -746,125 +514,51 @@ private fun GoogleDriveSection(
 private fun AutomaticBackupSection(
     backupSettings: BackupSettings,
     onSetInterval: (BackupInterval) -> Unit,
-    onSetWifiOnly: (Boolean) -> Unit
+    onSetWifiOnly: (Boolean) -> Unit,
+    onChooseFolder: () -> Unit,
 ) {
-    SettingsSectionHeader("Automatic Backups")
-
-    GlassCard(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(0.dp),
-        variant = GlassCardVariant.LowProminence
-    ) {
-        Column {
-            var intervalExpanded by remember { mutableStateOf(false) }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { intervalExpanded = true }
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
+    var intervalExpanded by remember { mutableStateOf(false) }
+    RowGroup(label = "Automatic Backups") {
+        Divider()
+        Box {
+            SettingsRow(
+                title = "Auto-backup",
+                icon = Icons.Rounded.Schedule,
+                value = backupSettings.backupInterval.displayName,
+                onClick = { intervalExpanded = true },
+            )
+            TempoDropdownMenu(
+                expanded = intervalExpanded,
+                onDismissRequest = { intervalExpanded = false },
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Auto-backup",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = TextPrimary
-                    )
-                    Text(
-                        text = backupSettings.backupInterval.displayName,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
-                    )
-                }
-
-                Box {
-                    Icon(
-                        Icons.Default.Schedule,
-                        contentDescription = null,
-                        tint = TextSecondary
-                    )
-                    TempoDropdownMenu(
-                        expanded = intervalExpanded,
-                        onDismissRequest = { intervalExpanded = false }
-                    ) {
-                        BackupInterval.entries.forEach { interval ->
-                            TempoDropdownMenuItem(
-                                title = interval.displayName,
-                                onClick = {
-                                    onSetInterval(interval)
-                                    intervalExpanded = false
-                                },
-                                isSelected = backupSettings.backupInterval == interval
-                            )
-                        }
-                    }
-                }
-            }
-
-            HorizontalDivider(color = GlassBorderSoft)
-
-            SettingsSwitch(
-                title = "Drive on Wi-Fi only",
-                subtitle = "Device backups still run offline; only the Google Drive upload waits for Wi-Fi",
-                checked = backupSettings.wifiOnly,
-                onCheckedChange = onSetWifiOnly
-            )
-        }
-    }
-}
-
-@Composable
-private fun DriveBackupItem(
-    backup: DriveBackupInfo,
-    onRestore: () -> Unit,
-    onDelete: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = formatDate(backup.createdAt),
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextPrimary
-            )
-            Row {
-                Text(
-                    text = formatBytes(backup.sizeBytes),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextTertiary
-                )
-                if (backup.deviceName != null) {
-                    Text(
-                        text = " • ${backup.deviceName}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextTertiary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                BackupInterval.entries.forEach { interval ->
+                    TempoDropdownMenuItem(
+                        title = interval.displayName,
+                        onClick = {
+                            onSetInterval(interval)
+                            intervalExpanded = false
+                        },
+                        isSelected = backupSettings.backupInterval == interval,
                     )
                 }
             }
         }
-        
-        Row {
-            IconButton(onClick = onRestore) {
-                Icon(
-                    Icons.Default.CloudDownload,
-                    contentDescription = "Restore",
-                    tint = TempoInfo
-                )
-            }
-            IconButton(onClick = onDelete) {
-                Icon(
-                    Icons.Default.Delete,
-                    contentDescription = "Delete",
-                    tint = TextTertiary
-                )
-            }
-        }
+        Divider()
+        SettingsRow(
+            title = "Automatic backup folder",
+            subtitle = "Choose or change where scheduled device backups are saved",
+            icon = Icons.Rounded.FolderOpen,
+            showChevron = false,
+            trailing = { RowButton("Choose folder", onChooseFolder) },
+        )
+        Divider()
+        SwitchRow(
+            icon = Icons.Rounded.Wifi,
+            title = "Drive on Wi-Fi only",
+            subtitle = "Device backups still run offline; only the Google Drive upload waits for Wi-Fi",
+            checked = backupSettings.wifiOnly,
+            onCheckedChange = onSetWifiOnly,
+        )
     }
 }
 
@@ -872,191 +566,37 @@ private fun DriveBackupItem(
 private fun LocalBackupSection(
     uiState: BackupRestoreUiState,
     onToggleLocalImages: (Boolean) -> Unit,
-    onChooseAutoBackupFolder: () -> Unit,
     onExport: () -> Unit,
-    onImport: () -> Unit
+    onImport: () -> Unit,
 ) {
-    SettingsSectionHeader(stringResource(R.string.backup_restore_local_backup_header))
-    
-    GlassCard(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(0.dp),
-        variant = GlassCardVariant.LowProminence
-    ) {
-        Column {
-            // Automatic local backup destination
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Automatic backup folder",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = TextPrimary
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Choose or change where scheduled device backups are saved",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary
-                    )
-                }
-                OutlinedButton(onClick = onChooseAutoBackupFolder) {
-                    Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Choose folder")
-                }
-            }
-
-            HorizontalDivider(color = GlassBorderSoft)
-
-            // Local images toggle
-            SettingsSwitch(
-                title = stringResource(R.string.backup_restore_include_local_images),
-                subtitle = if (uiState.localImageCount > 0) {
-                    stringResource(R.string.backup_restore_local_images_desc, uiState.localImageCount, uiState.localImageSizeFormatted)
-                } else {
-                    stringResource(R.string.backup_restore_no_local_images)
-                },
-                checked = uiState.includeLocalImages,
-                onCheckedChange = onToggleLocalImages
-            )
-            
-            HorizontalDivider(color = GlassBorderSoft)
-            
-            // Export button
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.backup_restore_export_device),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = TextPrimary
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(R.string.backup_restore_estimated_size, uiState.estimatedExportSizeFormatted),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary
-                    )
-                }
-                
-                Button(
-                    onClick = onExport,
-                    colors = ButtonDefaults.buttonColors(containerColor = TempoPrimary),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.backup_restore_export_button))
-                }
-            }
-            
-            HorizontalDivider(color = GlassBorderSoft)
-            
-            // Import button
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.backup_restore_import_device),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = TextPrimary
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(R.string.backup_restore_import_file_desc),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary
-                    )
-                }
-                
-                OutlinedButton(
-                    onClick = onImport,
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
-                    border = BorderStroke(
-                        width = 1.dp,
-                        brush = Brush.horizontalGradient(
-                            listOf(GlassBorderMedium, GlassBorderMedium)
-                        )
-                    ),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.backup_restore_import_button))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun BackupTipsCard() {
-    GlassCard(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(16.dp),
-        variant = GlassCardVariant.LowProminence,
-        backgroundColor = TempoPrimary.copy(alpha = 0.1f)
-    ) {
-        Column {
-            Text(
-                text = "💡 Backup Tips",
-                style = MaterialTheme.typography.titleSmall,
-                color = TextPrimary,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "• Google Drive backups are stored in your Drive account\n" +
-                       "• Only the 5 most recent backups are kept\n" +
-                       "• Album art from streaming services will be re-downloaded\n" +
-                       "• Local album art is only included if toggled on",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
-                lineHeight = MaterialTheme.typography.bodySmall.lineHeight * 1.3
-            )
-        }
-    }
-}
-
-@Composable
-private fun DataStatItem(
-    icon: ImageVector,
-    count: Int,
-    label: String
-) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .background(color = TempoPrimary.copy(alpha = 0.2f), shape = RoundedCornerShape(12.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(imageVector = icon, contentDescription = null, tint = TempoPrimary, modifier = Modifier.size(24.dp))
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = formatCount(count),
-            style = MaterialTheme.typography.titleMedium,
-            color = TextPrimary,
-            fontWeight = FontWeight.Bold
+    RowGroup(label = stringResource(R.string.backup_restore_local_backup_header)) {
+        Divider()
+        SwitchRow(
+            icon = Icons.Rounded.Image,
+            title = stringResource(R.string.backup_restore_include_local_images),
+            subtitle = if (uiState.localImageCount > 0) {
+                stringResource(R.string.backup_restore_local_images_desc, uiState.localImageCount, uiState.localImageSizeFormatted)
+            } else {
+                stringResource(R.string.backup_restore_no_local_images)
+            },
+            checked = uiState.includeLocalImages,
+            onCheckedChange = onToggleLocalImages,
         )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary
+        Divider()
+        SettingsRow(
+            title = stringResource(R.string.backup_restore_export_device),
+            subtitle = stringResource(R.string.backup_restore_estimated_size, uiState.estimatedExportSizeFormatted),
+            icon = Icons.Rounded.Save,
+            showChevron = false,
+            trailing = { RowButton(stringResource(R.string.backup_restore_export_button), onExport, tone = ButtonTone.Primary) },
+        )
+        Divider()
+        SettingsRow(
+            title = stringResource(R.string.backup_restore_import_device),
+            subtitle = stringResource(R.string.backup_restore_import_file_desc),
+            icon = Icons.Rounded.FolderOpen,
+            showChevron = false,
+            trailing = { RowButton(stringResource(R.string.backup_restore_import_button), onImport) },
         )
     }
 }
@@ -1080,8 +620,8 @@ private fun formatRelativeTime(timestamp: Long): String {
     return when {
         diff < 60_000 -> "Just now"
         diff < 3_600_000 -> "${diff / 60_000} min ago"
-        diff < 86_400_000 -> "${diff / 3_600_000} hours ago"
-        diff < 604_800_000 -> "${diff / 86_400_000} days ago"
+        diff < 86_400_000 -> (diff / 3_600_000).let { if (it == 1L) "1 hour ago" else "$it hours ago" }
+        diff < 604_800_000 -> (diff / 86_400_000).let { if (it == 1L) "Yesterday" else "$it days ago" }
         else -> formatDate(timestamp)
     }
 }

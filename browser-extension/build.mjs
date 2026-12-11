@@ -41,6 +41,17 @@ const contentOptions = {
   drop: isWatch ? [] : ['debugger'],
 };
 
+// Offscreen document script (Chrome MV3 only) — IIFE
+const offscreenOptions = {
+  entryPoints: ['src/offscreen/ip-probe.ts'],
+  bundle: true,
+  outdir: 'dist/offscreen',
+  target: 'chrome110',
+  minify: !isWatch,
+  sourcemap: isWatch ? 'inline' : false,
+  drop: isWatch ? [] : ['debugger'],
+};
+
 // Popup — ESM (loaded via <script type="module">)
 const popupOptions = {
   entryPoints: ['src/popup/popup.ts'],
@@ -86,8 +97,13 @@ function buildFirefoxManifest(baseManifest) {
     delete m.background.service_worker;
   }
 
-  // Firefox doesn't support wildcard ports in optional_host_permissions
+  // Firefox doesn't support port numbers in match patterns (http://*:8765/*),
+  // wildcard ports in optional_host_permissions, or MV3 offscreen.
+  m.host_permissions = ['http://*/*'];
   delete m.optional_host_permissions;
+  if (Array.isArray(m.permissions)) {
+    m.permissions = m.permissions.filter((p) => p !== 'offscreen');
+  }
 
   m.browser_specific_settings = {
     gecko: {
@@ -154,6 +170,15 @@ async function copyStaticAssets(distDir) {
   if (existsSync(fontsDir)) {
     cpSync(fontsDir, resolve(popupDir, 'fonts'), { recursive: true });
   }
+
+  if (target === 'chrome') {
+    const offscreenHtml = resolve(__dirname, 'src/offscreen/ip-probe.html');
+    if (existsSync(offscreenHtml)) {
+      const offscreenDir = resolve(distDir, 'offscreen');
+      if (!existsSync(offscreenDir)) mkdirSync(offscreenDir, { recursive: true });
+      cpSync(offscreenHtml, resolve(offscreenDir, 'ip-probe.html'));
+    }
+  }
 }
 
 function packageZip(distDir) {
@@ -171,20 +196,28 @@ async function build() {
 
   try {
     if (isWatch) {
-      const [bgCtx, contentCtx, popupCtx] = await Promise.all([
+      const watchList = [
         esbuild.context({ ...bgOptions, outdir: resolve(distDir, 'background') }),
         esbuild.context({ ...contentOptions, outdir: resolve(distDir, 'content') }),
         esbuild.context({ ...popupOptions, outdir: resolve(distDir, 'popup') }),
-      ]);
-      await Promise.all([bgCtx.watch(), contentCtx.watch(), popupCtx.watch()]);
+      ];
+      if (target === 'chrome') {
+        watchList.push(esbuild.context({ ...offscreenOptions, outdir: resolve(distDir, 'offscreen') }));
+      }
+      const contexts = await Promise.all(watchList);
+      await Promise.all(contexts.map((ctx) => ctx.watch()));
       await copyStaticAssets(distDir);
       console.log(`👀 Watching for changes (${browserLabel})...`);
     } else {
-      await Promise.all([
+      const buildList = [
         esbuild.build({ ...bgOptions, outdir: resolve(distDir, 'background') }),
         esbuild.build({ ...contentOptions, outdir: resolve(distDir, 'content') }),
         esbuild.build({ ...popupOptions, outdir: resolve(distDir, 'popup') }),
-      ]);
+      ];
+      if (target === 'chrome') {
+        buildList.push(esbuild.build({ ...offscreenOptions, outdir: resolve(distDir, 'offscreen') }));
+      }
+      await Promise.all(buildList);
       await copyStaticAssets(distDir);
       console.log(`✅ Build complete → dist/${target}/ (${browserLabel})`);
       packageZip(distDir);

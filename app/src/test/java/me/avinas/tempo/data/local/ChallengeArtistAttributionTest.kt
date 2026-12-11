@@ -290,6 +290,19 @@ class ChallengeArtistAttributionTest {
         assertEquals(uniqueToday, uniqueAll)
     }
 
+    @Test
+    fun `genre challenge matches tags even when genres column is non-empty`() {
+        // Track has genres="Pop" and tags="Ballad": previously COALESCE(genres, tags) hid "Ballad"
+        track(9, "Slow Song", "Someone")
+        metadata(9, "Pop", "Ballad|||Acoustic")
+        event(10, 9, timestamp = 208)
+
+        val sql = daoQuery("getTodayPlayCountForGenre")
+        assertEquals(1, count(sql, mapOf("startOfDayMs" to "100", "genre" to "'ballad'")))
+        assertEquals(1, count(sql, mapOf("startOfDayMs" to "100", "genre" to "'acoustic'")))
+        assertEquals(3, count(sql, mapOf("startOfDayMs" to "100", "genre" to "'pop'")))
+    }
+
     // --- helpers -----------------------------------------------------------------------------
 
     /** Parses the real @Query SQL out of GamificationDao.kt, keyed by function name. */

@@ -27,6 +27,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import me.avinas.tempo.R
 import me.avinas.tempo.data.local.dao.AlbumSearchResult
 import me.avinas.tempo.ui.components.CachedAsyncImage
+import me.avinas.tempo.ui.components.FrostedCompactIconButton
 import me.avinas.tempo.ui.components.NeoSearchBar
 import me.avinas.tempo.ui.components.NeoSearchEmptyState
 import me.avinas.tempo.ui.components.TempoDialogButtonRow
@@ -91,20 +92,14 @@ fun AlbumMergeSearchDialog(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                IconButton(
+                FrostedCompactIconButton(
+                    icon = Icons.Default.Close,
+                    contentDescription = "Close",
+                    buttonSize = 32.dp,
+                    touchTargetSize = 40.dp,
+                    iconSize = 16.dp,
                     onClick = onDismiss,
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(GlassFrostSoft)
-                ) {
-                    Icon(
-                        Icons.Default.Close,
-                        contentDescription = "Close",
-                        tint = TextSecondary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                )
             }
 
             Spacer(modifier = Modifier.height(12.dp))

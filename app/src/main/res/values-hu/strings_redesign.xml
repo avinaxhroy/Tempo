@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_you">Te</string>
+    <string name="home_greeting_morning">Jó reggelt</string>
+    <string name="home_greeting_afternoon">Szép napot</string>
+    <string name="home_greeting_evening">Jó estét</string>
+    <string name="home_greeting_night">Késő éjjel</string>
+    <string name="home_open_profile">Profil megnyitása</string>
+    <string name="stats_hero_top_track">Top szám</string>
+    <string name="stats_hero_top_artist">Top előadó</string>
+    <string name="stats_hero_top_album">Top album</string>
+    <string name="profile_quest_completed">Teljesítve</string>
+    <string name="settings_appearance_title">Megjelenés</string>
+    <string name="settings_group_appearance">Megjelenés</string>
+    <string name="appearance_style_frosted">Matt üveg</string>
+    <string name="appearance_frosted_hint">A matt üveg témák saját rózsaszín kiemelőszínt és üvegsávokat használnak.</string>
+    <string name="appearance_base_ink">Tinta</string>
+    <string name="appearance_base_midnight">Éjfél</string>
+    <string name="appearance_base_graphite">Grafit</string>
+    <string name="appearance_base_obsidian">Obszidián</string>
+    <string name="appearance_base_nebula">Köd</string>
+    <string name="appearance_accent">Kiemelés</string>
+    <string name="appearance_accent_brass">Sárgaréz</string>
+    <string name="appearance_accent_ice">Jég</string>
+    <string name="appearance_accent_lilac">Orgona</string>
+    <string name="appearance_accent_coral">Korall</string>
+    <string name="appearance_accent_sage">Zsálya</string>
+    <string name="appearance_accent_silver">Ezüst</string>
+    <string name="appearance_accent_from_music">A zenémből</string>
+    <string name="appearance_surfaces">Felületek</string>
+    <string name="appearance_surfaces_hint">A tömör könnyebben olvasható, és kíméli a régebbi telefonokat.</string>
+    <string name="appearance_surfaces_glass">Üveg</string>
+    <string name="appearance_surfaces_solid">Tömör</string>
+    <string name="appearance_background">Háttér</string>
+    <string name="appearance_background_aurora">Aurora</string>
+    <string name="appearance_background_gradient">Színátmenet</string>
+    <string name="appearance_background_solid">Egyszínű</string>
+    <string name="appearance_background_photo">Saját fotó</string>
+    <string name="appearance_background_change_photo">Fotó cseréje</string>
+    <string name="appearance_motion">Mozgás</string>
+    <string name="appearance_motion_hint">Kikapcsol, ha a telefonon ki vannak kapcsolva az animációk.</string>
+    <string name="appearance_motion_on">Be</string>
+    <string name="appearance_motion_subtle">Visszafogott</string>
+    <string name="appearance_motion_off">Ki</string>
+    <string name="appearance_theme">Téma</string>
+    <string name="appearance_preview_description">Az aktuális megjelenés előnézete</string>
+    <string name="appearance_reset">Alapértelmezés visszaállítása</string>
+    <plurals name="redesign_plays">
+        <item quantity="one">%d lejátszás</item>
+        <item quantity="other">%d lejátszás</item>
+    </plurals>
+</resources>

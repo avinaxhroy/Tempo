@@ -1,235 +1,174 @@
 package me.avinas.tempo.ui.details
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import me.avinas.tempo.R
 import me.avinas.tempo.data.local.entities.Artist
-import me.avinas.tempo.ui.components.CachedAsyncImage
-import me.avinas.tempo.ui.components.NeoSearchBar
-import me.avinas.tempo.ui.components.NeoSearchEmptyState
-import me.avinas.tempo.ui.components.TempoDialogButtonRow
-import me.avinas.tempo.ui.components.TempoDialogShape
-import me.avinas.tempo.ui.theme.*
+import me.avinas.tempo.ui.design.GhostButton
+import me.avinas.tempo.ui.design.InlineMessage
+import me.avinas.tempo.ui.design.Notice
+import me.avinas.tempo.ui.design.NoticeTone
+import me.avinas.tempo.ui.design.OptionRow
+import me.avinas.tempo.ui.design.PrimaryButton
+import me.avinas.tempo.ui.design.SearchField
+import me.avinas.tempo.ui.design.TempoChip
+import me.avinas.tempo.ui.design.TempoIndeterminateBar
+import me.avinas.tempo.ui.design.TempoSpinner
+import me.avinas.tempo.ui.design.TempoType
+import me.avinas.tempo.ui.theme.Tempo
 
 /**
- * Dialog for searching and selecting an artist to merge into.
+ * Merge any number of duplicate artists in one go.
+ *
+ * Step 1: search and tick every artist that is the same as [source] (results are ranked and
+ * show play counts, so the real one is easy to spot). Step 2: pick which name to keep, defaulting
+ * to the most played. One confirm merges them all.
  */
 @Composable
 fun ArtistMergeSearchDialog(
-    sourceArtistId: Long,
-    sourceArtistName: String,
+    source: Artist,
     onDismiss: () -> Unit,
-    onMergeComplete: () -> Unit,
+    onMergeComplete: (keptArtistId: Long, sourceKept: Boolean) -> Unit,
+    /** Artists already picked together (Stats); [source] must be the first of them. */
+    preselected: List<Artist> = emptyList(),
     viewModel: MergeArtistViewModel = hiltViewModel()
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsState()
+    val c = Tempo.colors
 
-    LaunchedEffect(sourceArtistId) {
-        viewModel.setSourceArtistId(sourceArtistId)
+    LaunchedEffect(source.id) {
+        if (preselected.size > 1) viewModel.setGroup(preselected) else viewModel.setSource(source)
     }
-
-    LaunchedEffect(uiState.mergeStatus) {
-        if (uiState.mergeStatus is ArtistMergeStatus.Success) {
-            onMergeComplete()
+    LaunchedEffect(state.mergeStatus) {
+        val status = state.mergeStatus
+        if (status is ArtistMergeStatus.Success) {
+            onMergeComplete(status.keptArtistId, status.sourceKept)
             onDismiss()
         }
     }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 560.dp)
-                .clip(TempoDialogShape.shape)
-                .background(TempoSurfaceDialog)
-                .border(1.dp, GlassBorderSoft, TempoDialogShape.shape)
-                .padding(20.dp)
-        ) {
-            // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Merge Artist",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextPrimary
-                    )
-                    Text(
-                        text = "Merging: $sourceArtistName",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextTertiary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(GlassFrostSoft)
-                ) {
-                    Icon(
-                        Icons.Default.Close,
-                        contentDescription = "Close",
-                        tint = TextSecondary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
+    val processing = state.mergeStatus is ArtistMergeStatus.Processing
+    val groupSize = state.mergeGroup.size
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Text(
-                text = "Search for the correct artist to merge into. All listening history will be combined.",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary
-            )
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Search Input
-            NeoSearchBar(
-                query = uiState.query,
-                onQueryChange = viewModel::onQueryChange,
-                placeholder = "Search for target artist...",
-            )
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Content area
+    LibraryEditSheet(
+        caption = source.name,
+        title = stringResource(if (state.isConfirming) R.string.le_merge_keep_title else R.string.le_merge_artists_title),
+        onDismiss = { if (!processing) onDismiss() },
+        footer = {
+            MergeStatusLine(state.mergeStatus)
             when {
-                uiState.isSearching -> {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().weight(1f),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(color = TempoPrimary, strokeWidth = 2.dp)
-                    }
+                processing -> {
+                    TempoIndeterminateBar()
+                    Spacer(Modifier.height(6.dp))
+                    Text(stringResource(R.string.le_merging_artists), style = TempoType.caption, color = c.textTertiary)
                 }
-                uiState.searchResults.isEmpty() && uiState.query.length >= 2 -> {
-                    NeoSearchEmptyState(
-                        title = "No artists found",
-                        compact = true,
-                        modifier = Modifier.fillMaxWidth().weight(1f),
+                state.isConfirming -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    GhostButton(stringResource(R.string.le_back), viewModel::cancelConfirm, color = c.textSecondary)
+                    Spacer(Modifier.weight(1f))
+                    PrimaryButton(
+                        text = pluralStringResource(R.plurals.le_merge_n_artists, groupSize, groupSize),
+                        onClick = viewModel::confirmMerge,
                     )
                 }
-                uiState.searchResults.isEmpty() -> {
-                    NeoSearchEmptyState(
-                        title = "Type to search for artists",
-                        icon = Icons.Rounded.Search,
-                        compact = true,
-                        modifier = Modifier.fillMaxWidth().weight(1f),
-                    )
-                }
-                else -> {
-                    LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        items(
-                            items = uiState.searchResults,
-                            key = { artist -> artist.id }
-                        ) { artist ->
-                            ArtistSearchItem(
-                                artist = artist,
-                                onClick = { viewModel.selectArtistForMerge(artist) }
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Confirmation panel for pending merge
-            if (uiState.pendingMergeTarget != null) {
-                Spacer(modifier = Modifier.height(14.dp))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(TempoDarkSurfaceSunken)
-                        .padding(16.dp)
-                ) {
-                    Text(
-                        text = "Confirm Merge",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextPrimary
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Merge \"$sourceArtistName\" into \"${uiState.pendingMergeTarget!!.name}\"?",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "This action cannot be undone. All listening history will be combined.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextTertiary
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    TempoDialogButtonRow(
-                        primaryText = "Merge",
-                        onPrimary = { viewModel.confirmMerge() },
-                        secondaryText = "Cancel",
-                        onSecondary = { viewModel.cancelMerge() }
-                    )
-                }
-            }
-
-            // Error message
-            if (uiState.mergeStatus is ArtistMergeStatus.Error) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = (uiState.mergeStatus as ArtistMergeStatus.Error).message,
-                    color = TempoError,
-                    style = MaterialTheme.typography.bodySmall
+                else -> PrimaryButton(
+                    text = if (state.selected.isEmpty()) {
+                        stringResource(R.string.le_merge_pick_hint)
+                    } else {
+                        pluralStringResource(R.plurals.le_merge_n_artists, groupSize, groupSize)
+                    },
+                    onClick = viewModel::openConfirm,
+                    enabled = state.selected.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
-
-            // Processing indicator
-            if (uiState.mergeStatus is ArtistMergeStatus.Processing) {
-                Spacer(modifier = Modifier.height(14.dp))
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
-                        color = TempoPrimary,
-                        trackColor = GlassFrostSoft
+        },
+    ) {
+        if (state.isConfirming) {
+            Text(stringResource(R.string.le_merge_keep_body), style = TempoType.body, color = c.textSecondary)
+            Spacer(Modifier.height(8.dp))
+            LazyColumn {
+                items(state.mergeGroup, key = { it.id }) { artist ->
+                    val plays = state.playCounts[artist.id] ?: 0
+                    OptionRow(
+                        title = artist.name,
+                        subtitle = pluralStringResource(R.plurals.le_play_count, plays, plays),
+                        selected = artist.id == state.keepArtistId,
+                        onClick = { viewModel.chooseKeep(artist.id) },
+                        leading = { ArtistAvatar(artist.imageUrl, 40.dp) },
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Merging artists...",
-                        color = TextTertiary,
-                        style = MaterialTheme.typography.bodySmall
+                }
+            }
+            return@LibraryEditSheet
+        }
+
+        Text(stringResource(R.string.le_merge_artists_body, source.name), style = TempoType.body, color = c.textSecondary)
+        Spacer(Modifier.height(12.dp))
+        SearchField(
+            query = state.query,
+            onQueryChange = viewModel::onQueryChange,
+            placeholder = stringResource(R.string.le_search_artists_hint),
+            clearDescription = stringResource(R.string.le_clear_search),
+        )
+        if (state.selected.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(state.selected, key = { it.id }) { artist ->
+                    TempoChip(
+                        text = artist.name,
+                        selected = true,
+                        onClick = { viewModel.toggleSelection(artist) },
+                        trailingIcon = Icons.Rounded.Close,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        when {
+            state.isSearching && state.searchResults.isEmpty() ->
+                Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) { TempoSpinner() }
+            state.query.isBlank() ->
+                InlineMessage(
+                    icon = Icons.Rounded.Search,
+                    text = stringResource(R.string.le_merge_search_empty),
+                    modifier = Modifier.padding(vertical = 20.dp),
+                )
+            state.searchResults.isEmpty() ->
+                InlineMessage(
+                    icon = Icons.Rounded.Search,
+                    text = stringResource(R.string.le_no_artists_found, state.query.trim()),
+                    modifier = Modifier.padding(vertical = 20.dp),
+                )
+            else -> LazyColumn(contentPadding = PaddingValues(bottom = 8.dp)) {
+                items(state.searchResults, key = { it.id }) { artist ->
+                    PickerArtistRow(
+                        artist = artist,
+                        plays = state.playCounts[artist.id],
+                        selected = artist.id in state.selectedIds,
+                        onClick = { viewModel.toggleSelection(artist) },
                     )
                 }
             }
@@ -237,89 +176,13 @@ fun ArtistMergeSearchDialog(
     }
 }
 
-/**
- * Individual artist item in search results.
- */
 @Composable
-private fun ArtistSearchItem(
-    artist: Artist,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(GlassFrostSoft)
-            .clickable(onClick = onClick)
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        // Artist image or placeholder
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(GlassFrostMedium),
-            contentAlignment = Alignment.Center
-        ) {
-            if (!artist.imageUrl.isNullOrBlank()) {
-                CachedAsyncImage(
-                    imageUrl = artist.imageUrl,
-                    contentDescription = artist.name,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                    targetSizeDp = 44,
-                    error = {
-                        Icon(
-                            Icons.Default.Person,
-                            contentDescription = null,
-                            tint = TextTertiary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                )
-            } else {
-                Icon(
-                    Icons.Default.Person,
-                    contentDescription = null,
-                    tint = TextTertiary,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = artist.name,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                color = TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (artist.genres.isNotEmpty()) {
-                Text(
-                    text = artist.genres.take(3).joinToString(", "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            } else if (artist.country != null) {
-                Text(
-                    text = artist.country,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextTertiary
-                )
-            }
-        }
-
-        Text(
-            text = "→",
-            color = TextTertiary,
-            style = MaterialTheme.typography.titleMedium
-        )
+private fun MergeStatusLine(status: ArtistMergeStatus) {
+    val text = when (status) {
+        is ArtistMergeStatus.Error -> stringResource(R.string.le_merge_failed)
+        ArtistMergeStatus.NotSaved -> stringResource(R.string.le_artist_not_saved)
+        else -> return
     }
+    Notice(text = text, icon = Icons.Rounded.ErrorOutline, tone = NoticeTone.Negative)
+    Spacer(Modifier.height(10.dp))
 }

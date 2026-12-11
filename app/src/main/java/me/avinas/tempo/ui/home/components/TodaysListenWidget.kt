@@ -56,8 +56,11 @@ import me.avinas.tempo.data.stats.PeriodComparison
 import me.avinas.tempo.data.stats.TopArtist
 import me.avinas.tempo.data.stats.TopTrack
 import me.avinas.tempo.ui.components.CachedAsyncImage
+import me.avinas.tempo.ui.components.FrostedCompactIconButton
+import me.avinas.tempo.ui.components.FrostedPillBadge
 import me.avinas.tempo.ui.components.GlassCard
 import me.avinas.tempo.ui.components.GlassCardVariant
+import me.avinas.tempo.ui.design.localizedDateFormatter
 import me.avinas.tempo.ui.theme.*
 import java.time.LocalDate
 import java.time.LocalTime
@@ -109,7 +112,8 @@ fun TodaysListenWidget(
 
     val is24Hour = remember(context) { android.text.format.DateFormat.is24HourFormat(context) }
     val currentDateLabel = remember(liveDate) {
-        liveDate.format(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())).uppercase(Locale.getDefault())
+        val locale = Locale.getDefault()
+        liveDate.format(localizedDateFormatter("MMM d", locale)).uppercase(locale)
     }
     val openOverviewCd = stringResource(R.string.today_widget_open_cd)
 
@@ -164,25 +168,19 @@ fun TodaysListenWidget(
                         )
                     }
 
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(100.dp))
-                            .background(GlassFrostMedium)
-                            .border(0.5.dp, GlassBorderSoft, RoundedCornerShape(100.dp))
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
+                    FrostedPillBadge(
+                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                    ) { palette ->
                         Text(
                             text = stringResource(R.string.home_today_recap),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = TextPrimary
+                            color = palette.ink
                         )
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
                             contentDescription = null,
-                            tint = TextSecondary,
+                            tint = palette.accentInk,
                             modifier = Modifier.size(9.dp)
                         )
                     }
@@ -227,7 +225,7 @@ fun TodaysListenWidget(
                     // Headline listening time
                     Text(
                         text = formatListeningTime(todayOverview?.totalListeningTimeMs ?: 0),
-                        fontFamily = DisplayFontFamily,
+                        fontFamily = AppFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 26.sp,
                         lineHeight = 29.sp,
@@ -662,21 +660,15 @@ private fun CompactTrackRow(
         }
 
         // Circular chevron button
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .clip(CircleShape)
-                .background(GlassFrostMedium)
-                .border(0.5.dp, GlassBorderSoft, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
-                contentDescription = null,
-                tint = TextSecondary,
-                modifier = Modifier.size(10.dp)
-            )
-        }
+        FrostedCompactIconButton(
+            icon = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+            contentDescription = null,
+            buttonSize = 28.dp,
+            touchTargetSize = 28.dp,
+            iconSize = 10.dp,
+            flat = true,
+            onClick = null,
+        )
     }
 }
 
@@ -771,21 +763,15 @@ private fun CompactArtistRow(
         }
 
         // Circular chevron button
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .clip(CircleShape)
-                .background(GlassFrostMedium)
-                .border(0.5.dp, GlassBorderSoft, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
-                contentDescription = null,
-                tint = TextSecondary,
-                modifier = Modifier.size(10.dp)
-            )
-        }
+        FrostedCompactIconButton(
+            icon = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+            contentDescription = null,
+            buttonSize = 28.dp,
+            touchTargetSize = 28.dp,
+            iconSize = 10.dp,
+            flat = true,
+            onClick = null,
+        )
     }
 }
 
