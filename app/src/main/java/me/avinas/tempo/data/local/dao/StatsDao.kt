@@ -1270,6 +1270,7 @@ interface StatsDao {
         INNER JOIN enriched_metadata em ON le.track_id = em.track_id
         WHERE le.timestamp >= :startTime AND le.timestamp <= :endTime
         AND em.audio_features_json IS NOT NULL
+        AND json_valid(em.audio_features_json)
     """,
     )
     suspend fun getAverageAudioFeatures(
@@ -1289,6 +1290,7 @@ interface StatsDao {
         INNER JOIN enriched_metadata em ON le.track_id = em.track_id
         WHERE le.timestamp >= :startTime AND le.timestamp <= :endTime
         AND em.audio_features_json IS NOT NULL
+        AND json_valid(em.audio_features_json)
         GROUP BY date
         ORDER BY date ASC
     """,
@@ -1314,6 +1316,7 @@ interface StatsDao {
         INNER JOIN enriched_metadata em ON le.track_id = em.track_id
         WHERE le.timestamp >= :startTime AND le.timestamp <= :endTime
         AND em.audio_features_json IS NOT NULL
+        AND json_valid(em.audio_features_json)
         GROUP BY bucket_label
         ORDER BY track_count DESC
     """,
@@ -1687,7 +1690,7 @@ interface StatsDao {
             COUNT(*) as tracks_count
         FROM enriched_metadata em
         INNER JOIN tracks t ON em.track_id = t.id
-        WHERE t.artist = :artistName AND em.audio_features_json IS NOT NULL
+        WHERE t.artist = :artistName AND em.audio_features_json IS NOT NULL AND json_valid(em.audio_features_json)
     """,
     )
     suspend fun getArtistAudioFeatures(artistName: String): AudioFeaturesRaw?
@@ -1952,6 +1955,7 @@ interface StatsDao {
         FROM enriched_metadata em
         WHERE em.track_id = :trackId
         AND em.audio_features_json IS NOT NULL
+        AND json_valid(em.audio_features_json)
         LIMIT 1
     """,
     )

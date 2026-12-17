@@ -1,6 +1,5 @@
 package me.avinas.tempo.data.local
 
-import androidx.room.withTransaction
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -14,5 +13,5 @@ class RoomDatabaseTransactionRunner @Inject constructor(
     private val database: AppDatabase
 ) : DatabaseTransactionRunner {
     override suspend fun <T> run(block: suspend () -> T): T =
-        database.withTransaction { block() }
+        database.withWriteTransaction { block() }
 }

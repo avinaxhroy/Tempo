@@ -1,8 +1,8 @@
 package me.avinas.tempo.data.repository
 
 import android.util.Log
-import androidx.room.withTransaction
 import me.avinas.tempo.data.local.AppDatabase
+import me.avinas.tempo.data.local.withWriteTransaction
 import me.avinas.tempo.data.local.dao.AlbumDao
 import me.avinas.tempo.data.local.dao.AlbumSearchResult
 import me.avinas.tempo.data.local.dao.ArtistDao
@@ -56,7 +56,7 @@ open class AlbumMergeRepository @Inject constructor(
      * Transaction runner. Defaults to Room's [withTransaction], but can be overridden in tests.
      */
     internal var transactionRunner: suspend (suspend () -> Unit) -> Unit = { block ->
-        database.withTransaction { block() }
+        database.withWriteTransaction { block() }
     }
 
 

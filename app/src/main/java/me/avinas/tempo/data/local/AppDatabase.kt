@@ -4,7 +4,6 @@ import android.util.Log
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
-import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import me.avinas.tempo.data.local.dao.*
 import me.avinas.tempo.data.local.dao.DesktopPairingDao
@@ -90,7 +89,7 @@ abstract class AppDatabase : RoomDatabase() {
          * Migration from version 6 to 7: Add enhanced tracking columns to listening_events.
          */
         val MIGRATION_6_7 =
-            object : Migration(6, 7) {
+            object : DriverCompatMigration(6, 7) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     db.execSQL("ALTER TABLE listening_events ADD COLUMN was_skipped INTEGER NOT NULL DEFAULT 0")
                     db.execSQL("ALTER TABLE listening_events ADD COLUMN is_replay INTEGER NOT NULL DEFAULT 0")
@@ -114,7 +113,7 @@ abstract class AppDatabase : RoomDatabase() {
          * 4. Migrate existing data to create artist records and link them
          */
         val MIGRATION_7_8 =
-            object : Migration(7, 8) {
+            object : DriverCompatMigration(7, 8) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 7 to 8")
 
@@ -218,7 +217,7 @@ abstract class AppDatabase : RoomDatabase() {
          * and stats queries.
          */
         val MIGRATION_8_9 =
-            object : Migration(8, 9) {
+            object : DriverCompatMigration(8, 9) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 8 to 9 - Adding performance indexes")
 
@@ -262,7 +261,7 @@ abstract class AppDatabase : RoomDatabase() {
          * Spotify's deprecated endpoint: `reccobeats_id` plus `audio_features_source`.
          */
         val MIGRATION_9_10 =
-            object : Migration(9, 10) {
+            object : DriverCompatMigration(9, 10) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 9 to 10 - Adding ReccoBeats support")
 
@@ -310,7 +309,7 @@ abstract class AppDatabase : RoomDatabase() {
          * This is used for ReccoBeats audio analysis fallback when database lookup fails.
          */
         val MIGRATION_10_11 =
-            object : Migration(10, 11) {
+            object : DriverCompatMigration(10, 11) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 10 to 11 - Adding Spotify preview URL")
 
@@ -329,7 +328,7 @@ abstract class AppDatabase : RoomDatabase() {
          * Migration from version 11 to 12: playback diagnostic columns on listening_events.
          */
         val MIGRATION_11_12 =
-            object : Migration(11, 12) {
+            object : DriverCompatMigration(11, 12) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 11 to 12 - Adding enhanced tracking fields")
 
@@ -370,7 +369,7 @@ abstract class AppDatabase : RoomDatabase() {
          * Apple Music and Spotify track links, and a full ISO 8601 `release_date_full`.
          */
         val MIGRATION_12_13 =
-            object : Migration(12, 13) {
+            object : DriverCompatMigration(12, 13) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 12 to 13 - Adding iTunes and music links")
 
@@ -423,7 +422,7 @@ abstract class AppDatabase : RoomDatabase() {
          * stream URL (usually .m4a from iTunes) behind 30-second previews.
          */
         val MIGRATION_13_14 =
-            object : Migration(13, 14) {
+            object : DriverCompatMigration(13, 14) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 13 to 14 - Adding preview_url")
 
@@ -445,7 +444,7 @@ abstract class AppDatabase : RoomDatabase() {
          * fallback chain: Spotify > iTunes > Last.fm > Deezer
          */
         val MIGRATION_14_15 =
-            object : Migration(14, 15) {
+            object : DriverCompatMigration(14, 15) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 14 to 15 - Adding Deezer/Last.fm artist images")
 
@@ -477,7 +476,7 @@ abstract class AppDatabase : RoomDatabase() {
          * Priority: SPOTIFY > MUSICBRAINZ > ITUNES > DEEZER > LOCAL > NONE
          */
         val MIGRATION_15_16 =
-            object : Migration(15, 16) {
+            object : DriverCompatMigration(15, 16) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 15 to 16 - Adding album art source tracking")
 
@@ -545,7 +544,7 @@ abstract class AppDatabase : RoomDatabase() {
          * This migration updates all existing album art URLs to use HTTPS.
          */
         val MIGRATION_16_17 =
-            object : Migration(16, 17) {
+            object : DriverCompatMigration(16, 17) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 16 to 17 - Fixing HTTP URLs to HTTPS")
 
@@ -684,7 +683,7 @@ abstract class AppDatabase : RoomDatabase() {
          * merges for future plays.
          */
         val MIGRATION_17_18 =
-            object : Migration(17, 18) {
+            object : DriverCompatMigration(17, 18) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 17 to 18 - Adding track_aliases table")
 
@@ -719,7 +718,7 @@ abstract class AppDatabase : RoomDatabase() {
          * `manual_content_marks` for user-defined patterns.
          */
         val MIGRATION_18_19 =
-            object : Migration(18, 19) {
+            object : DriverCompatMigration(18, 19) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 18 to 19 - Adding content filtering")
 
@@ -801,7 +800,7 @@ abstract class AppDatabase : RoomDatabase() {
          * if the user has been shown the history long-press tutorial.
          */
         val MIGRATION_19_20 =
-            object : Migration(19, 20) {
+            object : DriverCompatMigration(19, 20) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 19 to 20")
 
@@ -826,7 +825,7 @@ abstract class AppDatabase : RoomDatabase() {
          * the artist block, defeating the purpose.
          */
         val MIGRATION_20_21 =
-            object : Migration(20, 21) {
+            object : DriverCompatMigration(20, 21) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 20 to 21")
 
@@ -917,7 +916,7 @@ abstract class AppDatabase : RoomDatabase() {
          * - hasSeenStatsItemClickTutorial
          */
         val MIGRATION_21_22 =
-            object : Migration(21, 22) {
+            object : DriverCompatMigration(21, 22) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 21 to 22")
 
@@ -951,7 +950,7 @@ abstract class AppDatabase : RoomDatabase() {
          * plays of "Billie Eilish - Topic" resolve to "Billie Eilish" from then on.
          */
         val MIGRATION_22_23 =
-            object : Migration(22, 23) {
+            object : DriverCompatMigration(22, 23) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 22 to 23 - Adding artist_aliases table")
 
@@ -982,7 +981,7 @@ abstract class AppDatabase : RoomDatabase() {
          * stored as YYYY-MM-DD.
          */
         val MIGRATION_23_24 =
-            object : Migration(23, 24) {
+            object : DriverCompatMigration(23, 24) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 23 to 24 - Adding Spotlight reminder tracking")
 
@@ -1014,7 +1013,7 @@ abstract class AppDatabase : RoomDatabase() {
          * deleted.
          */
         val MIGRATION_24_25 =
-            object : Migration(24, 25) {
+            object : DriverCompatMigration(24, 25) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 24 to 25 - Adding app_preferences table")
 
@@ -1240,7 +1239,7 @@ abstract class AppDatabase : RoomDatabase() {
          * Migration from version 25 to 26: Spotify Import support on user_preferences.
          */
         val MIGRATION_25_26 =
-            object : Migration(25, 26) {
+            object : DriverCompatMigration(25, 26) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 25 to 26 - Adding Spotify Import fields")
 
@@ -1278,7 +1277,7 @@ abstract class AppDatabase : RoomDatabase() {
          * shown, so it is not sent twice. Stored as YYYY-MM-DD.
          */
         val MIGRATION_26_27 =
-            object : Migration(26, 27) {
+            object : DriverCompatMigration(26, 27) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 26 to 27 - Adding All-Time story reminder tracking")
 
@@ -1302,7 +1301,7 @@ abstract class AppDatabase : RoomDatabase() {
          * Last.fm histories (200K+ scrobbles) without impacting query performance.
          */
         val MIGRATION_27_28 =
-            object : Migration(27, 28) {
+            object : DriverCompatMigration(27, 28) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 27 to 28 - Adding Last.fm import support")
 
@@ -1414,7 +1413,7 @@ abstract class AppDatabase : RoomDatabase() {
          * severely impacts performance on large listening_events tables.
          */
         val MIGRATION_28_29 =
-            object : Migration(28, 29) {
+            object : DriverCompatMigration(28, 29) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 28 to 29 - Adding listening_events indices")
 
@@ -1475,7 +1474,7 @@ abstract class AppDatabase : RoomDatabase() {
          * to restore schema consistency without data loss.
          */
         val MIGRATION_29_30 =
-            object : Migration(29, 30) {
+            object : DriverCompatMigration(29, 30) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 29 to 30 - Repairing listening_events indices")
 
@@ -1526,7 +1525,7 @@ abstract class AppDatabase : RoomDatabase() {
          * and level state; `badges` tracks achievement progress.
          */
         val MIGRATION_30_31 =
-            object : Migration(30, 31) {
+            object : DriverCompatMigration(30, 31) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 30 to 31 - Adding gamification")
 
@@ -1582,7 +1581,7 @@ abstract class AppDatabase : RoomDatabase() {
          * Each badge has 5 star tiers at 1x, 2x, 3x, 5x, 10x the base threshold.
          */
         val MIGRATION_31_32 =
-            object : Migration(31, 32) {
+            object : DriverCompatMigration(31, 32) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 31 to 32 - Badge star tiers")
                     db.execSQL("ALTER TABLE badges ADD COLUMN stars INTEGER NOT NULL DEFAULT 0")
@@ -1600,7 +1599,7 @@ abstract class AppDatabase : RoomDatabase() {
          * This is additive-only — no existing data is modified or deleted.
          */
         val MIGRATION_32_33 =
-            object : Migration(32, 33) {
+            object : DriverCompatMigration(32, 33) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 32 to 33 - User known artists")
 
@@ -1631,7 +1630,7 @@ abstract class AppDatabase : RoomDatabase() {
          * Adds daily_challenges table for the gamification challenges feature.
          */
         val MIGRATION_33_34 =
-            object : Migration(33, 34) {
+            object : DriverCompatMigration(33, 34) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 33 to 34 - Daily Challenges")
 
@@ -1670,7 +1669,7 @@ abstract class AppDatabase : RoomDatabase() {
          * 0 means the music stream was muted and is excluded from XP.
          */
         val MIGRATION_34_35 =
-            object : Migration(34, 35) {
+            object : DriverCompatMigration(34, 35) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 34 to 35 - Anti-gaming volume tracking")
 
@@ -1692,7 +1691,7 @@ abstract class AppDatabase : RoomDatabase() {
          * has seen the congratulation for a newly earned star tier.
          */
         val MIGRATION_35_36 =
-            object : Migration(35, 36) {
+            object : DriverCompatMigration(35, 36) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 35 to 36 - Adding is_acknowledged to badges")
 
@@ -1723,7 +1722,7 @@ abstract class AppDatabase : RoomDatabase() {
          * with a default of 'NONE' for existing rows.
          */
         val MIGRATION_36_37 =
-            object : Migration(36, 37) {
+            object : DriverCompatMigration(36, 37) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 36 to 37 - Adding genre_source to enriched_metadata")
 
@@ -1876,7 +1875,7 @@ abstract class AppDatabase : RoomDatabase() {
          * metadata for the phone's built-in NanoHTTPD pairing server.
          */
         val MIGRATION_37_38 =
-            object : Migration(37, 38) {
+            object : DriverCompatMigration(37, 38) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 37 to 38 - Adding desktop_pairing_sessions")
                     db.execSQL(
@@ -1909,7 +1908,7 @@ abstract class AppDatabase : RoomDatabase() {
          * connection details can be displayed to the user.
          */
         val MIGRATION_38_39 =
-            object : Migration(38, 39) {
+            object : DriverCompatMigration(38, 39) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     db.execSQL("ALTER TABLE desktop_pairing_sessions ADD COLUMN desktop_ip TEXT DEFAULT NULL")
                     db.execSQL("ALTER TABLE desktop_pairing_sessions ADD COLUMN desktop_port INTEGER DEFAULT NULL")
@@ -1925,7 +1924,7 @@ abstract class AppDatabase : RoomDatabase() {
          * for users upgrading from any version below 40.
          */
         val MIGRATION_39_40 =
-            object : Migration(39, 40) {
+            object : DriverCompatMigration(39, 40) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 39 to 40 - Adding smart challenge notification columns to user_preferences")
                     db.execSQL("ALTER TABLE user_preferences ADD COLUMN smartChallengeNotifHour INTEGER DEFAULT NULL")
@@ -1949,7 +1948,7 @@ abstract class AppDatabase : RoomDatabase() {
          *    with COALESCE safe-copy so no data is lost.
          */
         val MIGRATION_40_41 =
-            object : Migration(40, 41) {
+            object : DriverCompatMigration(40, 41) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 40 to 41 - Fixing schema mismatches")
 
@@ -2081,7 +2080,7 @@ abstract class AppDatabase : RoomDatabase() {
          * Adds isGamificationEnabled to user_preferences.
          */
         val MIGRATION_41_42 =
-            object : Migration(41, 42) {
+            object : DriverCompatMigration(41, 42) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 41 to 42 - Adding isGamificationEnabled")
 
@@ -2109,7 +2108,7 @@ abstract class AppDatabase : RoomDatabase() {
          * - com.vivi.vivimusic  (Vivi Music — open-source YouTube Music client)
          */
         val MIGRATION_42_43 =
-            object : Migration(42, 43) {
+            object : DriverCompatMigration(42, 43) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 42 to 43 - Backfilling new music apps")
                     val currentTime = System.currentTimeMillis()
@@ -2153,7 +2152,7 @@ abstract class AppDatabase : RoomDatabase() {
          *    - token_version      : rotation counter, starts at 0
          */
         val MIGRATION_43_44 =
-            object : Migration(43, 44) {
+            object : DriverCompatMigration(43, 44) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 43 to 44")
 
@@ -2199,7 +2198,7 @@ abstract class AppDatabase : RoomDatabase() {
          * "duplicate column name" crashes for users upgrading through 43→44→45.
          */
         val MIGRATION_44_45 =
-            object : Migration(44, 45) {
+            object : DriverCompatMigration(44, 45) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 44 to 45 - ECDH key exchange fields (idempotent)")
 
@@ -2231,7 +2230,7 @@ abstract class AppDatabase : RoomDatabase() {
          * and spotify_enrichment_status to speed up enrichment lookups.
          */
         val MIGRATION_45_46 =
-            object : Migration(45, 46) {
+            object : DriverCompatMigration(45, 46) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 45 to 46 - Add spotify indexes to enriched_metadata")
                     db.execSQL("CREATE INDEX IF NOT EXISTS index_enriched_metadata_spotify_id ON enriched_metadata(spotify_id)")
@@ -2246,7 +2245,7 @@ abstract class AppDatabase : RoomDatabase() {
             }
 
         val MIGRATION_46_47 =
-            object : Migration(46, 47) {
+            object : DriverCompatMigration(46, 47) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 46 to 47 - Remove redundant timestamp index")
                     db.execSQL("DROP INDEX IF EXISTS index_listening_events_timestamp")
@@ -2255,7 +2254,7 @@ abstract class AppDatabase : RoomDatabase() {
             }
 
         val MIGRATION_47_48 =
-            object : Migration(47, 48) {
+            object : DriverCompatMigration(47, 48) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 47 to 48 - Add lastWeeklyReminderShown to user_preferences")
                     db.execSQL("ALTER TABLE user_preferences ADD COLUMN lastWeeklyReminderShown TEXT")
@@ -2264,7 +2263,7 @@ abstract class AppDatabase : RoomDatabase() {
             }
 
         val MIGRATION_48_49 =
-            object : Migration(48, 49) {
+            object : DriverCompatMigration(48, 49) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 48 to 49 - Add youtube_id column to tracks")
                     db.execSQL("ALTER TABLE tracks ADD COLUMN youtube_id TEXT")
@@ -2287,7 +2286,7 @@ abstract class AppDatabase : RoomDatabase() {
          * automatically inside the dedup insert path.
          */
         val MIGRATION_49_50 =
-            object : Migration(49, 50) {
+            object : DriverCompatMigration(49, 50) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 49 to 50 - Add content_fingerprint to listening_events")
                     db.execSQL("ALTER TABLE listening_events ADD COLUMN content_fingerprint TEXT DEFAULT NULL")
@@ -2304,7 +2303,7 @@ abstract class AppDatabase : RoomDatabase() {
          * home-screen ring can switch from colored (new) to gray (viewed).
          */
         val MIGRATION_50_51 =
-            object : Migration(50, 51) {
+            object : DriverCompatMigration(50, 51) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 50 to 51 - Add lastSpotlightStoryViewed to user_preferences")
                     db.execSQL("ALTER TABLE user_preferences ADD COLUMN lastSpotlightStoryViewed TEXT DEFAULT NULL")
@@ -2365,7 +2364,7 @@ abstract class AppDatabase : RoomDatabase() {
          * no DROP COLUMN. Runs inside Room's migration transaction (crash = rollback).
          */
         val MIGRATION_51_52 =
-            object : Migration(51, 52) {
+            object : DriverCompatMigration(51, 52) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 51 to 52 - Reconcile schema-51 lineages (user_preferences)")
 
@@ -2427,7 +2426,7 @@ abstract class AppDatabase : RoomDatabase() {
          * idempotent if a device already has the index from a partial upgrade.
          */
         val MIGRATION_52_53 =
-            object : Migration(52, 53) {
+            object : DriverCompatMigration(52, 53) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 52 to 53 - index tracks.musicbrainz_id")
                     db.execSQL("CREATE INDEX IF NOT EXISTS index_tracks_musicbrainz_id ON tracks(musicbrainz_id)")
@@ -2447,7 +2446,7 @@ abstract class AppDatabase : RoomDatabase() {
          * Steps are idempotent to survive interrupted migrations or replays.
          */
         val MIGRATION_53_54 =
-            object : Migration(53, 54) {
+            object : DriverCompatMigration(53, 54) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 53 to 54 - challenge dedupe + banked_challenge_xp")
                     db.execSQL(
@@ -2499,7 +2498,7 @@ abstract class AppDatabase : RoomDatabase() {
          * Retains the earliest row (MIN id) where play duration was accurately captured before any re-save.
          */
         val MIGRATION_54_55 =
-            object : Migration(54, 55) {
+            object : DriverCompatMigration(54, 55) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 54 to 55 - listening_events session dedupe")
                     db.execSQL(
@@ -2538,7 +2537,7 @@ abstract class AppDatabase : RoomDatabase() {
          * backfills are re-runnable.
          */
         val MIGRATION_55_58 =
-            object : Migration(55, 58) {
+            object : DriverCompatMigration(55, 58) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 55 to 58")
 
@@ -2675,7 +2674,7 @@ abstract class AppDatabase : RoomDatabase() {
          * see docs/PERFORMANCE_AUDIT.md #1.
          */
         val MIGRATION_58_59 =
-            object : Migration(58, 59) {
+            object : DriverCompatMigration(58, 59) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 58 to 59")
 
@@ -2697,7 +2696,7 @@ abstract class AppDatabase : RoomDatabase() {
          * 59 -> 60: ListenBrainz import metadata table + ListenBrainz preferences on user_preferences.
          */
         val MIGRATION_59_60 =
-            object : Migration(59, 60) {
+            object : DriverCompatMigration(59, 60) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     Log.i(TAG, "Starting migration from version 59 to 60")
 
@@ -2758,7 +2757,7 @@ abstract class AppDatabase : RoomDatabase() {
          * replay heatmaps (favorite chorus/section replays without inflating full-song plays).
          */
         val MIGRATION_60_61 =
-            object : Migration(60, 61) {
+            object : DriverCompatMigration(60, 61) {
                 override fun migrate(db: SupportSQLiteDatabase) {
                     db.execSQL(
                         """

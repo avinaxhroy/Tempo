@@ -16,6 +16,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -101,6 +103,17 @@ sealed class Screen(
 
         // Legacy method for backwards compatibility
         fun createRoute(artistName: String) = createRouteByName(artistName)
+    }
+
+    object ArtistAllSongs : Screen("artist_all_songs/{artistId}?artistName={artistName}&timeRange={timeRange}") {
+        fun createRoute(
+            artistId: Long,
+            artistName: String? = null,
+            timeRange: me.avinas.tempo.data.stats.TimeRange = me.avinas.tempo.data.stats.TimeRange.ALL_TIME,
+        ): String {
+            val encodedName = artistName?.let { android.net.Uri.encode(it) } ?: ""
+            return "artist_all_songs/$artistId?artistName=$encodedName&timeRange=${timeRange.name}"
+        }
     }
 
     object AlbumDetails : Screen("album_details/{albumId}") {
@@ -609,6 +622,16 @@ fun AppNavigation(
                         val artistName = backStackEntry.arguments?.getString("artistName")
                         val scope = rememberCoroutineScope()
                         val navigationViewModel: me.avinas.tempo.ui.navigation.NavigationViewModel = hiltViewModel()
+                        val artistDetailsViewModel: me.avinas.tempo.ui.details.ArtistDetailsViewModel = hiltViewModel()
+                        val libraryEdited by backStackEntry.savedStateHandle
+                            .getStateFlow("artist_library_edited", false)
+                            .collectAsState()
+                        LaunchedEffect(libraryEdited) {
+                            if (libraryEdited) {
+                                backStackEntry.savedStateHandle["artist_library_edited"] = false
+                                artistDetailsViewModel.reloadCurrentArtistAfterLibraryEdit()
+                            }
+                        }
                         val navigateToAlbum: (String, String) -> Unit = { albumTitle, artistNameArg ->
                             scope.launch {
                                 val albumId = navigationViewModel.getAlbumIdByTitleAndArtist(albumTitle, artistNameArg)
@@ -616,6 +639,9 @@ fun AppNavigation(
                                     navController.safeNavigate(Screen.AlbumDetails.createRoute(albumId))
                                 }
                             }
+                        }
+                        val navigateToAllSongs: (Long, String, me.avinas.tempo.data.stats.TimeRange) -> Unit = { id, name, range ->
+                            navController.safeNavigate(Screen.ArtistAllSongs.createRoute(id, name, range))
                         }
 
                         if (artistId > 0) {
@@ -625,6 +651,8 @@ fun AppNavigation(
                                 onNavigateBack = { navController.popBackStack() },
                                 onNavigateToSong = { trackId -> navController.safeNavigate(Screen.SongDetails.createRoute(trackId)) },
                                 onNavigateToAlbum = navigateToAlbum,
+                                onNavigateToAllSongs = navigateToAllSongs,
+                                viewModel = artistDetailsViewModel,
                             )
                         } else if (artistName != null) {
                             me.avinas.tempo.ui.details.ArtistDetailsScreen(
@@ -633,10 +661,44 @@ fun AppNavigation(
                                 onNavigateBack = { navController.popBackStack() },
                                 onNavigateToSong = { trackId -> navController.safeNavigate(Screen.SongDetails.createRoute(trackId)) },
                                 onNavigateToAlbum = navigateToAlbum,
+                                onNavigateToAllSongs = navigateToAllSongs,
+                                viewModel = artistDetailsViewModel,
                             )
                         } else {
                             navController.popBackStack()
                         }
+                    }
+
+                    composable(
+                        route = Screen.ArtistAllSongs.route,
+                        arguments =
+                            listOf(
+                                androidx.navigation.navArgument("artistId") {
+                                    type = androidx.navigation.NavType.LongType
+                                    defaultValue = 0L
+                                },
+                                androidx.navigation.navArgument("artistName") {
+                                    type = androidx.navigation.NavType.StringType
+                                    nullable = true
+                                    defaultValue = null
+                                },
+                                androidx.navigation.navArgument("timeRange") {
+                                    type = androidx.navigation.NavType.StringType
+                                    nullable = true
+                                    defaultValue = null
+                                },
+                            ),
+                    ) {
+                        me.avinas.tempo.ui.details.ArtistAllSongsScreen(
+                            onNavigateBack = { navController.popBackStack() },
+                            onNavigateToSong = { trackId -> navController.safeNavigate(Screen.SongDetails.createRoute(trackId)) },
+                            onArtistDeleted = { navController.popBackStack(Screen.ArtistDetails.route, inclusive = true) },
+                            onLibraryEdited = {
+                                navController.previousBackStackEntry
+                                    ?.savedStateHandle
+                                    ?.set("artist_library_edited", true)
+                            },
+                        )
                     }
 
                     composable(

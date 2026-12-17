@@ -112,7 +112,7 @@ import java.util.Locale
 enum class YouTab { Quests, Trophies }
 
 /**
- * You (DESIGN.md §7.3): the user's photo as atmosphere behind a centred identity, a level card,
+ * You: the user's photo as atmosphere behind a centred identity, a level card,
  * one summary card (streaks, badges, listening, and the month's streak calendar), then a
  * Quests | Trophies toggle.
  */

@@ -4,7 +4,6 @@ import me.avinas.tempo.ui.design.groupedRow
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -12,13 +11,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -30,7 +25,6 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,8 +34,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -54,18 +46,15 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.TrendingDown
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -79,8 +68,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -88,41 +77,39 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.draw.blur
 import me.avinas.tempo.ui.theme.Tempo
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.avinas.tempo.R
 import me.avinas.tempo.data.repository.SortBy
@@ -135,46 +122,36 @@ import me.avinas.tempo.ui.components.AmbientStudioAtmosphere
 import me.avinas.tempo.ui.components.CachedAsyncImage
 import me.avinas.tempo.ui.components.DeepOceanBackground
 import me.avinas.tempo.ui.components.EmptyState
-import me.avinas.tempo.ui.components.FloatingTopEdgeScrim
-import me.avinas.tempo.ui.components.FrostedIconButton
-import me.avinas.tempo.ui.components.FrostedSegmentedRail
 import me.avinas.tempo.ui.components.GlassCard
 import me.avinas.tempo.ui.components.GlassCardVariant
 import me.avinas.tempo.ui.components.LocalFrostedBackdrop
 import me.avinas.tempo.ui.components.LocalWalkthroughController
-import me.avinas.tempo.ui.components.MachinedSmokeMicroChip
-import me.avinas.tempo.ui.components.MachinedSmokePill
 import me.avinas.tempo.ui.components.frostedBackdropSource
 import me.avinas.tempo.ui.components.rememberFrostedBackdropState
 import me.avinas.tempo.ui.components.NeoSearchEmptyState
 import me.avinas.tempo.ui.components.TempoDropdownMenu
 import me.avinas.tempo.ui.components.TempoDropdownMenuItem
 import me.avinas.tempo.ui.components.TempoSnackbar
-import me.avinas.tempo.ui.components.TimePeriodSelector
 import me.avinas.tempo.ui.components.WalkthroughStep
+import me.avinas.tempo.ui.design.FieldButton
+import me.avinas.tempo.ui.design.Masthead
+import me.avinas.tempo.ui.design.SearchField
+import me.avinas.tempo.ui.design.StickyPillBar
+import me.avinas.tempo.ui.design.TempoSpace
+import me.avinas.tempo.ui.design.serifHeadline
 import me.avinas.tempo.ui.details.formatListeningTime
-import me.avinas.tempo.ui.theme.AppFontFamily
-import me.avinas.tempo.ui.theme.BronzeLight
-import me.avinas.tempo.ui.theme.CaptionSmall
 import me.avinas.tempo.ui.theme.GlassBorderSoft
 import me.avinas.tempo.ui.theme.GlassFrostSoft
 import me.avinas.tempo.ui.theme.GlassFrostStrong
-import me.avinas.tempo.ui.theme.GoldDark
-import me.avinas.tempo.ui.theme.GoldLight
-import me.avinas.tempo.ui.theme.HomeAccentMuted
-import me.avinas.tempo.ui.theme.SilverLight
-import me.avinas.tempo.ui.theme.TempoAccentBright
 import me.avinas.tempo.ui.theme.TempoDarkSurfaceElevated
-import me.avinas.tempo.ui.theme.TempoDarkSurfaceSunken
 import me.avinas.tempo.ui.theme.TempoPrimary
 import me.avinas.tempo.ui.theme.TextOnAccent
 import me.avinas.tempo.ui.theme.TextPrimary
 import me.avinas.tempo.ui.theme.TextSecondary
 import me.avinas.tempo.ui.theme.TextTertiary
-import me.avinas.tempo.ui.theme.premiumClickable
 import me.avinas.tempo.ui.theme.rememberReducedMotion
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun StatsScreen(
     viewModel: StatsViewModel = hiltViewModel(),
@@ -192,14 +169,16 @@ fun StatsScreen(
         }
     }
     val uiState by viewModel.uiState.collectAsState()
-    // New tab/range/sort/search = new list: recreate state so scroll resets to
+    // New tab/range/sort = new list: recreate state so scroll resets to
     // 0 synchronously before the next measure.
     val listState = remember(
         uiState.selectedTab,
         uiState.selectedTimeRange,
         uiState.selectedSortBy,
-        uiState.searchQuery,
     ) { LazyListState() }
+    LaunchedEffect(uiState.searchQuery) {
+        listState.scrollToItem(0)
+    }
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val reducedMotion = rememberReducedMotion()
@@ -241,47 +220,23 @@ fun StatsScreen(
         }
     }
 
-    // Search pill state: normal header at top; MachinedSmokePill floats in on scroll or slides in horizontally on search tap.
-    var searchOpen by remember { mutableStateOf(false) }
-    var pillSearchFocused by remember { mutableStateOf(false) }
-    var lastOpenWasDrawer by remember { mutableStateOf(false) }
-    // Track whether focus was actually acquired after opening so the initial
-    // unfocused callback emitted on composition does not immediately close the drawer.
-    var pillHadFocusWhileOpen by remember(searchOpen) { mutableStateOf(false) }
-    val searchFocusRequester = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
+    // Search + sticky pill state: inline SearchField at top; StickyPillBar floats in on scroll
+    // or while the pill's SearchField is focused (uniform with HistoryScreen).
+    var searchFocused by remember { mutableStateOf(false) }
+    var pillFocused by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
-    val closeSearchDrawer: () -> Unit = {
-        keyboard?.hide()
+    val focusedNow by rememberUpdatedState(searchFocused)
+    val dismissKeyboard = remember(focusManager) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && focusedNow) focusManager.clearFocus()
+                return Offset.Zero
+            }
+        }
+    }
+    BackHandler(enabled = !selecting && (uiState.searchQuery.isNotBlank() || searchFocused)) {
         focusManager.clearFocus()
-        searchOpen = false
-    }
-    val imeVisible = WindowInsets.isImeVisible
-    var imeWasVisibleWhileOpen by remember(searchOpen) { mutableStateOf(false) }
-    LaunchedEffect(imeVisible, searchOpen) {
-        if (searchOpen) {
-            if (imeVisible) {
-                imeWasVisibleWhileOpen = true
-            } else if (imeWasVisibleWhileOpen) {
-                // On Android, pressing system Back while the IME is visible dismisses the
-                // keyboard without clearing focus or firing BackHandler; close the drawer too.
-                closeSearchDrawer()
-            }
-        }
-    }
-    LaunchedEffect(searchOpen) {
-        if (searchOpen) {
-            if (reducedMotion) {
-                withFrameNanos { }
-            } else {
-                delay(120)
-            }
-            searchFocusRequester.requestFocus()
-            keyboard?.show()
-        }
-    }
-    BackHandler(enabled = searchOpen || pillSearchFocused) {
-        closeSearchDrawer()
+        if (uiState.searchQuery.isNotBlank()) viewModel.onSearchQueryChanged("")
     }
 
     // Keyed on `listState` so pagination continues observing the active list after filter switches.
@@ -303,17 +258,15 @@ fun StatsScreen(
         }
     }
 
-    val isScrolledPastHeader by remember(listState) {
+    val density = LocalDensity.current
+    val scrolledAway by remember(listState) {
         derivedStateOf {
-            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 72
+            listState.firstVisibleItemIndex >= 2 ||
+                (listState.firstVisibleItemIndex == 1 && listState.firstVisibleItemScrollOffset > with(density) { 24.dp.toPx() })
         }
     }
-    LaunchedEffect(isScrolledPastHeader, searchOpen) {
-        if (isScrolledPastHeader && !searchOpen) {
-            lastOpenWasDrawer = false
-        }
-    }
-    val showFloatingPill = isScrolledPastHeader || searchOpen || pillSearchFocused
+    val showPill = scrolledAway || pillFocused
+    val topAlpha = if (showPill && !scrolledAway) 0f else 1f
 
     val contentLoadingAlpha by animateFloatAsState(
         targetValue = if (uiState.isLoading && uiState.items.isNotEmpty()) 0.65f else 1f,
@@ -357,6 +310,16 @@ fun StatsScreen(
         }
     }
 
+    val margin = TempoSpace.screenMargin()
+    val searchPlaceholder = stringResource(
+        when (uiState.selectedTab) {
+            StatsTab.TOP_SONGS -> R.string.stats_search_hint_songs
+            StatsTab.TOP_ARTISTS -> R.string.stats_search_hint_artists
+            StatsTab.TOP_ALBUMS -> R.string.stats_search_hint_albums
+        },
+    )
+    val canShare = uiState.items.isNotEmpty()
+
     Box(modifier = Modifier.fillMaxSize()) {
         val bgBackdropState = rememberFrostedBackdropState(isPreBlurred = true, isStatic = true)
         val overlayBackdropState = rememberFrostedBackdropState()
@@ -365,8 +328,8 @@ fun StatsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .frostedBackdropSource(overlayBackdropState)
-                    .pointerInput(searchOpen, pillSearchFocused) {
-                        if (searchOpen || pillSearchFocused) {
+                    .pointerInput(searchFocused) {
+                        if (searchFocused) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(
                                     requireUnconsumed = false,
@@ -374,7 +337,7 @@ fun StatsScreen(
                                 )
                                 val up = waitForUpOrCancellation(pass = PointerEventPass.Final)
                                 if (up != null && !down.isConsumed && !up.isConsumed) {
-                                    closeSearchDrawer()
+                                    focusManager.clearFocus()
                                 }
                             }
                         }
@@ -408,26 +371,54 @@ fun StatsScreen(
                         modifier = Modifier
                             .fillMaxHeight()
                             .widthIn(max = 640.dp)
-                            .fillMaxWidth(),
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .nestedScroll(dismissKeyboard),
                     ) {
-                        item(key = "stats_header") {
-                            StatsInlineHeader(
-                                hidden = showFloatingPill,
-                                hasItems = uiState.items.isNotEmpty(),
-                                searchQuery = uiState.searchQuery,
-                                onOpenSearch = {
-                                    lastOpenWasDrawer = true
-                                    searchOpen = true
-                                },
-                                onClearSearch = { viewModel.onSearchQueryChanged("") },
-                                onOpenShare = { showShareDialog = true },
+                        item(key = "stats_header", contentType = "masthead") {
+                            val full = stringResource(R.string.ln_stats_headline_charts)
+                            val serif = stringResource(R.string.ln_stats_headline_charts_serif)
+                            Masthead(
+                                headline = serifHeadline(full, serif),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = margin)
+                                    .alpha(topAlpha),
                             )
+                        }
+
+                        item(key = "stats_search", contentType = "search") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = margin)
+                                    .alpha(topAlpha)
+                                    .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                SearchField(
+                                    query = uiState.searchQuery,
+                                    onQueryChange = viewModel::onSearchQueryChanged,
+                                    placeholder = searchPlaceholder,
+                                    clearDescription = stringResource(R.string.stats_search_clear),
+                                    onFocusChange = { searchFocused = it },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (canShare) {
+                                    FieldButton(
+                                        icon = Icons.Rounded.Share,
+                                        contentDescription = stringResource(R.string.stats_share),
+                                        onClick = { showShareDialog = true },
+                                    )
+                                }
+                            }
                         }
 
                         if (uiState.isLoading && uiState.items.isNotEmpty()) {
                             item(key = "stats_updating") {
                                 LinearProgressIndicator(
-                                    Modifier.fillMaxWidth().padding(horizontal = me.avinas.tempo.ui.design.TempoSpace.screenMargin()).height(2.dp),
+                                    Modifier.fillMaxWidth().padding(horizontal = margin).height(2.dp),
                                     color = Tempo.colors.accent,
                                     trackColor = Tempo.colors.hairline,
                                 )
@@ -451,7 +442,7 @@ fun StatsScreen(
                                     walkthroughController.dismiss()
                                     viewModel.onTabSelected(tab)
                                 },
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = me.avinas.tempo.ui.design.TempoSpace.screenMargin()).padding(top = 16.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = margin).padding(top = 4.dp),
                             )
                         }
 
@@ -586,76 +577,39 @@ fun StatsScreen(
                 }
             }
 
-            FloatingTopEdgeScrim(visible = showFloatingPill)
-
-            androidx.compose.runtime.CompositionLocalProvider(LocalFrostedBackdrop provides overlayBackdropState) {
+            CompositionLocalProvider(LocalFrostedBackdrop provides overlayBackdropState) {
                 AnimatedVisibility(
-                    visible = showFloatingPill,
-                    enter = if (searchOpen) {
-                        fadeIn(tween(if (reducedMotion) 0 else 180)) +
-                            slideInHorizontally(
-                                animationSpec = tween(
-                                    durationMillis = if (reducedMotion) 0 else 240,
-                                    easing = FastOutSlowInEasing,
-                                ),
-                                initialOffsetX = { it },
-                            )
-                    } else {
-                        fadeIn(tween(if (reducedMotion) 0 else 180)) +
-                            slideInVertically(tween(if (reducedMotion) 0 else 180)) { -it / 2 }
-                    },
-                    exit = if (lastOpenWasDrawer && !isScrolledPastHeader) {
-                        fadeOut(tween(if (reducedMotion) 0 else 160)) +
-                            slideOutHorizontally(
-                                animationSpec = tween(
-                                    durationMillis = if (reducedMotion) 0 else 220,
-                                    easing = FastOutSlowInEasing,
-                                ),
-                                targetOffsetX = { it },
-                            )
-                    } else {
-                        fadeOut(tween(if (reducedMotion) 0 else 140)) +
-                            slideOutVertically(tween(if (reducedMotion) 0 else 140)) { -it / 2 }
-                    },
+                    visible = showPill,
+                    enter = fadeIn(tween(if (reducedMotion) 0 else 160)) +
+                        slideInVertically(tween(if (reducedMotion) 0 else 160)) { -it / 2 },
+                    exit = fadeOut(tween(if (reducedMotion) 0 else 120)) +
+                        slideOutVertically(tween(if (reducedMotion) 0 else 120)) { -it / 2 },
                     modifier = Modifier.align(Alignment.TopCenter),
                 ) {
-                    val searchPlaceholder = stringResource(
-                        when (uiState.selectedTab) {
-                            StatsTab.TOP_SONGS -> R.string.stats_search_hint_songs
-                            StatsTab.TOP_ARTISTS -> R.string.stats_search_hint_artists
-                            StatsTab.TOP_ALBUMS -> R.string.stats_search_hint_albums
-                        },
-                    )
-                    val canShare = uiState.items.isNotEmpty()
-                    Box(
-                        modifier = Modifier
-                            .widthIn(max = 640.dp)
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    StickyPillBar(
+                        collapseProgressProvider = { 1f },
+                        modifier = Modifier.widthIn(max = TempoSpace.contentMaxWidth + margin * 2),
                     ) {
-                        MachinedSmokePill(
+                        SearchField(
                             query = uiState.searchQuery,
                             onQueryChange = viewModel::onSearchQueryChanged,
                             placeholder = searchPlaceholder,
-                            focusRequester = searchFocusRequester,
-                            onFocusChanged = { focused ->
-                                pillSearchFocused = focused
-                                if (focused) {
-                                    if (searchOpen) {
-                                        pillHadFocusWhileOpen = true
-                                    }
-                                } else if (searchOpen && pillHadFocusWhileOpen) {
-                                    searchOpen = false
-                                }
+                            clearDescription = stringResource(R.string.stats_search_clear),
+                            onFocusChange = {
+                                pillFocused = it
+                                searchFocused = it
                             },
-                            onBack = if (searchOpen || pillSearchFocused) closeSearchDrawer else null,
-                            backContentDescription = stringResource(R.string.stats_search_close),
-                            clearContentDescription = stringResource(R.string.stats_search_clear),
-                            trailingActionIcon = if (canShare) Icons.Rounded.Share else null,
-                            trailingActionContentDescription = if (canShare) stringResource(R.string.stats_share) else null,
-                            onTrailingActionClick = if (canShare) ({ showShareDialog = true }) else null,
+                            bare = true,
+                            modifier = Modifier.weight(1f),
                         )
+                        if (canShare) {
+                            FieldButton(
+                                icon = Icons.Rounded.Share,
+                                contentDescription = stringResource(R.string.stats_share),
+                                onClick = { showShareDialog = true },
+                                bare = true,
+                            )
+                        }
                     }
                 }
             }
@@ -758,86 +712,6 @@ fun StatsScreen(
                 items = uiState.items,
                 overview = uiState.analyticsData?.overview,
                 onDismiss = { showShareDialog = false },
-            )
-        }
-    }
-}
-
-@Composable
-private fun StatsInlineHeader(
-    hidden: Boolean,
-    hasItems: Boolean,
-    searchQuery: String,
-    onOpenSearch: () -> Unit,
-    onClearSearch: () -> Unit,
-    onOpenShare: () -> Unit,
-) {
-    val reducedMotion = rememberReducedMotion()
-    val alpha by animateFloatAsState(
-        targetValue = if (hidden) 0f else 1f,
-        animationSpec = tween(if (reducedMotion) 0 else 160),
-        label = "statsInlineHeaderAlpha",
-    )
-    val isSearchActive = searchQuery.isNotBlank()
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer { this.alpha = alpha }
-            .statusBarsPadding()
-            .padding(horizontal = me.avinas.tempo.ui.design.TempoSpace.screenMargin())
-            .padding(top = 8.dp, bottom = 0.dp),
-    ) {
-        val full = stringResource(R.string.ln_stats_headline_charts)
-        val serif = stringResource(R.string.ln_stats_headline_charts_serif)
-        me.avinas.tempo.ui.design.Masthead(headline = me.avinas.tempo.ui.design.serifHeadline(full, serif)) {
-            me.avinas.tempo.ui.design.MastheadAction(Icons.Rounded.Search, stringResource(R.string.stats_search_open), onOpenSearch)
-            if (hasItems) me.avinas.tempo.ui.design.MastheadAction(Icons.Rounded.Share, stringResource(R.string.stats_share), onOpenShare)
-        }
-
-        AnimatedVisibility(
-            visible = !hidden && isSearchActive,
-            enter = fadeIn(tween(if (reducedMotion) 0 else 160)) +
-                expandVertically(tween(if (reducedMotion) 0 else 180)),
-            exit = fadeOut(tween(if (reducedMotion) 0 else 120)) +
-                shrinkVertically(tween(if (reducedMotion) 0 else 160)),
-        ) {
-            ActiveSearchChipRow(
-                query = searchQuery,
-                onClear = onClearSearch,
-                modifier = Modifier.padding(top = 6.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun ActiveSearchChipRow(
-    query: String,
-    onClear: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val haptics = LocalHapticFeedback.current
-    val clearAction = {
-        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        onClear()
-    }
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .defaultMinSize(minHeight = 48.dp)
-                .clickable(role = Role.Button, onClick = clearAction),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            MachinedSmokeMicroChip(
-                label = stringResource(R.string.stats_search_active_chip, query),
-                isAccent = true,
-                onDismiss = clearAction,
-                dismissContentDescription = stringResource(R.string.stats_search_clear),
-                modifier = Modifier.widthIn(max = 280.dp),
             )
         }
     }

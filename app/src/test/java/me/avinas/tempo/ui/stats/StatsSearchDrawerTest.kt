@@ -5,9 +5,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -15,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import kotlinx.coroutines.flow.emptyFlow
 import me.avinas.tempo.data.local.dao.UserPreferencesDao
 import me.avinas.tempo.data.local.entities.UserPreferences
@@ -65,18 +70,20 @@ class StatsSearchDrawerTest {
         return WalkthroughController(dao)
     }
 
-    private fun fakeStatsRepository(): StatsRepository {
-        val sampleTrack = TopTrack(
-            trackId = 1L,
-            title = "Midnight City",
-            artist = "M83",
-            album = "Hurry Up, We're Dreaming",
-            albumArtUrl = null,
-            playCount = 12,
-            totalTimeMs = 240_000L,
-            firstPlayed = 1_000L,
-            lastPlayed = 2_000L,
-        )
+    private fun fakeStatsRepository(itemCount: Int = 15): StatsRepository {
+        val sampleTracks = (1..itemCount).map { idx ->
+            TopTrack(
+                trackId = idx.toLong(),
+                title = if (idx == 1) "Midnight City" else "Track $idx",
+                artist = "M83",
+                album = "Hurry Up, We're Dreaming",
+                albumArtUrl = null,
+                playCount = 30 - idx,
+                totalTimeMs = 240_000L,
+                firstPlayed = 1_000L,
+                lastPlayed = 2_000L,
+            )
+        }
         val overview = ListeningOverview(
             totalListeningTimeMs = 240_000L,
             totalPlayCount = 12,
@@ -98,20 +105,20 @@ class StatsSearchDrawerTest {
                 "invalidateCache" -> Unit
                 "getListeningOverview" -> overview.copy(timeRange = actualArgs[0] as TimeRange)
                 "getTopTracks" -> PaginatedResult(
-                    items = listOf(sampleTrack),
-                    totalCount = 1,
+                    items = sampleTracks,
+                    totalCount = sampleTracks.size,
                     page = 0,
                     pageSize = 20,
                     hasMore = false,
                 )
-                "searchTopTracks" -> listOf(sampleTrack)
+                "searchTopTracks" -> sampleTracks.take(1)
                 else -> error("Unexpected StatsRepository call: ${method.name}")
             }
         } as StatsRepository
     }
 
     @Test
-    fun clickingSearchIconOpensFloatingSearchDrawerAndAcceptsInput() {
+    fun inlineSearchFieldIsVisibleAtTopAndAcceptsInput() {
         val viewModel = StatsViewModel(fakeStatsRepository(), RefreshCoordinator())
         compose.setContent {
             TempoTheme {
@@ -129,36 +136,29 @@ class StatsSearchDrawerTest {
 
         compose.waitForIdle()
 
-        // Search bar pill is hidden initially at scroll top.
-        compose.onNodeWithText("Search songs, artists, albums…").assertDoesNotExist()
-
-        // Tap the search icon in StatsInlineHeader.
-        compose.onNodeWithContentDescription("Search").performClick()
-
-        // Allow slide-in delay (120ms) and enter animation to settle; pill must remain open and focused.
-        compose.mainClock.advanceTimeBy(300)
-        compose.waitForIdle()
-
+        // Inline SearchField is visible right below the masthead, uniform with History.
         compose.onNodeWithText("Search songs, artists, albums…").assertIsDisplayed()
+        compose.onNode(hasSetTextAction()).performClick()
+        compose.waitForIdle()
         compose.onNode(hasSetTextAction()).assertIsFocused()
 
-        // Typing updates the search query.
         compose.onNode(hasSetTextAction()).performTextInput("Midnight")
         compose.waitForIdle()
         assertEquals("Midnight", viewModel.uiState.value.searchQuery)
 
-        // Submitting search via IME clears focus and closes the floating drawer when at scroll top,
-        // leaving the active search chip visible in the header.
+        // Submitting search via IME clears focus while keeping the query in the inline SearchField.
         compose.onNode(hasSetTextAction()).performImeAction()
-        compose.mainClock.advanceTimeBy(250)
         compose.waitForIdle()
+        compose.onNodeWithText("Midnight").assertIsDisplayed()
 
-        compose.onNode(hasSetTextAction()).assertDoesNotExist()
-        compose.onNodeWithText("Search: Midnight").assertIsDisplayed()
+        // Clear button resets the query.
+        compose.onNodeWithContentDescription("Clear search").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        assertEquals("", viewModel.uiState.value.searchQuery)
     }
 
     @Test
-    fun clickingBackButtonInsideDrawerClosesSearchDrawer() {
+    fun scrolledStickyPillSearchStaysFocusedWhileTyping() {
         val viewModel = StatsViewModel(fakeStatsRepository(), RefreshCoordinator())
         compose.setContent {
             TempoTheme {
@@ -175,21 +175,31 @@ class StatsSearchDrawerTest {
         }
 
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("Search").performClick()
+
+        // Scroll past the masthead and inline search row so StickyPillBar appears.
+        compose.onRoot().performTouchInput {
+            swipeUp(startY = height * 0.8f, endY = height * 0.2f)
+        }
         compose.mainClock.advanceTimeBy(300)
         compose.waitForIdle()
 
-        compose.onNodeWithContentDescription("Close search").assertIsDisplayed().performClick()
-        compose.mainClock.advanceTimeBy(300)
+        compose.onNodeWithText("Search songs, artists, albums…").assertIsDisplayed()
+        compose.onNode(hasSetTextAction()).performClick()
         compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).assertIsFocused()
 
-        compose.onNode(hasSetTextAction()).assertDoesNotExist()
-        compose.onNodeWithContentDescription("Search").assertIsDisplayed()
+        // Typing resets scroll to 0, yet the StickyPillBar must stay open and focused.
+        compose.onNode(hasSetTextAction()).performTextInput("Midnight")
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+        assertEquals("Midnight", viewModel.uiState.value.searchQuery)
+        compose.onNode(hasSetTextAction() and isFocused()).assertIsDisplayed()
+        compose.onAllNodesWithContentDescription("Share").onFirst().assertIsDisplayed()
     }
 
     @Test
-    fun clickingOutsideDrawerOnEmptyScreenClosesSearchDrawer() {
-        val viewModel = StatsViewModel(fakeStatsRepository(), RefreshCoordinator())
+    fun clickingOutsideClearsSearchFocus() {
+        val viewModel = StatsViewModel(fakeStatsRepository(itemCount = 1), RefreshCoordinator())
         compose.setContent {
             TempoTheme {
                 CompositionLocalProvider(LocalWalkthroughController provides fakeWalkthroughController()) {
@@ -205,20 +215,15 @@ class StatsSearchDrawerTest {
         }
 
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("Search").performClick()
-        compose.mainClock.advanceTimeBy(300)
+        compose.onNode(hasSetTextAction()).performClick()
         compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).assertIsFocused()
 
-        compose.onNode(hasSetTextAction()).assertIsDisplayed()
-
-        // Tap on empty space below the list items.
+        // Tap on empty space below the single list item.
         compose.onRoot().performTouchInput {
             click(Offset(centerX, height * 0.7f))
         }
-        compose.mainClock.advanceTimeBy(300)
         compose.waitForIdle()
-
-        compose.onNode(hasSetTextAction()).assertDoesNotExist()
-        compose.onNodeWithContentDescription("Search").assertIsDisplayed()
+        compose.onNode(hasSetTextAction()).assertIsNotFocused()
     }
 }

@@ -16,12 +16,17 @@ import java.io.InputStreamReader
 /**
  * OEM background process management helpers for battery-restriction bypasses across
  * Xiaomi/MIUI/HyperOS, Samsung, OnePlus, Oppo/Realme, Vivo/iQOO, Huawei/Honor, ASUS,
- * and standard Android devices.
+ * Tecno/Infinix/itel, and standard Android devices.
  * Reference: https://dontkillmyapp.com/
  */
 object OemBackgroundHelper {
     
     private const val TAG = "OemBackgroundHelper"
+
+    // Build.MANUFACTURER is e.g. "TECNO MOBILE LIMITED" or "INFINIX MOBILITY LIMITED", so match whole words.
+    private val TRANSSION_NAMES = setOf("tecno", "infinix", "itel", "transsion")
+
+    private fun isTranssionName(name: String): Boolean = name.split(Regex("[^a-z]+")).any { it in TRANSSION_NAMES }
 
     enum class OemVendor(
         val displayName: String,
@@ -35,6 +40,7 @@ object OemBackgroundHelper {
         VIVO("Vivo / iQOO FuntouchOS", "vivo", true),
         HUAWEI_HONOR("Huawei / Honor", "huawei", true),
         ASUS("ASUS ZenUI", "asus", true),
+        TRANSSION("Tecno / Infinix / itel", "tecno", true),
         OTHER("Android", "", false)
     }
 
@@ -61,6 +67,7 @@ object OemBackgroundHelper {
             m in listOf("vivo", "iqoo") || b in listOf("vivo", "iqoo") -> OemVendor.VIVO
             m in listOf("huawei", "honor") || b in listOf("huawei", "honor") || combined.contains("huawei") -> OemVendor.HUAWEI_HONOR
             m == "asus" || b == "asus" -> OemVendor.ASUS
+            isTranssionName(m) || isTranssionName(b) -> OemVendor.TRANSSION
             else -> OemVendor.OTHER
         }
     }
@@ -482,6 +489,17 @@ object OemBackgroundHelper {
                     ),
                     Intent().setComponent(
                         ComponentName("com.asus.mobilemanager", "com.asus.mobilemanager.entry.FunctionActivity")
+                    )
+                )
+            )
+            OemVendor.TRANSSION -> tryLaunchIntents(
+                context,
+                listOf(
+                    Intent().setComponent(
+                        ComponentName("com.transsion.phonemaster", "com.cyin.himgr.autostart.AutoStartActivity")
+                    ),
+                    Intent().setComponent(
+                        ComponentName("com.transsion.phonemaster", "com.transsion.phonemaster.startupmanager.StartupManagerActivity")
                     )
                 )
             )

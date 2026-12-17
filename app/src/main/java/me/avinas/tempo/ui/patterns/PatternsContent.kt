@@ -57,7 +57,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * Stats → Patterns (DESIGN.md §7.2): how and when you listen. A section with no data for the
+ * Stats → Patterns: how and when you listen. A section with no data for the
  * period is left out, never shown empty.
  */
 fun LazyListScope.patternsSection(

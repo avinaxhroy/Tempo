@@ -91,7 +91,7 @@ fun GlassCard(
     content: @Composable () -> Unit,
 ) {
     if (!me.avinas.tempo.ui.theme.Tempo.colors.isFrosted) {
-        // Night Studio: one card treatment everywhere (DESIGN.md §6.6). Accent tints are dropped:
+        // Night Studio: one card treatment everywhere. Accent tints are dropped:
         // one accent per screen.
         val c = me.avinas.tempo.ui.theme.Tempo.colors
         val edge = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.07f), Color.White.copy(alpha = 0.015f)))
@@ -384,7 +384,7 @@ fun SectionCatalogKicker(
     label: String,
     modifier: Modifier = Modifier,
 ) {
-    // Numbered markers were retired in DESIGN.md revision 2; cards carry a plain caps heading.
+    // Cards carry a plain caps heading without numbered markers.
     Text(
         text = label.uppercase(me.avinas.tempo.ui.design.currentLocale()),
         style = me.avinas.tempo.ui.design.TempoType.section,

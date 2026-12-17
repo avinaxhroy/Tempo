@@ -11,7 +11,7 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 /**
- * Turns daily listening into the bar run for a period (DESIGN.md §7.1): a week is 7 days, a
+ * Turns daily listening into the bar run for a period: a week is 7 days, a
  * month one bar per day, a year one bar per week, all time one bar per month (per year past
  * three years). Future buckets are kept so the run always shows the whole period.
  */

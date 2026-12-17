@@ -15,7 +15,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.core.app.ApplicationProvider
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import me.avinas.tempo.data.local.entities.Badge
 import me.avinas.tempo.data.local.entities.DailyChallenge
 import me.avinas.tempo.data.local.entities.UserLevel
@@ -32,6 +34,7 @@ import org.robolectric.annotation.GraphicsMode
  * Full-screen Roborazzi screenshot suite for ProfileScreenContent across normal quests,
  * streak-risk + error banner, Trophy Room grid, and BadgeDetailsOverlay.
  */
+@OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi", application = Application::class)
@@ -259,7 +262,11 @@ class ProfileScreenScreenshotTest {
                     compose.waitForIdle()
                 }
             }
-            compose.onNodeWithTag(tag).captureRoboImage("build/outputs/roborazzi/$filename")
+            if (initialSelectedBadge != null) {
+                captureScreenRoboImage("build/outputs/roborazzi/$filename")
+            } else {
+                compose.onNodeWithTag(tag).captureRoboImage("build/outputs/roborazzi/$filename")
+            }
         } finally {
             Settings.Global.putFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
         }

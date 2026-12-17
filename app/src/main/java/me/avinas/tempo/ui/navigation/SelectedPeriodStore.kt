@@ -8,7 +8,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The period shared by Home and Stats (DESIGN.md §5.1): change it on one, the other follows.
+ * The period shared by Home and Stats: change it on one, the other follows.
  * Only the four tab periods are shared; Stats' one-off "today" filter stays local to Stats.
  */
 @Singleton

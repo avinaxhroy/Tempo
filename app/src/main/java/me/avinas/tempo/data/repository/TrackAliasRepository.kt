@@ -1,8 +1,8 @@
 package me.avinas.tempo.data.repository
 
 import android.util.Log
-import androidx.room.withTransaction
 import me.avinas.tempo.data.local.AppDatabase
+import me.avinas.tempo.data.local.withWriteTransaction
 import me.avinas.tempo.data.local.ArchiveTimestampCodec
 import me.avinas.tempo.data.local.dao.EnrichedMetadataDao
 import me.avinas.tempo.data.local.dao.ListeningEventDao
@@ -53,7 +53,7 @@ open class TrackAliasRepository @Inject constructor(
      * Transaction runner. Defaults to Room's [withTransaction], but can be overridden in tests.
      */
     internal var transactionRunner: suspend (suspend () -> Unit) -> Unit = { block ->
-        database.withTransaction { block() }
+        database.withWriteTransaction { block() }
     }
 
     /** The alias recorded for this title and artist, if any. */
@@ -234,7 +234,7 @@ open class TrackAliasRepository @Inject constructor(
                 "into '${targetTrackSnapshot.title}' by '${targetTrackSnapshot.artist}'")
         
         return try {
-            database.withTransaction {
+            database.withWriteTransaction {
                 // Re-read every merge-sensitive row inside the transaction. The user may
                 // have selected/reset artwork after the preliminary existence check.
                 val sourceTrack = trackDao.getTrackById(sourceTrackId)

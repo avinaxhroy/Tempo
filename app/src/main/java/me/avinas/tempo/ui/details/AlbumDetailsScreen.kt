@@ -340,7 +340,7 @@ private fun AlbumDetailsContent(
                     )
                 }
 
-                // You and this album (DESIGN.md §7.6)
+                // You and this album
                 item(key = "relationship") {
                     Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                         val played = albumDetails.tracks.count { it.playCount > 0 }

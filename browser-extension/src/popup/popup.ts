@@ -448,12 +448,8 @@ async function refreshNowPlaying() {
 }
 
 /**
- * Apply the YouTube channel suggestion card to the DOM. Identity-gated: the
- * text writes only run when the channel/title pair actually changes, and the
- * display toggle only flips on visibility transitions — a 2s poll tick that
- * changes nothing costs zero DOM work. The card renders independently of the
- * now-playing card so a suggestion never silently disappears just because
- * music is tracked in another tab.
+ * Render the YouTube channel suggestion card, skipping DOM writes when
+ * channel/title is unchanged. Independent of the now-playing card.
  */
 let lastYtSuggestionKey = '';
 

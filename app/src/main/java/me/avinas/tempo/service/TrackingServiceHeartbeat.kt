@@ -44,10 +44,11 @@ object TrackingServiceHeartbeat {
     /**
      * Media/notification callbacks fire dozens of times per track. Readers only sample these
      * timestamps once per [HEARTBEAT_INTERVAL_MS] and treat them as stale only after
-     * [HEARTBEAT_STALE_MS], so one write every few seconds is indistinguishable to them while
-     * saving a SharedPreferences commit on every callback.
+     * [HEARTBEAT_STALE_MS] (30 min), so one write a minute is indistinguishable to them while
+     * saving a SharedPreferences file rewrite on every callback (players that republish their
+     * state every second used to cause one every 5 s).
      */
-    private const val CALLBACK_WRITE_INTERVAL_MS = 5_000L
+    private const val CALLBACK_WRITE_INTERVAL_MS = 60_000L
 
     @Volatile
     private var lastNotificationCallbackWriteAt = 0L

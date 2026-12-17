@@ -1,8 +1,8 @@
 package me.avinas.tempo.data.repository
 
 import android.util.Log
-import androidx.room.withTransaction
 import me.avinas.tempo.data.local.AppDatabase
+import me.avinas.tempo.data.local.withWriteTransaction
 import me.avinas.tempo.data.local.dao.ArtistAliasDao
 import me.avinas.tempo.data.local.dao.ArtistDao
 import me.avinas.tempo.data.local.dao.TrackArtistDao
@@ -143,7 +143,7 @@ class ArtistSplitRepository @Inject constructor(
             var moved = 0
             val targetNames = mutableListOf<String>()
 
-            database.withTransaction {
+            database.withWriteTransaction {
                 for (move in moves) {
                     val targetName = move.targetName.trim()
                     if (targetName.isBlank() || move.trackIds.isEmpty()) continue

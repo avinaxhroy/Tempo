@@ -5,7 +5,6 @@ package me.avinas.tempo.ui.profile
  * daily quests, and earned trophy badges.
  */
 
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -94,6 +93,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -129,6 +129,11 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -2506,8 +2511,6 @@ fun BadgeDetailsOverlay(
         }
     }
 
-    BackHandler(enabled = true) { dismissSmoothly() }
-
     LaunchedEffect(badge.badgeId, reducedMotion) {
         if (reducedMotion) {
             scrimAlpha.snapTo(1f)
@@ -2548,28 +2551,49 @@ fun BadgeDetailsOverlay(
         }
     }
 
-    Box(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .drawBehind {
-                    drawRect(TempoDarkBackground.copy(alpha = 0.97f * scrimAlpha.value))
-                }.clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                ) { dismissSmoothly() },
+    // Host in a fullscreen Dialog window so the overlay sits above the bottom navigation bar and status bar strip.
+    Dialog(
+        onDismissRequest = { dismissSmoothly() },
+        properties =
+            DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+        val dialogView = LocalView.current
+        if (!dialogView.isInEditMode) {
+            SideEffect {
+                val window = (dialogView.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+                window.setDimAmount(0f)
+                val insetsController = WindowCompat.getInsetsController(window, dialogView)
+                insetsController.isAppearanceLightStatusBars = false
+                insetsController.isAppearanceLightNavigationBars = false
+            }
+        }
+        Box(
             modifier =
                 Modifier
-                    .align(Alignment.Center)
-                    .fillMaxWidth()
-                    .widthIn(max = ProfileMaxContentWidth)
-                    .verticalScroll(rememberScrollState())
-                    .padding(start = 24.dp, end = 24.dp, top = 36.dp, bottom = 104.dp),
+                    .fillMaxSize()
+                    .drawBehind {
+                        drawRect(TempoDarkBackground.copy(alpha = 0.98f * scrimAlpha.value))
+                    }.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { dismissSmoothly() },
         ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier =
+                    Modifier
+                        .align(Alignment.Center)
+                        .fillMaxWidth()
+                        .widthIn(max = ProfileMaxContentWidth)
+                        .verticalScroll(rememberScrollState())
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(start = 24.dp, end = 24.dp, top = 36.dp, bottom = 104.dp),
+            ) {
             // Badge emblem
             Box(
                 contentAlignment = Alignment.Center,
@@ -2867,6 +2891,7 @@ fun BadgeDetailsOverlay(
                 )
             }
         }
+    }
     }
 }
 

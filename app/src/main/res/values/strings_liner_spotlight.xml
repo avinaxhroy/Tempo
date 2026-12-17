@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Spotlight screen (DESIGN.md §0): the story cover and the two-ink prints. Kept apart from strings_liner_notes.xml. -->
+<!-- Spotlight screen strings. Kept apart from strings_liner_notes.xml. -->
 <resources>
     <string name="sp_p_story">Your story</string>
     <string name="ln_spotlight_play">Play story</string>

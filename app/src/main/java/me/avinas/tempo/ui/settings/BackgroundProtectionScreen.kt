@@ -152,6 +152,8 @@ internal fun BackgroundProtectionContent(
             "EMUI / MagicOS kills background services unless App Launch is managed manually."
         OemBackgroundHelper.OemVendor.ASUS ->
             "ZenUI blocks background services unless enabled in Auto-start Manager."
+        OemBackgroundHelper.OemVendor.TRANSSION ->
+            "HiOS and XOS freeze background apps while the screen is off, so songs played on the lock screen are missed or cut short. Allow Tempo in Phone Master and turn off power saving for it."
         OemBackgroundHelper.OemVendor.OTHER ->
             "Keep battery usage unrestricted so Android never suspends Tempo while listening to music."
     }
@@ -379,6 +381,32 @@ internal fun BackgroundProtectionContent(
                             description = "Allow unrestricted background battery usage",
                             isCompleted = batteryExempt,
                             onClick = { PermissionUtils.requestBatteryOptimizationExemption(context) }
+                        )
+                    }
+
+                    OemBackgroundHelper.OemVendor.TRANSSION -> {
+                        Divider()
+                        SettingsStep(
+                            stepNumber = 1,
+                            title = "Allow Auto-start",
+                            description = "Phone Master > Toolbox > Auto-start management > allow Tempo to run in background",
+                            onClick = { OemBackgroundHelper.openOemAutostartSettings(context) }
+                        )
+                        Divider()
+                        SettingsStep(
+                            stepNumber = 2,
+                            title = "Turn off Power Saving for Tempo",
+                            description = "Settings > Battery > Power saving management for apps > Tempo off",
+                            isCompleted = batteryExempt,
+                            onClick = { PermissionUtils.requestBatteryOptimizationExemption(context) }
+                        )
+                        Divider()
+                        SettingsStep(
+                            stepNumber = 3,
+                            title = "Keep Tempo awake with the screen off",
+                            description = "Phone Master > Power Marathon / Advanced: turn off Screen off sleep, then lock Tempo in Recent apps",
+                            isCompleted = !backgroundRestricted,
+                            onClick = { OemBackgroundHelper.openAppBatterySettings(context) }
                         )
                     }
 

@@ -1,11 +1,6 @@
 /**
- * Shared logic for the YouTube channel opt-in prompt (pure — no chrome APIs).
- *
- * The service worker owns the snooze store (24h "Not now" dismissal). Both
- * prompt surfaces — the in-page card on youtube.com and the card inside the
- * extension popup — are thin clients over the same state, so their behavior
- * stays consistent. This module carries the pure pieces so they can be
- * smoke-tested in node (see smoke-yt-prompt.mjs).
+ * Pure shared logic for the YouTube channel opt-in prompt (no chrome APIs),
+ * reused by the in-page card, popup, and `smoke-yt-prompt.mjs`.
  */
 
 /** chrome.storage.local key for the dismissal records (channelKey → timestamp). */
@@ -78,10 +73,8 @@ export interface YoutubePromptDecisionInput {
 }
 
 /**
- * Flicker-resistant decision for the in-page prompt. The prompt is sticky: it
- * stays up across pauses, ad breaks and transient messaging failures, and only
- * hides on positive signals (tracked, blocked, snoozed) or explicit user
- * interaction — never because a response is missing or uninteresting.
+ * Sticky decision for the in-page prompt: stays visible across pauses, ads, and
+ * messaging failures; hides only on tracked/blocked/snoozed responses or explicit dismissal.
  */
 export function decideYoutubePromptAction(input: YoutubePromptDecisionInput): YoutubePromptAction {
   const resp = input.response as Record<string, unknown> | null;

@@ -1,10 +1,10 @@
 package me.avinas.tempo.data.repository
 
 import android.util.Log
-import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import me.avinas.tempo.data.local.AppDatabase
 import me.avinas.tempo.data.local.DeviceTimeZone
+import me.avinas.tempo.data.local.withWriteTransaction
 import me.avinas.tempo.data.local.dao.GamificationDao
 import me.avinas.tempo.data.local.entities.Badge
 import me.avinas.tempo.data.local.entities.UserLevel
@@ -58,7 +58,7 @@ class GamificationRepository
         suspend fun pruneChallengesPreservingXp(cutoffDate: String): Int =
             try {
                 var deleted = 0
-                appDatabase.withTransaction {
+                appDatabase.withWriteTransaction {
                     val banked =
                         gamificationDao.sumCompletedXpBefore(cutoffDate) +
                             gamificationDao.getCompletedSweepDayCountBefore(cutoffDate) * GamificationEngine.DAILY_SWEEP_BONUS_XP

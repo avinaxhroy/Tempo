@@ -1,6 +1,5 @@
 package me.avinas.tempo.ui.profile
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -35,11 +34,16 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.avinas.tempo.R
@@ -123,8 +127,6 @@ fun LevelUpCelebrationOverlay(
         }
     }
 
-    BackHandler(enabled = true) { dismissSmoothly() }
-
     // Launch emergence on entry
     LaunchedEffect(level) {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -164,39 +166,58 @@ fun LevelUpCelebrationOverlay(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFF030508).copy(alpha = 0.94f * scrimAlpha.value))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { dismissSmoothly() },
-        contentAlignment = Alignment.Center
-    ) {
-        // High-energy particle celebration burst
-        CelebrationParticlesCanvas(
-            colors = listOf(
-                tierAccent,
-                TempoWarning,
-                TempoWarningBright,
-                TempoAccent,
-                TempoPrimary,
-                Color.White
-            ),
-            particleCount = if (reducedMotion) 0 else 65,
-            triggerKey = level
+    // Host in a fullscreen Dialog window so the overlay sits above the bottom navigation bar.
+    Dialog(
+        onDismissRequest = { dismissSmoothly() },
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
         )
-
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        val dialogView = LocalView.current
+        if (!dialogView.isInEditMode) {
+            SideEffect {
+                val window = (dialogView.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+                window.setDimAmount(0f)
+                val insetsController = WindowCompat.getInsetsController(window, dialogView)
+                insetsController.isAppearanceLightStatusBars = false
+                insetsController.isAppearanceLightNavigationBars = false
+            }
+        }
+        Box(
             modifier = Modifier
-                .align(Alignment.Center)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 28.dp)
+                .fillMaxSize()
+                .background(Color(0xFF030508).copy(alpha = 0.94f * scrimAlpha.value))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { dismissSmoothly() },
+            contentAlignment = Alignment.Center
         ) {
+            // High-energy particle celebration burst
+            CelebrationParticlesCanvas(
+                colors = listOf(
+                    tierAccent,
+                    TempoWarning,
+                    TempoWarningBright,
+                    TempoAccent,
+                    TempoPrimary,
+                    Color.White
+                ),
+                particleCount = if (reducedMotion) 0 else 65,
+                triggerKey = level
+            )
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .systemBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 28.dp)
+            ) {
             // Milestone Kicker
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -567,5 +588,6 @@ fun LevelUpCelebrationOverlay(
                 )
             }
         }
+    }
     }
 }

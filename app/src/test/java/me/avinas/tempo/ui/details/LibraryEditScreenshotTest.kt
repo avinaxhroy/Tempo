@@ -67,10 +67,10 @@ class LibraryEditScreenshotTest {
         val appearance = RedesignAppearances.first().second
         compose.setContent {
             RedesignTestHost(appearance, "host") {
-                AllArtistSongsSheet(
+                ArtistAllSongsContent(
                     artistName = "Release", songs = songs, isLoading = false, error = null, searchQuery = "",
                     sort = ArtistSongsSort.PLAYS, accent = Color(0xFFE0B060), onSearchQueryChange = {}, onSortSelected = {},
-                    onRetry = {}, onSelectSong = {}, onDismiss = {}, onEditSelection = { _, _ -> },
+                    onRetry = {}, onSelectSong = {}, onNavigateBack = {}, onEditSelection = { _, _ -> },
                 )
             }
         }

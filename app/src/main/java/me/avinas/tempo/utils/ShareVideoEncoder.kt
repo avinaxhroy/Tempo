@@ -249,13 +249,9 @@ class ShareVideoEncoder(
                                 muxerStarted = true
                             }
                         }
-                        // -3 is INFO_OUTPUT_BUFFERS_CHANGED, the codec swapping its
-                        // buffer array: a no-op since API 21. Spelled as a literal
-                        // because the constant is deprecated and referencing it fails
-                        // the warning-free build — and because it used to be written
-                        // as 1, which is a real output index, so every buffer the
-                        // codec handed out as index 1 was dropped without ever being
-                        // released, shrinking its output pool.
+                        // -3 is deprecated INFO_OUTPUT_BUFFERS_CHANGED (no-op since API 21).
+                        // Keep as a literal to avoid deprecation warnings (and note: previously
+                        // mistyped as 1, which leaked valid output buffer index 1).
                         -3 -> Unit
                         else -> {
                             if (outputIndex < 0) break
@@ -266,17 +262,9 @@ class ShareVideoEncoder(
                             ) {
                                 buffer.position(info.offset)
                                 buffer.limit(info.offset + info.size)
-                                // The muxer throws away leading samples until it sees
-                                // one flagged as a sync sample, then starts the track
-                                // there: "Video skip non-key frame", twenty-nine of
-                                // them, and the story began at the encoder's next
-                                // flagged keyframe a second in — 14.03 s of 15.
-                                // The Qualcomm encoder leaves that flag clear on the
-                                // IDR it codes first, which is why the story kept
-                                // losing its first second no matter how the frames
-                                // were submitted. The bitstream cannot lie about a
-                                // keyframe, so it decides, and the muxer's seek table
-                                // ends up describing the file that was written.
+                                // Qualcomm's encoder omits BUFFER_FLAG_KEY_FRAME on the first IDR,
+                                // causing MediaMuxer to skip leading frames until the next keyframe.
+                                // Check the H.264 bitstream directly to set the flag when needed.
                                 if (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME == 0) {
                                     if (containsIdrSlice(buffer, info.offset, info.size)) {
                                         info.flags = info.flags or MediaCodec.BUFFER_FLAG_KEY_FRAME
@@ -735,16 +723,8 @@ class ShareVideoEncoder(
             val chromaRow = y shr 1
             val uvRowStart = chromaRow * uRowStride
             if (nv12) {
-                // NV12: U and V share one buffer, interleaved, so the
-                // pair row goes through U's buffer and leaves V's offset
-                // intact. Every byte of it but the last: `Image.Plane`
-                // sizes a slice down to that plane's own final sample,
-                // which makes U's buffer end on the last U — one byte
-                // short of the final pair. Writing the full row there
-                // overflows by that byte on the bottom chroma row and
-                // failed the whole export on the Qualcomm encoder while
-                // the planar emulator path never saw it. The last V is
-                // written through V's buffer, at V's own strides.
+                // NV12 interleaves U and V in one buffer, but Image.Plane slices U to end on
+                // the last U sample (1 byte short of the final V). Write the last V byte via vBuffer.
                 uBuffer.position(uvRowStart)
                 uBuffer.put(uvInterleaved, 0, width - 1)
                 vBuffer.position(chromaRow * vRowStride + (width / 2 - 1) * vPixelStride)

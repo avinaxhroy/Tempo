@@ -50,7 +50,7 @@ import androidx.compose.ui.unit.dp
 import me.avinas.tempo.ui.theme.Tempo
 import me.avinas.tempo.ui.theme.rememberReducedMotion
 
-// The search field and its companion button (DESIGN.md §7.8). One field, one height (48dp), one
+// Shared search field and companion button. One field, one height (48dp), one
 // shape (capsule). It lives on `surface1` like every card, takes the accent only as its focus
 // ring and caret, and carries nothing else: filters sit beside it in a [FieldButton].
 

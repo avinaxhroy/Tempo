@@ -180,7 +180,7 @@ fun rememberIsCompactLayout(): Boolean {
 // ──────────────────────────────────────────────────────────────
 
 /**
- * The one container (DESIGN.md §6.6): `surface1`, no border. Only for tappable media, a group of
+ * Standard container: `surface1`, no border. Only for tappable media, a group of
  * controls or progress rows, or a transient message. Never nested.
  */
 @Composable

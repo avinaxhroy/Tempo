@@ -275,9 +275,11 @@ data class LocalMediaMetadata(
         /**
          * Extract all available metadata from Android MediaMetadata.
          */
+        /** @param includeArt false skips reading and scaling the artwork bitmap when it is already saved. */
         fun fromMediaMetadata(
             metadata: MediaMetadata,
-            sourcePackage: String? = null
+            sourcePackage: String? = null,
+            includeArt: Boolean = true,
         ): LocalMediaMetadata? {
             val rawTitle = metadata.getString(MediaMetadata.METADATA_KEY_TITLE)?.trim()?.takeIf { it.isNotBlank() }
                 ?: metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)?.trim()?.takeIf { it.isNotBlank() }
@@ -329,7 +331,7 @@ data class LocalMediaMetadata(
                 // Album art (downsampled: every consumer saves at <=512px anyway, and
                 // these instances end up cached in-memory by the tracking service —
                 // full-size bitmaps there would add up to megabytes over a listening session)
-                albumArtBitmap = downsample(
+                albumArtBitmap = if (!includeArt) null else downsample(
                     metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
                         ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
                         ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)

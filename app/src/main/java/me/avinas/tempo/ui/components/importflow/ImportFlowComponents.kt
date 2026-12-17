@@ -87,7 +87,7 @@ import java.util.Locale
 private const val MAX_DISPLAY_NAME_CHARS = 80
 private val EXCEPTION_PREFIX_REGEX = Regex("^(?:[a-z]+\\.)+[A-Za-z0-9_]+Exception:\\s*")
 
-// The import flow (DESIGN.md §7.4). Every importer — files or accounts — is the same page: the
+// Shared import flow layout used by every file and account importer:
 // service's mark and headline, one lead card for the current step (choose → progress → result),
 // and a how-to card underneath. One accent; the service's own brand colour never leaves its icon.
 

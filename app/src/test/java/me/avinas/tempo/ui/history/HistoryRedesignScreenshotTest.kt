@@ -24,7 +24,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** History (DESIGN.md §7.8): the log as day cards under one pinned search bar. */
+/** History: the log as day cards under one pinned search bar. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w411dp-h1500dp-xxhdpi", application = Application::class)

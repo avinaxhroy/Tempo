@@ -31,7 +31,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.lang.reflect.Proxy
 
-/** Stats (DESIGN.md §7.2), Charts and Patterns, rendered through the real screen. */
+/** Stats, Charts and Patterns, rendered through the real screen. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w411dp-h1500dp-xxhdpi", application = Application::class)

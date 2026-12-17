@@ -22,7 +22,7 @@ import me.avinas.tempo.ui.theme.glassPalette
 
 /** The appearances every redesign screenshot is rendered in. */
 val RedesignAppearances: List<Pair<String, Appearance>> = listOf(
-    "ink_brass" to Appearance(),
+    "ink_brass" to Appearance(base = BaseTheme.INK),
     "obsidian_silver" to Appearance(base = BaseTheme.OBSIDIAN, accent = AccentChoice.SILVER),
     "nebula_lilac" to Appearance(base = BaseTheme.NEBULA, accent = AccentChoice.LILAC),
     "midnight_ice_solid" to Appearance(base = BaseTheme.MIDNIGHT, accent = AccentChoice.ICE, surfaces = SurfaceMaterial.SOLID),

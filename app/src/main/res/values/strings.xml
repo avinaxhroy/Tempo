@@ -828,15 +828,15 @@
     <string name="desktop_link_settings_title">Sync with desktop</string>
     <string name="desktop_link_settings_subtitle">Track and sync listening from your Mac or PC over local Wi-Fi</string>
     <string name="desktop_link_title">Sync with Desktop</string>
-    <string name="desktop_link_description">Connect the Tempo Desktop app to sync listening history from your Mac or PC to this phone over local Wi-Fi. Open the desktop app, then scan the QR code to start.</string>
+    <string name="desktop_link_description">Connect the Tempo Stats browser extension to sync listening history from your Mac or PC to this phone over local Wi-Fi. Open the extension, then scan the QR code to start.</string>
     <!-- Receiver status (phone hosts the NanoHTTPD server that desktop pushes plays to) -->
     <string name="desktop_receiver_running">Ready to sync on port %1$d</string>
     <string name="desktop_receiver_stopped">Sync receiver is off</string>
     <!-- Scanner UI -->
-    <string name="desktop_scan_qr_title">Scan QR from Desktop or Browser</string>
-    <string name="desktop_scan_qr_subtitle">Open Tempo Desktop (Mac/PC) or the Tempo Stats browser extension, then scan the QR code shown there</string>
+    <string name="desktop_scan_qr_title">Scan QR from Browser Extension</string>
+    <string name="desktop_scan_qr_subtitle">Open the Tempo Stats extension in your desktop browser, then scan the QR code shown there</string>
     <string name="desktop_scan_button">Scan QR Code</string>
-    <string name="desktop_scan_instruction">Point your camera at the QR code in Tempo Desktop or the browser extension</string>
+    <string name="desktop_scan_instruction">Point your camera at the QR code in the Tempo Stats browser extension</string>
     <string name="desktop_cancel_scan">Cancel</string>
     <!-- Paired state -->
     <string name="desktop_connected_to">Paired Desktop</string>
@@ -847,7 +847,7 @@
     <string name="desktop_manual_entry">Enter details manually</string>
     <string name="desktop_ip_hint">Desktop IP address (e.g. 192.168.1.10)</string>
     <string name="desktop_port_hint">Port (default: 8765)</string>
-    <string name="desktop_token_hint">Connection token (from desktop app)</string>
+    <string name="desktop_token_hint">Connection token (from browser extension)</string>
     <string name="desktop_connect">Connect</string>
     <!-- Shared -->
     <string name="desktop_auth_token">Token</string>
@@ -877,8 +877,8 @@
     <string name="desktop_stats_top_artist">Top Artist</string>
     <string name="desktop_stats_top_track">Top Track</string>
     <string name="desktop_stats_sources">Source Apps</string>
-    <string name="desktop_download_app">Download Desktop App</string>
-    <string name="desktop_download_app_desc">Get Tempo for Mac &amp; PC</string>
+    <string name="desktop_download_app">Get Desktop Extension</string>
+    <string name="desktop_download_app_desc">Install Tempo Stats in your Mac or PC browser</string>
     <string name="settings_smart_merge">Smart merge versions</string>
     <string name="settings_smart_merge_desc">Treat Live/Remix versions as the same song for cleaner history</string>
     <string name="settings_backup_restore">Backup &amp; restore</string>

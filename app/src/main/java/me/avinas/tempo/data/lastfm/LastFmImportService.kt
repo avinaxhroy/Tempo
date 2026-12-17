@@ -3,6 +3,8 @@ package me.avinas.tempo.data.lastfm
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
+import androidx.room.execSQL
+import androidx.room.useWriterConnection
 import com.squareup.moshi.JsonDataException
 import com.squareup.moshi.JsonEncodingException
 import kotlinx.coroutines.CancellationException
@@ -185,7 +187,7 @@ class LastFmImportService
         )
 
         /**
-         * Staged offline export file copied into app cache so WorkManager can stream it safely
+         * Staged offline export file copied into app cache for WorkManager streaming
          * after the SAF picker URI permission expires.
          */
         data class StagedImportFile(
@@ -987,7 +989,7 @@ class LastFmImportService
                                     )
                                     deleteActiveSetCache(importId)
                                 } else {
-                                    // Keep IN_PROGRESS so WorkManager can retry cleanly on transient errors
+                                    // Keep IN_PROGRESS so WorkManager retries on transient errors
                                     importMetadataDao.updateStatus(importId, LastFmImportMetadata.STATUS_IN_PROGRESS)
                                 }
                                 _progress.value = ImportProgress.Failed(errorMessage, recoverable)
@@ -2594,7 +2596,7 @@ class LastFmImportService
         /**
          * Reset UI progress immediately on user cancellation. Working caches are intentionally NOT
          * cleared here so an in-flight worker coroutine finishing its cancellation unwind does not
-         * misclassify tracks against empty caches; its `finally` block clears them safely.
+         * misclassify tracks against empty caches; its `finally` block clears them.
          */
         fun cancelImport() {
             _progress.value = ImportProgress.Idle
@@ -2952,14 +2954,16 @@ class LastFmImportService
         // Database Maintenance
         // -----------------------------------------------------------------------------------------
 
-        private fun checkpointWalSilently() {
+        private suspend fun checkpointWalSilently() {
             runCatching {
-                appDatabase.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(PASSIVE)").use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        Log.d(
-                            TAG,
-                            "Periodic WAL checkpoint: busy=${cursor.getInt(0)}, log=${cursor.getInt(1)}, checkpointed=${cursor.getInt(2)}",
-                        )
+                appDatabase.useWriterConnection { conn ->
+                    conn.usePrepared("PRAGMA wal_checkpoint(PASSIVE)") { stmt ->
+                        if (stmt.step()) {
+                            Log.d(
+                                TAG,
+                                "Periodic WAL checkpoint: busy=${stmt.getInt(0)}, log=${stmt.getInt(1)}, checkpointed=${stmt.getInt(2)}",
+                            )
+                        }
                     }
                 }
             }.onFailure { e ->
@@ -2971,38 +2975,38 @@ class LastFmImportService
             withContext(Dispatchers.IO) {
                 try {
                     Log.i(TAG, "Starting post-import optimization...")
-                    appDatabase.openHelper.writableDatabase.let { db ->
-                        db.execSQL("ANALYZE listening_events")
-                        db.execSQL("ANALYZE scrobbles_archive")
-                        db.execSQL("ANALYZE tracks")
+                    appDatabase.useWriterConnection { conn ->
+                        conn.execSQL("ANALYZE listening_events")
+                        conn.execSQL("ANALYZE scrobbles_archive")
+                        conn.execSQL("ANALYZE tracks")
 
                         val freeListCount =
-                            db.query("PRAGMA freelist_count").use { cursor ->
-                                if (cursor.moveToFirst()) cursor.getInt(0) else 0
+                            conn.usePrepared("PRAGMA freelist_count") { stmt ->
+                                if (stmt.step()) stmt.getInt(0) else 0
                             }
                         val pageCount =
-                            db.query("PRAGMA page_count").use { cursor ->
-                                if (cursor.moveToFirst()) cursor.getInt(0).coerceAtLeast(1) else 1
+                            conn.usePrepared("PRAGMA page_count") { stmt ->
+                                if (stmt.step()) stmt.getInt(0).coerceAtLeast(1) else 1
                             }
 
                         val freeSpaceRatio = freeListCount.toFloat() / pageCount
                         val autoVacuum =
-                            db.query("PRAGMA auto_vacuum").use { cursor ->
-                                if (cursor.moveToFirst()) cursor.getInt(0) else 0
+                            conn.usePrepared("PRAGMA auto_vacuum") { stmt ->
+                                if (stmt.step()) stmt.getInt(0) else 0
                             }
                         if (autoVacuum == AUTO_VACUUM_INCREMENTAL && freeSpaceRatio > 0.10f) {
-                            db.query("PRAGMA incremental_vacuum(1000)").use { cursor ->
-                                if (cursor.moveToFirst()) {
-                                    Log.d(TAG, "Incremental VACUUM freed ${cursor.getInt(0)} pages")
+                            conn.usePrepared("PRAGMA incremental_vacuum(1000)") { stmt ->
+                                if (stmt.step()) {
+                                    Log.d(TAG, "Incremental VACUUM freed ${stmt.getInt(0)} pages")
                                 }
                             }
                         }
 
-                        db.query("PRAGMA wal_checkpoint(PASSIVE)").use { cursor ->
-                            if (cursor.moveToFirst()) {
+                        conn.usePrepared("PRAGMA wal_checkpoint(PASSIVE)") { stmt ->
+                            if (stmt.step()) {
                                 Log.d(
                                     TAG,
-                                    "WAL checkpoint result: busy=${cursor.getInt(0)}, log=${cursor.getInt(1)}, checkpointed=${cursor.getInt(2)}",
+                                    "WAL checkpoint result: busy=${stmt.getInt(0)}, log=${stmt.getInt(1)}, checkpointed=${stmt.getInt(2)}",
                                 )
                             }
                         }
@@ -3063,7 +3067,9 @@ class LastFmImportService
 
                     if (pruned > 0) {
                         Log.i(TAG, "Pruned $pruned redundant archives")
-                        appDatabase.openHelper.writableDatabase.execSQL("ANALYZE scrobbles_archive")
+                        appDatabase.useWriterConnection { conn ->
+                            conn.execSQL("ANALYZE scrobbles_archive")
+                        }
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -3081,7 +3087,7 @@ class LastFmImportService
  * Last.fm's `user.getRecentTracks(from = currentCursor)` returns scrobbles **newest -> oldest**.
  * Therefore:
  * - On a clean full scan (`fullyScanned = true`), every page back to `currentCursor` was read, so
- *   the cursor safely advances to `maxProcessedMs / 1000`.
+ *   the cursor advances to `maxProcessedMs / 1000`.
  * - On an early stop (`fullyScanned = false` — page cap reached or a page failed), the *older*
  *   unscanned pages sit between `currentCursor` and `minProcessedMs`. Advancing to `minProcessedMs`
  *   would skip that older gap permanently, so the cursor MUST stay at `currentCursor` until a run
@@ -3126,7 +3132,7 @@ internal object LastFmBackwardCursor {
         val savedEarliestMs = resumeFrom?.earliestScrobble
         if (savedEarliestMs != null && savedEarliestMs > 0L) {
             // +1s overlap absorbs `<` vs `<=` `to`-bound semantics and same-second siblings;
-            // Layer 1 dedup & archive set merge drop the overlap cleanly.
+            // Layer 1 dedup & archive set merge drop the overlap.
             val resumeTo = ((savedEarliestMs / 1000L) + 1L).coerceIn(2L, safeUpper)
             return Cursor(toSec = resumeTo, page = 1)
         }

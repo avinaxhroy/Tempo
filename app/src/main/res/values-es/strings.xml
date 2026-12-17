@@ -825,13 +825,13 @@
     <string name="desktop_link_settings_title">Sincronizar con el ordenador</string>
     <string name="desktop_link_settings_subtitle">Registra y sincroniza lo que escuchas desde tu Mac o PC por Wi-Fi local</string>
     <string name="desktop_link_title">Sincronizar con el ordenador</string>
-    <string name="desktop_link_description">Conecta la app de escritorio de Tempo para sincronizar el historial de escucha desde tu Mac o PC a este teléfono por Wi-Fi local. Abre la app de escritorio y escanea el código QR para empezar.</string>
+    <string name="desktop_link_description">Conecta la extensión de navegador Tempo Stats para sincronizar el historial de escucha desde tu Mac o PC a este teléfono por Wi-Fi local. Abre la extensión y escanea el código QR para empezar.</string>
     <string name="desktop_receiver_running">Listo para sincronizar en el puerto %1$d</string>
     <string name="desktop_receiver_stopped">El receptor de sincronización está desactivado</string>
-    <string name="desktop_scan_qr_title">Escanear QR desde ordenador o navegador</string>
-    <string name="desktop_scan_qr_subtitle">Abre Tempo Desktop (Mac/PC) o la extensión Tempo Stats y escanea el código QR mostrado allí</string>
+    <string name="desktop_scan_qr_title">Escanear QR desde la extensión</string>
+    <string name="desktop_scan_qr_subtitle">Abre la extensión Tempo Stats en tu navegador de escritorio y escanea el código QR mostrado allí</string>
     <string name="desktop_scan_button">Escanear código QR</string>
-    <string name="desktop_scan_instruction">Apunta la cámara al código QR en Tempo Desktop o en la extensión del navegador</string>
+    <string name="desktop_scan_instruction">Apunta la cámara al código QR en la extensión de navegador Tempo Stats</string>
     <string name="desktop_cancel_scan">Cancelar</string>
     <string name="desktop_connected_to">Ordenador vinculado</string>
     <string name="desktop_phone_address">Dirección de sincronización del teléfono</string>
@@ -840,7 +840,7 @@
     <string name="desktop_manual_entry">Introducir datos manualmente</string>
     <string name="desktop_ip_hint">Dirección IP del ordenador (p. ej. 192.168.1.10)</string>
     <string name="desktop_port_hint">Puerto (por defecto: 8765)</string>
-    <string name="desktop_token_hint">Token de conexión (de la app de escritorio)</string>
+    <string name="desktop_token_hint">Token de conexión (de la extensión del navegador)</string>
     <string name="desktop_connect">Conectar</string>
     <string name="desktop_auth_token">Token</string>
     <string name="desktop_copy_code">Copiar token</string>
@@ -868,8 +868,8 @@
     <string name="desktop_stats_top_artist">Artista principal</string>
     <string name="desktop_stats_top_track">Canción principal</string>
     <string name="desktop_stats_sources">Apps de origen</string>
-    <string name="desktop_download_app">Descargar app de escritorio</string>
-    <string name="desktop_download_app_desc">Consigue Tempo para Mac y PC</string>
+    <string name="desktop_download_app">Obtener extensión de escritorio</string>
+    <string name="desktop_download_app_desc">Instala Tempo Stats en tu navegador de Mac o PC</string>
     <string name="settings_smart_merge">Fusión inteligente de versiones</string>
     <string name="settings_smart_merge_desc">Trata las versiones Live/Remix como la misma canción para un historial más limpio</string>
     <string name="settings_backup_restore">Copia y restauración</string>

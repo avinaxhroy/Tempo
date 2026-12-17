@@ -132,7 +132,7 @@ internal fun unescapeHtmlEntities(text: String): String {
  * gigabytes of unrelated files.
  *
  * Returns null from [open] for non-seekable channels or unsupported/corrupt structures so
- * callers can seamlessly fall back to sequential `ZipInputStream`.
+ * callers can fall back to sequential `ZipInputStream`.
  */
 internal class SeekableZipReader private constructor(
     private val channel: FileChannel,

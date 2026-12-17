@@ -45,6 +45,14 @@ class OemBackgroundHelperTest {
             OemBackgroundHelper.OemVendor.ASUS,
             OemBackgroundHelper.detectVendor(manufacturer = "asus", brand = "asus", model = "ASUS_AI2302"),
         )
+        assertEquals(
+            OemBackgroundHelper.OemVendor.TRANSSION,
+            OemBackgroundHelper.detectVendor(manufacturer = "TECNO MOBILE LIMITED", brand = "TECNO", model = "TECNO CL7"),
+        )
+        assertEquals(
+            OemBackgroundHelper.OemVendor.TRANSSION,
+            OemBackgroundHelper.detectVendor(manufacturer = "INFINIX MOBILITY LIMITED", brand = "Infinix", model = "Infinix X6833B"),
+        )
     }
 
     @Test

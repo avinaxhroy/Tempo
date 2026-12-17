@@ -505,7 +505,7 @@ private fun boxBlurVertical(p: IntArray, w: Int, h: Int, r: Int) {
 
 /**
  * Background of the song, album and artist screens: colours taken from the artwork, normalised
- * to soft tones and drawn as glows (DESIGN.md §0). The cover itself is never stretched behind
+ * to soft tones and drawn as glows. The cover itself is never stretched behind
  * the page, which is what made it look pixelated.
  */
 @Composable

@@ -8,9 +8,9 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import androidx.room.withTransaction
 import me.avinas.tempo.BuildConfig
 import me.avinas.tempo.data.local.AppDatabase
+import me.avinas.tempo.data.local.withWriteTransaction
 import me.avinas.tempo.data.local.DeviceTimeZone
 import me.avinas.tempo.data.local.LocalTimeSql
 import me.avinas.tempo.data.local.dao.isLocalBackupArtwork
@@ -461,7 +461,7 @@ class ImportExportManager @Inject constructor(
             var importedEvents = 0
             
             // Wrap all Room DB writes in a single transaction so partial failures are rolled back
-            database.withTransaction {
+            database.withWriteTransaction {
             
             // Import Artists
             for (artist in data.artists) {

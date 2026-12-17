@@ -144,14 +144,8 @@ private fun decodeWithFactory(
 }
 
 /**
- * The user's photo as a card's backdrop: full bleed, cropped to the card, under
- * a scrim.
- *
- * The scrim is the whole legibility story. A photo has no tone the card can
- * count on, and the card's type was set for a theme's own page, so the photo is
- * pulled toward that page's colour: black behind white type, the paper tone
- * behind dark type. It is heavier at the header and footer, where the type is
- * largest, and lighter through the middle so the picture is still the picture.
+ * Full-bleed user photo backdrop with a vertical legibility scrim (darker at top/bottom,
+ * lighter through the middle).
  */
 @Composable
 internal fun ShareCustomBackdrop(
@@ -186,11 +180,8 @@ internal fun ShareCustomBackdrop(
 }
 
 /**
- * The photo page: a theme whose backdrop the user supplies.
- *
- * It declares no card theme, so it is drawn on the default one (dark ink) and
- * exports as a still. The photo itself is not part of the choice — a choice is
- * an identity — it is handed to the page by the sheet, see [photoFrom].
+ * Theme slot for a user-picked background photo (renders over default dark ink, still export).
+ * The bitmap itself is supplied by the sheet via [photoFrom].
  */
 internal object PhotoChoice : ShareChoice {
     override val key: String = "photo"
@@ -207,14 +198,7 @@ internal object PhotoChoice : ShareChoice {
 /** The photo this choice prints on, or null: only [PhotoChoice] takes one. */
 internal fun ShareChoice.photoFrom(photo: ImageBitmap?): ImageBitmap? = if (this === PhotoChoice) photo else null
 
-/**
- * What sits over the photo page in the carousel, and only there.
- *
- * With no photo yet the page is a prompt: the card underneath is the default
- * theme and would otherwise look like a duplicate of it. With one, a small
- * pill at the top — inside the story-safe margin, where no card prints
- * anything — changes or removes it.
- */
+/** Controls shown over the photo slide: empty-state prompt, or a top pill to replace/clear it. */
 @Composable
 internal fun SharePhotoSlideChrome(
     hasPhoto: Boolean,

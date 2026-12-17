@@ -40,7 +40,7 @@ import me.avinas.tempo.ui.theme.Tempo
 internal data class StandingFact(val icon: ImageVector, val text: String)
 
 /**
- * "You and this song / album / artist" (DESIGN.md §7.6, block 2): the one place a detail page
+ * "You and this song / album / artist": the one place a detail page
  * says what the thing is to you. Play count as the numeral, total time and first play as the
  * phrase, plays over the chosen period as an area chart (when there is history), and one line of
  * standing facts. Replaces the separate stats, timeline, trends and tier cards.

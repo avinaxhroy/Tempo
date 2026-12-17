@@ -38,7 +38,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.time.LocalDate
 
-/** The detail screens' sections in order, over their atmosphere (DESIGN.md §0). */
+/** The detail screens' sections in order, over their atmosphere. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w411dp-h1000dp-xhdpi", application = Application::class)

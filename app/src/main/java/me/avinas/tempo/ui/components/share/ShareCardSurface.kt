@@ -40,22 +40,10 @@ import me.avinas.tempo.ui.components.ShareThemeDecorations
 import me.avinas.tempo.ui.components.ShareThemePalette
 
 /**
- * The page every share card is printed on: theme gradient, artwork, scene, veil,
- * branding — in that order, for every card the app can share.
+ * Shared frame for share cards: gradient, artwork/motion scene, legibility scrim, branding.
  *
- * One surface rather than one per card family. The stats card and the
- * song/artist/badge cards used to each carry their own copy of this stack, and
- * the copies drifted: the stats one learned to draw a motion scene and the veil
- * that keeps white type alive over it, and the others could not animate at all.
- * A theme is supposed to look the same wherever it is offered, which is only
- * true if there is one place that draws it.
- *
- * The same argument applies to the ink. A moving theme seeds its type from a
- * still theme, but that theme's accent was picked against a flat backdrop:
- * ASCII's green over a cover's warm glyph field reads as a mistake, and the
- * halftone's amber disappears into its own print. The palette handed to
- * [content] therefore has its accent and rank tint re-derived from the scene,
- * so every card recolours its type the same way when a scene is on.
+ * Keeps all card types on one layer stack and re-derives accent/rank ink colors from the active
+ * motion scene so text stays legible against moving backdrops.
  */
 @Composable
 fun ShareCardSurface(
@@ -108,38 +96,14 @@ fun ShareCardSurface(
             )
         }
 
-        // A scene is a background, not a poster: it is bright where it is
-        // busiest, and the card's rows are white text. This scrim holds the copy
-        // against the picture — heaviest at the header and the footer, where the
-        // type is largest, and lighter through the middle of the card so the
-        // scene keeps its own contrast.
-        //
-        // The scrim is the *scene's own page colour*, not the theme's last
-        // gradient stop: a card whose motion came from the #1 cover must not have
-        // the theme's tone painted back over it, or a dithered black page turns
-        // violet and the artwork's colour stops reading as the artwork's.
-        //
-        // A paper scene needs it just as much, for the opposite reason: its type
-        // is dark, and a print busy enough to be worth looking at is busy enough
-        // to swallow a label. The same veil in the scene's own paper colour
-        // pushes the print back toward the sheet under the copy, so it is applied
-        // on both, only lighter where the page is already light.
+        // Scrim uses the scene's own background color (not the theme gradient stop) so
+        // artwork-derived palettes don't get tinted back to the theme color.
         if (motion != null) {
             val brush =
                 remember(motion, scenePalette) {
                     val tone = scenePalette.background
-                    // A dark page's veil is heavy and even. A moving scene is a *field*
-                    // of mid tones — the halftone's masses reach near-white — and white
-                    // type only survives it if the page underneath is taken most of the
-                    // way back to its own colour. The picture still reads: what is left
-                    // is its motion and the colour of its masses.
-                    //
-                    // A paper page needs the same, for the opposite reason: its type is
-                    // dark, its print is mid-toned, and a label in the cover's amber can
-                    // land on a mass of the same tone.
                     if (motion == ShareMotion.GRADIENT_ASCII) {
-                        // Keep the ReactBits horizon, blazing solar core, and pitch-black
-                        // lower arch vibrant behind the card.
+                        // Lighter veil so the ASCII horizon and core stay visible.
                         Brush.verticalGradient(
                             0.00f to tone.copy(alpha = 0.16f),
                             0.25f to tone.copy(alpha = 0.12f),
@@ -154,22 +118,11 @@ fun ShareCardSurface(
                             } else {
                                 listOf(0.80f, 0.72f, 0.60f, 0.64f, 0.76f)
                             }
-                        // Not every scene loads the page the same way. A print covers the
-                        // card with mid tones and needs the heavy veil; a dot field leaves
-                        // the page dark and only puts bright specks on it, and veiling that
-                        // as hard turns the blast into a smudge. The weight scales the veil
-                        // to how much of the page the scene actually fills.
+                        // Scale scrim opacity by how densely each shader fills the frame.
                         val weight =
                             when (motion) {
-                                // The print is the point of this scene; the full veil buried
-                                // it. Keep enough page for white type without flattening the
-                                // masses back to maroon.
                                 ShareMotion.DITHERING -> 0.82f
                                 ShareMotion.PIXEL_BLAST -> 0.55f
-                                // A paper scene's type is dark, but the bars are a dense
-                                // field: at 0.45 they ran through every label. The veil is
-                                // the paper colour, so it mutes the meter without touching
-                                // the black type.
                                 ShareMotion.VERTICAL_BARS -> 1f
                                 else -> 1f
                             }

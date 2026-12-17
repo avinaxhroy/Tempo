@@ -515,15 +515,15 @@
     <string name="desktop_link_settings_title">Sincronizar com a área de trabalho</string>
     <string name="desktop_link_settings_subtitle">Rastreie e sincronize a audição do seu Mac ou PC por Wi-Fi local</string>
     <string name="desktop_link_title">Sincronizar com a área de trabalho</string>
-    <string name="desktop_link_description">Conecte o aplicativo Tempo Desktop para sincronizar o histórico de audição do seu Mac ou PC com este telefone por Wi-Fi local. Abra o aplicativo de desktop e leia o código QR para começar.</string>
+    <string name="desktop_link_description">Conecte a extensão de navegador Tempo Stats para sincronizar o histórico de audição do seu Mac ou PC com este telefone por Wi-Fi local. Abra a extensão e leia o código QR para começar.</string>
     <!-- Receiver status (phone hosts the NanoHTTPD server that desktop pushes plays to) -->
     <string name="desktop_receiver_running">Pronto para sincronizar na porta %1$d</string>
     <string name="desktop_receiver_stopped">O receptor de sincronização está desligado</string>
     <!-- Scanner UI -->
-    <string name="desktop_scan_qr_title">Digitalize QR do aplicativo de desktop</string>
-    <string name="desktop_scan_qr_subtitle">Abra o Tempo Desktop no seu Mac ou PC e escaneie o código QR mostrado lá</string>
+    <string name="desktop_scan_qr_title">Escanear QR da extensão do navegador</string>
+    <string name="desktop_scan_qr_subtitle">Abra a extensão Tempo Stats no navegador do seu Mac ou PC e escaneie o código QR mostrado lá</string>
     <string name="desktop_scan_button">Digitalize o código QR</string>
-    <string name="desktop_scan_instruction">Aponte sua câmera para o código QR no aplicativo Tempo Desktop</string>
+    <string name="desktop_scan_instruction">Aponte sua câmera para o código QR na extensão Tempo Stats</string>
     <string name="desktop_cancel_scan">Cancelar</string>
     <!-- Paired state -->
     <string name="desktop_connected_to">Área de trabalho emparelhada</string>
@@ -534,7 +534,7 @@
     <string name="desktop_manual_entry">Insira os detalhes manualmente</string>
     <string name="desktop_ip_hint">Endereço IP da área de trabalho (por exemplo, 192.168.1.10)</string>
     <string name="desktop_port_hint">Porta (padrão: 8765)</string>
-    <string name="desktop_token_hint">Token de conexão (do aplicativo de desktop)</string>
+    <string name="desktop_token_hint">Token de conexão (da extensão do navegador)</string>
     <string name="desktop_connect">Conectar</string>
     <!-- Shared -->
     <string name="desktop_auth_token">Token</string>
@@ -553,8 +553,8 @@
     <string name="desktop_stats_top_artist">Melhor Artista</string>
     <string name="desktop_stats_top_track">Faixa principal</string>
     <string name="desktop_stats_sources">Aplicativos de origem</string>
-    <string name="desktop_download_app">Baixe o aplicativo para desktop</string>
-    <string name="desktop_download_app_desc">Baixe o Tempo para Mac &amp; PC</string>
+    <string name="desktop_download_app">Obter extensão para desktop</string>
+    <string name="desktop_download_app_desc">Instale o Tempo Stats no navegador do Mac ou PC</string>
     <string name="settings_smart_merge">Versões de mesclagem inteligente</string>
     <string name="settings_smart_merge_desc">Trate as versões Live/Remix como a mesma música para uma história mais limpa</string>
     <string name="settings_backup_restore">Backup&amp; Restaurar</string>

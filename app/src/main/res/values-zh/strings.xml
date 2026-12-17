@@ -825,13 +825,13 @@
     <string name="desktop_link_settings_title">与桌面端同步</string>
     <string name="desktop_link_settings_subtitle">通过局域网 Wi-Fi 记录并同步来自 Mac 或 PC 的听歌</string>
     <string name="desktop_link_title">与桌面端同步</string>
-    <string name="desktop_link_description">连接 Tempo 桌面端应用，通过本地 Wi-Fi 将 Mac 或 PC 上的听歌历史同步到此手机。打开桌面端后扫码即可开始。</string>
+    <string name="desktop_link_description">连接 Tempo Stats 浏览器扩展，通过本地 Wi-Fi 将 Mac 或 PC 上的听歌历史同步到此手机。打开扩展程序后扫描二维码即可开始。</string>
     <string name="desktop_receiver_running">已在端口 %1$d 准备好同步</string>
     <string name="desktop_receiver_stopped">同步接收器已关闭</string>
-    <string name="desktop_scan_qr_title">扫描桌面端或浏览器二维码</string>
-    <string name="desktop_scan_qr_subtitle">打开 Tempo 桌面端（Mac/PC）或 Tempo Stats 浏览器扩展，扫描页面上显示的二维码</string>
+    <string name="desktop_scan_qr_title">扫描浏览器扩展二维码</string>
+    <string name="desktop_scan_qr_subtitle">在桌面浏览器中打开 Tempo Stats 扩展程序，然后扫描页面上显示的二维码</string>
     <string name="desktop_scan_button">扫描二维码</string>
-    <string name="desktop_scan_instruction">将相机对准 Tempo 桌面端或浏览器扩展中的二维码</string>
+    <string name="desktop_scan_instruction">将相机对准 Tempo Stats 浏览器扩展中的二维码</string>
     <string name="desktop_cancel_scan">取消</string>
     <string name="desktop_connected_to">已配对桌面端</string>
     <string name="desktop_phone_address">手机同步地址</string>
@@ -840,7 +840,7 @@
     <string name="desktop_manual_entry">手动输入信息</string>
     <string name="desktop_ip_hint">桌面端 IP 地址（如 192.168.1.10）</string>
     <string name="desktop_port_hint">端口（默认：8765）</string>
-    <string name="desktop_token_hint">连接令牌（来自桌面端应用）</string>
+    <string name="desktop_token_hint">连接令牌（来自浏览器扩展）</string>
     <string name="desktop_connect">连接</string>
     <string name="desktop_auth_token">令牌</string>
     <string name="desktop_copy_code">复制令牌</string>
@@ -868,8 +868,8 @@
     <string name="desktop_stats_top_artist">最爱艺人</string>
     <string name="desktop_stats_top_track">最爱曲目</string>
     <string name="desktop_stats_sources">来源应用</string>
-    <string name="desktop_download_app">下载桌面端应用</string>
-    <string name="desktop_download_app_desc">获取适用于 Mac 与 PC 的 Tempo</string>
+    <string name="desktop_download_app">获取桌面端扩展</string>
+    <string name="desktop_download_app_desc">为 Mac 或 PC 浏览器安装 Tempo Stats</string>
     <string name="settings_smart_merge">智能合并版本</string>
     <string name="settings_smart_merge_desc">将 Live / Remix 版本视为同一首歌，让历史记录更整洁</string>
     <string name="settings_backup_restore">备份与恢复</string>

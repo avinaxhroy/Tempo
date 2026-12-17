@@ -43,6 +43,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
@@ -83,6 +85,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.avinas.tempo.R
 import me.avinas.tempo.ui.components.CachedAsyncImage
+import me.avinas.tempo.ui.components.LocalInCaptureContext
 import me.avinas.tempo.ui.design.currentLocale
 import me.avinas.tempo.ui.design.formatCount
 import me.avinas.tempo.ui.design.formatDuration
@@ -109,15 +112,8 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /*
- * Spotlight findings as lit scenes.
- *
- * Each finding is a picture made from its own numbers: your listening as an aurora along the sun's
- * path, seven columns of light that rise with the plays of the day, the waveform of a song that goes
- * quiet, a session measured on an hour ruler, an artist's own photo, a line of plays behind a first
- * find, a tile per song, a field of dots lit by the share that is new. A scene carries one hero
- * number and one line, set on its own ground; nothing else.
- *
- * Shared with the share canvas, where they render 320dp wide.
+ * Spotlight scene cards, shared with the 320dp-wide share canvas.
+ * Each card displays one hero number and one line over a data-driven visual.
  */
 
 // ──────────────────────────────────────────────────────────────
@@ -206,13 +202,34 @@ private fun rememberLoop(periodMs: Int, label: String): Float {
     return rememberInfiniteTransition(label = label).animateFloat(0f, 1f, infiniteRepeatable(tween(periodMs, easing = LinearEasing)), label = label).value
 }
 
-/** Blurred, dimmed art filling the scene, for scenes built around a cover or a photo. */
+/**
+ * Blurred, dimmed art filling the scene, for scenes built around a cover or a photo.
+ * Loaded at the scene's own size (never a small image stretched) and blurred at that size:
+ * on the GPU from Android 12 (outside software capture), in software before.
+ */
 @Composable
 private fun BoxScope.ArtBed(url: String?, fallback: List<Color>, dim: Float = 0.45f) {
     Box(Modifier.matchParentSize().background(Brush.verticalGradient(fallback)))
     if (!url.isNullOrBlank()) {
-        CachedAsyncImage(imageUrl = url, contentDescription = null, modifier = Modifier.matchParentSize().graphicsLayer { scaleX = 1.3f; scaleY = 1.3f }, contentScale = ContentScale.Crop, targetSizeDp = 120, blurRadius = 24.dp)
-        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = dim)))
+        val saturate = remember {
+            ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.2f) })
+        }
+        val gpuBlur = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && !LocalInCaptureContext.current
+        BoxWithConstraints(Modifier.matchParentSize()) {
+            val sizeDp = maxOf(maxWidth.value, maxHeight.value).toInt().coerceIn(160, 520)
+            CachedAsyncImage(
+                imageUrl = url,
+                contentDescription = null,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (gpuBlur) Modifier.blur(30.dp, BlurredEdgeTreatment.Rectangle) else Modifier),
+                contentScale = ContentScale.Crop,
+                targetSizeDp = sizeDp,
+                blurRadius = if (gpuBlur) null else 30.dp,
+                colorFilter = saturate,
+            )
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
+        }
     }
 }
 
@@ -578,7 +595,7 @@ fun DashboardNewObsessionCard(
             Spacer(Modifier.height(14.dp))
         },
     ) {
-        ArtSlot(data.artistImageUrl, data.artistName, tone, null, 360, initial = false)
+        ArtSlot(data.artistImageUrl, data.artistName, tone, null, 480, initial = false)
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.25f to Color.Transparent, 0.62f to Color.Black.copy(alpha = 0.55f), 1f to Color.Black.copy(alpha = 0.9f))))
     }
 }

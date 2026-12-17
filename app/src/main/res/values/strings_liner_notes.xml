@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Strings for the "Liner Notes" rebuild (DESIGN.md). Every entry has de/fr/hu/pt/ru versions. -->
+<!-- Strings for the Liner Notes UI. Keep translations in sync across locales. -->
 <resources>
     <!-- Home -->
     <string name="ln_home_headline_week">Your week</string>

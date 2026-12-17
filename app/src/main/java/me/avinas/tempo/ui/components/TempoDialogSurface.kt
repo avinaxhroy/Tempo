@@ -26,7 +26,7 @@ import me.avinas.tempo.ui.design.TempoType
 import me.avinas.tempo.ui.theme.Tempo
 
 /**
- * Dialogs share the card family's language (DESIGN.md §6.6): `surface1`, a lit top edge, 28dp corners,
+ * Dialogs share the card family's language: `surface1`, a lit top edge, 28dp corners,
  * no drop shadow (the scrim does the separating). Their buttons are the app's buttons, their fields
  * are [FormField]s.
  */

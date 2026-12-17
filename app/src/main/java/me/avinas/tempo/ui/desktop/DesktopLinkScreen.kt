@@ -616,7 +616,7 @@ private fun DesktopAppDownloadRow(context: Context) {
             onClick = {
                 try {
                     context.startActivity(
-                        Intent(Intent.ACTION_VIEW, Uri.parse("https://tempo.avinas.me/desktop"))
+                        Intent(Intent.ACTION_VIEW, Uri.parse("https://tempo.avinash.im/desktop/"))
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     )
                 } catch (_: ActivityNotFoundException) {

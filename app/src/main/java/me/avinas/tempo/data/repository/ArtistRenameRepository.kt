@@ -1,8 +1,8 @@
 package me.avinas.tempo.data.repository
 
 import android.util.Log
-import androidx.room.withTransaction
 import me.avinas.tempo.data.local.AppDatabase
+import me.avinas.tempo.data.local.withWriteTransaction
 import me.avinas.tempo.data.local.dao.ArtistDao
 import me.avinas.tempo.data.local.dao.TrackDao
 import me.avinas.tempo.data.local.dao.UserKnownArtistDao
@@ -132,7 +132,7 @@ class ArtistRenameRepository @Inject constructor(
         Log.i(TAG, "renameAndMerge: '${artist.name}' → '$trimmedName', merging ${mergeTargetIds.size} artists")
 
         return try {
-            val resultArtistId = database.withTransaction {
+            val resultArtistId = database.withWriteTransaction {
                 val existingArtist = artistDao.getArtistByNormalizedName(normalizedName)
                 val staleTargetAlias = artistMergeRepository.findAlias(normalizedName)
                 val targetArtistId: Long

@@ -771,16 +771,20 @@ class RoomStatsRepository @Inject constructor(
         val aliasTargetIds = allNormalizedNames.mapNotNull { aliasMap[it] }.distinct()
         val unaliasedNames = allNormalizedNames.filter { it !in aliasMap }
 
-        // Batch query artists from database
+        // Batch query artists from database (chunked to stay well under SQLite's bind parameter limit)
         val dbArtistsByNormalized = if (unaliasedNames.isNotEmpty()) {
-            artistDao.getArtistsByNormalizedNames(unaliasedNames)?.associateBy { it.normalizedName } ?: emptyMap()
+            unaliasedNames.chunked(900)
+                .flatMap { artistDao.getArtistsByNormalizedNames(it).orEmpty() }
+                .associateBy { it.normalizedName }
         } else {
             emptyMap()
         }
 
         // Also fetch any target artists for aliases
         val dbArtistsById = if (aliasTargetIds.isNotEmpty()) {
-            artistDao.getArtistsByIds(aliasTargetIds)?.associateBy { it.id } ?: emptyMap()
+            aliasTargetIds.chunked(900)
+                .flatMap { artistDao.getArtistsByIds(it).orEmpty() }
+                .associateBy { it.id }
         } else {
             emptyMap()
         }
@@ -2765,14 +2769,17 @@ class RoomStatsRepository @Inject constructor(
             }
             val uniqueNormalized = normalizedNames.values.distinct()
             
-            // 1. Batch fetch aliases for all normalized names
-            val aliases = artistAliasDao.findAliasesByNormalizedNames(uniqueNormalized)
+            // 1. Batch fetch aliases for all normalized names (chunked for SQLite variable limit)
+            val aliases = uniqueNormalized.chunked(900)
+                .flatMap { artistAliasDao.findAliasesByNormalizedNames(it) }
             val aliasMap = aliases.associateBy { it.originalNameNormalized }
             
             // 2. For names without aliases, batch fetch artists by normalized name
             val namesNeedingArtistLookup = uniqueNormalized.filter { it !in aliasMap }
             val artistsByNormalizedName = if (namesNeedingArtistLookup.isNotEmpty()) {
-                artistDao.getArtistsByNormalizedNames(namesNeedingArtistLookup).associateBy { it.normalizedName }
+                namesNeedingArtistLookup.chunked(900)
+                    .flatMap { artistDao.getArtistsByNormalizedNames(it) }
+                    .associateBy { it.normalizedName }
             } else {
                 emptyMap()
             }
@@ -2809,7 +2816,9 @@ class RoomStatsRepository @Inject constructor(
             // 5. Batch fetch play counts for all resolved artist IDs
             val artistIds = nameToArtistId.values.distinct()
             val playCountMap = if (artistIds.isNotEmpty()) {
-                statsDao.getArtistPlayCountsByIds(artistIds).associate { it.artistId to it.playCount }
+                artistIds.chunked(900)
+                    .flatMap { statsDao.getArtistPlayCountsByIds(it) }
+                    .associate { it.artistId to it.playCount }
             } else {
                 emptyMap()
             }

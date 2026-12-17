@@ -4,10 +4,12 @@ import android.content.Context
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
+import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import me.avinas.tempo.data.local.AppDatabase
 import me.avinas.tempo.data.local.DatabaseTransactionRunner
+import me.avinas.tempo.data.local.DriverCompatMigration
 import me.avinas.tempo.data.local.MigrationSafetyNet
 import me.avinas.tempo.data.local.RoomDatabaseTransactionRunner
 import me.avinas.tempo.data.local.dao.*
@@ -25,7 +27,7 @@ object DatabaseModule {
     /**
      * Migration from version 1 to 2: Enhanced EnrichedMetadata table
      */
-    private val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+    private val MIGRATION_1_2: Migration = object : DriverCompatMigration(1, 2) {
         override fun migrate(db: SupportSQLiteDatabase) {
             // Create new enriched_metadata table with all new columns
             db.execSQL("""
@@ -86,7 +88,7 @@ object DatabaseModule {
     /**
      * Migration from version 2 to 3: Add Spotify enrichment status columns
      */
-    private val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+    private val MIGRATION_2_3: Migration = object : DriverCompatMigration(2, 3) {
         override fun migrate(db: SupportSQLiteDatabase) {
             // Add Spotify enrichment status columns
             db.execSQL("ALTER TABLE enriched_metadata ADD COLUMN spotify_enrichment_status TEXT NOT NULL DEFAULT 'NOT_ATTEMPTED'")
@@ -98,7 +100,7 @@ object DatabaseModule {
     /**
      * Migration from version 3 to 4: Add MusicBrainz ID and release type to albums
      */
-    private val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+    private val MIGRATION_3_4: Migration = object : DriverCompatMigration(3, 4) {
         override fun migrate(db: SupportSQLiteDatabase) {
             // Add musicbrainz_id column to albums table
             db.execSQL("ALTER TABLE albums ADD COLUMN musicbrainz_id TEXT")
@@ -112,7 +114,7 @@ object DatabaseModule {
     /**
      * Migration from version 4 to 5: Add Spotify artist ID and image URL columns
      */
-    private val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+    private val MIGRATION_4_5: Migration = object : DriverCompatMigration(4, 5) {
         override fun migrate(db: SupportSQLiteDatabase) {
             // Add spotify_artist_id column for storing the primary artist's Spotify ID
             db.execSQL("ALTER TABLE enriched_metadata ADD COLUMN spotify_artist_id TEXT")
@@ -124,7 +126,7 @@ object DatabaseModule {
     /**
      * Migration from version 5 to 6: Add Spotify artist IDs and verified artist name
      */
-    private val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+    private val MIGRATION_5_6: Migration = object : DriverCompatMigration(5, 6) {
         override fun migrate(db: SupportSQLiteDatabase) {
             // Add spotify_artist_ids for all collab artists (comma-separated)
             db.execSQL("ALTER TABLE enriched_metadata ADD COLUMN spotify_artist_ids TEXT")
@@ -156,16 +158,16 @@ object DatabaseModule {
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
             .enableMultiInstanceInvalidation()
             .addCallback(object : RoomDatabase.Callback() {
-                override fun onOpen(db: SupportSQLiteDatabase) {
-                    super.onOpen(db)
-                    // Use query() for PRAGMA statements as execSQL fails on some Android SQLite drivers
+                override fun onOpen(connection: SQLiteConnection) {
+                    super.onOpen(connection)
+                    // Use prepare() + step() for PRAGMA statements as execSQL fails on some SQLite drivers
                     try {
-                        db.query("PRAGMA synchronous = NORMAL").close()
-                        db.query("PRAGMA cache_size = -8000").close()
-                        db.query("PRAGMA temp_store = MEMORY").close()
-                        db.query("PRAGMA mmap_size = 268435456").close()
-                        db.query("PRAGMA busy_timeout = 30000").close()
-                        db.query("PRAGMA wal_autocheckpoint = 1000").close()
+                        connection.prepare("PRAGMA synchronous = NORMAL").use { it.step() }
+                        connection.prepare("PRAGMA cache_size = -8000").use { it.step() }
+                        connection.prepare("PRAGMA temp_store = MEMORY").use { it.step() }
+                        connection.prepare("PRAGMA mmap_size = 268435456").use { it.step() }
+                        connection.prepare("PRAGMA busy_timeout = 30000").use { it.step() }
+                        connection.prepare("PRAGMA wal_autocheckpoint = 1000").use { it.step() }
                     } catch (e: Exception) {
                         android.util.Log.w("DatabaseModule", "Failed to apply PRAGMA optimizations", e)
                     }

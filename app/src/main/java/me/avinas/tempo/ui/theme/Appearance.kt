@@ -39,7 +39,7 @@ enum class BaseTheme(
     ;
 
     companion object {
-        fun decode(raw: String?) = entries.firstOrNull { it.storageKey == raw } ?: INK
+        fun decode(raw: String?) = entries.firstOrNull { it.storageKey == raw } ?: OBSIDIAN
     }
 }
 
@@ -94,7 +94,7 @@ enum class BackgroundMotion(val storageKey: String, val amplitude: Float) {
 @Immutable
 data class Appearance(
     val style: AppearanceStyle = AppearanceStyle.NIGHT_STUDIO,
-    val base: BaseTheme = BaseTheme.INK,
+    val base: BaseTheme = BaseTheme.OBSIDIAN,
     val accent: AccentChoice = AccentChoice.SILVER,
     val surfaces: SurfaceMaterial = SurfaceMaterial.GLASS,
     val frostedVariant: FrostedGlassStyle = FrostedGlassStyle.WARM_BLUSH_CREAM,

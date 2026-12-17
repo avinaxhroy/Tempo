@@ -317,7 +317,7 @@ class DesktopLinkViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         phase = PairingPhase.SCANNING,
-                        errorMessage = "That QR code is not valid. Scan the QR code shown in Tempo Desktop.",
+                        errorMessage = "That QR code is not valid. Scan the QR code shown in the Tempo Stats browser extension.",
                         scannerKey = it.scannerKey + 1 // Remount scanner for retry
                     )
                 }

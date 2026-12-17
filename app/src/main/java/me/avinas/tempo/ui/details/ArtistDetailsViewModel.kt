@@ -21,7 +21,6 @@ import me.avinas.tempo.data.repository.StatsRepository
 import me.avinas.tempo.data.repository.TrackRepository
 import me.avinas.tempo.data.stats.ArtistDetails
 import me.avinas.tempo.data.stats.TimeRange
-import me.avinas.tempo.data.stats.TopTrack
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -78,9 +77,6 @@ class ArtistDetailsViewModel @Inject constructor(
     /** In-flight reload for the time filter; a newer selection cancels it. */
     private var rangeJob: Job? = null
 
-    /** In-flight load for the "all songs" sheet. */
-    private var allSongsJob: Job? = null
-
     private val _uiState = MutableStateFlow(ArtistDetailsUiState())
     val uiState: StateFlow<ArtistDetailsUiState> = _uiState.asStateFlow()
 
@@ -119,8 +115,6 @@ class ArtistDetailsViewModel @Inject constructor(
                 it.copy(
                     isLoading = true,
                     error = null,
-                    allSongs = emptyList(),
-                    allSongsError = null,
                 )
             }
             try {
@@ -185,8 +179,6 @@ class ArtistDetailsViewModel @Inject constructor(
                 it.copy(
                     isLoading = true,
                     error = null,
-                    allSongs = emptyList(),
-                    allSongsError = null,
                 )
             }
             try {
@@ -250,12 +242,9 @@ class ArtistDetailsViewModel @Inject constructor(
             it.copy(
                 selectedTimeRange = range,
                 isRangeLoading = true,
-                allSongs = emptyList(),
-                allSongsError = null,
             )
         }
         rangeJob?.cancel()
-        allSongsJob?.cancel()
         rangeJob = viewModelScope.launch {
             try {
                 val details = fetchDetails(range)
@@ -265,9 +254,6 @@ class ArtistDetailsViewModel @Inject constructor(
                         artistPercentile = details?.let { d -> percentileFor(d, range) },
                         isRangeLoading = false,
                     )
-                }
-                if (_uiState.value.showAllSongsSheet) {
-                    loadAllSongsForCurrentArtist()
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -837,91 +823,16 @@ class ArtistDetailsViewModel @Inject constructor(
         if (artistId <= 0) return
         currentArtistId = artistId
         viewModelScope.launch { reloadArtistQuietly(artistId) }
-        if (_uiState.value.showAllSongsSheet || _uiState.value.allSongs.isNotEmpty()) {
-            loadAllSongsForCurrentArtist()
-        }
     }
 
-    // All Songs Sheet Flow
-
-    fun openAllSongsSheet() {
-        _uiState.update {
-            it.copy(
-                showAllSongsSheet = true,
-                allSongsSearchQuery = "",
-                allSongsError = null,
-            )
-        }
-        if (_uiState.value.allSongs.isEmpty() && !_uiState.value.isLoadingAllSongs) {
-            loadAllSongsForCurrentArtist()
-        }
-    }
-
-    fun dismissAllSongsSheet() {
-        allSongsJob?.cancel()
-        allSongsJob = null
-        _uiState.update {
-            it.copy(
-                showAllSongsSheet = false,
-                allSongsSearchQuery = "",
-                isLoadingAllSongs = false,
-            )
-        }
-    }
-
-    fun onAllSongsSearchQueryChange(query: String) {
-        _uiState.update { it.copy(allSongsSearchQuery = query) }
-    }
-
-    fun onAllSongsSortSelected(sort: ArtistSongsSort) {
-        _uiState.update { it.copy(allSongsSort = sort) }
-    }
-
-    fun retryAllSongs() {
-        loadAllSongsForCurrentArtist()
-    }
-
-    private fun loadAllSongsForCurrentArtist() {
-        val range = _uiState.value.selectedTimeRange
+    fun reloadCurrentArtistAfterLibraryEdit() {
         val artistId = loadedArtistRowId()
-        val name = currentArtistName ?: _uiState.value.artistDetails?.artist?.name
-        if (artistId == null && name.isNullOrBlank()) return
-
-        allSongsJob?.cancel()
-        allSongsJob = viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingAllSongs = true, allSongsError = null) }
-            try {
-                val songs = when {
-                    artistId != null -> statsRepository.getAllTracksForArtist(artistId, range)
-                    !name.isNullOrBlank() -> statsRepository.getAllTracksForArtistByName(name, range)
-                    else -> emptyList()
-                }
-                _uiState.update {
-                    it.copy(
-                        allSongs = songs,
-                        isLoadingAllSongs = false,
-                        allSongsError = null,
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to load all songs for artist", e)
-                _uiState.update {
-                    it.copy(
-                        isLoadingAllSongs = false,
-                        allSongsError = context.getString(R.string.details_error_load_artist),
-                    )
-                }
-            }
+        if (artistId != null) {
+            reloadAfterLibraryEdit(artistId)
+        } else {
+            retry()
         }
     }
-}
-
-enum class ArtistSongsSort {
-    PLAYS,
-    TIME,
-    TITLE,
 }
 
 @androidx.compose.runtime.Immutable
@@ -942,13 +853,6 @@ data class ArtistDetailsUiState(
     val renameSuccess: Boolean? = null,
     // Split state
     val showSplitDialog: Boolean = false,
-    // All songs sheet state
-    val showAllSongsSheet: Boolean = false,
-    val allSongs: List<TopTrack> = emptyList(),
-    val isLoadingAllSongs: Boolean = false,
-    val allSongsError: String? = null,
-    val allSongsSearchQuery: String = "",
-    val allSongsSort: ArtistSongsSort = ArtistSongsSort.PLAYS,
     // Artwork picker state (mirrors SongDetailsUiState so the shared sheet can render it)
     val showCoverPicker: Boolean = false,
     val isLoadingCoverCandidates: Boolean = false,

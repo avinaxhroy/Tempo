@@ -48,6 +48,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -75,6 +77,7 @@ import kotlinx.coroutines.launch
 import me.avinas.tempo.R
 import me.avinas.tempo.ui.components.CachedAsyncImage
 import me.avinas.tempo.ui.components.FitToHeight
+import me.avinas.tempo.ui.components.LocalInCaptureContext
 import me.avinas.tempo.ui.theme.StorySerifFamily
 import kotlin.math.PI
 import kotlin.math.cos
@@ -525,7 +528,7 @@ fun ListeningClockPage(page: SpotlightStoryPage.ListeningClock) {
                 Spacer(modifier = Modifier.weight(1f))
             }
 
-            // Responsive chronograph dial scaled safely for both 320x568 and large tablets
+            // Responsive chronograph dial scaled for 320x568 to tablets
             EnterAnimation(delay = 160) {
                 val dialDiameter = minOf(
                     dimens.usableHeight * 0.42f,
@@ -1080,7 +1083,7 @@ fun TopTrackSetupPage(page: SpotlightStoryPage.TopTrackSetup) {
 
             Spacer(modifier = Modifier.height(dimens.spacerLarge))
 
-            // Blurred vinyl sleeve framed cleanly inside matching square-radius halo (no play-button confusion)
+            // Blurred vinyl sleeve inside a square-radius halo (avoids play-button confusion)
             EnterAnimation(delay = 280) {
                 val sleeveSize = minOf(dimens.usableHeight * 0.34f, dimens.usableWidth * 0.56f, 224.dp)
                 val sleeveRadius = RoundedCornerShape(20.dp * dimens.scale)
@@ -1155,18 +1158,18 @@ fun TopAlbumPage(page: SpotlightStoryPage.TopAlbum) {
         val dimens = rememberSpotlightDimens(maxHeight, maxWidth)
 
         if (darkBackdrop && !page.albumArtUrl.isNullOrBlank()) {
+            val gpuBlur = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && !LocalInCaptureContext.current
+            val sizeDp = maxOf(maxWidth.value, maxHeight.value).toInt().coerceIn(240, 640)
             CachedAsyncImage(
                 imageUrl = page.albumArtUrl,
                 contentDescription = null,
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = 1.25f
-                        scaleY = 1.25f
-                    },
+                    .then(if (gpuBlur) Modifier.blur(36.dp, BlurredEdgeTreatment.Rectangle) else Modifier),
                 contentScale = ContentScale.Crop,
-                allowHardware = false,
-                blurRadius = 36.dp,
+                targetSizeDp = sizeDp,
+                allowHardware = gpuBlur,
+                blurRadius = if (gpuBlur) null else 36.dp,
             )
             Box(
                 modifier = Modifier
@@ -1867,7 +1870,7 @@ fun TopGenresPage(page: SpotlightStoryPage.TopGenres) {
                 Spacer(modifier = Modifier.weight(1f))
             }
 
-            // Open equalizer list (progress bars already separate each item cleanly)
+            // Progress bars separate each item
             if (otherGenres.isNotEmpty()) {
                 val barAccent = storyAdaptiveAccent(emeraldAccent)
                 Column(modifier = Modifier.fillMaxWidth()) {

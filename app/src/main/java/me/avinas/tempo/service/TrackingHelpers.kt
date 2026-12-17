@@ -454,3 +454,150 @@ internal object PollingIntervalPolicy {
         return if (isScreenInteractive) baseIntervalMs else (baseIntervalMs * 3L) / 2L
     }
 }
+
+/**
+ * Bounds for crediting playback missed between samples (poll gaps or OEM background freezes
+ * such as Tecno/Infinix HiOS). Never credits past the track's end or the replacing track's start.
+ */
+internal object UnobservedPlaybackRules {
+    /** Longer than the slowest position poll (20 s mid-song, x1.5 with the screen off). */
+    const val UNOBSERVED_GAP_MS = 45_000L
+
+    /** With no known duration, credit at most about one poll interval after the last sample. */
+    const val UNKNOWN_DURATION_TAIL_CAP_MS = 30_000L
+
+    /** A pause this close before a track change is the player's own transition, not the listener's. */
+    const val TRANSITION_PAUSE_GRACE_MS = 3_000L
+
+    /**
+     * Position-time a playing session advanced after its last sample.
+     *
+     * @param elapsedSinceSampleMs wall time from the last sample to the moment the track ended
+     * @param lastPositionMs position at the last sample
+     * @param durationMs track length, or null when unknown
+     */
+    fun tailCreditMs(
+        elapsedSinceSampleMs: Long,
+        lastPositionMs: Long,
+        durationMs: Long?,
+        playbackSpeed: Float,
+    ): Long {
+        if (elapsedSinceSampleMs <= 0L) return 0L
+        val advanced = (elapsedSinceSampleMs * normalizedSpeed(playbackSpeed)).toLong()
+        val bound =
+            if (durationMs != null && durationMs > 0L) {
+                (durationMs - lastPositionMs.coerceAtLeast(0L)).coerceAtLeast(0L)
+            } else {
+                UNKNOWN_DURATION_TAIL_CAP_MS
+            }
+        return advanced.coerceIn(0L, bound)
+    }
+
+    /**
+     * Head position of a replacing track to credit after a gap >= [UNOBSERVED_GAP_MS],
+     * capped to the portion of [gapMs] not already credited to the previous track.
+     * Returns 0 outside a dark gap (mid-track starts normally indicate seek/resume).
+     */
+    fun headCreditMs(
+        gapMs: Long,
+        previousTailWallMs: Long,
+        replacingPositionMs: Long,
+        playbackSpeed: Float,
+    ): Long {
+        if (gapMs < UNOBSERVED_GAP_MS || replacingPositionMs <= 0L) return 0L
+        val unattributedWallMs = (gapMs - previousTailWallMs.coerceAtLeast(0L)).coerceAtLeast(0L)
+        val unattributedPositionMs = (unattributedWallMs * normalizedSpeed(playbackSpeed)).toLong()
+        return minOf(replacingPositionMs, unattributedPositionMs)
+    }
+
+    /** Wall time a position delta took at [playbackSpeed]. */
+    fun wallMs(
+        positionMs: Long,
+        playbackSpeed: Float,
+    ): Long = (positionMs / normalizedSpeed(playbackSpeed)).toLong()
+
+    fun normalizedSpeed(speed: Float): Float =
+        if (speed.isFinite() && speed > 0f) speed.coerceIn(0.25f, 4.0f) else 1.0f
+}
+
+/**
+ * Decides when a poll should call `MediaController.getMetadata()` to confirm the active track.
+ * Metadata copies album art over binder, so check only on state/position anomalies or every
+ * [PERIODIC_CHECK_MS].
+ */
+internal object TrackIdentityCheckPolicy {
+    const val PERIODIC_CHECK_MS = 60_000L
+    private const val BACKWARD_TOLERANCE_MS = 1_000L
+    private const val PAST_END_TOLERANCE_MS = 5_000L
+    private const val FORWARD_SLACK_MS = 2_000L
+
+    /** `MediaSession.QueueItem.UNKNOWN_ID`, what players without a queue report. */
+    private const val UNKNOWN_QUEUE_ID = -1L
+
+    fun shouldCheck(
+        positionMs: Long,
+        lastRecordedPositionMs: Long,
+        hasReceivedInitialPosition: Boolean,
+        durationMs: Long?,
+        elapsedSinceSampleMs: Long,
+        playbackSpeed: Float,
+        queueItemId: Long,
+        lastQueueItemId: Long?,
+        sinceLastCheckMs: Long,
+    ): Boolean {
+        if (sinceLastCheckMs >= PERIODIC_CHECK_MS) return true
+        if (lastQueueItemId != null &&
+            queueItemId != UNKNOWN_QUEUE_ID &&
+            lastQueueItemId != UNKNOWN_QUEUE_ID &&
+            queueItemId != lastQueueItemId
+        ) {
+            return true
+        }
+        if (positionMs < 0L || !hasReceivedInitialPosition) return false
+        if (positionMs + BACKWARD_TOLERANCE_MS < lastRecordedPositionMs) return true
+        if (durationMs != null && durationMs > 0L && positionMs > durationMs + PAST_END_TOLERANCE_MS) return true
+        val plausibleAdvance =
+            (elapsedSinceSampleMs.coerceAtLeast(0L) * UnobservedPlaybackRules.normalizedSpeed(playbackSpeed)).toLong() +
+                FORWARD_SLACK_MS
+        return positionMs - lastRecordedPositionMs > plausibleAdvance
+    }
+}
+
+/**
+ * Snapshot of tracking-relevant [PlaybackState] fields, used to drop progress-only
+ * state republishes (some players emit every second) at the callback.
+ */
+internal data class PlaybackStateSnapshot(
+    val state: Int,
+    val positionMs: Long,
+    val updateTimeElapsedMs: Long,
+    val speed: Float,
+    val queueItemId: Long,
+) {
+    /**
+     * True when this state says nothing new compared with [previous]: same state, speed and queue
+     * item, and a position consistent with where [previous] would have extrapolated to.
+     */
+    fun isRepublishOf(previous: PlaybackStateSnapshot): Boolean {
+        if (state != previous.state || speed != previous.speed || queueItemId != previous.queueItemId) return false
+        if (state != PlaybackState.STATE_PLAYING) return positionMs == previous.positionMs
+        if (previous.updateTimeElapsedMs <= 0L || updateTimeElapsedMs < previous.updateTimeElapsedMs) return false
+        val expected =
+            previous.positionMs +
+                ((updateTimeElapsedMs - previous.updateTimeElapsedMs) * UnobservedPlaybackRules.normalizedSpeed(speed)).toLong()
+        return kotlin.math.abs(positionMs - expected) <= POSITION_TOLERANCE_MS
+    }
+
+    companion object {
+        private const val POSITION_TOLERANCE_MS = 2_000L
+
+        fun of(state: PlaybackState) =
+            PlaybackStateSnapshot(
+                state = state.state,
+                positionMs = state.position,
+                updateTimeElapsedMs = state.lastPositionUpdateTime,
+                speed = state.playbackSpeed,
+                queueItemId = state.activeQueueItemId,
+            )
+    }
+}

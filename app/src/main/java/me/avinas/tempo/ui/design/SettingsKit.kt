@@ -72,7 +72,7 @@ import androidx.compose.ui.unit.sp
 import me.avinas.tempo.R
 import me.avinas.tempo.ui.theme.Tempo
 
-// The settings kit (DESIGN.md §7.4). Every page behind Settings — sub-pages, full-screen routes,
+// Settings kit used across sub-pages, full-screen routes,
 // import flows, dialogs — is assembled from these and from the card family. Nothing in here is
 // specific to one screen; if a page needs something else, it is added here first.
 

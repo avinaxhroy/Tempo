@@ -469,7 +469,7 @@ fun TodaysOverviewContent(
                                 )
                             }
 
-                            // One list at a time (DESIGN.md §7.7): a toggle instead of two long sections.
+                            // One list at a time: a toggle instead of two long sections.
                             if (uiState.topTracks.isNotEmpty() || uiState.topArtists.isNotEmpty()) {
                                 var showArtists by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(uiState.topTracks.isEmpty()) }
                                 me.avinas.tempo.ui.design.SegmentedToggle(
@@ -1841,7 +1841,7 @@ private fun ExpandListButton(
 
 @Composable
 private fun RankMedalOrNumeral(rank: Int) {
-    // No gold/silver/bronze (DESIGN.md): ranks 1–3 are just set brighter.
+    // No gold/silver/bronze: ranks 1–3 are just set brighter.
     val c = me.avinas.tempo.ui.theme.Tempo.colors
     Text(
         text = "$rank",

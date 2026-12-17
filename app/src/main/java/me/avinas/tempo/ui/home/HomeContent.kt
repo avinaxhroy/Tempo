@@ -101,7 +101,7 @@ val HomePeriods = listOf(TimeRange.THIS_WEEK, TimeRange.THIS_MONTH, TimeRange.TH
 data class HomeLevel(val level: Int, val progress: Float)
 
 /**
- * Home, stateless (DESIGN.md §7.1): masthead, a hero card with the total and its trend, the
+ * Home, stateless: masthead, a hero card with the total and its trend, the
  * Spotlight card, what's on rotation, today, notes, a footer, and the floating period pill.
  * Dialogs and view-model wiring stay in [HomeScreen].
  */

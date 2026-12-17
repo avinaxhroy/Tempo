@@ -1,9 +1,9 @@
 package me.avinas.tempo.data.repository
 
 import android.util.Log
-import androidx.room.withTransaction
 import kotlinx.coroutines.CancellationException
 import me.avinas.tempo.data.local.AppDatabase
+import me.avinas.tempo.data.local.withWriteTransaction
 import me.avinas.tempo.data.local.ArchiveTimestampCodec
 import me.avinas.tempo.data.local.dao.ArtistDao
 import me.avinas.tempo.data.local.dao.ScrobbleArchiveDao
@@ -70,7 +70,7 @@ class TrackCreditRepository @Inject constructor(
 
     /** Transaction runner; overridden in unit tests. */
     internal var transactionRunner: suspend (suspend () -> Unit) -> Unit = { block ->
-        database.withTransaction { block() }
+        database.withWriteTransaction { block() }
     }
 
     private val artistSearch by lazy { ArtistPickerSearch(artistDao, database.artistAliasDao()) }

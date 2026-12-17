@@ -5,7 +5,8 @@ import android.util.Log
 /**
  * Parses multi-artist strings into primary and featured artists, and normalizes names for
  * comparison. Sources separate collaborators with comma, "&", "feat./ft.", "x", "/", "and",
- * "with", "vs." and "+".
+ * Spanish lowercase "y", "with", "vs." and "+". Known atomic acts containing those
+ * separators are preserved.
  */
 object ArtistParser {
 
@@ -234,7 +235,66 @@ object ArtistParser {
         "clean bandit",
         "chainsmokers",
         "marshmello",
-        "galantis"
+        "galantis",
+
+        // Spanish & Latin acts whose "y" is part of the atomic artist name
+        "adexe y nau",
+        "alaska y dinarama",
+        "alaska y los pegamoides",
+        "alexis & fido",
+        "alexis y fido",
+        "andy & lucas",
+        "andy y lucas",
+        "angel & khriz",
+        "angel y khriz",
+        "ángel & khriz",
+        "ángel y khriz",
+        "ariel camacho y los plebes del rancho",
+        "ayax y prok",
+        "azul y negro",
+        "baby rasta & gringo",
+        "baby rasta y gringo",
+        "cali & el dandee",
+        "cali y el dandee",
+        "chino & nacho",
+        "chino y nacho",
+        "enrique y ana",
+        "fito y fitipaldis",
+        "gigolo y la exce",
+        "héctor y tito",
+        "hector y tito",
+        "jesse & joy",
+        "jesse y joy",
+        "jowell & randy",
+        "jowell y randy",
+        "juan y junior",
+        "kapla y miky",
+        "lole y manuel",
+        "loquillo y los trogloditas",
+        "magnate y valentino",
+        "mau & ricky",
+        "mau y ricky",
+        "natos y waor",
+        "ñejo & dálmata",
+        "ñejo y dálmata",
+        "nejo y dalmata",
+        "platero y tú",
+        "platero y tu",
+        "r.k.m. & ken-y",
+        "r.k.m. y ken-y",
+        "rakim & ken-y",
+        "rakim y ken-y",
+        "rayo y toby",
+        "sandy y papo",
+        "sergio y estíbaliz",
+        "sergio y estibaliz",
+        "sonia y selena",
+        "wisin & yandel",
+        "wisin y yandel",
+        "yaga y mackie",
+        "yahritza y su esencia",
+        "zion & lennox",
+        "zion y lennox"
     )
 
     // User-defined known bands loaded from database at startup.
@@ -288,6 +348,11 @@ object ArtistParser {
         Regex("\\s*\\+\\s*")                          // Plus sign (flexible spaces)
     )
     
+    // YouTube Music localized in Spanish joins the final collaborators with a lowercase
+    // " y ". This intentionally stays case-sensitive: a standalone uppercase "Y" is often
+    // a stylized initial in an artist name, while the localized conjunction is lowercase.
+    private val SPANISH_Y_SPLIT_PATTERN = Regex("\\s+y\\s+")
+
     // Pre-compiled regex patterns for normalization - avoid repeated native memory allocation
     private val CLOSING_BRACKET_PATTERN = Regex("[)\\]]+.*$")
     private val WHITESPACE_PATTERN = Regex("\\s+")
@@ -358,18 +423,132 @@ object ArtistParser {
         )
     }
 
+    private data class ProtectedArtistCredit(
+        val text: String,
+        val replacements: Map<String, String>
+    ) {
+        fun restore(part: String): String {
+            var restored = part
+            for ((placeholder, original) in replacements) {
+                restored = restored.replace(placeholder, original)
+            }
+            return restored
+        }
+    }
+
+    private data class KnownBandOccurrence(
+        val start: Int,
+        val endExclusive: Int,
+        val bandKey: String
+    )
+
+    /**
+     * Masks known atomic acts inside Spanish lowercase-"y" credits with separator-free
+     * placeholders (longest match first) so internal separators aren't split.
+     */
+    private fun protectKnownBandsForSpanishY(artistString: String): ProtectedArtistCredit {
+        if (!SPANISH_Y_SPLIT_PATTERN.containsMatchIn(artistString)) {
+            return ProtectedArtistCredit(artistString, emptyMap())
+        }
+
+        val candidates = (KNOWN_COMPLEX_BANDS + userKnownBands)
+            .filter { it.length >= 3 && it.length <= artistString.length }
+            .distinct()
+            .sortedByDescending { it.length }
+        val occupied = BooleanArray(artistString.length)
+        val occurrences = mutableListOf<KnownBandOccurrence>()
+
+        for (band in candidates) {
+            var searchIndex = 0
+            while (searchIndex <= artistString.length - band.length) {
+                val start = indexOfIgnoreCase(artistString, band, searchIndex)
+                if (start == -1) break
+                val endExclusive = start + band.length
+                val bounded = isCreditBoundary(artistString, start - 1) &&
+                    isCreditBoundary(artistString, endExclusive)
+                if (bounded && !isOccupied(occupied, start, endExclusive)) {
+                    for (index in start until endExclusive) {
+                        occupied[index] = true
+                    }
+                    occurrences += KnownBandOccurrence(start, endExclusive, band)
+                }
+                searchIndex = start + 1
+            }
+        }
+
+        if (occurrences.isEmpty()) {
+            return ProtectedArtistCredit(artistString, emptyMap())
+        }
+
+        val sortedOccurrences = occurrences.sortedBy { it.start }
+        val placeholderByBand = linkedMapOf<String, String>()
+        val replacements = linkedMapOf<String, String>()
+        for (occurrence in sortedOccurrences) {
+            val placeholder = placeholderByBand.getOrPut(occurrence.bandKey) {
+                "TempoProtectedArtist${placeholderByBand.size}Z"
+            }
+            replacements.putIfAbsent(
+                placeholder,
+                artistString.substring(occurrence.start, occurrence.endExclusive)
+            )
+        }
+
+        val masked = buildString {
+            var cursor = 0
+            for (occurrence in sortedOccurrences) {
+                append(artistString.substring(cursor, occurrence.start))
+                append(placeholderByBand.getValue(occurrence.bandKey))
+                cursor = occurrence.endExclusive
+            }
+            append(artistString.substring(cursor))
+        }
+        return ProtectedArtistCredit(masked, replacements)
+    }
+
+    private fun indexOfIgnoreCase(
+        haystack: String,
+        needle: String,
+        startIndex: Int
+    ): Int {
+        val lastStart = haystack.length - needle.length
+        for (index in startIndex..lastStart) {
+            if (haystack.regionMatches(index, needle, 0, needle.length, ignoreCase = true)) {
+                return index
+            }
+        }
+        return -1
+    }
+
+    private fun isCreditBoundary(text: String, index: Int): Boolean =
+        index !in text.indices || !text[index].isLetterOrDigit()
+
+    private fun isOccupied(occupied: BooleanArray, start: Int, endExclusive: Int): Boolean {
+        for (index in start until endExclusive) {
+            if (occupied[index]) return true
+        }
+        return false
+    }
+
     /**
      * Split an artist string by collaboration patterns.
      * Uses smart detection to avoid splitting known band names.
      */
     private fun splitArtists(artistString: String): List<String> {
+        // Output pieces are whitespace-normalized later anyway; doing it here lets
+        // known-act protection recognize names copied with repeated or mixed spaces.
+        val input = artistString.trim().replace(WHITESPACE_PATTERN, " ")
+
         // Optimization: If the whole string is a known band, don't try to split at all
-        if (isKnownBand(artistString)) {
-            Log.d("ArtistParser", "Preserved known band: '$artistString'")
-            return listOf(artistString)
+        if (isKnownBand(input)) {
+            Log.d("ArtistParser", "Preserved known band: '$input'")
+            return listOf(input)
         }
-        
-        var parts = listOf(artistString)
+
+        // Spanish "y" credits often contain an atomic act with its own separator
+        // ("Wisin & Yandel y Daddy Yankee"). Protect those known spans before any
+        // separator pass, or the ampersand pass would break the act before "y" is read.
+        val protectedCredit = protectKnownBandsForSpanishY(input)
+        var parts = listOf(protectedCredit.text)
 
         // 1. Handle SAFE separators (comma, pipe, slash) - always split
         for (pattern in SAFE_SPLIT_PATTERNS) {
@@ -378,7 +557,7 @@ object ArtistParser {
                 part.split(pattern).map { it.trim() }
             }
             if (parts.size > beforeSize) {
-                Log.d("ArtistParser", "Split by safe pattern: '$artistString' -> ${parts.size} parts")
+                Log.d("ArtistParser", "Split by safe pattern: '$input' -> ${parts.size} parts")
             }
         }
 
@@ -402,15 +581,23 @@ object ArtistParser {
             splitByAmpersandSmartly(part)
         }
 
+        // 4. Handle Spanish "y" smartly. This is separate from COMPLEX_SPLIT_PATTERNS
+        // so a known act such as "Mau y Ricky" can survive as one span inside a
+        // longer collaboration instead of being mechanically broken at every "y".
+        parts = parts.flatMap { part ->
+            splitBySpanishYSmartly(part)
+        }
+
         val result = parts
+            .map { protectedCredit.restore(it) }
             .map { normalizeArtistName(it) }
             .filter { it.isNotEmpty() && it != "Unknown Artist" }
             .distinct()
-            .ifEmpty { listOf(artistString.trim()) }
+            .ifEmpty { listOf(input) }
         
         // Only log splits of 3+ artists (unusual/interesting cases)
         if (result.size >= 3) {
-            Log.d("ArtistParser", "Final split: '$artistString' -> [${result.joinToString(", ")}]")
+            Log.d("ArtistParser", "Final split: '$input' -> [${result.joinToString(", ")}]")
         }
         
         return result
@@ -443,6 +630,32 @@ object ArtistParser {
         // If none of the above match, treat ampersand as a separator
         val split = artistString.split(AMPERSAND_SPLIT_PATTERN).map { it.trim() }
         Log.d("ArtistParser", "Splitting artists by &: '$artistString' -> ${split.joinToString(", ")}")
+        return split
+    }
+
+    /**
+     * Splits Spanish collaborator lists on lowercase " y " after [protectKnownBandsForSpanishY].
+     * Unknown atomic acts containing lowercase "y" can be added to [userKnownBands] via rename/merge repair.
+     */
+    private fun splitBySpanishYSmartly(artistString: String): List<String> {
+        if (!SPANISH_Y_SPLIT_PATTERN.containsMatchIn(artistString)) {
+            return listOf(artistString)
+        }
+
+        if (isKnownBand(artistString)) {
+            Log.d("ArtistParser", "Preserving band name (known Spanish act): '$artistString'")
+            return listOf(artistString)
+        }
+
+        val split = artistString
+            .split(SPANISH_Y_SPLIT_PATTERN)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (split.size < 2) {
+            return listOf(artistString)
+        }
+
+        Log.d("ArtistParser", "Splitting artists by Spanish 'y': '$artistString' -> ${split.joinToString(", ")}")
         return split
     }
 
@@ -514,7 +727,7 @@ object ArtistParser {
         if (cleaned.isBlank()) return emptyList()
 
         val splitPatterns = FEATURING_PATTERNS + SAFE_SPLIT_PATTERNS +
-            COMPLEX_SPLIT_PATTERNS + listOf(AMPERSAND_SPLIT_PATTERN)
+            COMPLEX_SPLIT_PATTERNS + listOf(AMPERSAND_SPLIT_PATTERN, SPANISH_Y_SPLIT_PATTERN)
 
         var parts = listOf(cleaned)
         for (pattern in splitPatterns) {

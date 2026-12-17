@@ -426,7 +426,7 @@ fun SongDetailsContent(
                     )
                 }
 
-                // You and this song: plays, time, first play, history, standing (DESIGN.md §7.6)
+                // You and this song: plays, time, first play, history, standing
                 item(key = "relationship") {
                     val firstListen = trackDetails.firstPlayed ?: engagement?.firstPlayedTimestamp?.takeIf { it > 0 }
                     val time = me.avinas.tempo.ui.design.formatDuration(trackDetails.totalTimeMs)

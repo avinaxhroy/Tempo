@@ -82,7 +82,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 // ──────────────────────────────────────────────────────────────
-// Card family (DESIGN.md §6.6). Each tier has one job; none is a plain box.
+// Card family; each tier has one job.
 // ──────────────────────────────────────────────────────────────
 
 object CardShapes {

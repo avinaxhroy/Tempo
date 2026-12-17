@@ -1,6 +1,5 @@
 package me.avinas.tempo.ui.profile
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.*
 import androidx.compose.animation.fadeIn
@@ -35,11 +34,16 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.avinas.tempo.data.local.entities.Badge
@@ -121,8 +125,6 @@ fun BadgeCelebrationOverlay(
         }
     }
 
-    BackHandler(enabled = true) { dismissSmoothly(onDismiss) }
-
     // Launch emergence on entry or badge step
     LaunchedEffect(badge.badgeId, currentIndex) {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -174,45 +176,64 @@ fun BadgeCelebrationOverlay(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFF04060A).copy(alpha = 0.92f * scrimAlpha.value))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) {
-                if (currentIndex < badges.size - 1) {
-                    currentIndex++
-                } else {
-                    dismissSmoothly(onDismiss)
-                }
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        // High-energy particle celebration burst
-        CelebrationParticlesCanvas(
-            colors = listOf(
-                intrinsicColor,
-                rarityColor,
-                TempoWarning,
-                TempoWarningBright,
-                TempoAccent,
-                Color.White
-            ),
-            particleCount = if (reducedMotion) 0 else 60,
-            triggerKey = currentIndex
+    // Host in a fullscreen Dialog window so the overlay sits above the bottom navigation bar.
+    Dialog(
+        onDismissRequest = { dismissSmoothly(onDismiss) },
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
         )
-
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        val dialogView = LocalView.current
+        if (!dialogView.isInEditMode) {
+            SideEffect {
+                val window = (dialogView.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+                window.setDimAmount(0f)
+                val insetsController = WindowCompat.getInsetsController(window, dialogView)
+                insetsController.isAppearanceLightStatusBars = false
+                insetsController.isAppearanceLightNavigationBars = false
+            }
+        }
+        Box(
             modifier = Modifier
-                .align(Alignment.Center)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 28.dp)
+                .fillMaxSize()
+                .background(Color(0xFF04060A).copy(alpha = 0.94f * scrimAlpha.value))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {
+                    if (currentIndex < badges.size - 1) {
+                        currentIndex++
+                    } else {
+                        dismissSmoothly(onDismiss)
+                    }
+                },
+            contentAlignment = Alignment.Center
         ) {
+            // High-energy particle celebration burst
+            CelebrationParticlesCanvas(
+                colors = listOf(
+                    intrinsicColor,
+                    rarityColor,
+                    TempoWarning,
+                    TempoWarningBright,
+                    TempoAccent,
+                    Color.White
+                ),
+                particleCount = if (reducedMotion) 0 else 60,
+                triggerKey = currentIndex
+            )
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .systemBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 28.dp)
+            ) {
             // Milestone Kicker
             val kickerText = when {
                 badge.isMaxed -> "BADGE FULLY MASTERED · 5 STARS"
@@ -523,6 +544,7 @@ fun BadgeCelebrationOverlay(
                 )
             }
         }
+    }
     }
 }
 

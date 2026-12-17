@@ -104,6 +104,7 @@ fun ArtistDetailsScreen(
     onNavigateBack: () -> Unit,
     onNavigateToSong: (Long) -> Unit,
     onNavigateToAlbum: (String, String) -> Unit = { _, _ -> },
+    onNavigateToAllSongs: (Long, String, TimeRange) -> Unit = { _, _, _ -> },
     viewModel: ArtistDetailsViewModel = hiltViewModel()
 ) {
     // Load artist by ID or name
@@ -117,9 +118,6 @@ fun ArtistDetailsScreen(
 
     val uiState by viewModel.uiState.collectAsState()
     val artistDetails = uiState.artistDetails
-    var songEdit by remember { mutableStateOf<Pair<SongEditAction, List<TopTrack>>?>(null) }
-    var selectionResetKey by remember { mutableIntStateOf(0) }
-    val resources = LocalContext.current.resources
 
     DeepOceanBackground {
         if (uiState.isLoading) {
@@ -137,55 +135,15 @@ fun ArtistDetailsScreen(
                 onEditCover = { viewModel.showCoverPicker() },
                 onTimeRangeSelected = viewModel::onTimeRangeSelected,
                 onClearSnackbar = viewModel::clearSnackbar,
-                onSeeAllSongs = viewModel::openAllSongsSheet,
+                onSeeAllSongs = {
+                    onNavigateToAllSongs(
+                        artistDetails.artist.id,
+                        artistDetails.artist.name,
+                        uiState.selectedTimeRange,
+                    )
+                },
                 onLibraryEdited = viewModel::reloadAfterLibraryEdit,
                 onLibraryEditMessage = viewModel::showLibraryEditMessage,
-                allSongsSheet = {
-                    if (uiState.showAllSongsSheet) {
-                        AllArtistSongsSheet(
-                            artistName = artistDetails.artist.name,
-                            songs = uiState.allSongs,
-                            isLoading = uiState.isLoadingAllSongs,
-                            error = uiState.allSongsError,
-                            searchQuery = uiState.allSongsSearchQuery,
-                            sort = uiState.allSongsSort,
-                            accent = rememberArtistAccentColor(
-                                artistDetails.artist.imageUrl
-                                    ?.takeIf { it.isNotBlank() }
-                                    ?.let { MusicBrainzEnrichmentService.fixHttpUrl(it) },
-                            ),
-                            onSearchQueryChange = viewModel::onAllSongsSearchQueryChange,
-                            onSortSelected = viewModel::onAllSongsSortSelected,
-                            onRetry = viewModel::retryAllSongs,
-                            onSelectSong = onNavigateToSong,
-                            onDismiss = viewModel::dismissAllSongsSheet,
-                            onEditSelection = if (artistDetails.artist.id > 0) {
-                                { action, songs -> songEdit = action to songs }
-                            } else {
-                                null
-                            },
-                            selectionResetKey = selectionResetKey,
-                        )
-                    }
-                    songEdit?.let { (action, songs) ->
-                        SongEditSheet(
-                            action = action,
-                            songs = songs,
-                            artist = artistDetails.artist,
-                            onDismiss = { songEdit = null },
-                            onFinished = { outcome ->
-                                songEdit = null
-                                selectionResetKey++
-                                viewModel.showLibraryEditMessage(describeLibraryEdit(resources, outcome))
-                                if ((outcome as? LibraryEditOutcome.Moved)?.sourceArtistDeleted == true) {
-                                    onNavigateBack()
-                                } else {
-                                    viewModel.reloadAfterLibraryEdit(artistDetails.artist.id)
-                                }
-                            },
-                        )
-                    }
-                },
                 coverPickerSheet = {
                     if (uiState.showCoverPicker) {
                         CoverArtPickerSheet(
@@ -295,7 +253,6 @@ fun ArtistDetailsContent(
     onSeeAllSongs: () -> Unit = {},
     onLibraryEdited: (artistId: Long) -> Unit = {},
     onLibraryEditMessage: (String) -> Unit = {},
-    allSongsSheet: @Composable () -> Unit = {},
     coverPickerSheet: @Composable () -> Unit = {},
 ) {
     var showMenu by remember { mutableStateOf(false) }
@@ -435,7 +392,7 @@ fun ArtistDetailsContent(
                 )
             }
 
-            // You and this artist: plays, time, first listen, standing (DESIGN.md §7.6)
+            // You and this artist: plays, time, first listen, standing
             item(key = "relationship") {
                 val time = me.avinas.tempo.ui.design.formatDuration(artistDetails.personalTotalTimeMs)
                 val first = artistDetails.firstListenedDate
@@ -625,9 +582,6 @@ fun ArtistDetailsContent(
 
         // Artwork picker — the same sheet the song screen uses.
         coverPickerSheet()
-
-        // Full song catalogue sheet for this artist.
-        allSongsSheet()
 
         if (showFixSheet) {
             PlaceholderArtistFixSheet(
@@ -1259,7 +1213,7 @@ fun TopAlbumCard(
 // ──────────────────────────────────────────────────────────────
 
 @Composable
-private fun rememberArtistAccentColor(imageUrl: String?): Color {
+internal fun rememberArtistAccentColor(imageUrl: String?): Color {
     var accent by remember { mutableStateOf(TempoPrimary) }
     val context = LocalContext.current
 

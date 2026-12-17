@@ -536,13 +536,13 @@
     <string name="desktop_link_settings_title">Szinkronizálás asztali géppel</string>
     <string name="desktop_link_settings_subtitle">Kövesd és szinkronizáld a Mac vagy PC zenehallgatását helyi Wi-Fi-n</string>
     <string name="desktop_link_title">Szinkronizálás asztali géppel</string>
-    <string name="desktop_link_description">Csatlakoztasd a Tempo Desktop alkalmazást, hogy a Mac vagy PC hallgatási előzményeit helyi Wi-Fi-n erre a telefonra szinkronizáld. Nyisd meg az asztali appot, majd olvasd be a QR-kódot az indításhoz.</string>
+    <string name="desktop_link_description">Csatlakoztasd a Tempo Stats böngészőbővítményt, hogy a Mac vagy PC hallgatási előzményeit helyi Wi-Fi-n erre a telefonra szinkronizáld. Nyisd meg a bővítményt, majd olvasd be a QR-kódot az indításhoz.</string>
     <string name="desktop_receiver_running">Szinkronizálásra kész a(z) %1$d porton</string>
     <string name="desktop_receiver_stopped">A szinkronfogadó ki van kapcsolva</string>
-    <string name="desktop_scan_qr_title">QR-kód beolvasása az asztali appból</string>
-    <string name="desktop_scan_qr_subtitle">Nyisd meg a Tempo Desktopot Macen vagy PC-n, majd olvasd be az ott megjelenő QR-kódot</string>
+    <string name="desktop_scan_qr_title">QR-kód beolvasása a böngészőbővítményből</string>
+    <string name="desktop_scan_qr_subtitle">Nyisd meg a Tempo Stats bővítményt az asztali böngésződben, majd olvasd be az ott megjelenő QR-kódot</string>
     <string name="desktop_scan_button">QR-kód beolvasása</string>
-    <string name="desktop_scan_instruction">Irányítsd a kamerát a Tempo Desktop appban látható QR-kódra</string>
+    <string name="desktop_scan_instruction">Irányítsd a kamerát a Tempo Stats böngészőbővítményben látható QR-kódra</string>
     <string name="desktop_cancel_scan">Mégse</string>
     <string name="desktop_connected_to">Csatlakoztatott asztali gép</string>
     <string name="desktop_phone_address">Telefon szinkroncíme</string>
@@ -551,7 +551,7 @@
     <string name="desktop_manual_entry">Adatok megadása kézzel</string>
     <string name="desktop_ip_hint">Asztali IP-cím (pl. 192.168.1.10)</string>
     <string name="desktop_port_hint">Port (alapértelmezett: 8765)</string>
-    <string name="desktop_token_hint">Kapcsolati token (az asztali appból)</string>
+    <string name="desktop_token_hint">Kapcsolati token (a böngészőbővítményből)</string>
     <string name="desktop_connect">Csatlakozás</string>
     <string name="desktop_auth_token">Token</string>
     <string name="desktop_copy_code">Token másolása</string>
@@ -565,8 +565,8 @@
     <string name="desktop_stats_top_artist">Top előadó</string>
     <string name="desktop_stats_top_track">Top dal</string>
     <string name="desktop_stats_sources">Forrásalkalmazások</string>
-    <string name="desktop_download_app">Desktop App letöltése</string>
-    <string name="desktop_download_app_desc">Tempo letöltése Macre és PC-re</string>
+    <string name="desktop_download_app">Asztali bővítmény letöltése</string>
+    <string name="desktop_download_app_desc">Tempo Stats telepítése Mac vagy PC böngészőjébe</string>
     <string name="settings_desktop_battery_critical">Kritikus akkumulátor (%1$d%%) - Az asztali szinkron energiatakarékosság miatt szünetel. A folytatáshoz töltsd fel a telefonod.</string>
     <string name="settings_desktop_battery_low">Alacsony akkumulátor (%1$d%%) - Asztali szinkron előtt érdemes feltölteni a telefont.</string>
     <string name="settings_desktop_battery_healthy">Az akkumulátor rendben van (%1$d%%) - Az asztali szinkron elérhető.</string>

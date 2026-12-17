@@ -662,15 +662,15 @@
     <string name="desktop_link_settings_title">Синхронизация с ПК</string>
     <string name="desktop_link_settings_subtitle">Отслеживайте и синхронизируйте музыку с Mac или ПК по локальной сети Wi-Fi</string>
     <string name="desktop_link_title">Синхронизация с ПК</string>
-    <string name="desktop_link_description">Подключите настольное приложение Tempo для синхронизации истории прослушивания с Mac или ПК на этот телефон по Wi-Fi. Откройте приложение на компьютере и отсканируйте QR-код.</string>
+    <string name="desktop_link_description">Подключите расширение для браузера Tempo Stats для синхронизации истории прослушивания с Mac или ПК на этот телефон по локальному Wi-Fi. Откройте расширение и отсканируйте QR-код.</string>
     <!-- Receiver status (phone hosts the NanoHTTPD server that desktop pushes plays to) -->
     <string name="desktop_receiver_running">Готово к синхронизации на порту %1$d</string>
     <string name="desktop_receiver_stopped">Приемник синхронизации выключен</string>
     <!-- Scanner UI -->
-    <string name="desktop_scan_qr_title">Сканировать QR-код на ПК или в браузере</string>
-    <string name="desktop_scan_qr_subtitle">Откройте Tempo Desktop (Mac/PC) или расширение Tempo Stats и отсканируйте показанный там QR-код</string>
+    <string name="desktop_scan_qr_title">Сканировать QR-код из расширения</string>
+    <string name="desktop_scan_qr_subtitle">Откройте расширение Tempo Stats в браузере на Mac или ПК и отсканируйте показанный там QR-код</string>
     <string name="desktop_scan_button">Сканировать QR-код</string>
-    <string name="desktop_scan_instruction">Направьте камеру на QR-код в Tempo Desktop или в расширении браузера</string>
+    <string name="desktop_scan_instruction">Направьте камеру на QR-код в расширении браузера Tempo Stats</string>
     <string name="desktop_cancel_scan">Отмена</string>
     <!-- Paired state -->
     <string name="desktop_connected_to">Связанный ПК</string>
@@ -681,7 +681,7 @@
     <string name="desktop_manual_entry">Ввести данные вручную</string>
     <string name="desktop_ip_hint">IP-адрес компьютера (например, 192.168.1.10)</string>
     <string name="desktop_port_hint">Порт (по умолчанию: 8765)</string>
-    <string name="desktop_token_hint">Токен подключения (из приложения на ПК)</string>
+    <string name="desktop_token_hint">Токен подключения (из расширения браузера)</string>
     <string name="desktop_connect">Подключить</string>
     <!-- Shared -->
     <string name="desktop_auth_token">Токен</string>
@@ -700,8 +700,8 @@
     <string name="desktop_stats_top_artist">Лучший исполнитель</string>
     <string name="desktop_stats_top_track">Лучший трек</string>
     <string name="desktop_stats_sources">Приложения-источники</string>
-    <string name="desktop_download_app">Скачать приложение для ПК</string>
-    <string name="desktop_download_app_desc">Установите Tempo для Mac и ПК</string>
+    <string name="desktop_download_app">Скачать расширение для ПК</string>
+    <string name="desktop_download_app_desc">Установите Tempo Stats в браузер на Mac или ПК</string>
     <string name="settings_smart_merge">Умное объединение версий</string>
     <string name="settings_smart_merge_desc">Считать концертные и ремикс-версии одной песней для чистой статистики</string>
     <string name="settings_backup_restore">Резервная копия</string>

@@ -49,6 +49,6 @@ class AppearancePreferenceTest {
     @Test
     fun unknownValuesFallBackToDefaults() {
         val a = AppearancePreference.decode(mutablePreferencesOf(stringPreferencesKey("appearance_base") to "neon"))
-        assertEquals(BaseTheme.INK, a.base)
+        assertEquals(BaseTheme.OBSIDIAN, a.base)
     }
 }

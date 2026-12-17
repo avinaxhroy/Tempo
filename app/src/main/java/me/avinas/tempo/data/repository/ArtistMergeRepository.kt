@@ -1,8 +1,8 @@
 package me.avinas.tempo.data.repository
 
 import android.util.Log
-import androidx.room.withTransaction
 import me.avinas.tempo.data.local.AppDatabase
+import me.avinas.tempo.data.local.withWriteTransaction
 import me.avinas.tempo.data.local.ArchiveTimestampCodec
 import me.avinas.tempo.data.local.dao.AlbumDao
 import me.avinas.tempo.data.local.dao.ArtistAliasDao
@@ -123,7 +123,7 @@ open class ArtistMergeRepository @Inject constructor(
         Log.i(TAG, "Merging artist '${sourceArtist.name}' into '${targetArtist.name}'")
 
         return try {
-            database.withTransaction {
+            database.withWriteTransaction {
                 // 1. Create or repair the alias for future lookups, unless the source
                 // name is a generic/placeholder label (e.g. "Untitled", "Unknown") or
                 // collapses to the same normalized key as the target.

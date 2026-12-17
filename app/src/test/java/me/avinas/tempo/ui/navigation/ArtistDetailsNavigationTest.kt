@@ -35,4 +35,18 @@ class ArtistDetailsNavigationTest {
 
         assertEquals(artistName, uri.getQueryParameter("artistName"))
     }
+
+    @Test
+    fun `artist all songs query round trips special characters and time range`() {
+        val artistName = "Echo & The Bunnymen + 100%"
+        val route = Screen.ArtistAllSongs.createRoute(
+            artistId = 42L,
+            artistName = artistName,
+            timeRange = me.avinas.tempo.data.stats.TimeRange.THIS_MONTH,
+        )
+        val uri = Uri.parse("app://tempo/$route")
+
+        assertEquals(artistName, uri.getQueryParameter("artistName"))
+        assertEquals("THIS_MONTH", uri.getQueryParameter("timeRange"))
+    }
 }

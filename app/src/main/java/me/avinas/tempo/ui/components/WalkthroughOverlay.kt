@@ -290,7 +290,7 @@ fun SpotlightLayer(
             )
         }
 
-        // 3. Instruction Text clamped safely within viewport bounds
+        // Instruction text clamped to viewport bounds
         val isTopHalf = rect.center.y < (this.constraints.maxHeight / 2)
         val minTopPx = with(density) { 48.dp.toPx() }
         val maxBottomPx = (this.constraints.maxHeight - with(density) { 140.dp.toPx() }).coerceAtLeast(minTopPx)

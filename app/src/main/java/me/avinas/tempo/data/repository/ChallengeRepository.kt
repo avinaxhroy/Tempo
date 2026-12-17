@@ -2,11 +2,11 @@ package me.avinas.tempo.data.repository
 
 import android.util.Log
 import androidx.compose.runtime.Immutable
-import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import me.avinas.tempo.data.local.AppDatabase
 import me.avinas.tempo.data.local.Converters
+import me.avinas.tempo.data.local.withWriteTransaction
 import me.avinas.tempo.data.local.dao.ChallengeTrackItem
 import me.avinas.tempo.data.local.dao.GamificationDao
 import me.avinas.tempo.data.local.dao.StatsDao
@@ -215,11 +215,11 @@ class ChallengeRepository
             // Check-then-insert MUST be atomic: ChallengeWorker (12:05 AM) and the Profile
             // screen can both reach here simultaneously. The unique (challenge_id, date) index
             // plus INSERT OR IGNORE makes generation idempotent even under that race.
-            appDatabase.withTransaction {
+            appDatabase.withWriteTransaction {
                 val existing = gamificationDao.getChallengesForDate(todayStr)
                 if (existing.isNotEmpty()) {
                     Log.d(TAG, "Challenges for $todayStr already exist. Skipping generation.")
-                    return@withTransaction
+                    return@withWriteTransaction
                 }
 
                 Log.i(TAG, "Generating new daily challenges for $todayStr")
@@ -269,7 +269,7 @@ class ChallengeRepository
 
             // Wrap the whole refresh in a transaction so per-challenge updates are atomic
             // and a mid-loop failure can't leave a half-updated set.
-            appDatabase.withTransaction {
+            appDatabase.withWriteTransaction {
                 for (challenge in challenges) {
                     if (challenge.isCompleted) continue
 

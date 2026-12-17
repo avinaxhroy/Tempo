@@ -102,7 +102,7 @@ import me.avinas.tempo.ui.theme.rememberReducedMotion
 import kotlin.math.max
 import kotlin.math.min
 
-// "Liner Notes" components (DESIGN.md §8). Screens compose these; they never style text,
+// Liner Notes components. Screens compose these; they never style text,
 // colour or shape themselves.
 
 // ──────────────────────────────────────────────────────────────
@@ -118,7 +118,7 @@ import kotlin.math.min
 enum class ValueTone { Neutral, Warning, Negative, Accent }
 
 /**
- * Settings-style row (DESIGN.md §7.4): line icon (or any [leading]), title, optional subtitle, the
+ * Settings-style row: line icon (or any [leading]), title, optional subtitle, the
  * current value, then a chevron or [trailing]. One row shape for the hub, every sub-page and every
  * list of options, so a value always sits where the eye already is.
  */

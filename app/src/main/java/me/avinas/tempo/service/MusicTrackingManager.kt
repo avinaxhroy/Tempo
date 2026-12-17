@@ -30,7 +30,10 @@ class MusicTrackingManager(
         
         // Batching configuration
         private const val BATCH_SIZE = 10
-        private const val BATCH_TIMEOUT_MS = 30_000L // 30 seconds
+        // A play is only written once its song ends, so holding it another 30 s made new plays
+        // show up in stats half a minute late. 2 s still merges the burst a track change
+        // produces (previous song + rejected/duplicate saves) into one write.
+        private const val BATCH_TIMEOUT_MS = 2_000L
         
         // Retry configuration
         private const val MAX_RETRIES = 5

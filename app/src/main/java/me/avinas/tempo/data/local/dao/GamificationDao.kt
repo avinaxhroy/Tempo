@@ -162,21 +162,22 @@ interface GamificationDao {
     /** Count unique individual genres listened to (expanding '|||'-delimited combos and tags). */
     @Query(
         """
-        SELECT COUNT(DISTINCT LOWER(TRIM(seg.value)))
-        FROM listening_events le
-        INNER JOIN tracks t ON le.track_id = t.id
-        LEFT JOIN enriched_metadata em ON em.track_id = t.id
-        JOIN json_each(
-            '["' || REPLACE(
+        WITH raw_genres AS (
+            SELECT COALESCE(NULLIF(NULLIF(em.genres, ''), '[]'), NULLIF(NULLIF(em.tags, ''), '[]')) AS raw_val
+            FROM listening_events le
+            INNER JOIN tracks t ON le.track_id = t.id
+            LEFT JOIN enriched_metadata em ON em.track_id = t.id
+            WHERE (le.volume_level IS NULL OR le.volume_level > 0)
+              AND COALESCE(NULLIF(NULLIF(em.genres, ''), '[]'), NULLIF(NULLIF(em.tags, ''), '[]')) IS NOT NULL
+        ),
+        json_genres AS (
+            SELECT '["' || REPLACE(
                 REPLACE(
                     REPLACE(
                         REPLACE(
                             REPLACE(
                                 REPLACE(
-                                    REPLACE(
-                                        COALESCE(NULLIF(NULLIF(em.genres, ''), '[]'), NULLIF(NULLIF(em.tags, ''), '[]')),
-                                        '\', ''
-                                    ),
+                                    REPLACE(raw_val, '\', ''),
                                     '"', ''
                                 ),
                                 char(10), ' '
@@ -188,11 +189,13 @@ interface GamificationDao {
                     ' |||', '|||'
                 ),
                 '|||', '","'
-            ) || '"]'
-        ) AS seg
-        WHERE (le.volume_level IS NULL OR le.volume_level > 0)
-          AND COALESCE(NULLIF(NULLIF(em.genres, ''), '[]'), NULLIF(NULLIF(em.tags, ''), '[]')) IS NOT NULL
-          AND TRIM(seg.value) != ''
+            ) || '"]' AS json_val
+            FROM raw_genres
+        )
+        SELECT COUNT(DISTINCT LOWER(TRIM(seg.value)))
+        FROM json_genres
+        JOIN json_each(CASE WHEN json_valid(json_val) THEN json_val ELSE '[]' END) AS seg
+        WHERE TRIM(seg.value) != ''
     """,
     )
     suspend fun getUniqueGenreCount(): Int
@@ -390,20 +393,22 @@ interface GamificationDao {
      */
     @Query(
         """
-        SELECT COUNT(DISTINCT LOWER(TRIM(seg.value)))
-        FROM listening_events le
-        LEFT JOIN enriched_metadata em ON em.track_id = le.track_id
-        JOIN json_each(
-            '["' || REPLACE(
+        WITH raw_genres AS (
+            SELECT COALESCE(NULLIF(NULLIF(em.genres, ''), '[]'), NULLIF(NULLIF(em.tags, ''), '[]')) AS raw_val
+            FROM listening_events le
+            LEFT JOIN enriched_metadata em ON em.track_id = le.track_id
+            WHERE le.timestamp >= :startOfDayMs
+              AND (le.volume_level IS NULL OR le.volume_level > 0)
+              AND COALESCE(NULLIF(NULLIF(em.genres, ''), '[]'), NULLIF(NULLIF(em.tags, ''), '[]')) IS NOT NULL
+        ),
+        json_genres AS (
+            SELECT '["' || REPLACE(
                 REPLACE(
                     REPLACE(
                         REPLACE(
                             REPLACE(
                                 REPLACE(
-                                    REPLACE(
-                                        COALESCE(NULLIF(NULLIF(em.genres, ''), '[]'), NULLIF(NULLIF(em.tags, ''), '[]')),
-                                        '\', ''
-                                    ),
+                                    REPLACE(raw_val, '\', ''),
                                     '"', ''
                                 ),
                                 char(10), ' '
@@ -415,12 +420,13 @@ interface GamificationDao {
                     ' |||', '|||'
                 ),
                 '|||', '","'
-            ) || '"]'
-        ) AS seg
-        WHERE le.timestamp >= :startOfDayMs
-          AND (le.volume_level IS NULL OR le.volume_level > 0)
-          AND COALESCE(NULLIF(NULLIF(em.genres, ''), '[]'), NULLIF(NULLIF(em.tags, ''), '[]')) IS NOT NULL
-          AND TRIM(seg.value) != ''
+            ) || '"]' AS json_val
+            FROM raw_genres
+        )
+        SELECT COUNT(DISTINCT LOWER(TRIM(seg.value)))
+        FROM json_genres
+        JOIN json_each(CASE WHEN json_valid(json_val) THEN json_val ELSE '[]' END) AS seg
+        WHERE TRIM(seg.value) != ''
     """,
     )
     suspend fun getTodayUniqueGenres(startOfDayMs: Long): Int
@@ -435,70 +441,42 @@ interface GamificationDao {
      */
     @Query(
         """
-        SELECT COUNT(DISTINCT g.genre) FROM (
-            SELECT LOWER(TRIM(seg.value)) AS genre
+        WITH today_raw AS (
+            SELECT COALESCE(NULLIF(NULLIF(em.genres, ''), '[]'), NULLIF(NULLIF(em.tags, ''), '[]')) AS raw_val
             FROM listening_events le
             LEFT JOIN enriched_metadata em ON em.track_id = le.track_id
-            JOIN json_each(
-                '["' || REPLACE(
-                    REPLACE(
-                        REPLACE(
-                            REPLACE(
-                                REPLACE(
-                                    REPLACE(
-                                        REPLACE(
-                                            COALESCE(NULLIF(NULLIF(em.genres, ''), '[]'), NULLIF(NULLIF(em.tags, ''), '[]')),
-                                            '\', ''
-                                        ),
-                                        '"', ''
-                                    ),
-                                    char(10), ' '
-                                ),
-                                char(13), ' '
-                            ),
-                            char(9), ' '
-                        ),
-                        ' |||', '|||'
-                    ),
-                    '|||', '","'
-                ) || '"]'
-            ) AS seg
             WHERE le.timestamp >= :startOfDayMs
               AND (le.volume_level IS NULL OR le.volume_level > 0)
               AND COALESCE(NULLIF(NULLIF(em.genres, ''), '[]'), NULLIF(NULLIF(em.tags, ''), '[]')) IS NOT NULL
-              AND TRIM(seg.value) != ''
+        ),
+        today_json AS (
+            SELECT '["' || REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(
+                raw_val, '\', ''), '"', ''), char(10), ' '), char(13), ' '), char(9), ' '), ' |||', '|||'), '|||', '","') || '"]' AS json_val
+            FROM today_raw
+        ),
+        prior_raw AS (
+            SELECT COALESCE(NULLIF(NULLIF(em2.genres, ''), '[]'), NULLIF(NULLIF(em2.tags, ''), '[]')) AS raw_val
+            FROM listening_events le2
+            LEFT JOIN enriched_metadata em2 ON em2.track_id = le2.track_id
+            WHERE le2.timestamp < :startOfDayMs
+              AND COALESCE(NULLIF(NULLIF(em2.genres, ''), '[]'), NULLIF(NULLIF(em2.tags, ''), '[]')) IS NOT NULL
+        ),
+        prior_json AS (
+            SELECT '["' || REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(
+                raw_val, '\', ''), '"', ''), char(10), ' '), char(13), ' '), char(9), ' '), ' |||', '|||'), '|||', '","') || '"]' AS json_val
+            FROM prior_raw
+        )
+        SELECT COUNT(DISTINCT g.genre) FROM (
+            SELECT LOWER(TRIM(seg.value)) AS genre
+            FROM today_json
+            JOIN json_each(CASE WHEN json_valid(json_val) THEN json_val ELSE '[]' END) AS seg
+            WHERE TRIM(seg.value) != ''
         ) AS g
         WHERE g.genre NOT IN (
             SELECT LOWER(TRIM(seg2.value))
-            FROM listening_events le2
-            LEFT JOIN enriched_metadata em2 ON em2.track_id = le2.track_id
-            JOIN json_each(
-                '["' || REPLACE(
-                    REPLACE(
-                        REPLACE(
-                            REPLACE(
-                                REPLACE(
-                                    REPLACE(
-                                        REPLACE(
-                                            COALESCE(NULLIF(NULLIF(em2.genres, ''), '[]'), NULLIF(NULLIF(em2.tags, ''), '[]')),
-                                            '\', ''
-                                        ),
-                                        '"', ''
-                                    ),
-                                    char(10), ' '
-                                ),
-                                char(13), ' '
-                            ),
-                            char(9), ' '
-                        ),
-                        ' |||', '|||'
-                    ),
-                    '|||', '","'
-                ) || '"]'
-            ) AS seg2
-            WHERE le2.timestamp < :startOfDayMs
-              AND COALESCE(NULLIF(NULLIF(em2.genres, ''), '[]'), NULLIF(NULLIF(em2.tags, ''), '[]')) IS NOT NULL
-              AND TRIM(seg2.value) != ''
+            FROM prior_json
+            JOIN json_each(CASE WHEN json_valid(json_val) THEN json_val ELSE '[]' END) AS seg2
+            WHERE TRIM(seg2.value) != ''
         )
     """,
     )
