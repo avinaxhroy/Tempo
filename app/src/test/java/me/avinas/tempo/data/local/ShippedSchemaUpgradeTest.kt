@@ -385,9 +385,8 @@ class ShippedSchemaUpgradeTest(private val startVersion: Int) {
 
         // The entity cannot declare `title COLLATE NOCASE`, so the index is not part of the
         // schema this build compiles. Leaving it behind is exactly what fails Room's
-        // validation with "Migration didn't properly handle: tracks"; see
-        // docs/PERFORMANCE_AUDIT.md #1. The table-by-table comparison above catches it too,
-        // but this names the culprit when it comes back.
+        // validation with "Migration didn't properly handle: tracks". The table-by-table
+        // comparison above catches it too, but this names the culprit when it comes back.
         assertTrue(
             "index_tracks_title_lower survived the upgrade and would fail Room's validation",
             LiveDatabase(connection).tables["tracks"]?.indices.orEmpty()

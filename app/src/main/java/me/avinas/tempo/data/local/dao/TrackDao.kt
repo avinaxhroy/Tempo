@@ -305,7 +305,7 @@ interface TrackDao {
      * These comparisons have **no supporting index**. Room's `@Index` cannot express a collation,
      * so the NOCASE index on `title` that `MIGRATION_8_9` used to create could never be declared on
      * the Track entity -- and an undeclared index makes Room's open-time validation fail, so the
-     * 58 -> 59 step drops it. Expect a scan of `tracks` here; see docs/PERFORMANCE_AUDIT.md #1.
+     * 58 -> 59 step drops it. Expect a scan of `tracks` here.
      */
     @Query("""
         SELECT * FROM tracks 

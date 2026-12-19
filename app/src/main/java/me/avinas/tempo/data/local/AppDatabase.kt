@@ -2670,8 +2670,7 @@ abstract class AppDatabase : RoomDatabase() {
          * that earlier builds created in `MIGRATION_8_9`. `@Index` cannot express a collation, so
          * the Track entity never declared it, and Room compares the **whole index set** when it
          * validates `tracks` after an upgrade: the leftover index made that validation throw
-         * "Migration didn't properly handle: tracks(...)" on open. The lookups it served now scan;
-         * see docs/PERFORMANCE_AUDIT.md #1.
+         * "Migration didn't properly handle: tracks(...)" on open. The lookups it served now scan.
          */
         val MIGRATION_58_59 =
             object : DriverCompatMigration(58, 59) {

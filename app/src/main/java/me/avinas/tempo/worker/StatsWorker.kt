@@ -180,8 +180,7 @@ class StatsCacheInvalidationWorker @AssistedInject constructor(
         const val KEY_EVENT_TIMESTAMP = "event_timestamp"
         private const val NOTIFICATION_CHANNEL_ID = "stats_cache_worker"
         // 3010, not 3007: ServiceHealthWorker owns 3007. (This worker is not currently scheduled
-        // from anywhere — see docs/PERFORMANCE_AUDIT.md #9 — so the clash was latent rather than
-        // live, but leaving a duplicate id in the tree invites a real one later.)
+        // from anywhere, so the clash was latent, but leaving a duplicate id invites a real one later.)
         private const val NOTIFICATION_ID = 3010
 
         /**
