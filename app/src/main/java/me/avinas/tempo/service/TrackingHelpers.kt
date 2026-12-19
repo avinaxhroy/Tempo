@@ -381,7 +381,7 @@ internal object TrackTitleArtistMatcher {
 }
 
 /**
- * Classifies [PlaybackState] transitions and replay-split boundaries safely across buffering,
+ * Classifies [PlaybackState] transitions and replay-split boundaries across buffering,
  * extended tracks, and short tracks.
  */
 internal object PlaybackStateClassifier {

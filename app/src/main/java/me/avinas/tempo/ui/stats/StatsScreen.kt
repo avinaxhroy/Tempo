@@ -617,7 +617,7 @@ fun StatsScreen(
             val pillRanges = if (uiState.selectedTimeRange == TimeRange.TODAY) StatsAvailableRanges else StatsAvailableRanges - TimeRange.TODAY
             val pillBottom = me.avinas.tempo.ui.design.rememberContentBottomPadding() - 12.dp
 
-            // Soft bottom scrim so scrolling rows fade cleanly beneath the floating range pill and nav bar
+            // Bottom scrim so scrolling rows fade under the floating range pill and nav bar
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)

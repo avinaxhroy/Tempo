@@ -507,7 +507,7 @@ private fun MachinedSmokeActionDisc(
 }
 
 /**
- * Soft top gradient fade behind the floating pill so scrolling rows melt cleanly
+ * Top gradient fade behind the floating pill so scrolling rows fade
  * beneath status bar and pill without creating a hard-edged bar.
  */
 @Composable

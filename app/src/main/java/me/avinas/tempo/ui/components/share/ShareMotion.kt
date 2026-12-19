@@ -66,12 +66,10 @@ enum class ShareMotion {
         }
 
     /**
-     * The theme whose palette the card is inked and the scene is printed with.
+     * Palette theme used for the card text and backdrop.
      *
-     * Usually the seed. Halftone is the exception: it sits beside MINIMUM in the
-     * strip and borrows its ruled-page layout, but the print itself is a dark
-     * page tinted from the cover with dark-toned dots. On MINIMUM's white sheet
-     * it read as a washed photocopy, so it is inked as a dark theme (white type).
+     * Matches [seedTheme] except for [DITHERING], which uses [ShareTheme.MIDNIGHT] (white type)
+     * because its tinted dots wash out on [ShareTheme.MINIMUM]'s white background.
      */
     val inkTheme: ShareTheme
         get() = if (this == DITHERING) ShareTheme.MIDNIGHT else seedTheme

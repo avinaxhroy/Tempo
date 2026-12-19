@@ -204,7 +204,7 @@ private fun DrawScope.drawAppsGrid(accent: Color) {
         drawRoundRect(MatteTileBg, pos, Size(12f, 12f), CornerRadius(3.5f, 3.5f))
         drawRoundRect(MatteStrokeMuted, pos, Size(12f, 12f), CornerRadius(3.5f, 3.5f), style = Stroke(2.0f))
     }
-    // Fourth tile uses the muted accent cleanly without glowing
+    // Fourth tile uses the muted accent without glow
     drawRoundRect(accent, Offset(26f, 26f), Size(12f, 12f), CornerRadius(3.5f, 3.5f))
 }
 

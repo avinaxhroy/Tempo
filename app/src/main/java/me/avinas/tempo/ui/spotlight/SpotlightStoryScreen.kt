@@ -542,7 +542,7 @@ fun SpotlightStoryScreen(
 
 /**
  * Stateless visual player shell separating the background, pager, safe insets, and HUD chrome
- * from ExoPlayer lifecycle so it can also be screenshot-tested cleanly.
+ * from ExoPlayer lifecycle so it can be screenshot-tested directly.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

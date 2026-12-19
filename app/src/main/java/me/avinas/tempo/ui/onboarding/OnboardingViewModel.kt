@@ -33,10 +33,7 @@ enum class OnboardingStep {
     COMPLETED,
 }
 
-/**
- * The onboarding step machine has no analytics equivalent for COMPLETED — it is the app, not
- * a setup screen — so that step reports nothing.
- */
+/** Maps onboarding steps to analytics names; COMPLETED has none and returns null. */
 fun OnboardingStep.toAnalyticsStep(): OnboardingStepName? =
     when (this) {
         OnboardingStep.WELCOME -> OnboardingStepName.WELCOME

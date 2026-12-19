@@ -5,23 +5,11 @@ import org.junit.Test
 import java.io.File
 
 /**
- * Fails the build if the production database is ever opened without the bundled SQLite driver.
+ * Ensures the production database stays wired to `BundledSQLiteDriver`.
  *
- * This exists because the framework SQLite shipped with Android 8–13 (API 26–33) is compiled
- * without JSON1 — verified against the AOSP build flags, where `SQLITE_ENABLE_JSON1` never
- * appears and SQLite only gained built-in JSON in 3.38 (first shipped in Android 14). DAO
- * queries use `json_each` (GamificationDao genre counts feeding XP, badges and daily
- * challenges) and `json_extract` (StatsDao audio-feature stats), so on those devices every
- * gamification recompute died at query-compile time with "no such table: json_each", the
- * profile screen showed the raw SQLite error, and XP/badges/challenges silently froze.
- *
- * Unit tests never caught it because they execute the same SQL against xerial sqlite-jdbc,
- * a modern bundled build where JSON is always present — the test environment diverges from
- * the device environment, which is exactly what the bundled driver eliminates.
- *
- * A reference check rather than a runtime one: whether the fix is wired is a property of the
- * source, and a Robolectric or JVM test would open the database through whatever SQLite the
- * host provides, proving nothing about what production devices run.
+ * Framework SQLite on API 26-33 lacks JSON1 (built-in JSON arrived in SQLite 3.38 / Android 14),
+ * so `json_each` and `json_extract` queries in GamificationDao/StatsDao fail at runtime there.
+ * Checked statically because JVM/Robolectric tests run on xerial sqlite-jdbc, which always has JSON.
  */
 class SqliteDriverGuardTest {
 

@@ -318,7 +318,7 @@ private fun PermissionRecoveryBanner(
 
 /**
  * One side of the music-vs-private comparison. Shared by both cards so
- * icon, label and body align cleanly across screen sizes and font scales.
+ * icon, label and body align across screen sizes and font scales.
  */
 @Composable
 private fun PermissionFactCard(

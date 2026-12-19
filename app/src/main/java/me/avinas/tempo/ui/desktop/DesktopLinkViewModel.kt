@@ -628,7 +628,6 @@ class DesktopLinkViewModel @Inject constructor(
             }
             applyBatteryUiState(batteryLevel, isCritical)
         } catch (_: Exception) {
-            // Silently ignore battery check errors
         }
     }
 

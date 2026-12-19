@@ -162,15 +162,12 @@ class SmartDurationEstimator {
                 trackDurationCache.put(trackKey, newEstimate)
             }
 
-            // Update artist average
             val artistStats = artistAverageCache.get(normalizedArtist) ?: AverageStats()
             val newArtistStats = artistStats.addSample(durationMs)
             artistAverageCache.put(normalizedArtist, newArtistStats)
 
-            // Update global stats
             globalStats = globalStats.addSample(durationMs)
 
-            // Update genre stats if available
             if (genre != null) {
                 updateGenreStats(genre, durationMs)
             }

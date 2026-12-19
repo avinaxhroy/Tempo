@@ -434,7 +434,7 @@ internal fun RecapSheet(
                 onClose = onClose,
             )
 
-            // 2. Upper showcase: suspended crisp triad + elliptical floor shadow.
+            // Upper triad + elliptical floor shadow
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

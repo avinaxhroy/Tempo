@@ -1310,7 +1310,7 @@ fun PersonalityPage(page: SpotlightStoryPage.Personality) {
                 Spacer(modifier = Modifier.weight(1f))
             }
 
-            // Dual seamless orbiting halo + crisp solid medallion center
+            // Dual orbiting halo around solid medallion
             EnterAnimation(delay = 140) {
                 val badgeOuterSize = minOf(132.dp * dimens.scale, dimens.usableHeight * 0.28f).coerceIn(92.dp, 150.dp)
                 val badgeInnerSize = badgeOuterSize * 0.74f

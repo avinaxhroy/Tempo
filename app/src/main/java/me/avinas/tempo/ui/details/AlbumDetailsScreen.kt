@@ -917,7 +917,7 @@ private fun AlbumEmptyTracksCard(tint: Color) {
  *
  * Interpolates the [GlassCardVariant.QuietGlass] background and outer-only
  * border across the full track list so consecutive lazy items tile into one
- * seamless sheet without per-row gradient resets or interior horizontal borders.
+ * continuous sheet without per-row gradient resets or interior horizontal borders.
  */
 @Composable
 private fun AlbumTrackRow(

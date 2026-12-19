@@ -244,7 +244,7 @@ open class TrackAliasRepository @Inject constructor(
                 val sourceMetadata = enrichedMetadataDao.forTrackSync(sourceTrackId)
                 val targetMetadata = enrichedMetadataDao.forTrackSync(targetTrackId)
 
-                // 1. Create alias for future lookups (skipping same-name and unsafe generic titles)
+                // Skip same-name and unsafe generic titles when creating lookup aliases.
                 val targetTitleKey = targetTrack.title.trim()
                 val targetArtistKey = targetTrack.artist.trim()
                 val sameNameAndArtist = sourceTrack.title.trim().equals(targetTitleKey, ignoreCase = true) &&

@@ -780,7 +780,7 @@ export async function syncToPhone(options: SyncOptions = {}): Promise<number> {
       console.log(`[Tempo] Retrying ${retried} previously failed plays`);
     }
 
-    // 3. Check queued play count without loading all plays into memory
+    // Count queued plays without loading all entries into memory.
     const initialQueueCount = await storage.getQueueCount();
     if (initialQueueCount === 0) {
       _lastSyncResult = 'No plays to sync';
@@ -814,7 +814,7 @@ export async function syncToPhone(options: SyncOptions = {}): Promise<number> {
       );
     }
 
-    // 5. Check phone battery (skip redundant round-trip when enriched /api/ping already confirmed OK)
+    // Skip battery check when /api/ping already reported OK.
     if (!address.batteryKnownOk) {
       const batteryOk = await checkPhoneBattery(address.ip, address.port, pairing.authToken);
       if (!batteryOk) {
@@ -1258,14 +1258,11 @@ export async function initTokenRefresh(): Promise<void> {
 }
 
 /**
- * Execute a pairing heartbeat — lightweight ping independent of sync.
+ * Runs a pairing heartbeat independent of sync.
  *
- * When the WebSocket is Connected, its 25s signed pings already prove both
- * reachability and auth (the phone rejects bad tokens at the handshake), so
- * the HTTP round-trip — a full service-worker radio wakeup — is
- * skipped and only health bookkeeping runs. Disconnected states (Firefox,
- * suspended idle socket) keep the classic HTTP ping, backing off to 2h when
- * the phone is repeatedly unreachable unless `force` is set.
+ * Skips the HTTP ping when the WebSocket is connected (its 25s signed pings already confirm
+ * reachability and auth). Otherwise pings over HTTP, backing off to 2h when unreachable unless
+ * `force` is set.
  */
 export async function executeHeartbeat(socketConnected = false, force = false): Promise<{ invalidated: boolean }> {
   const pairing = await storage.getPairing();
